@@ -18,7 +18,7 @@ def test_ground_truth_has_every_label_kind(tmp_path):
     m = generate(tmp_path, seed=1, messages_per_chat=80)
     kinds = {s["kind"] for msg in m["messages"] for s in msg["spans"]}
     labels = {msg["label"] for msg in m["messages"]} - {None}
-    assert kinds == {"name", "phone", "email"}
+    assert kinds == {"name", "stranger", "phone", "email"}
     assert labels == {"health", "secret", "vice", "third_party_health"}
     assert {p["consent"] for p in m["counterparts"]} == {"none", "context-only", "full"}
 
