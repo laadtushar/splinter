@@ -7,7 +7,7 @@
 - Report per-import counts: parsed, duplicate, excluded, failed.
 
 ## Encapsulated Knowledge
-- Every export format: Takeout, Instagram, LinkedIn, WhatsApp single-chat text, voice-note transcripts, MemryLab export. Parsers are copied from MemryLab @ 038c04b6 and adapted; the copy records its origin commit in a header comment.
+- Every export format: Takeout, Instagram, LinkedIn, WhatsApp single-chat text, voice-note transcripts, MemryLab export. A maintained library is used where one exists (WhatsApp: whatstk, GPL-3.0-only, acceptable for server-side use only); otherwise MemryLab's Rust adapter @ 038c04b6 is ported to Python with its origin noted in a header comment. MemryLab's adapters fall back to the current time on an unparseable date: ports must raise ParseError instead.
 - Format detection heuristics, timezone and date parsing per platform, how each platform marks the Owner's own messages.
 - Hash normalisation (what whitespace/encoding differences count as "the same" Record).
 - Employer-exclusion rules.
