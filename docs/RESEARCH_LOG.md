@@ -253,3 +253,7 @@ The paper's Method and Related Work sections are written from this file.
 - Shared passwords: 3 messages in the chat carry login passwords; nothing caught them. New rule drops any Record with a password-shaped token whoever wrote it (not even the Vault keeps it): 3/3 caught, 0 false hits in the 300-message sample after tightening (a first version wrongly hit 5: a bracketed URL, a promo code, a UPI ID). [Certain]
 - Vault routing: precision 20/22 flagged. Misses in random unflagged samples: 3/200 before the fixes (GP, swiping), 2/200 on a fresh sample after ("drunkkkk", now squeezed; "match" left out as too ambiguous). Estimated recall about 1 in 3, with a wide interval (roughly 15-85%). [Likely] A word list alone will not reach an acceptable recall; a multilingual zero-shot model is the next layer to measure.
 - New gap: postal addresses are not detected by Privacy at all (one in the sample). [Certain]
+
+## 2026-12-05 — EXP-001 data split
+- Adaption dataset `015f1983-…` finished: 1,000 of 1,000 rows. Split 800/200 with seed 2026 before any model saw it; test SHA-256 `49fce0ea…66a5` recorded in the registration. [Certain: script run twice, identical hashes with input order reversed]
+- Data is more uniform than real chat (697/1,000 replies open "Arre"; 99 prompts in an `Incoming: … | Reply:` template). Kept as generated; noted under the registration's Deviations as data notes, no protocol change. [Certain: counts]
