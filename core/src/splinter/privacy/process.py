@@ -8,7 +8,7 @@ from typing import Literal
 from ..ingestion.model import RawRecord, content_hash
 from .detect import Detector
 from .pseudonyms import Pseudonymiser, normalise_name
-from .sensitive import Kind, classify
+from .sensitive import Kind, classify, looks_like_credential
 
 ConsentStatus = Literal["none", "context-only", "full"]
 _PLACEHOLDER = {"phone": "<phone>", "email": "<email>"}
@@ -91,6 +91,9 @@ def process(
                 report.dropped_by_consent += 1
                 continue
             author, quotable, trainable = pseudonyms.for_identity(identity), status == "full", False
+        if looks_like_credential(r.body):
+            report.dropped_by_rule += 1
+            continue
         kinds = classify(r.body)
         if kinds and r.author_role != "owner":
             report.dropped_by_rule += 1
