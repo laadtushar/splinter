@@ -14,8 +14,9 @@ leave a measurable, reproducible trail.
 ## FR-1 Ingestion
 1.1 Import Records from Sources: Google Takeout, Instagram, LinkedIn, WhatsApp
     single-chat exports, voice-note transcripts, MemryLab exports; more later.
-1.2 Detect the Source format automatically; reuse MemryLab's 30+ parsers where
-    possible.
+1.2 Detect the Source format automatically. Use a maintained open-source
+    parser where one exists (WhatsApp: whatstk); otherwise port MemryLab's
+    Rust adapter to Python, fixing its known faults.
 1.3 Give every Record an Event date, a Source, an author (Owner or Counterpart)
     and a content hash; re-importing the same data is a no-op.
 1.4 Exclude Records the Owner marks as employer data.
