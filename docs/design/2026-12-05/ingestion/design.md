@@ -1,0 +1,27 @@
+# Ingestion
+
+## Functional Responsibilities
+- Accept an uploaded export (zip or folder) or a Drive file id, detect its Source format, and parse it into RawRecords (FR-1.1, 1.2).
+- Give every RawRecord an Event date, Source, author role (Owner or Counterpart handle) and content hash; skip hashes already seen (FR-1.3).
+- Drop items the Owner marked as employer data (by Source, chat, or sender rule) before they are stored (FR-1.4).
+- Report per-import counts: parsed, duplicate, excluded, failed.
+
+## Encapsulated Knowledge
+- Every export format: Takeout, Instagram, LinkedIn, WhatsApp single-chat text, voice-note transcripts, MemryLab export. Parsers are copied from MemryLab @ 038c04b6 and adapted; the copy records its origin commit in a header comment.
+- Format detection heuristics, timezone and date parsing per platform, how each platform marks the Owner's own messages.
+- Hash normalisation (what whitespace/encoding differences count as "the same" Record).
+- Employer-exclusion rules.
+
+## Subdomain Classification
+Supporting. Needed and specific to us, but mostly ported code; it changes only when a platform changes its export.
+
+## Integration Contracts
+- **Entry point**: `ingest(import_id) -> ImportReport{parsed, duplicate, excluded, failed}`. Internally each format is an adapter at the `Parser` seam (`detect(path) -> bool`, `parse(path) -> Iterator[RawRecord]`); 6+ adapters, so the seam is real.
+- **Ingestion → Privacy processing** (Ingestion writes, Privacy reads). Contract type: model (shared staging table), same Python worker deployment, low volatility, so accepted.
+  Contract: table `staging.raw_record(id uuid, import_id, source_kind text, source_ref text, event_date timestamptz, author_role text check in ('owner','counterpart'), author_handle text, thread_ref text, body text, attachments jsonb, content_hash bytea unique)`; plus `staging.import(id, owner_id, source_kind, status, counts jsonb)`. Privacy consumes rows with `import.status='parsed'` and deletes staging rows once processed. Raw text never leaves `staging`.
+- **Web → Ingestion** (Web starts imports). Contract: row insert into `staging.import` with status `queued` and a storage path; the worker polls or is woken by a queue message `{import_id}`.
+
+## Change Vectors
+- A platform changes its export layout → edit one parser.
+- A new Source (Telegram, Slack, Gmail API) → add one parser and a detection rule.
+- Dedupe rule tightened (e.g. near-duplicate detection) → hash normalisation only.

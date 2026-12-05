@@ -1,0 +1,22 @@
+# One entry per source. Feeds the datasheet and data statement.
+# fields: id, origin, export_date, date_range, volume, third_parties, consent_basis,
+#         transforms, retention, status
+- id: google-takeout-2026-03
+  origin: Google Takeout (multi-part, parts incomplete)
+  export_date: 2026-03-02 / 2026-03-27
+  third_parties: yes
+  status: inventoried (metadata only)
+- id: linkedin-2026-03
+  origin: LinkedIn full export
+  export_date: 2026-03-25
+  third_parties: yes (messages)
+  status: inventoried
+- id: instagram-2026-01
+  origin: Instagram export (2 copies)
+  export_date: 2026-01-16
+  third_parties: yes (DMs)
+  status: inventoried
+- id: whatsapp-single-chats
+  origin: 3 single-chat exports
+  third_parties: yes
+  status: 2 of 3 held back as likely employer data pending owner check
