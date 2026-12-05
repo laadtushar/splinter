@@ -221,3 +221,5 @@ The paper's Method and Related Work sections are written from this file.
 - whatstk is GPL-3.0-only: fine for server-side SaaS (no distribution) [Likely]; a shipped client must not bundle it.
 - Gap found: in 1:1 iOS chats the encryption notice is attributed to the other person and whatstk labels it 'user'; added an English notice-prefix filter. Non-English exports untested.
 - whatstk documents header injection inside multi-line messages: chat Records are not proof of authorship (relevant to agent-security).
+- EXP-001 pre-registered (docs/experiments/EXP-001-hinglish-register-retention.md). Adaption dataset splinter-synthetic-hinglish-chat-v1 launched: 1,000 synthetic rows, 100 of 1,250 credits (Owner approved). [Certain]
+- Owner asked how to reach a signed Adaption agreement: request an Article 28 DPA plus a carve-out from the Contributions licence, zero retention, subprocessor list and transfer terms (legal@adaptionlabs.ai). Fallback: self-hosted PEFT training, already in the design.
