@@ -96,6 +96,15 @@ leave a measurable, reproducible trail.
     refused.
 7.3 Every action is logged with its reasoning and evidence, is reviewable by
     the Owner, and the Owner can stop all actions at once.
+7.5 Hard limits enforced in code, not by the model (decided 2026-12-05,
+    full autonomy kept): replies are plain text only (no URLs, markdown or
+    attachments); a reply goes only to the verified sender (DMARC-aligned
+    email or platform user id); what the Twin may retrieve is chosen from the
+    verified sender's identity, never from message content; canary Records
+    in every out-of-scope Facet halt all Actions on any hit; incoming messages
+    never write to Records, Self-model or Vault without Owner review; a
+    disclosure footer is added by code; each Tester signs a short agreement
+    that the Twin's messages are automated.
 7.4 Each action the Owner later overrides or would have done differently is
     recorded as a Decision (feeds FR-8 decision metrics).
 

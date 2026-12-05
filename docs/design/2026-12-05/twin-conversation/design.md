@@ -5,7 +5,7 @@
 - Disclose that it is an AI at the first turn of every conversation (FR-4.3).
 - Write every turn, with the evidence ids used, to a Transcript (FR-4.4).
 - Run the outbound leak check on every reply to a Grantee by calling Record store `leak_check(caller, draft)` (FR-6.5); Twin conversation owns the policy (block and regenerate once, else refuse) but never reads out-of-scope Records itself.
-- Decide actions for Agency: `decide_action(context)` returns the action, reasons and evidence.
+- Decide actions for Agency in stages, so untrusted text never reaches a component that can choose data or recipients: (1) a tool-less extractor turns the incoming message into fixed structured fields (intent, proposed time, ask type); (2) a decider picks the action from those fields plus the Self-model and Decision models, with retrieval scoped by the verified sender's Pseudonym; (3) a constrained writer produces the plain-text reply. The message text is quarantined data throughout. Prompt-level defences reduce risk only (adaptive attacks bypassed 12 defences at >90%, arXiv 2510.09023), so `leak_check` is a tripwire, not the boundary.
 
 ## Encapsulated Knowledge
 - Prompt assembly, model routing (planner LLM vs Voice model), register selection, disclosure wording, leak policy (which flags block, regeneration, refusal wording).
