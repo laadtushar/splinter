@@ -3,7 +3,7 @@
 **Theme (Owner, 2026-12-05):** consciousness uploading and the dark-mirror, near-future unease of speculative TV are welcome; the look is professional, clinical sci-fi, not playful. Motif: a person rendered as a cold depth-scan point cloud on a dark, hairline-cracked screen, with one shard of it broken away and glowing red. Type is thin and widely tracked; labels are monospace, uppercase, and only ever state true things (no invented metrics).
 
 **Guardrails**
-- Evoke the upload idea; never claim it. Splinter does not copy, upload or contain anyone's consciousness, and the paper must not say so (docs/research/consciousness.md, "What the paper must not claim"). House line: *"Not a consciousness upload. The closest honest thing to one."*
+- Evoke the upload idea and keep it as the long-term aim (Owner, 2026-12-05: "who knows one day we can"); never claim it has happened. Today Splinter does not copy, upload or contain anyone's consciousness, and the paper must not say so (docs/research/consciousness.md, "What the paper must not claim"). House line: *"Not a consciousness upload. Yet. The first honest step towards one."* ("Yet" is in the accent red.)
 - Do not use the name or logo of *Black Mirror* or any other show: it is a third-party trademark. Use the aesthetic only.
 - Every surface that shows the Twin speaking also shows it is an AI (FR-4.3).
 
