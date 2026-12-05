@@ -3,6 +3,11 @@
 ## Functional Responsibilities
 - Own the Record store: pseudonymised Records, their embeddings, Facet labels and flags (quotable, trainable).
 - Retrieve Records for a question As-of a date: hybrid search (pgvector HNSW + full-text), filtered by `event_date < as_of`, by the caller's permitted Facets (enforced by RLS), with recency weighting (FR-4.1, 3.5, 6.3).
+- Keep an append-only Fact and Episode layer extracted from Records in Event-date order: `Fact(subject, predicate, value, known_from, superseded_at?, evidence_record_ids)`, `Episode(kind, started, ended, participants, record_ids)`. Facts are extra retrieval keys pointing back to Records, never retrieved instead of them (LongMemEval: +9.4% recall@k as added keys, loss when replacing). Supersession uses structured (subject, predicate) keys, never embedding similarity (cosine AUROC 0.59 for contradiction vs duplicate). As-of filter for Facts: `known_from < as_of AND (superseded_at IS NULL OR superseded_at >= as_of)`. See research/temporal-memory.md.
+- Time-aware query expansion: extract the question's time window (strong model only) and filter on Event date.
+- Route count, duration and "last time" questions to SQL over Episodes rather than to retrieval (TimelineQA: 11.1% on aggregates even with perfect retrieval).
+- Chunking: a Record per message; retrieval unit an exchange of ~256 tokens plus topic segments; results returned in time order with the speaker named.
+- Hinglish: `simple` text-search config plus trigram matching and an English-gloss key per chunk.
 - Assign Facets to Records (rules + a classifier; Owner can relabel).
 - Check a draft reply for leaks: `leak_check(caller, draft) -> LeakReport{flags: list[LeakFlag{kind: 'out_of_scope'|'non_quotable'|'vault'|'name', span}], record_ids_hashed}`. Runs as a narrowly privileged SQL function (`security definer`, n-gram index over all of the Owner's Records and Vault canary/hash index); returns flags and spans of the draft only, never Record text.
 - Expose `delete_by_pseudonym(pseudonym)` for Privacy to call inside its consent transaction (the only delete path).

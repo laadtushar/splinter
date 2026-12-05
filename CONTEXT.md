@@ -32,6 +32,10 @@ _Avoid_: Beta user, test group member, Grantee (a Tester need not hold a Grant)
 One dated item of the Owner's data from a Source, such as a message, email or post; once stored, Counterparts in it appear only as Pseudonyms.
 _Avoid_: Document, memory, entry
 
+**Fact**:
+A statement about the Owner's life drawn from Records, known from the date of the Record that taught it and, if later contradicted, superseded from the date of the Record that changed it; never deleted.
+_Avoid_: Memory, belief, knowledge
+
 **Source**:
 One export or connection the Owner's Records come from, such as an Instagram export.
 _Avoid_: Import, dataset, integration

@@ -198,3 +198,9 @@ The paper's Method and Related Work sections are written from this file.
 
 - Decision models (Owner, 2026-12-05): build both a choice model + combiner and a decision LoRA, and compare with the prompted Twin. I had recommended the choice model only: SFT underperformed prompting in Twin-2K-500 (69.61 vs 71.72%) [Certain], and a personal ledger will hold hundreds of Decisions at most. Minimum ledger size to be pre-registered; placeholder 150–200 [Guessing]. Lives in Self-model; no other module changes.
 - Modularity review (step 6): leak scan moved behind Record store leak_check (flags only), removing a hidden privileged path; single consent delete path. No critical or significant issues remain.
+
+## 2026-12-05 — Temporal memory research (docs/research/temporal-memory.md)
+- Added an append-only Fact/Episode layer as extra retrieval keys over Records (not replacing them), with knowledge time from the teaching Record's Event date. [Likely: design inference from LongMemEval 2410.10813 and Graphiti 2501.13956]
+- No overwrite/delete memory (Mem0-style) — loses answers under causal evaluation (LifeDialBench 2604.11182) [Likely as reported by agent].
+- Aggregates go to SQL over Episodes (TimelineQA 2306.01069). Causal As-of memory eval with future-leak and stale-fact rates added.
+- Hinglish retrieval: no direct evidence; mitigations untested, measured by a per-script slice. [Guessing]
