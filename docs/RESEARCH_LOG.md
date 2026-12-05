@@ -221,6 +221,14 @@ The paper's Method and Related Work sections are written from this file.
 - whatstk is GPL-3.0-only: fine for server-side SaaS (no distribution) [Likely]; a shipped client must not bundle it.
 - Gap found: in 1:1 iOS chats the encryption notice is attributed to the other person and whatstk labels it 'user'; added an English notice-prefix filter. Non-English exports untested.
 - whatstk documents header injection inside multi-line messages: chat Records are not proof of authorship (relevant to agent-security).
+
+## 2026-12-05 — Privacy slice 1: pseudonymisation (measured on synthetic corpus, seed 5)
+- Presidio (MIT) reused: contact dictionary + email + phone (IN, GB). Recall: names 1.0, emails 1.0, phones 0.83 at default leniency (missed "possible but invalid" numbers) → 1.0 at POSSIBLE leniency with a 10-digit, not-a-date filter. Zero false positives. [Certain: synthetic only]
+- spaCy en_core_web_sm NER for names outside the dictionary: stranger recall 0.72 but name precision 0.42 (154 false positives on Hinglish words such as "kal", "haan pakka"). Off by default; out-of-dictionary names need GLiNER-PII or a Hinglish NER, to be measured next. [Certain: synthetic only]
+- Real exports will contain nicknames and Devanagari names the synthetic corpus lacks; the hand-labelled real sample (FR-2.6) remains the gate. [Guessing about real-data recall]
+- Adaption account: 1,250 credits available; an estimate for 1,000 synthetic Hinglish chat rows costs 100. [Certain: estimate call, nothing launched]
+
+## 2026-12-05 — EXP-001 and Adaption
 - EXP-001 pre-registered (docs/experiments/EXP-001-hinglish-register-retention.md). Adaption dataset splinter-synthetic-hinglish-chat-v1 launched: 1,000 synthetic rows, 100 of 1,250 credits (Owner approved). [Certain]
 - Owner asked how to reach a signed Adaption agreement: request an Article 28 DPA plus a carve-out from the Contributions licence, zero retention, subprocessor list and transfer terms (legal@adaptionlabs.ai). Fallback: self-hosted PEFT training, already in the design.
 - Owner decision (2026-12-05): real data may go to Adaption on terms the Owner holds privately; they are not recorded in this repository. ADR 0003 left unedited; FR-5.3 carries the current rule. Upload minimised to the Owner's own pseudonymised outgoing text. [Certain: Owner's decision]
