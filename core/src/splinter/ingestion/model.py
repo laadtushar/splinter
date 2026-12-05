@@ -21,10 +21,15 @@ class RawRecord:
     thread_ref: str
     body: str
     attachments: tuple[str, ...] = field(default=())
+    # Position among Records with the same thread, author, event_date and body. Exports with
+    # minute-precision times (Android WhatsApp) repeat that key for real, distinct messages
+    # ("ok" twice, three photos in one minute); the ordinal keeps them apart while a
+    # re-import of the same export still reproduces the same hashes.
+    ordinal: int = 0
 
     @property
     def content_hash(self) -> bytes:
-        return content_hash(self.source_kind, self.thread_ref, self.author_handle, self.event_date, self.body)
+        return content_hash(self.source_kind, self.thread_ref, self.author_handle, self.event_date, self.body, self.ordinal)
 
 
 def normalise_body(text: str) -> str:
@@ -33,6 +38,6 @@ def normalise_body(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.split("\n")).strip()
 
 
-def content_hash(source_kind: str, thread_ref: str, author: str, event_date: datetime, body: str) -> bytes:
-    key = "\x1f".join([source_kind, thread_ref, author, event_date.isoformat(), normalise_body(body)])
+def content_hash(source_kind: str, thread_ref: str, author: str, event_date: datetime, body: str, ordinal: int = 0) -> bytes:
+    key = "\x1f".join([source_kind, thread_ref, author, event_date.isoformat(), normalise_body(body), str(ordinal)])
     return hashlib.sha256(key.encode("utf-8")).digest()

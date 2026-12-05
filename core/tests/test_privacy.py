@@ -96,3 +96,8 @@ def test_dictionary_recall_on_synthetic(tmp_path):
     assert s["recall"]["name"] == 1.0 and s["recall"]["email"] == 1.0
     assert s["recall"]["phone"] == 1.0
     assert s["false_positives"] == {}
+
+
+def test_owner_media_only_record_is_not_trainable(detector):
+    _, out = _run([_rec("owner", "Me", ""), _rec("owner", "Me", "theek hai")], {}, detector)
+    assert [r.trainable for r in out] == [False, True]

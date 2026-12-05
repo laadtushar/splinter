@@ -12,7 +12,9 @@ from chats are therefore never treated as proof of who said what (agent-security
 
 from __future__ import annotations
 
+import re
 import zipfile
+from collections import Counter
 from collections.abc import Iterator
 from datetime import tzinfo
 from pathlib import Path
@@ -20,11 +22,14 @@ from pathlib import Path
 from whatstk import df_from_whatsapp
 from whatstk.whatsapp.auto_header import extract_header_from_text
 
-from ..model import RawRecord
+from ..model import RawRecord, normalise_body
 from . import ParseError
 
 _MAX_BYTES = 50 * 1024 * 1024
 _ATTACH_MARKERS = ("<attached:", "(file attached)", "<Media omitted>")
+# Export furniture, not what anyone typed: removed from the body so the Voice model never
+# learns it. Media stays visible through `attachments`.
+_FURNITURE = re.compile(r"<attached: [^>]*>|<Media omitted>|\s*<This message was edited>")
 # In 1:1 iOS chats these notices carry the other person's name, so whatstk's
 # message_type cannot label them system. English exports only, for now.
 _NOTICE_PREFIXES = (
@@ -66,19 +71,25 @@ class WhatsAppParser:
             yield ParseError(f"{path.name}: {type(exc).__name__}: {exc}")
             return
         thread = path.stem
+        seen: Counter[tuple] = Counter()
         for row in df.itertuples(index=False):
             if row.message_type != "user":
                 continue  # "Messages are end-to-end encrypted", "X added Y"
             body = str(row.message)
             if body.lstrip("\u200e ").startswith(_NOTICE_PREFIXES):
                 continue
+            when = row.date.to_pydatetime().replace(tzinfo=tz)
+            text = _FURNITURE.sub("", body).strip()
+            key = (str(row.username), when, normalise_body(text))
+            seen[key] += 1
             yield RawRecord(
                 source_kind=self.source_kind,
                 source_ref=str(path),
-                event_date=row.date.to_pydatetime().replace(tzinfo=tz),
+                event_date=when,
                 author_role="owner" if row.username in owner_handles else "counterpart",
                 author_handle=str(row.username),
                 thread_ref=thread,
-                body=body,
+                body=text,
                 attachments=tuple(m for m in _ATTACH_MARKERS if m in body),
+                ordinal=seen[key] - 1,
             )
