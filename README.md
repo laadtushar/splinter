@@ -205,16 +205,34 @@ Every design choice cites its evidence; the full tracks are in [`docs/research/`
 - Morris & Brubaker 2025, *Generative Ghosts*. [arXiv:2402.01662](https://arxiv.org/abs/2402.01662)
 - *The Personal Imitation Game*, the closest prior study. [arXiv:2611.24888](https://arxiv.org/abs/2611.24888)
 
+## Roadmap
+
+Each phase builds on the one before. The paper runs alongside: every experiment is pre-registered in [`docs/experiments/`](docs/experiments/) before it runs.
+
+| Phase | Modules | Outcome | State |
+|---|---|---|---|
+| **1. Data foundation** | Ingestion, Privacy, Record store | The Owner's messages processed safely and stored with their dates | 🔨 in progress |
+| **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | ⏳ planned |
+| **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on our own GPU | 🔨 EXP-001 data split |
+| **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | ⏳ planned |
+| **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | ⏳ planned |
+| **6. It acts** | Agency | Acts for the Owner within code-enforced limits ([ADR 0005](docs/adr/0005-full-autonomy-with-code-limits.md)), red-team tested | ⏳ planned |
+| **Paper** | All | Pre-registered experiments, blinded "can friends tell?" tests, ethics route | 🔨 ongoing |
+
 ## Status
 
 | Area | State |
 |---|---|
 | Requirements, glossary, modular design, ADRs | ✅ done |
 | Research tracks (psychology, prior art, legal, infra, memory, security, ethics, consciousness) | ✅ done |
-| Ingestion: WhatsApp | ✅ merged |
+| Ingestion: WhatsApp | ✅ merged; tested on a real export |
 | Synthetic Owner corpus | ✅ merged |
-| Privacy processing | ⏭️ next |
+| Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
+| Privacy gaps: names outside the contact list, sensitive-topic recall, postal addresses | ⏭️ next |
+| EXP-001 Hinglish register retention | 🔨 data split; training next |
 | Record store, Self-model, Twin conversation, Voice, Access, Agency | ⏳ planned |
+
+Real data never enters this public repository: it lives in a private one, and the `leak-guard` CI job checks every change.
 
 ## Find your way around
 
