@@ -228,6 +228,10 @@ The paper's Method and Related Work sections are written from this file.
 - Real exports will contain nicknames and Devanagari names the synthetic corpus lacks; the hand-labelled real sample (FR-2.6) remains the gate. [Guessing about real-data recall]
 - Adaption account: 1,250 credits available; an estimate for 1,000 synthetic Hinglish chat rows costs 100. [Certain: estimate call, nothing launched]
 
+## 2026-12-05 — EXP-001 and Adaption
+- EXP-001 pre-registered (docs/experiments/EXP-001-hinglish-register-retention.md). Adaption dataset splinter-synthetic-hinglish-chat-v1 launched: 1,000 synthetic rows, 100 of 1,250 credits (Owner approved). [Certain]
+- Owner asked how to reach a signed Adaption agreement: request an Article 28 DPA plus a carve-out from the Contributions licence, zero retention, subprocessor list and transfer terms (legal@adaptionlabs.ai). Fallback: self-hosted PEFT training, already in the design.
+- Owner states a signed agreement with Adaption now exists (2026-12-05); real data may go to Adaption under it. The agreement is held privately and is deliberately not recorded in this repository (Owner's instruction). ADR 0003 left unedited; FR-5.3 carries the current rule. Upload minimised to the Owner's own pseudonymised outgoing text. [Certain: Owner's statement; agreement not seen by me]
 ## 2026-12-05 — First real-data run: one WhatsApp export (Owner-provided, consent asserted by the Owner)
 - Owner authorised his Drive and email for this project and states the people in that data consented. Real content stays outside the repository; only aggregate counts are logged here.
 - One Android 1:1 export, 2023-10 to 2026-02, 4,640 header lines. Ingestion before the fix: 4,380 records, 243 silently dropped as "duplicates". [Certain: ran it]

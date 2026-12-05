@@ -26,9 +26,9 @@
 - **non_trainable_excluded**
   - Scenario: Records with trainable=false
   - Expected: Absent from training set
-- **real_data_to_adaption_blocked**
-  - Scenario: Attempt to upload a non-synthetic dataset to Adaption
-  - Expected: Refused by the uploader (ADR 0003)
+- **adaption_upload_minimised**
+  - Scenario: Build an Adaption upload from processed Records
+  - Expected: Only Owner-authored, pseudonymised, trainable Records; no Vault text, no Counterpart words, no Pseudonym key or map
 
 ## Behavior Tests
 

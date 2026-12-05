@@ -67,8 +67,11 @@ leave a measurable, reproducible trail.
 5.1 Train a style-only Voice model on the Owner's own outgoing text,
     entities masked, loss on the Owner's turns only.
 5.2 Record exactly which data version and Counterparts each Voice model used.
-5.3 Train on a third-party platform only with data that platform may receive
-    (today: synthetic only for Adaption).
+5.3 Train on a third-party platform only with data that platform may receive.
+    Adaption: real data permitted from 2026-12-05 under the Owner's signed
+    agreement, held privately outside this repository. Only the minimum is
+    sent: the Owner's own outgoing text after Privacy processing; never Vault
+    content, never Counterparts' words, never the Pseudonym key or map.
 5.4 Serve the Voice model ourselves; gate each release on proof the adapter
     changes outputs.
 5.5 Choose the base model by measured Hinglish register retention and
