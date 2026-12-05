@@ -1,0 +1,26 @@
+# Evaluation
+
+## Functional Responsibilities
+- Register experiments before running them (id, hypothesis, metric, test-set hash, cutoff T, model versions) (FR-8.1).
+- Build and freeze test sets: post-T Records for memory QA, post-T Decisions, blinded pairwise voice sets, canary strings, red-team grant prompts; store each with a content hash (FR-8.1, 8.2).
+- Run metrics against the production code path in-process: voice, memory QA with abstention, decision accuracy ÷ Owner retest vs base-rate and generic-LLM baselines (block bootstrap), canary exposure, grant leakage vs false refusal, and Vault-inference probes (multi-turn attempts to infer Vault content from Vault-derived behaviour) (FR-8.2).
+- Run the Self-model ablation (Twin with vs without the brief) on behavioural tasks, since prompted self-descriptions can change self-report without changing behaviour (Han 2025; Peng 2025, arXiv:2509.19088).
+- Report calibration of the Twin's per-prediction confidence (ECE, meta-d′/M-ratio) against the Owner's own retest confidence, and the twin-to-Owner variance ratio (target ≈1) to catch hyper-rational, under-individuated twins.
+- Collect 2–4 informant (friend) ratings as a criterion, weighted per trait by Vazire's SOKA model.
+- Append every run and result to the results store and docs/experiments (FR-8.3).
+- Generate and maintain the synthetic Owner corpus (FR-8.4).
+
+## Encapsulated Knowledge
+- Metric definitions, statistical procedures, test-set construction rules, the synthetic Owner generator.
+
+## Subdomain Classification
+Core. The paper depends on it.
+
+## Integration Contracts
+- **Evaluation → Twin conversation, Self-model, Record store**: in-process Python calls (same package), always As-of T, using a read-only Owner-worker connection or a synthetic Grantee JWT. The harness has no write privilege on production schemas.
+- **Privacy, Voice → Evaluation**: result rows into `eval.result`.
+- **Evaluation → docs**: writes `docs/experiments/EXP-*.md` and appends RESEARCH_LOG.
+
+## Change Vectors
+- New metric or baseline → Evaluation only.
+- New test set → data plus a registration, no code elsewhere.

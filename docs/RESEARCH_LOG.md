@@ -1,0 +1,197 @@
+# Research log
+
+Append-only, newest last. Every entry: date, what happened, evidence tag
+([Certain] = checked against the real source; [Likely]; [Guessing]), and links.
+The paper's Method and Related Work sections are written from this file.
+
+## 2026-12-05 — Project start
+
+- Idea: a digital twin of one person ("tushar") built from their own data:
+  voice, memory, self-model, decisions. v1 single user; v2 SaaS where the
+  owner grants role-scoped access (office, friend) so the twin can stand in.
+- Inspiration: MemryLab (github.com/laadtushar/MemryLab @ 038c04b6): local-first
+  Tauri app, 30+ export parsers, 8-stage LLM analysis, hybrid RAG. Reuse
+  candidates: export parsers, analysis stage prompts, domain vocabulary
+  (Document, Chunk, Entity, Theme, Memory, Insight, Narrative).
+- Adaption connector checked: org empty (0 datasets, stacks, runs). 17 training
+  base models (2B–122B). [Certain]
+- Prior art verified: Park et al. 2024, arXiv 2411.10109 — interview-seeded
+  agents, no fine-tuning: GSS 0.85 normalized accuracy, Big Five 0.80,
+  economic games 0.66. Decisions are the weakest dimension. [Certain]
+
+### Decisions so far (each gets an ADR in docs/decisions/)
+1. Four layers: Voice (LoRA fine-tune), Memory (retrieval), Self-model
+   (explicit, editable, evidence-linked), Evaluation (twin vs real answers).
+2. Psychology modelled as measurable constructs, not brain anatomy.
+3. Secrets, health, vices: never in weights; local/encrypted vault, owner-only.
+4. Third-party text: context for training (loss-masked, train_on_inputs=false),
+   never a target; pseudonymised; non-consented people kept only as a
+   relationship profile; others' confided secrets and any counsellor Counterpart's client details
+   removed entirely.
+5. Grants enforced at retrieval (row-level), never by prompt instruction.
+6. Twin discloses it is an AI to anyone it talks to; no employer data.
+7. Only synthetic or pseudonymised data goes to Adaption until a DPA and
+   retention terms are in writing (none found in their docs). [Certain: docs search]
+8. AutoScientist general-row augmentation off; fidelity judged by our own eval,
+   not its base-model win rate. [Likely]
+
+### Open gaps (research launched)
+| Gap | Track |
+|---|---|
+| Which psychological constructs, instruments, text-inferability | research-psychology |
+| Persona fine-tune vs RAG, decision prediction, eval, memorisation, injection, competitors | research-prior-art |
+| UK GDPR household exemption, DPDP, AI Act Art 50, Adaption terms, PII tools on Indian names | research-legal-pii |
+| Serving the adapter (Adaption Stacks, GGUF, multi-LoRA), RLS+pgvector, vault encryption, output filter | research-infra |
+| Decision elicitation, temporal drift, Hinglish voice, N=1 statistics | research-decisions-drift-language |
+| Paper venues, N=1 method, ethics, reproducibility, eval protocol, log structure | research-paper-method |
+
+## 2026-12-05 — Research: psychology constructs (docs/research/psychology.md)
+- Self-model core = CAPS if-then signatures (Mischel & Shoda 1995, PMID 7740090;
+  Shoda et al. 1994, PMID 7965613); traits only as priors. [Likely: agent-cited, PMIDs given]
+- Text-inferable: Big Five best (zero-shot GPT-4 r=.29, PMID 38948324; fine-tuned
+  on interviews up to r≈.72 Conscientiousness, PMID 42886570). Others weak. [Likely]
+- Attachment per relationship (ECR-RS, PMID 21443364) maps to Relationship profile.
+- Risk per domain (DOSPERT) maps to decision layer.
+- Excluded from product: YSQ-S3, DSQ-40/60, DERS (clinical). Defences modelled as
+  observable avoidance only, never labelled.
+- Licence blocker: BFI-2 and HEXACO free only for non-commercial use; v2 SaaS needs
+  a licence or an open alternative (e.g. IPIP item pools — to check).
+- Text cannot measure neurochemistry; twin never makes biological claims.
+
+## 2026-12-05 — Research: prior art (docs/research/prior-art.md)
+- Twin-2K-500 (arXiv 2505.17479): text-persona prompt 71.72% on 88 held-out
+  behaviours vs human retest ceiling 81.72% (87.67% of ceiling); light SFT
+  WORSE (69.61%); compressed trait summary worse (68.02%); twins "too rational",
+  pro-institution, liberal-skewed. [Certain: read via Lacuna]
+- StyleTunedLM (arXiv 2409.04574): per-author LoRA with entities masked from loss
+  captures style; 1k–50k tokens enough. [Certain that paper exists; numbers Likely]
+- TRACE (arXiv 2611.19155): per-relationship style state beats global profile;
+  global updates leak one relationship's register into others. [Likely]
+- Memorisation: LoRA reduces but does not remove leakage; input-only PII still
+  memorised (arXiv 2601.17480); mitigations cut extraction ~40%. [Likely]
+- Injection: retrieved context reproduced near-verbatim under injection
+  ("Spill the Beans", ICLR 2025); safety prompts only partly help. [Likely]
+- Competitors: Delphi (public expert clone, ID-verified consent, $5k+/yr),
+  Viven (enterprise twin per employee, per-asker filtering, $35M raise),
+  Personal AI, Sensay. None publishes how per-grant enforcement works. [Likely]
+
+### Design consequences
+- Retrieval + structured persona is the primary engine; fine-tuning is a
+  style-only layer (entity-masked LoRA), never the fact store.
+- Per-relationship style state (matches Relationship profile + ECR-RS).
+- Decision eval: held-out choices normalised by owner's retest ceiling, with
+  population-prior and shuffled-persona controls.
+- Voice eval: blinded pairwise test with acquaintances + authorship-embedding
+  distance (with copy check) + certainty-filtered LLM judge calibrated on humans.
+- Differentiator candidates: verifiable retrieval-level scoping, owner-visible
+  query log, mandatory AI disclosure, ID-verified consent of the cloned person.
+
+## 2026-12-05 — Data inventory (docs/data/INVENTORY.md)
+- Metadata-only Drive search (no file contents read). Found Google Takeout
+  (several multi-part exports, Mar 2026), LinkedIn (Mar 2026), Instagram
+  (Jan 2026), 3 single WhatsApp chats (2 look work-related), WhatsApp voice
+  notes with transcripts, and a MemryLab export. [Certain: from Drive metadata]
+- Gaps: no full WhatsApp export, no Facebook/X/Telegram; Takeout parts incomplete.
+
+## 2026-12-05 — Research: paper method (docs/research/paper-method.md)
+- Venues open now: CHI 2027 poster 21 Jan 2027, CHI workshops ~11 Feb 2027,
+  ARR (ACL 2027) 4 Jan 2027, ICWSM 15 Jan 2027, CSCW rolling. CHI 2027 papers
+  and FAccT 2027 already closed. [Likely: agent checked venue sites]
+- Method: pre-register on OSF before building held-out sets; temporal hold-out
+  (index/train on data before cutoff T, test after T); blinded external raters
+  with Krippendorff's alpha; v2 with N≈5–12 consenting participants.
+- Ethics: self-study needs little review, but friends as raters and friends'
+  messages make it human-subjects research. Best UK route: co-author with an
+  academic and go through their REC; UKRIO says independent review possible.
+- Closest prior art: Schwitzgebel et al. 2024 (fine-tuned "Dennett", experts
+  tried to tell real from model, arXiv 2302.01339); TwinVoice (arXiv 2510.25536).
+- Log structure adopted: provenance/, ethics/, evals/, diary/, incidents.md
+  added to docs/.
+
+## 2026-12-05 — Research: decisions, drift, Hinglish (docs/research/decisions-drift-language.md)
+- No existing tool mines personal decisions from chat/email (only meeting-
+  transcript decision detection). Plan: LLM extraction into a decision ledger,
+  owner confirms each entry; revealed choices outrank stated intentions. [Likely]
+- BDE (arXiv 2611.08730): Background / Decision-procedure / Evaluation(values)
+  profiles beat raw transcripts; values profile drives most gain. [Likely]
+- Drift: rank-order trait stability .54 (college) → .64 (age 30) over ~6.7 yrs
+  (Roberts & DelVecchio 2000); plateau after ~25 (Bleidorn et al. 2022). [Likely]
+  Design: "as-of date" twin as backbone (leak-free backtests); "now" twin =
+  as-of(now) + recency kernels (τ 3–5 y traits/values, 6–12 mo preferences).
+- Hinglish: most open models fall back to English; embedding metrics (BERTScore,
+  BGE-M3) score that failure as perfect; no published Hinglish eval of Gemma 4 /
+  Qwen3.6. Base model must be chosen by an in-house test on owner's messages
+  (register retention, code-mixing index, switch points, blind ratings). [Likely]
+- N=1 statistics: forward-chaining splits, block-bootstrap CIs, normalise by
+  owner's 2-week retest; ~100–200 held-out decisions needed (power analysis
+  pending base rates). [Guessing on the count]
+
+### Time-sensitive consequence
+- Prospective decision logging must START NOW: held-out decisions after cutoff T
+  are the paper's main test set and cannot be collected retroactively.
+
+## 2026-12-05 — Research: infra (docs/research/infra.md)
+- Adaption Stacks cannot serve a customer checkpoint today: stack-create accepts
+  only hosted model ids; list_stack_models returns 9 stock models. [Certain:
+  same list I saw earlier] Adaption = train + export only. Never enable its
+  agentic memory / self-improvement on grantee traffic.
+- Qwen3.5 small models use hybrid linear attention; LoRA tooling is broken in
+  places (llama.cpp #21125 conversion crash; vLLM #49354 adapter no-op, #47639).
+  [Likely: agent cited issues] → base-model choice must weigh serving support,
+  not only quality. Candidates with standard attention to test alongside:
+  Qwen3-4B-Base, Gemma 3 4B. Release gate: compare outputs vs HF PEFT so a
+  silent no-op adapter cannot ship.
+- Supabase RLS applies to pgvector queries only when run as the grantee's role
+  (not service_role / security definer); HNSW/IVFFlat post-filter can return too
+  few rows for narrow grants. Design: owner+facet columns, simple-column
+  policies, partial HNSW per facet or partitioned table, iterative scans, and a
+  test asserting zero out-of-scope rows under a grantee token. [Likely]
+- Vault: pgsodium deprecated; Supabase Vault protects against disk theft, not
+  the operator. Plan: vault client-encrypted, owner-only, never served to
+  grantees; only owner-published facets decrypted server-side; confidential-GPU
+  serving later. [Likely]
+- Output filter: Presidio + custom recognizer seeded with out-of-scope names +
+  own n-gram overlap check. Second layer only.
+
+## 2026-12-05 — Research: legal and PII (docs/research/legal-pii.md)
+- Adaption Terms (last updated 2026-02-24), §"Contributions": "unrestricted,
+  unlimited, irrevocable, perpetual ... license to ... sell, resell, publish ...
+  and exploit your Contributions ... for any purpose". Users also warrant written
+  consent of "each and every identifiable individual person" in Contributions.
+  [Certain: I read the scraped terms; copy saved as adaption-tos-2026-02-24.md]
+  Whether uploaded datasets count as "Contributions" is unclear. Privacy policy
+  says inputs are shared with AI service providers (Google Cloud AI, Fireworks,
+  Together, HF, Cerebras, AWS, FriendliAI); US servers; no DPA page found. [Likely]
+  → DECISION: no real personal data (owner's or anyone's) uploads to Adaption
+  until a signed DPA + licence carve-out exist. Synthetic data only until then.
+- UK GDPR: household exemption is Art 2(2)(a) in UK numbering; arguable for v1,
+  never covers the platform in v2 (Recital 18). Pseudonymised data stays personal
+  data for the holder (ICO). Health data needs explicit, separate consent;
+  DPIA likely mandatory. [Likely: agent quoted ICO/EUR-Lex]
+- EU AI Act Art 50(1) AI-disclosure applies since 2 Aug 2026; a UK provider is
+  caught when output is used in the EU; cloned VOICE triggers deepfake rules. [Likely]
+- India DPDP: personal-purpose exemption s.3(c)(i); substantive duties in force
+  ~13 May 2027. [Likely]
+- PII tooling: no Presidio benchmark on Indian names; plan layered redaction
+  (Presidio regex + GLiNER-PII + Hinglish NER + contact-name dictionary from the
+  exports themselves), recall measured on a hand-labelled sample. [Likely]
+- Lawyer questions list in legal-pii.md.
+
+## 2026-12-05 — Requirements gap answers (modularity design, step 1)
+- Agency: full autonomy within a closed testing group (FR-7). Owner's call; I had recommended an earned-autonomy ladder.
+- MemryLab: copy the needed parsers into the new repo rather than depend on it.
+- Runtime: cloud web app only.
+- Stack: TypeScript web app + Python workers, one shared database. Reason: the PII, extraction and LoRA tooling (Presidio, GLiNER, PEFT, vLLM) is Python. [Certain that these are Python-only libraries]
+- Open: cloud-only conflicts with "Vault encrypted client-side"; the next question settles it.
+- Vault: server-side encrypted (separate key, no Grantee-role access); workers may read it for the Self-model. Trade-off accepted: operator can read it. Revisit before a second Owner joins in v2. [Certain: this is the decision; protection claims to be tested in the grants red-team]
+- Vault-derived Self-model patterns under a Grant: "pattern yes, detail no" (Owner). I had recommended never. Consequence: inference attacks are in scope for the grants red-team; each Vault-derived claim carries an Owner-approved grant-safe wording. [Certain: decision]
+- Owner asked for research on consciousness literature (psychology/medical); background agent writing docs/research/consciousness.md.
+- Domain-model validation of module designs (2026-12-05): added Tester and Action to the glossary (Owner chose a separate Tester allowlist); Transcript now covers Owner conversations; Record defined as stored with Pseudonyms; module "Memory" renamed "Record store" (glossary reserves "memory"); Agency resolves real addresses only through two Privacy functions so Twin core never sees identities.
+- Depth review (codebase-design; improve-codebase-architecture not installed): shared Caller type (Owner|Grant) replaces raw connections and audience flags in retrieve() and brief(), so the RLS and Vault invariants can't be bypassed by a caller; Ingestion and Privacy get one entry point each; Identity folded into Access (failed the deletion test: a pass-through over Supabase Auth).
+
+## 2026-12-05 — Consciousness and self research (docs/research/consciousness.md)
+- Contradiction with prior plan: exponential recency kernels (τ 3–5 y / 6–12 mo) were too fast; ~83% of reliable trait variance is stable (Anusic & Schimmack 2016) [Likely: abstract]. Replaced by floor-plus-decay per construct plus change points. Per-construct numbers are [Guessing] until fitted on Owner data.
+- Risk: no single risk score (measures agree r ≤ .1) [Likely]. Separate stated propensity from observed behaviour.
+- LLM twins: prompted personas shift self-report more than behaviour; twins r≈.20 with humans, hyper-rational (Peng 2025) [Certain: full text read by agent]. Added Self-model ablation, variance ratio and calibration metrics to Evaluation.
+- Secrecy: situational and target presence predict concealment better than traits (Bianchi 2025) [Likely]. Added per-relationship concealment policy and Secret claims to the Self-model.
+- Product and repo named Splinter (Owner, 2026-12-05). Name collisions found (Splinter AI clinical platform, splinter.dev, multi-agent Splinter); trademark search needed before any public launch. [Certain: web search, not a trademark search]
