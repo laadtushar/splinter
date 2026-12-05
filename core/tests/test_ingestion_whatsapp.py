@@ -106,3 +106,38 @@ def test_employer_data_never_written(tmp_path):
     report, recs = _run(_write(tmp_path, "a.txt", IOS), is_excluded=lambda r: r.author_handle == "Friend B")
     assert report.excluded == 1
     assert all(r.author_handle != "Friend B" for r in recs)
+
+
+# Android exports carry minute-precision times. Shape found on a real export (2026-12-05);
+# the text here is invented.
+ANDROID_REPEATS = (
+    "30/10/2023, 04:18 - Owner A: ok\n"
+    "30/10/2023, 04:18 - Owner A: ok\n"
+    "30/10/2023, 04:19 - Friend B: <Media omitted>\n"
+    "30/10/2023, 04:19 - Friend B: <Media omitted>\n"
+    "30/10/2023, 04:19 - Friend B: <Media omitted>\n"
+    "30/10/2023, 04:20 - Owner A: kal aata hu <This message was edited>\n"
+)
+
+
+def test_repeats_in_the_same_minute_are_kept(tmp_path):
+    report, recs = _run(_write(tmp_path, "r.txt", ANDROID_REPEATS))
+    assert report.duplicate == 0
+    assert len(recs) == 6
+    assert [r.ordinal for r in recs[:5]] == [0, 1, 0, 1, 2]
+
+
+def test_reimport_of_repeats_is_still_a_no_op(tmp_path):
+    seen: set[bytes] = set()
+    path = _write(tmp_path, "r.txt", ANDROID_REPEATS)
+    _run(path, seen)
+    report, recs = _run(path, seen)
+    assert recs == [] and report.duplicate == 6
+
+
+def test_export_furniture_removed_from_body(tmp_path):
+    _, recs = _run(_write(tmp_path, "r.txt", ANDROID_REPEATS))
+    assert recs[2].body == "" and recs[2].attachments == ("<Media omitted>",)
+    assert recs[5].body == "kal aata hu"
+    _, ios = _run(_write(tmp_path, "a.txt", IOS))
+    assert ios[2].body == "" and ios[2].attachments == ("<attached:",)

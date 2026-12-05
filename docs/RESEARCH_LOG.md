@@ -227,3 +227,10 @@ The paper's Method and Related Work sections are written from this file.
 - spaCy en_core_web_sm NER for names outside the dictionary: stranger recall 0.72 but name precision 0.42 (154 false positives on Hinglish words such as "kal", "haan pakka"). Off by default; out-of-dictionary names need GLiNER-PII or a Hinglish NER, to be measured next. [Certain: synthetic only]
 - Real exports will contain nicknames and Devanagari names the synthetic corpus lacks; the hand-labelled real sample (FR-2.6) remains the gate. [Guessing about real-data recall]
 - Adaption account: 1,250 credits available; an estimate for 1,000 synthetic Hinglish chat rows costs 100. [Certain: estimate call, nothing launched]
+
+## 2026-12-05 — First real-data run: one WhatsApp export (Owner-provided, consent asserted by the Owner)
+- Owner authorised his Drive and email for this project and states the people in that data consented. Real content stays outside the repository; only aggregate counts are logged here.
+- One Android 1:1 export, 2023-10 to 2026-02, 4,640 header lines. Ingestion before the fix: 4,380 records, 243 silently dropped as "duplicates". [Certain: ran it]
+- Cause: Android exports have minute-precision times, so the content hash (thread, author, minute, body) collided for distinct messages, mostly several photos in one minute and repeated short replies. The synthetic corpus (iOS, seconds) could not show this. Fix: an ordinal per repeated key, part of the hash; re-import stays a no-op. After: 4,623 records, 0 duplicates. [Certain]
+- Also found: 333 bodies were "<Media omitted>" and 5 carried "<This message was edited>": export text that the Voice model would have learned. Now stripped; media stays in `attachments`; media-only Owner Records are not trainable. [Certain]
+- Lesson for the method: run every slice on one real export before calling it done; synthetic data checks the logic, not the formats.
