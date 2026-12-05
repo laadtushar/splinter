@@ -20,3 +20,10 @@
   origin: 3 single-chat exports
   third_parties: yes
   status: 2 of 3 held back as likely employer data pending owner check
+- id: adaption-synthetic-hinglish-chat-v1
+  origin: Adaption dataset generation (synthetic; invented people)
+  export_date: 2026-12-05
+  volume: 1,000 prompt/reply pairs
+  third_parties: no
+  transforms: seeded 800/200 split (scripts/exp001_split.py)
+  status: split; data/exp-001/
