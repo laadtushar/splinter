@@ -232,9 +232,16 @@ The paper's Method and Related Work sections are written from this file.
 - EXP-001 pre-registered (docs/experiments/EXP-001-hinglish-register-retention.md). Adaption dataset splinter-synthetic-hinglish-chat-v1 launched: 1,000 synthetic rows, 100 of 1,250 credits (Owner approved). [Certain]
 - Owner asked how to reach a signed Adaption agreement: request an Article 28 DPA plus a carve-out from the Contributions licence, zero retention, subprocessor list and transfer terms (legal@adaptionlabs.ai). Fallback: self-hosted PEFT training, already in the design.
 - Owner states a signed agreement with Adaption now exists (2026-12-05); real data may go to Adaption under it. The agreement is held privately and is deliberately not recorded in this repository (Owner's instruction). ADR 0003 left unedited; FR-5.3 carries the current rule. Upload minimised to the Owner's own pseudonymised outgoing text. [Certain: Owner's statement; agreement not seen by me]
+
 ## 2026-12-05 — First real-data run: one WhatsApp export (Owner-provided, consent asserted by the Owner)
 - Owner authorised his Drive and email for this project and states the people in that data consented. Real content stays outside the repository; only aggregate counts are logged here.
 - One Android 1:1 export, 2023-10 to 2026-02, 4,640 header lines. Ingestion before the fix: 4,380 records, 243 silently dropped as "duplicates". [Certain: ran it]
 - Cause: Android exports have minute-precision times, so the content hash (thread, author, minute, body) collided for distinct messages, mostly several photos in one minute and repeated short replies. The synthetic corpus (iOS, seconds) could not show this. Fix: an ordinal per repeated key, part of the hash; re-import stays a no-op. After: 4,623 records, 0 duplicates. [Certain]
 - Also found: 333 bodies were "<Media omitted>" and 5 carried "<This message was edited>": export text that the Voice model would have learned. Now stripped; media stays in `attachments`; media-only Owner Records are not trainable. [Certain]
 - Lesson for the method: run every slice on one real export before calling it done; synthetic data checks the logic, not the formats.
+
+## 2026-12-05 — Privacy slice 2: Vault routing and special-category removal
+- Prior art: no open classifier covers health and confided secrets in romanised Hindi-English chat; cardiffnlp's sensitive-content models (arXiv 2411.19832) cover drugs, sex, self-harm, profanity, conflict and spam in English tweets. [Certain: read the paper page] Chosen: a recall-first word list (health, secret, vice, intimate); the cardiffnlp model stays a candidate second layer for vices.
+- Rule: the Owner's sensitive Records go to the Vault (pseudonymised), never to the Record store; a Counterpart's are dropped whatever their consent, since the Owner cannot consent for their special-category data.
+- Real chat 1: 15 of 3,504 text Records flagged (0.4%): 12 Owner to Vault, 3 Counterpart dropped. [Certain] Whether that is low recall or a low base rate is unknown until the Owner's review (15 flagged for precision, 200 random unflagged for misses). [Guessing: recall is the weaker side]
+- Counsellor client details (FR-2.3) are not handled by rule: such data is excluded from the pipeline at Source level instead.
