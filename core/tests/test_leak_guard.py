@@ -16,10 +16,10 @@ def kinds(text, deny=None):
 
 
 def test_flags_real_looking_email_and_phones():
-    assert kinds("write to rohan.v@gmail.com") == ["email address"]
-    assert kinds("call +91 91234 56789") == ["phone number"]
-    assert kinds("call 9123456789") == ["phone number"]
-    assert kinds("ring 07911 123456") == ["phone number"]
+    assert kinds("write to rohan.v@gmail.com") == ["email address"]  # leak-guard: allow
+    assert kinds("call +91 91234 56789") == ["phone number"]  # leak-guard: allow
+    assert kinds("call 9123456789") == ["phone number"]  # leak-guard: allow
+    assert kinds("ring 07911 123456") == ["phone number"]  # leak-guard: allow
 
 
 def test_lets_through_reserved_examples():
@@ -36,6 +36,10 @@ def test_denylist_matches_whole_words_case_insensitively():
     deny = re.compile(r"(?<!\w)(?:Ravi)(?!\w)", re.IGNORECASE)
     assert kinds("met RAVI today", deny) == ["denylisted term"]
     assert kinds("Ravindra", deny) == []
+
+
+def test_allow_marker_skips_the_line():
+    assert kinds("call 9123456789  # leak-guard: allow") == []
 
 
 def test_denylist_reads_env(monkeypatch):

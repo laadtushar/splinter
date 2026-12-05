@@ -7,6 +7,7 @@ Checks every file `git ls-files` lists for:
   as a whole word). The list itself lives in a GitHub Actions secret, so real names never
   appear in this repository.
 
+A line containing `leak-guard: allow` is skipped; use it only for invented values in tests.
 Findings print as file:line and kind only, never the matched text: CI logs are public.
 Run: python3 scripts/leak_guard.py   (standard library only; exit 1 on any finding)
 """
@@ -29,6 +30,9 @@ PHONE = re.compile(
 FAKE_PHONES = re.compile(r"(?:\+44\s?|0)7700\s?900\d{3}$|(?:\+?91[\s-]?)?98765[\s-]?43210$")
 
 
+ALLOW = "leak-guard: allow"
+
+
 def denylist() -> re.Pattern[str] | None:
     terms = [t.strip() for t in os.environ.get("LEAK_DENYLIST", "").splitlines() if t.strip()]
     if not terms:
@@ -39,6 +43,8 @@ def denylist() -> re.Pattern[str] | None:
 def scan(text: str, deny: re.Pattern[str] | None = None) -> list[tuple[int, str]]:
     found = []
     for n, line in enumerate(text.splitlines(), 1):
+        if ALLOW in line:
+            continue
         if any(not ALLOWED_EMAIL_DOMAINS.search(m.lower()) for m in EMAIL.findall(line)):
             found.append((n, "email address"))
         if any(not FAKE_PHONES.search(m) for m in PHONE.findall(line)):
