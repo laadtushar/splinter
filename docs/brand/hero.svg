@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-labelledby="t d">
+  <title id="t">Splinter</title>
+  <desc id="d">A whole shape on the left with one sharp shard broken off and drifting right: a Twin cracked off from one person.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f1222"/><stop offset="1" stop-color="#1b1f3a"/>
+    </linearGradient>
+    <linearGradient id="shard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb86b"/><stop offset="1" stop-color="#ff5c7a"/>
+    </linearGradient>
+    <linearGradient id="whole" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ea2ff"/><stop offset="1" stop-color="#5865f2"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1200" height="420" fill="url(#bg)"/>
+  <g opacity="0.18" stroke="#8ea2ff" stroke-width="1">
+    <path d="M0 330 C200 300 400 360 600 320 S1000 300 1200 340" fill="none"/>
+    <path d="M0 360 C220 340 420 390 620 350 S1000 330 1200 370" fill="none"/>
+  </g>
+  <!-- the whole person: a faceted crystal with a shallow chip where the shard left -->
+  <g>
+    <polygon points="130,120 300,70 420,130 398,188 440,250 330,340 160,320 100,220" fill="url(#whole)" opacity="0.95"/>
+    <g stroke="#c9d1ff" stroke-opacity="0.45" stroke-width="1.5" fill="none">
+      <polyline points="300,70 270,200 160,320"/><polyline points="130,120 270,200 330,340"/>
+      <polyline points="100,220 270,200 398,188"/><polyline points="420,130 270,200 440,250"/>
+    </g>
+    <polyline points="420,130 398,188 440,250" fill="none" stroke="#ffd2a1" stroke-width="2" stroke-dasharray="3 5"/>
+  </g>
+  <!-- the shard: same shape as the chip, drifting away -->
+  <g filter="url(#glow)" transform="translate(130 -14) rotate(-14 420 190)">
+    <polygon points="420,130 398,188 440,250 452,190" fill="url(#shard)"/>
+  </g>
+  <g fill="#ffb86b" opacity="0.6">
+    <circle cx="470" cy="175" r="2.5"/><circle cx="492" cy="212" r="2"/><circle cx="508" cy="160" r="1.6"/>
+  </g>
+  <text x="650" y="200" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="86" font-weight="800" fill="#f4f5ff" letter-spacing="2">Splinter</text>
+  <text x="654" y="250" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="24" fill="#c9ceff">A piece of you, cracked off and copied.</text>
+  <text x="654" y="285" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="17" fill="#8f96c9">Answers, remembers and decides as you would, as of any date.</text>
+</svg>
