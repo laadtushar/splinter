@@ -108,6 +108,15 @@ leave a measurable, reproducible trail.
 7.4 Each action the Owner later overrides or would have done differently is
     recorded as a Decision (feeds FR-8 decision metrics).
 
+7.6 No handoff contexts (Owner, 2026-12-05): the Twin acts in condolence,
+    conflict, commitment and intimacy contexts too; these Actions are flagged
+    for priority review in a daily digest.
+7.7 Retirement: Agency has a sunset date set at start; the stop-all switch,
+    log deletion and a rule that the Twin never operates after the Owner's
+    death are part of v1.
+7.8 Every Tester gets an onboarding card (what the Twin is, its limits,
+    how to opt out); Grants (v2) require the Grantee's explicit opt-in.
+
 ## FR-8 Evaluation and research
 8.1 Pre-registered experiments with frozen, hashed test sets and a temporal
     cutoff T.
@@ -117,6 +126,12 @@ leave a measurable, reproducible trail.
     refusals).
 8.3 Every experiment, data version, model version and result is logged
     append-only (docs/experiments, docs/RESEARCH_LOG.md).
+8.5 Study protocol: an Owner-only baseline period before the Twin acts;
+    behavioural measures before self-reports; consent and anonymous Tester
+    ratings collected by a third party, not the Owner; blind voice tests
+    stratified by listener familiarity with d′ and response bias; Owner
+    self-concept measured before, during and after; ethics approval and an
+    independent monitor with power to pause before any Tester is recruited.
 8.4 A synthetic Owner corpus lets the whole pipeline run without real data.
 
 ## Non-functional

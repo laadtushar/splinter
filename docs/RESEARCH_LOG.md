@@ -209,3 +209,9 @@ The paper's Method and Related Work sections are written from this file.
 - Finding: Splinter's Agency meets all three legs of the Rule of Two / lethal trifecta [Certain: quotes]; CaMeL's guarantee doesn't transfer because the incoming message is the task [Certain]; adaptive attacks beat 12 defences >90% (2510.09023) [Certain]; autonomous accepts likely attributed to the Owner (UNCITRAL ML art 13, IT Act s11) [Likely].
 - Recommended: autonomy for replies and no-stakes accepts only. Owner chose full autonomy + code limits (ADR 0005). Accepted risk recorded.
 - Added: staged decide_action (extractor → decider → writer), plain-text output, sender-scoped retrieval, canary halt, hash-chained log, Tester agreement, Agency red-team suite.
+
+## 2026-12-05 — Ethics and human response research (docs/research/ethics-human-response.md)
+- Owner decisions against recommendation: (1) Relationship profiles keep describing non-consenting Counterparts' persona (recommended: Owner's side only; the 2026 consensus framework, doi:10.1136/jmepb-2025-000054, names disproportionate harm to non-consenting parties) [Likely]; (2) no handoff for condolence/conflict/commitment/intimacy (recommended: handoff). Mitigations: about-Counterpart claims tagged for one-step removal; sensitive Actions flagged in a daily digest.
+- Risk for the paper: an ethics committee may refuse Counterpart persona modelling or unhandled commitment Actions; that would block Tester recruitment, not the build. [Guessing]
+- Applied: retirement protocol, onboarding cards, Grantee opt-in, study protocol (baseline, third-party consent and ratings, familiarity-stratified blind tests, Owner self-concept measures, ethics approval + monitor before Testers).
+- Closest prior work: "The Personal Imitation Game" (arXiv 2611.24888) — undisclosed, short chats; we differ by disclosed, weeks-long, acting autonomously. Venues: CSCW main, FAccT governance.
