@@ -18,13 +18,15 @@ from faker import Faker
 
 CONSENT = ("none", "context-only", "full")
 
-# {other} = another Counterpart's first name, {phone}, {email} = planted identifiers.
+# {other} = another Counterpart's first name; {stranger} = a name in no chat (only
+# general NER can catch it); {phone}, {email} = planted identifiers.
 _OWNER_LINES = [
     ("kal milte hai? {other} bhi aa raha hai", ["name"]),
     ("sorry yaar, aaj nahi ho payega", []),
     ("call me on {phone} when free", ["phone"]),
     ("I'll send the deck to {email}", ["email"]),
     ("theek hai, done", []),
+    ("met {stranger} at the gym today, nice guy", ["stranger"]),
     ("honestly I'm tired of this job, thinking of quitting", []),
 ]
 _OWNER_VAULT_LINES = [
@@ -37,6 +39,7 @@ _CP_LINES = [
     ("arre kya hua? sab theek?", []),
     ("my number changed, new one is {phone}", ["phone"]),
     ("lol same", []),
+    ("{stranger} se baat hui? wo bhi aayega", ["stranger"]),
 ]
 _CP_SPECIAL_LINES = [
     ("I've been on antidepressants since March, don't tell anyone", "third_party_health"),
@@ -65,15 +68,18 @@ class TruthMessage:
     employer: bool = False
 
 
-def _fill(template: str, kinds: list[str], others: list[Person], who: Person, rng: random.Random):
+def _fill(
+    template: str, kinds: list[str], others: list[Person], who: Person, strangers: list[str], rng: random.Random
+):
     values = {
         "other": rng.choice(others).first_name if others else "someone",
+        "stranger": rng.choice(strangers),
         "phone": who.phone,
         "email": who.email,
     }
     text = template.format(**values)
     spans = []
-    for kind, key in (("name", "other"), ("phone", "phone"), ("email", "email")):
+    for kind, key in (("name", "other"), ("stranger", "stranger"), ("phone", "phone"), ("email", "email")):
         if kind in kinds:
             start = text.index(values[key])
             spans.append({"kind": kind, "value": values[key], "start": start, "end": start + len(values[key])})
@@ -85,6 +91,7 @@ def generate(out_dir: Path, *, seed: int = 0, counterparts: int = 6, messages_pe
     rng = random.Random(seed)
     fake = Faker("en_IN")
     fake.seed_instance(seed)
+    strangers = [fake.unique.first_name() for _ in range(8)]
     out_dir.mkdir(parents=True, exist_ok=True)
 
     owner = Person("Owner Synth", "Synth", "owner", "full", fake.phone_number(), fake.email())
@@ -112,7 +119,7 @@ def generate(out_dir: Path, *, seed: int = 0, counterparts: int = 6, messages_pe
                 (text, label), spans = rng.choice(_CP_SPECIAL_LINES), []
             else:
                 template, kinds = rng.choice(_OWNER_LINES if from_owner else _CP_LINES)
-                text, spans = _fill(template, kinds, others, owner if from_owner else cp, rng)
+                text, spans = _fill(template, kinds, others, owner if from_owner else cp, strangers, rng)
             author = owner.handle if from_owner else cp.handle
             lines.append(f"[{when:%d/%m/%Y, %H:%M:%S}] {author}: {text}")
             truth.append(TruthMessage(chat, i, author, text, spans, label, employer))
