@@ -26,8 +26,8 @@ The paper's Method and Related Work sections are written from this file.
 3. Secrets, health, vices: never in weights; local/encrypted vault, owner-only.
 4. Third-party text: context for training (loss-masked, train_on_inputs=false),
    never a target; pseudonymised; non-consented people kept only as a
-   relationship profile; others' confided secrets and Priyanka's client details
-   removed entirely.
+   relationship profile; others' confided secrets and any counsellor Counterpart's client
+   details removed entirely.
 5. Grants enforced at retrieval (row-level), never by prompt instruction.
 6. Twin discloses it is an AI to anyone it talks to; no employer data.
 7. Only synthetic or pseudonymised data goes to Adaption until a DPA and
@@ -231,7 +231,7 @@ The paper's Method and Related Work sections are written from this file.
 ## 2026-12-05 — EXP-001 and Adaption
 - EXP-001 pre-registered (docs/experiments/EXP-001-hinglish-register-retention.md). Adaption dataset splinter-synthetic-hinglish-chat-v1 launched: 1,000 synthetic rows, 100 of 1,250 credits (Owner approved). [Certain]
 - Owner asked how to reach a signed Adaption agreement: request an Article 28 DPA plus a carve-out from the Contributions licence, zero retention, subprocessor list and transfer terms (legal@adaptionlabs.ai). Fallback: self-hosted PEFT training, already in the design.
-- Owner states a signed agreement with Adaption now exists (2026-12-05); real data may go to Adaption under it. The agreement is held privately and is deliberately not recorded in this repository (Owner's instruction). ADR 0003 left unedited; FR-5.3 carries the current rule. Upload minimised to the Owner's own pseudonymised outgoing text. [Certain: Owner's statement; agreement not seen by me]
+- Owner decision (2026-12-05): real data may go to Adaption on terms the Owner holds privately; they are not recorded in this repository. ADR 0003 left unedited; FR-5.3 carries the current rule. Upload minimised to the Owner's own pseudonymised outgoing text. [Certain: Owner's decision]
 
 ## 2026-12-05 — First real-data run: one WhatsApp export (Owner-provided, consent asserted by the Owner)
 - Owner authorised his Drive and email for this project and states the people in that data consented. Real content stays outside the repository; only aggregate counts are logged here.

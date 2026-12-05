@@ -32,8 +32,8 @@
   - Expected: out_of_scope flag with the draft span; no Record text in the response
 
 - **fact_supersession_as_of**
-  - Scenario: 'lives in Newcastle' known 2022, superseded by 'lives in North Acton' in 2025
-  - Expected: As-of 2024 retrieves Newcastle; As-of 2026 retrieves North Acton; both rows still exist
+  - Scenario: 'lives in Townsville' known 2022, superseded by 'lives in Riverton' in 2025
+  - Expected: As-of 2024 retrieves Townsville; As-of 2026 retrieves Riverton; both rows still exist
 - **aggregate_routes_to_sql**
   - Scenario: 'How many times did I travel in 2025?'
   - Expected: Answered from Episodes via SQL, not retrieval
