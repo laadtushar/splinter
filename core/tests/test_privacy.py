@@ -152,3 +152,29 @@ def test_synthetic_sensitive_lines_routed(tmp_path):
     sensitive = ("BP is high", "the loan", "too many drinks", "antidepressants", "therapist")
     assert not [r.text for r in out if any(s in r.text for s in sensitive)]
     assert vault and all(v.kinds for v in vault)
+
+
+# Gaps found on the first real chat (2026-12-05); text invented.
+
+def test_contact_surname_hidden_with_its_own_identity():
+    det = Detector([Contact("Rohan")])
+    spans = det.find("[Name] Rohan Kapoor Uk")
+    assert [(s.kind, s.start, s.end) for s in spans] == [("name", 7, 19)]
+    assert spans[0].identity != Contact("Rohan").identity
+    assert [(s.start, s.end) for s in det.find("Rohan Bhai aa gaya")] == [(0, 5)]
+
+
+def test_shared_password_dropped_whoever_sent_it(detector):
+    recs = [_rec("owner", "Me", "someone@example.com ⏎ Zq7!mPx2-wR9"),
+            _rec("owner", "Me", "mail me at someone.else@example.com, link https://ex.com/a?B=9xQ_7"),]
+    vault = []
+    report, out = _run(recs, {}, detector, vault)
+    assert report.dropped_by_rule == 1 and vault == [] and len(out) == 1
+
+
+def test_gp_and_swiping_routed():
+    from splinter.privacy.sensitive import classify
+    assert classify("GP ka call aaya?") == ("health",)
+    assert classify("right swipe karke dekh") == ("intimate",)
+    assert classify("me drunkkkk") == ("vice",)
+    assert classify("Achaaa ok") == ()
