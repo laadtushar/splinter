@@ -6,6 +6,9 @@
 - Log every Action with reasons and evidence; Owner reviews in the web UI; one stop-all switch halts every pending and future action until turned back on (FR-7.3).
 - When the Owner marks an action as overridden or "would have done differently", send it to Self-model as a Decision (FR-7.4).
 
+- Enforce the hard limits of FR-7.5 in code: envelope gate (verified sender is a Tester; reply-to forced to that sender), plain-text sanitiser on every outgoing payload, code-added disclosure footer, per-Tester and global rate limits, turn cap per thread, loop/worm detection, canary-hit → stop-all.
+- Keep a hash-chained Action log (each row hashes the previous) with the full decide-action trace for replay.
+
 ## Encapsulated Knowledge
 - Channel adapters (OAuth tokens, webhooks, send APIs), the allowlist, the action log, the stop switch, rate limits.
 

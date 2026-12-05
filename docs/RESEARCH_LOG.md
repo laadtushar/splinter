@@ -204,3 +204,8 @@ The paper's Method and Related Work sections are written from this file.
 - No overwrite/delete memory (Mem0-style) — loses answers under causal evaluation (LifeDialBench 2604.11182) [Likely as reported by agent].
 - Aggregates go to SQL over Episodes (TimelineQA 2306.01069). Causal As-of memory eval with future-leak and stale-fact rates added.
 - Hinglish retrieval: no direct evidence; mitigations untested, measured by a per-script slice. [Guessing]
+
+## 2026-12-05 — Agent security research (docs/research/agent-security.md)
+- Finding: Splinter's Agency meets all three legs of the Rule of Two / lethal trifecta [Certain: quotes]; CaMeL's guarantee doesn't transfer because the incoming message is the task [Certain]; adaptive attacks beat 12 defences >90% (2510.09023) [Certain]; autonomous accepts likely attributed to the Owner (UNCITRAL ML art 13, IT Act s11) [Likely].
+- Recommended: autonomy for replies and no-stakes accepts only. Owner chose full autonomy + code limits (ADR 0005). Accepted risk recorded.
+- Added: staged decide_action (extractor → decider → writer), plain-text output, sender-scoped retrieval, canary halt, hash-chained log, Tester agreement, Agency red-team suite.
