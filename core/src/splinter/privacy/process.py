@@ -63,7 +63,7 @@ def process(
     handle_identity = {normalise_name(c.handle): c.identity for c in detector.contacts}
     for r in records:
         if r.author_role == "owner":
-            author, quotable, trainable = "owner", True, True
+            author, quotable, trainable = "owner", True, bool(r.body.strip())
         else:
             identity = handle_identity.get(normalise_name(r.author_handle), "name:" + normalise_name(r.author_handle))
             status = consent.get(identity, "none")
@@ -74,6 +74,6 @@ def process(
         text = pseudonymise(r.body, detector, pseudonyms, report)
         thread = pseudonymise(r.thread_ref, detector, pseudonyms, report)
         write(RecordOut(r.source_kind, r.event_date, author, thread, text, quotable, trainable,
-                        content_hash(r.source_kind, thread, author, r.event_date, text)))
+                        content_hash(r.source_kind, thread, author, r.event_date, text, r.ordinal)))
         report.records_written += 1
     return report
