@@ -5,15 +5,23 @@ description = "Splinter Twin core and pipeline (Python)"
 requires-python = ">=3.12"
 dependencies = [
   "faker>=40,<41",  # MIT: synthetic Owner corpus
+  "presidio-analyzer>=2.2,<2.3",  # MIT: PII detection
+  "phonenumbers>=9",  # Apache-2.0, used by Presidio
   "whatstk>=0.10,<0.11",  # GPL-3.0-only: server-side use only (see parsers/whatsapp.py)
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+ner = [
+  "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/splinter"]
