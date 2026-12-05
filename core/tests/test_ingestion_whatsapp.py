@@ -1,0 +1,108 @@
+"""Ingestion tests (docs/design/2026-12-05/ingestion/tests.md). Synthetic data only."""
+
+from __future__ import annotations
+
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from splinter.ingestion import RawRecord, ingest
+from splinter.ingestion.ingest import UnknownFormat
+from splinter.ingestion.model import content_hash
+from splinter.ingestion.parsers.whatsapp import WhatsAppParser
+
+LONDON = ZoneInfo("Europe/London")
+OWNER = {"Owner A"}
+
+IOS = (
+    "[03/01/2024, 21:05:33] Friend B: Messages and calls are end-to-end encrypted.\n"
+    "[03/01/2024, 21:05:33] Owner A: kal milte hai?\n"
+    "[03/01/2024, 21:06:10] Friend B: haan pakka\nsecond line\n"
+    "[13/01/2024, 09:00:00] Owner A: <attached: 00000012-PHOTO.jpg>\n"
+)
+ANDROID_US = "1/13/24, 9:05 PM - Owner A: hi\n1/13/24, 9:06 PM - Friend B: ok\n"
+
+
+def _write(tmp_path: Path, name: str, text: str) -> Path:
+    p = tmp_path / name
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def _run(path: Path, seen: set[bytes] | None = None, **kw):
+    out: list[RawRecord] = []
+    report = ingest(path, owner_handles=OWNER, tz=LONDON, seen_hashes=set() if seen is None else seen, write=out.append, **kw)
+    return report, out
+
+
+def test_detect_ios_and_android(tmp_path):
+    assert WhatsAppParser().detect(_write(tmp_path, "a.txt", IOS))
+    assert WhatsAppParser().detect(_write(tmp_path, "b.txt", ANDROID_US))
+    assert not WhatsAppParser().detect(_write(tmp_path, "c.txt", "just some notes\nnothing here"))
+
+
+def test_event_date_is_message_time_in_owner_zone(tmp_path):
+    _, recs = _run(_write(tmp_path, "a.txt", IOS))
+    assert recs[0].event_date == datetime(2024, 1, 3, 21, 5, 33, tzinfo=LONDON)
+
+
+def test_month_first_export_resolved_per_chat(tmp_path):
+    _, recs = _run(_write(tmp_path, "b.txt", ANDROID_US))
+    assert recs[0].event_date == datetime(2024, 1, 13, 21, 5, tzinfo=LONDON)
+
+
+def test_owner_author_marked_and_system_notice_dropped(tmp_path):
+    _, recs = _run(_write(tmp_path, "a.txt", IOS))
+    assert [r.author_role for r in recs] == ["owner", "counterpart", "owner"]
+    assert all("end-to-end" not in r.body for r in recs)
+
+
+def test_multiline_message_folded(tmp_path):
+    _, recs = _run(_write(tmp_path, "a.txt", IOS))
+    assert recs[1].body == "haan pakka\nsecond line"
+
+
+def test_attachment_marker_kept(tmp_path):
+    _, recs = _run(_write(tmp_path, "a.txt", IOS))
+    assert recs[2].attachments == ("<attached:",)
+
+
+def test_hash_normalisation():
+    when = datetime(2024, 1, 3, tzinfo=LONDON)
+    assert content_hash("whatsapp", "t", "a", when, "hi there  \r\nyo") == content_hash("whatsapp", "t", "a", when, "hi there\nyo")
+
+
+def test_import_report_counts(tmp_path):
+    report, recs = _run(_write(tmp_path, "a.txt", IOS))
+    assert (report.source_kind, report.parsed, report.duplicate, report.excluded, report.failed) == ("whatsapp", 3, 0, 0, 0)
+    assert len(recs) == 3
+
+
+def test_reimport_is_noop(tmp_path):
+    path = _write(tmp_path, "a.txt", IOS)
+    seen: set[bytes] = set()
+    _run(path, seen)
+    report, recs = _run(path, seen)
+    assert recs == [] and report.duplicate == 3
+
+
+def test_ios_zip_export(tmp_path):
+    z = tmp_path / "WhatsApp Chat - Friend B.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("_chat.txt", IOS)
+    report, _ = _run(z)
+    assert report.parsed == 3
+
+
+def test_unknown_format_rejected(tmp_path):
+    with pytest.raises(UnknownFormat):
+        _run(_write(tmp_path, "notes.txt", "shopping list\nmilk"))
+
+
+def test_employer_data_never_written(tmp_path):
+    report, recs = _run(_write(tmp_path, "a.txt", IOS), is_excluded=lambda r: r.author_handle == "Friend B")
+    assert report.excluded == 1
+    assert all(r.author_handle != "Friend B" for r in recs)
