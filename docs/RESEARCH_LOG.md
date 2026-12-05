@@ -257,6 +257,7 @@ The paper's Method and Related Work sections are written from this file.
 ## 2026-12-05 — EXP-001 data split
 - Adaption dataset `015f1983-…` finished: 1,000 of 1,000 rows. Split 800/200 with seed 2026 before any model saw it; test SHA-256 `49fce0ea…66a5` recorded in the registration. [Certain: script run twice, identical hashes with input order reversed]
 - Data is more uniform than real chat (697/1,000 replies open "Arre"; 99 prompts in an `Incoming: … | Reply:` template). Kept as generated; noted under the registration's Deviations as data notes, no protocol change. [Certain: counts]
+
 ## 2026-12-05 — Leak guard for the public repo
 - Repo is public; real data moved to the private `laadtushar/splinter-data`. New CI job `leak-guard` (`scripts/leak_guard.py`) fails on non-example emails, Indian/UK mobile numbers and a secret deny-list of real names; it prints file:line and kind only. [Certain: 0 findings on main with the deny-list set locally]
 - Password-shaped tokens are not checked in the repo: the Privacy credential rule flagged 130+ tokens in code and SVG (hashes, paths). GitGuardian covers secrets. [Certain: count]
