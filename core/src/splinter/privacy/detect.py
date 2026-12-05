@@ -17,6 +17,11 @@ from presidio_analyzer.predefined_recognizers import EmailRecognizer, PhoneRecog
 from .pseudonyms import normalise_name
 
 CONTACT = "CONTACT"
+# A capitalised word right after a known first name is taken as its surname. Honorifics
+# are not. The span gets its own identity unless the full name is a known alias, so
+# "Rohan Kapoor" is not merged with the contact "Rohan".
+_SURNAME = re.compile(r" ([A-Z][a-z]{2,})\b")
+_NOT_SURNAMES = frozenset({"Bhai", "Bhaiya", "Sir", "Ji", "Bro", "Didi", "Uncle", "Aunty", "Ka", "Ko", "Ke", "Ki", "Se", "Ne"})
 _DATE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
 
 
@@ -91,9 +96,14 @@ class Detector:
                 continue
             if any(r.start < s.end and s.start < r.end for s in spans):
                 continue
-            value = text[r.start:r.end]
+            end = r.end
+            if r.entity_type == CONTACT:  # "Rohan Mehra": take the surname too, or it stays readable
+                m = _SURNAME.match(text, end)
+                if m and m.group(1) not in _NOT_SURNAMES:
+                    end = m.end()
+            value = text[r.start:end]
             identity = None
             if kinds[r.entity_type] == "name":
                 identity = self._by_name.get(normalise_name(value), "name:" + normalise_name(value))
-            spans.append(Span(kinds[r.entity_type], r.start, r.end, identity))
+            spans.append(Span(kinds[r.entity_type], r.start, end, identity))
         return sorted(spans, key=lambda s: s.start)
