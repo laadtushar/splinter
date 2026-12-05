@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/hero.svg" alt="Splinter. Not a consciousness upload. The closest honest thing to one." width="100%"></p>
+<p align="center"><img src="docs/brand/hero.svg" alt="Splinter. Not a consciousness upload. Yet. The first honest step towards one." width="100%"></p>
 
 <p align="center">
   <b>A Twin of one person, built only from their own data.</b><br>
@@ -16,7 +16,7 @@
 
 ---
 
-> **Not a consciousness upload. The closest honest thing to one.**
+> **Not a consciousness upload. Yet. The first honest step towards one.**
 >
 > Every message you've sent, every choice you've made, every way you change around different people: cracked off, kept in a dark mirror, and taught to speak. It isn't you. It's a splinter of you, and it knows exactly what it is.
 

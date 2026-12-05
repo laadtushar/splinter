@@ -89,7 +89,7 @@ def svg() -> str:
     facet = f"M{sx-14:.0f},{sy-44:.0f} L{sx+2:.0f},{sy+52:.0f} M{sx+12:.0f},{sy+8:.0f} L{sx-10:.0f},{sy+14:.0f}"
     mono = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
     sans = "'Helvetica Neue',Inter,'Segoe UI',Arial,sans-serif"
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Splinter. Not a consciousness upload. The closest honest thing to one.">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Splinter. Not a consciousness upload. Yet. The first honest step towards one.">
 <defs>
   <radialGradient id="bg" cx="30%" cy="45%" r="80%"><stop offset="0" stop-color="#0c1219"/><stop offset=".6" stop-color="#06090d"/><stop offset="1" stop-color="#020304"/></radialGradient>
   <linearGradient id="cloud" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bff4ff"/><stop offset="1" stop-color="#3fa9c9"/></linearGradient>
@@ -118,8 +118,8 @@ def svg() -> str:
 </g>
 <line x1="760" y1="170" x2="1530" y2="170" stroke="#1d2a36"/>
 <text x="752" y="275" font-family="{sans}" font-weight="200" font-size="112" letter-spacing="30" fill="#eef6fb">SPLINTER</text>
-<text x="760" y="335" font-family="{sans}" font-weight="300" font-size="27" fill="#d9e6ee">Not a consciousness upload.</text>
-<text x="760" y="372" font-family="{sans}" font-weight="300" font-size="27" fill="#7f93a3">The closest honest thing to one.<tspan class="blink" fill="#ff3b4e"> ▍</tspan></text>
+<text x="760" y="335" font-family="{sans}" font-weight="300" font-size="27" fill="#d9e6ee">Not a consciousness upload. <tspan fill="#ff3b4e">Yet.</tspan></text>
+<text x="760" y="372" font-family="{sans}" font-weight="300" font-size="27" fill="#7f93a3">The first honest step towards one.<tspan class="blink" fill="#ff3b4e"> ▍</tspan></text>
 <line x1="760" y1="410" x2="1530" y2="410" stroke="#1d2a36"/>
 <g font-family="{mono}" font-size="12.5" letter-spacing="2.4" fill="#5f7486">
   <text x="760" y="438"><tspan fill="#ff3b4e">●</tspan> ONE PERSON   ·   OWN DATA ONLY   ·   ANSWERS AS OF ANY DATE   ·   ALWAYS DISCLOSED AS AI</text>
