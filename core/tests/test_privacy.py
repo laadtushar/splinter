@@ -1,0 +1,98 @@
+"""Privacy tests (docs/design/2026-12-05/privacy/tests.md). Synthetic data only."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from splinter.ingestion import RawRecord, ingest
+from splinter.privacy import Contact, Detector, Pseudonymiser, process
+from splinter.privacy.evaluate import score
+from splinter.synthetic import generate
+
+KEY = b"0123456789abcdef-test-key"
+WHEN = datetime(2024, 1, 3, tzinfo=ZoneInfo("Asia/Kolkata"))
+
+
+def _rec(author_role, handle, body, thread="WhatsApp Chat - Rahul Verma"):
+    return RawRecord("whatsapp", "x", WHEN, author_role, handle, thread, body)
+
+
+@pytest.fixture(scope="module")
+def detector():
+    return Detector([Contact("Rahul Verma", aliases=("Rahulya",)), Contact("Priya Nair")])
+
+
+def test_pseudonym_stable_and_keyed():
+    a, b = Pseudonymiser(KEY), Pseudonymiser(KEY + b"x")
+    assert a.for_identity("contact:rahul verma") == a.for_identity("contact:rahul verma")
+    assert a.for_identity("contact:rahul verma") != b.for_identity("contact:rahul verma")
+    with pytest.raises(ValueError):
+        Pseudonymiser(b"short")
+
+
+def test_handle_first_name_and_alias_share_a_pseudonym(detector):
+    spans = [detector.find(t)[0].identity for t in ("Rahul Verma said", "kal Rahul aayega", "Rahulya kidhar hai")]
+    assert len(set(spans)) == 1
+
+
+def test_indian_and_uk_phones_and_email(detector):
+    kinds = [s.kind for s in detector.find("call +91 98765 43210 or 07700 900123, mail rv@example.in")]
+    assert kinds == ["phone", "phone", "email"]
+
+
+def test_pin_codes_and_dates_are_not_phones(detector):
+    assert detector.find("pin 110001, flat 302, 2023-11-04 ko milte") == []
+
+
+def test_dictionary_only_leaves_hinglish_words_alone(detector):
+    assert detector.find("haan pakka, kal milte hai") == []
+
+
+def _run(records, consent, detector):
+    out = []
+    report = process(records, detector=detector, pseudonyms=Pseudonymiser(KEY), consent=consent, write=out.append)
+    return report, out
+
+
+def test_consent_none_drops_their_words_keeps_owner_side(detector):
+    recs = [_rec("owner", "Me", "kal Rahul aayega?"), _rec("counterpart", "Rahul Verma", "haan, pakka")]
+    report, out = _run(recs, {}, detector)
+    assert report.dropped_by_consent == 1
+    assert [r.author for r in out] == ["owner"]
+    assert "Rahul" not in out[0].text and out[0].text.startswith("kal Person-")
+
+
+def test_context_only_flags(detector):
+    rid = Contact("Rahul Verma").identity
+    _, out = _run([_rec("counterpart", "Rahul Verma", "theek hai")], {rid: "context-only"}, detector)
+    assert (out[0].quotable, out[0].trainable) == (False, False)
+    assert out[0].author.startswith("Person-")
+
+
+def test_thread_label_pseudonymised(detector):
+    _, out = _run([_rec("owner", "Me", "hi")], {}, detector)
+    assert "Rahul" not in out[0].thread
+
+
+def test_no_contact_name_survives_on_synthetic_corpus(tmp_path):
+    m = generate(tmp_path, seed=5, messages_per_chat=60)
+    contacts = [Contact(p["handle"]) for p in m["counterparts"]]
+    consent = {Contact(p["handle"]).identity: p["consent"] for p in m["counterparts"]}
+    raw = []
+    for path in sorted(tmp_path.glob("*.txt")):
+        ingest(path, owner_handles=[m["owner"]["handle"]], tz=ZoneInfo("Asia/Kolkata"), seen_hashes=set(), write=raw.append)
+    _, out = _run(raw, consent, Detector(contacts))
+    names = {p["first_name"] for p in m["counterparts"]} | {p["handle"] for p in m["counterparts"]}
+    leaked = [(r.text, n) for r in out for n in names if n in r.text or n in r.thread]
+    assert leaked == []
+
+
+def test_dictionary_recall_on_synthetic(tmp_path):
+    m = generate(tmp_path, seed=5, messages_per_chat=60)
+    s = score(Detector([Contact(p["handle"]) for p in m["counterparts"]]), m["messages"])
+    assert s["recall"]["name"] == 1.0 and s["recall"]["email"] == 1.0
+    assert s["recall"]["phone"] == 1.0
+    assert s["false_positives"] == {}
