@@ -2,7 +2,7 @@
 
 ## Functional Responsibilities
 - Build a style training set from the Owner's own outgoing Records (`trainable=true`, entities masked, loss on Owner turns only) and record its manifest: data version, Record ids hash, Pseudonyms whose context appears (FR-5.1, 5.2).
-- Train a LoRA on our GPU (or on Adaption, synthetic data only, FR-5.3); evaluate; publish a Voice model id.
+- Train a LoRA on our GPU or on Adaption (FR-5.3: real data allowed under the Owner's private agreement, minimised to the Owner's own pseudonymised outgoing text); evaluate; publish a Voice model id.
 - Serve Voice models from a vLLM host with an OpenAI-compatible API; gate each release on an output-diff check against HF PEFT proving the adapter changes outputs (FR-5.4).
 - Mark Voice models stale when `consent_withdrawn` names a Pseudonym in their manifest; retrain without them (FR-2.5).
 - Run the base-model selection experiment (Hinglish register retention) with Evaluation (FR-5.5).
