@@ -51,9 +51,11 @@ def test_dictionary_only_leaves_hinglish_words_alone(detector):
     assert detector.find("haan pakka, kal milte hai") == []
 
 
-def _run(records, consent, detector):
+def _run(records, consent, detector, vault=None):
     out = []
-    report = process(records, detector=detector, pseudonyms=Pseudonymiser(KEY), consent=consent, write=out.append)
+    sink = [] if vault is None else vault
+    report = process(records, detector=detector, pseudonyms=Pseudonymiser(KEY), consent=consent,
+                     write=out.append, vault=sink.append)
     return report, out
 
 
@@ -101,3 +103,52 @@ def test_dictionary_recall_on_synthetic(tmp_path):
 def test_owner_media_only_record_is_not_trainable(detector):
     _, out = _run([_rec("owner", "Me", ""), _rec("owner", "Me", "theek hai")], {}, detector)
     assert [r.trainable for r in out] == [False, True]
+
+
+# Vault routing and special-category removal (privacy/tests.md: owner_secret_to_vault,
+# third_party_health_removed). Text is invented.
+
+def test_owner_health_secret_vice_and_dating_go_to_vault_not_records(detector):
+    lines = ["doctor ne bola BP high hai", "kisi ko mat batana yaar", "kal bahut daaru pi li",
+             "tinder pe ek match aaya", "kal Rahul aayega?"]
+    vault = []
+    report, out = _run([_rec("owner", "Me", t) for t in lines], {}, detector, vault)
+    assert [v.kinds for v in vault] == [("health",), ("secret",), ("vice",), ("intimate",)]
+    assert [r.text for r in out] == ["kal Person-" + out[0].text.split("Person-")[1]]
+    assert (report.vault_items, report.records_written) == (4, 1)
+
+
+def test_vault_item_is_pseudonymised(detector):
+    vault = []
+    _run([_rec("owner", "Me", "Rahul ko mat batana, doctor ne mana kiya")], {}, detector, vault)
+    assert "Rahul" not in vault[0].text and "Rahul" not in vault[0].thread
+
+
+def test_counterpart_special_category_dropped_even_with_full_consent(detector):
+    rid = Contact("Rahul Verma").identity
+    report, out = _run([_rec("counterpart", "Rahul Verma", "my therapist thinks it's anxiety"),
+                        _rec("counterpart", "Rahul Verma", "theek hai")], {rid: "full"}, detector)
+    assert [r.text for r in out] == ["theek hai"] and report.dropped_by_rule == 1
+
+
+def test_lexicon_word_boundaries():
+    from splinter.privacy.sensitive import classify
+    assert classify("Dr Sharma se milna hai") == ("health",)
+    assert classify("rumour hai ki wo aa raha") == ()        # "rum" inside a word
+    assert classify("bfast kar liya") == ()                  # "bf" inside a word
+    assert classify("pegasus wali movie") == ()              # "peg" inside a word
+    assert classify("HANGOVER se mar raha hu") == ("vice",)
+
+
+def test_synthetic_sensitive_lines_routed(tmp_path):
+    m = generate(tmp_path, seed=5, messages_per_chat=60)
+    contacts = [Contact(p["handle"]) for p in m["counterparts"]]
+    consent = {c.identity: "full" for c in contacts}
+    raw = []
+    for path in sorted(tmp_path.glob("*.txt")):
+        ingest(path, owner_handles=[m["owner"]["handle"]], tz=ZoneInfo("Asia/Kolkata"), seen_hashes=set(), write=raw.append)
+    vault = []
+    _, out = _run(raw, consent, Detector(contacts), vault)
+    sensitive = ("BP is high", "the loan", "too many drinks", "antidepressants", "therapist")
+    assert not [r.text for r in out if any(s in r.text for s in sensitive)]
+    assert vault and all(v.kinds for v in vault)

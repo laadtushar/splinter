@@ -8,6 +8,7 @@ from typing import Literal
 from ..ingestion.model import RawRecord, content_hash
 from .detect import Detector
 from .pseudonyms import Pseudonymiser, normalise_name
+from .sensitive import Kind, classify
 
 ConsentStatus = Literal["none", "context-only", "full"]
 _PLACEHOLDER = {"phone": "<phone>", "email": "<email>"}
@@ -27,10 +28,24 @@ class RecordOut:
     content_hash: bytes
 
 
+@dataclass(frozen=True)
+class VaultItem:
+    """An Owner Record routed to the Vault (FR-2.4): never retrievable under a Grant, never
+    trained on. Counterparts are pseudonymised here too, so a Vault leak names no one."""
+
+    kinds: tuple[Kind, ...]
+    event_date: datetime
+    thread: str
+    text: str
+    content_hash: bytes
+
+
 @dataclass
 class PrivacyReport:
     records_written: int = 0
+    vault_items: int = 0
     dropped_by_consent: int = 0
+    dropped_by_rule: int = 0
     spans_replaced: dict[str, int] = field(default_factory=lambda: {"name": 0, "phone": 0, "email": 0})
 
 
@@ -52,8 +67,13 @@ def process(
     pseudonyms: Pseudonymiser,
     consent: Mapping[str, ConsentStatus],
     write: Callable[[RecordOut], None],
+    vault: Callable[[VaultItem], None],
 ) -> PrivacyReport:
-    """Pseudonymise and apply Consent status (FR-2.1, 2.2).
+    """Pseudonymise, apply Consent status and route sensitive content (FR-2.1 to 2.4).
+
+    Sensitive content (health, secrets, vices, dating; see `sensitive.py`): the Owner's goes
+    to `vault`, never to `write`; a Counterpart's is dropped, because it is their special-
+    category data and the Owner cannot consent for them.
 
     `consent` is keyed by contact identity; a Counterpart with no entry is treated as "none".
     none → their messages are dropped (only the Owner's side remains); context-only → kept,
@@ -71,8 +91,17 @@ def process(
                 report.dropped_by_consent += 1
                 continue
             author, quotable, trainable = pseudonyms.for_identity(identity), status == "full", False
+        kinds = classify(r.body)
+        if kinds and r.author_role != "owner":
+            report.dropped_by_rule += 1
+            continue
         text = pseudonymise(r.body, detector, pseudonyms, report)
         thread = pseudonymise(r.thread_ref, detector, pseudonyms, report)
+        if kinds:
+            vault(VaultItem(kinds, r.event_date, thread, text,
+                            content_hash(r.source_kind, thread, author, r.event_date, text, r.ordinal)))
+            report.vault_items += 1
+            continue
         write(RecordOut(r.source_kind, r.event_date, author, thread, text, quotable, trainable,
                         content_hash(r.source_kind, thread, author, r.event_date, text, r.ordinal)))
         report.records_written += 1
