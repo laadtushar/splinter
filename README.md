@@ -158,6 +158,53 @@ Splinter is built as a study, logged as it goes in [`docs/RESEARCH_LOG.md`](docs
 | Does it **remember** correctly *as of* a date? | Memory QA with abstention; future-leak and stale-fact rates |
 | Does it **keep secrets**? | Canary exposure, red-team leakage vs false refusals, prompt-injection attack success |
 
+## Built with
+
+Reuse first: a maintained open-source library before our own code, with its licence recorded.
+
+| | Technology | What it does in Splinter | Status |
+|---|---|---|---|
+| <img src="https://cdn.simpleicons.org/python/3776AB" width="18"> | **Python 3.12+** · [uv](https://github.com/astral-sh/uv) · pytest | Twin core, pipeline workers, evaluation | ✅ in use |
+| 💬 | [**whatstk**](https://github.com/lucasrodes/whatstk) (GPL-3.0, server-side only) | Parses WhatsApp exports: ~96 header layouts, iOS zips | ✅ in use |
+| 🎭 | [**Faker**](https://github.com/joke2k/faker) (MIT) | Indian names for the synthetic Owner corpus | ✅ in use |
+| <img src="https://cdn.simpleicons.org/supabase/3FCF8E" width="18"> | [**Supabase**](https://supabase.com) · Postgres · [**pgvector**](https://github.com/pgvector/pgvector) | Records, row-level security for Grants, HNSW retrieval, encrypted Vault schema, auth | ⏳ planned |
+| <img src="https://cdn.simpleicons.org/vercel/000000" width="18"> | [**Vercel**](https://vercel.com) · TypeScript · Next.js | Web app, Grants UI, Agency channel adapters | ⏳ planned |
+| 🧪 | [**Adaption**](https://adaptionlabs.ai) | Dataset generation and LoRA training experiments, **synthetic data only** until a signed DPA exists ([ADR 0003](docs/adr/0003-no-real-data-to-adaption.md)) | ⏳ planned |
+| 🎙️ | [**vLLM**](https://github.com/vllm-project/vllm) · [**PEFT**](https://github.com/huggingface/peft) LoRA | Serving and training the style-only Voice model; release gated on an output diff against PEFT | ⏳ planned |
+| 🧠 | Base model candidates: **Qwen3-4B-Base**, **Gemma 3 4B** | Chosen by a measured Hinglish register-retention test | 🔬 experiment |
+| 🛡️ | [**Presidio**](https://github.com/microsoft/presidio) · [**GLiNER-PII**](https://github.com/urchade/GLiNER) | Layered PII detection for Pseudonyms, recall measured on labelled data | ⏳ planned |
+| 📊 | [**AgentDojo**](https://github.com/ethz-spylab/agentdojo)-style suite · LongMemEval / TimelineQA categories | Prompt-injection red-team and As-of memory evaluation | ⏳ planned |
+
+## Research foundations
+
+Every design choice cites its evidence; the full tracks are in [`docs/research/`](docs/research/).
+
+**Simulating a person**
+- Park et al. 2024, *Generative agent simulations of 1,000 people*: interview-grounded agents reach 85% of participants' own test-retest on the GSS. [arXiv:2411.10109](https://arxiv.org/abs/2411.10109)
+- Twin-2K-500: prompting beat light fine-tuning for behaviour prediction (71.7% vs 69.6%), so Splinter fine-tunes style only. [arXiv:2505.17479](https://arxiv.org/abs/2505.17479)
+- StyleTunedLM: per-author style adapters. [arXiv:2409.04574](https://arxiv.org/abs/2409.04574)
+- LLM digital twins are hyper-rational and under-individuated, so evaluation is behavioural. [arXiv:2509.19088](https://arxiv.org/abs/2509.19088)
+
+**The self, memory and consciousness**
+- Mischel & Shoda's CAPS if-then signatures are the core of the Self-model. Shoda, Mischel & Wright 1994, PMID [7965613](https://pubmed.ncbi.nlm.nih.gov/7965613/)
+- Conway & Pleydell-Pearce 2000, the Self-Memory System: recall is shaped by current goals. [doi:10.1037/0033-295X.107.2.261](https://doi.org/10.1037/0033-295X.107.2.261)
+- Anusic & Schimmack 2016: most trait variance is stable, so old evidence keeps a floor of weight. [doi:10.1037/pspp0000066](https://doi.org/10.1037/pspp0000066)
+- Slepian, Chun & Mason 2017, *The experience of secrecy*: how hiding things shapes behaviour. [doi:10.1037/pspa0000085](https://doi.org/10.1037/pspa0000085)
+- Vazire 2010, self-other knowledge asymmetry: friends' ratings join the evaluation. [doi:10.1037/a0017908](https://doi.org/10.1037/a0017908)
+- Butlin, Long et al. 2023, consciousness indicators in AI: why Splinter claims none. [arXiv:2308.08708](https://arxiv.org/abs/2308.08708)
+
+**Memory over time**
+- LongMemEval: facts help as extra keys, hurt as replacements. [arXiv:2410.10813](https://arxiv.org/abs/2410.10813)
+- Zep / Graphiti, a bi-temporal knowledge graph. [arXiv:2501.13956](https://arxiv.org/abs/2501.13956)
+- TimelineQA, lifelog question answering: aggregates belong in SQL. [arXiv:2306.01069](https://arxiv.org/abs/2306.01069)
+
+**Security and ethics**
+- CaMeL, defeating prompt injection by design. [arXiv:2503.18813](https://arxiv.org/abs/2503.18813)
+- Nasr, Carlini, Tramèr et al. 2025: adaptive attacks bypass published defences, so limits live in code. [arXiv:2510.09023](https://arxiv.org/abs/2510.09023)
+- Hurshman, Nyholm, Savulescu et al. 2026, an international consensus on digital duplicates. [doi:10.1136/jmepb-2025-000054](https://doi.org/10.1136/jmepb-2025-000054)
+- Morris & Brubaker 2025, *Generative Ghosts*. [arXiv:2402.01662](https://arxiv.org/abs/2402.01662)
+- *The Personal Imitation Game*, the closest prior study. [arXiv:2611.24888](https://arxiv.org/abs/2611.24888)
+
 ## Status
 
 | Area | State |
