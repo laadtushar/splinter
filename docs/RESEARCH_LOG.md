@@ -26,8 +26,8 @@ The paper's Method and Related Work sections are written from this file.
 3. Secrets, health, vices: never in weights; local/encrypted vault, owner-only.
 4. Third-party text: context for training (loss-masked, train_on_inputs=false),
    never a target; pseudonymised; non-consented people kept only as a
-   relationship profile; others' confided secrets and any counsellor Counterpart's client details
-   removed entirely.
+   relationship profile; others' confided secrets and any counsellor Counterpart's client
+   details removed entirely.
 5. Grants enforced at retrieval (row-level), never by prompt instruction.
 6. Twin discloses it is an AI to anyone it talks to; no employer data.
 7. Only synthetic or pseudonymised data goes to Adaption until a DPA and
