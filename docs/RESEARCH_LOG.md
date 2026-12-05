@@ -253,3 +253,7 @@ The paper's Method and Related Work sections are written from this file.
 - Shared passwords: 3 messages in the chat carry login passwords; nothing caught them. New rule drops any Record with a password-shaped token whoever wrote it (not even the Vault keeps it): 3/3 caught, 0 false hits in the 300-message sample after tightening (a first version wrongly hit 5: a bracketed URL, a promo code, a UPI ID). [Certain]
 - Vault routing: precision 20/22 flagged. Misses in random unflagged samples: 3/200 before the fixes (GP, swiping), 2/200 on a fresh sample after ("drunkkkk", now squeezed; "match" left out as too ambiguous). Estimated recall about 1 in 3, with a wide interval (roughly 15-85%). [Likely] A word list alone will not reach an acceptable recall; a multilingual zero-shot model is the next layer to measure.
 - New gap: postal addresses are not detected by Privacy at all (one in the sample). [Certain]
+
+## 2026-12-05 — Leak guard for the public repo
+- Repo is public; real data moved to the private `laadtushar/splinter-data`. New CI job `leak-guard` (`scripts/leak_guard.py`) fails on non-example emails, Indian/UK mobile numbers and a secret deny-list of real names; it prints file:line and kind only. [Certain: 0 findings on main with the deny-list set locally]
+- Password-shaped tokens are not checked in the repo: the Privacy credential rule flagged 130+ tokens in code and SVG (hashes, paths). GitGuardian covers secrets. [Certain: count]

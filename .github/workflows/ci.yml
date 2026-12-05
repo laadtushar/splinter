@@ -16,3 +16,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev]'
       - run: uv run --no-sync pytest -q
+  leak-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/leak_guard.py
+        env:
+          LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
