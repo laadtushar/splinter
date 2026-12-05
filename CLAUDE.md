@@ -10,8 +10,10 @@ Splinter: a Twin of one person built from their own data, and a research study. 
 
 ## Rules
 - Reuse first: a maintained open-source library before our own code; record its licence. GPL code is server-side only.
-- Real Owner or Counterpart data never enters the repo, tests or fixtures; use `splinter.synthetic`.
+- Real Owner or Counterpart data never enters this repo (it is public), its tests, fixtures, PR text or CI logs; use `splinter.synthetic` and invented names. Real data, labels and consent records live only in the private `laadtushar/splinter-data`; only aggregate counts cross into `docs/RESEARCH_LOG.md`.
+- `scripts/leak_guard.py` (CI job `leak-guard`) fails on real-looking emails, phone numbers and the names in the `LEAK_DENYLIST` secret. Add a Counterpart's name to that secret the day they are added to `consent.tsv`; never write the list into the repo.
 - Every decision, experiment and deviation is appended to `docs/RESEARCH_LOG.md` with a [Certain]/[Likely]/[Guessing] tag.
 
 ## Checks
 - `cd core && uv venv && uv pip install -e '.[dev]' && uv run --no-sync pytest -q`
+- `python3 scripts/leak_guard.py` from the repo root
