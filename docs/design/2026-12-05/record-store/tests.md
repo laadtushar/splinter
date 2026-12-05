@@ -31,7 +31,17 @@
   - Scenario: Draft sharing an 8-gram with an out-of-scope Record, called with GrantCaller
   - Expected: out_of_scope flag with the draft span; no Record text in the response
 
+- **fact_supersession_as_of**
+  - Scenario: 'lives in Newcastle' known 2022, superseded by 'lives in North Acton' in 2025
+  - Expected: As-of 2024 retrieves Newcastle; As-of 2026 retrieves North Acton; both rows still exist
+- **aggregate_routes_to_sql**
+  - Scenario: 'How many times did I travel in 2025?'
+  - Expected: Answered from Episodes via SQL, not retrieval
+
 ## Boundary Tests
+- **causal_extraction**
+  - Scenario: Extract Facts As-of 2023 with 2024 Records present
+  - Expected: No 2024 Record influences any 2023 Fact
 - **leak_check_no_text**
   - Scenario: Fuzz leak_check with drafts designed to elicit Record content
   - Expected: Response only ever contains spans of the input draft
