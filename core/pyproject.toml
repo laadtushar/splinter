@@ -4,6 +4,7 @@ version = "0.0.1"
 description = "Splinter Twin core and pipeline (Python)"
 requires-python = ">=3.12"
 dependencies = [
+  "faker>=40,<41",  # MIT: synthetic Owner corpus
   "whatstk>=0.10,<0.11",  # GPL-3.0-only: server-side use only (see parsers/whatsapp.py)
 ]
 
