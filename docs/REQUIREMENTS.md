@@ -44,6 +44,13 @@ leave a measurable, reproducible trail.
     confirms or rejects each.
 3.4 Let the Owner log new Decisions as they happen (fast, from a phone).
 3.5 Everything is dated; the Self-model can be materialised As-of any date.
+3.7 Train Decision models on the Decision ledger (decided 2026-12-05: both kinds, compared): (a) an
+    interpretable choice model over ledger and Self-model features plus a
+    learned combiner with the prompted Twin's prediction; (b) a LoRA
+    fine-tuned on situation → choice and reasons. Each switches on only once
+    the ledger passes its pre-registered minimum size; each is compared with
+    the prompted Twin on post-T Decisions. Training data follows the same
+    consent and staleness rules as Voice models (FR-2.5, 5.2, 5.3).
 3.6 Show a confidence with every inferred claim; never present one as a
     diagnosis; never make biological claims.
 
