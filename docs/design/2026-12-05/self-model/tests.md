@@ -30,7 +30,17 @@
   - Scenario: POST /v1/decisions with source='override'
   - Expected: Decision stored with action link; returned id
 
+- **predict_decision_contract**
+  - Scenario: predict_decision with 3 options once a ready model exists
+  - Expected: Probabilities sum to 1; drivers listed; model_versions recorded
+- **decision_model_gate**
+  - Scenario: Ledger below the pre-registered minimum
+  - Expected: No Decision model is ready; decide_action falls back to the prompted Twin
+
 ## Boundary Tests
+- **decision_model_stale_on_withdrawal**
+  - Scenario: consent_withdrawn for a Pseudonym in a decision LoRA's manifest
+  - Expected: Model marked stale, same as Voice
 
 - **decision_missing_fields**
   - Scenario: Decision without choice

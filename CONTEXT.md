@@ -74,6 +74,10 @@ _Avoid_: Choice, event, Action (an Action is the Twin's, a Decision is the Owner
 Something the Twin did on its own as the Owner towards a Tester, such as sending a reply or accepting an invitation; when the Owner overrides one, the Owner's choice becomes a Decision.
 _Avoid_: Task, decision, automation
 
+**Decision model**:
+A model trained on the Owner's Decisions that predicts which option the Owner would choose in a new situation, with a probability; it records which Decisions and Counterparts it was trained with.
+_Avoid_: Decision engine, predictor, brain
+
 **As-of date**:
 The date a Twin answers from; only evidence with an Event date before it may be used.
 _Avoid_: Snapshot, version, point in time

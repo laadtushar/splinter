@@ -195,3 +195,6 @@ The paper's Method and Related Work sections are written from this file.
 - LLM twins: prompted personas shift self-report more than behaviour; twins r≈.20 with humans, hyper-rational (Peng 2025) [Certain: full text read by agent]. Added Self-model ablation, variance ratio and calibration metrics to Evaluation.
 - Secrecy: situational and target presence predict concealment better than traits (Bianchi 2025) [Likely]. Added per-relationship concealment policy and Secret claims to the Self-model.
 - Product and repo named Splinter (Owner, 2026-12-05). Name collisions found (Splinter AI clinical platform, splinter.dev, multi-agent Splinter); trademark search needed before any public launch. [Certain: web search, not a trademark search]
+
+- Decision models (Owner, 2026-12-05): build both a choice model + combiner and a decision LoRA, and compare with the prompted Twin. I had recommended the choice model only: SFT underperformed prompting in Twin-2K-500 (69.61 vs 71.72%) [Certain], and a personal ledger will hold hundreds of Decisions at most. Minimum ledger size to be pre-registered; placeholder 150–200 [Guessing]. Lives in Self-model; no other module changes.
+- Modularity review (step 6): leak scan moved behind Record store leak_check (flags only), removing a hidden privileged path; single consent delete path. No critical or significant issues remain.
