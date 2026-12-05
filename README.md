@@ -165,7 +165,7 @@ Splinter is built as a study, logged as it goes in [`docs/RESEARCH_LOG.md`](docs
 | Requirements, glossary, modular design, ADRs | ✅ done |
 | Research tracks (psychology, prior art, legal, infra, memory, security, ethics, consciousness) | ✅ done |
 | Ingestion: WhatsApp | ✅ merged |
-| Synthetic Owner corpus | 🔄 in review |
+| Synthetic Owner corpus | ✅ merged |
 | Privacy processing | ⏭️ next |
 | Record store, Self-model, Twin conversation, Voice, Access, Agency | ⏳ planned |
 
