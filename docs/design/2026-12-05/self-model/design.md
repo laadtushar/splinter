@@ -11,6 +11,7 @@
 - Hold a concealment policy per relationship (topic × audience → disclose / deflect / conceal) and Secret claims whose content stays in the Vault; Secrets act as a cost on options that risk exposure (Slepian; Bianchi 2025 — situational and target-presence effects outweigh traits).
 - Every Owner edit to a claim is kept only if held-out decision accuracy does not drop (Evaluation runs the check).
 - Train and serve Decision models (FR-3.7): a choice model (hierarchical logit over option features such as risk, money, time, relationship affected, exposure of a Secret) with a stacking combiner over {choice model, prompted Twin}, and a decision LoRA trained on the Voice server's training path. `predict_decision(caller, situation, options, as_of) -> {probabilities, drivers, model_versions}`; Twin conversation uses it in `decide_action` when a ready model exists.
+- Relationship profiles describe non-consenting Counterparts too (persona and dynamics, never their words), as the Owner decided; the profile marks each claim as about-the-Owner or about-the-Counterpart so a later policy change can drop the latter in one step.
 - Render a prompt brief for Twin conversation: `brief(as_of, facets, counterpart?)`.
 
 ## Encapsulated Knowledge
