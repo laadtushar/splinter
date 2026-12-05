@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/hero.svg" alt="Splinter: a piece of you, cracked off and copied" width="100%"></p>
+<p align="center"><img src="docs/brand/hero.svg" alt="Splinter. Not a consciousness upload. The closest honest thing to one." width="100%"></p>
 
 <p align="center">
   <b>A Twin of one person, built only from their own data.</b><br>
