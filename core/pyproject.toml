@@ -1,0 +1,23 @@
+[project]
+name = "splinter-core"
+version = "0.0.1"
+description = "Splinter Twin core and pipeline (Python)"
+requires-python = ">=3.12"
+dependencies = [
+  "whatstk>=0.10,<0.11",  # GPL-3.0-only: server-side use only (see parsers/whatsapp.py)
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/splinter"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+filterwarnings = ["ignore:The argument `message_type` is an experimental:FutureWarning"]

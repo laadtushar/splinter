@@ -1,0 +1,84 @@
+"""WhatsApp single-chat export (.txt or iOS .zip), via whatstk.
+
+whatstk (GPL-3.0-only, https://github.com/lucasrodes/whatstk) detects ~96 header
+layouts, decides day/month order per chat, folds multi-line messages and labels
+system notices. GPL is fine while Splinter runs only on our servers; shipping a
+client that bundles this module would need a different parser.
+
+Known limit (whatstk docs): continuation lines are unmarked, so a participant can
+type a line shaped like another person's header and it parses as theirs. Records
+from chats are therefore never treated as proof of who said what (agent-security.md).
+"""
+
+from __future__ import annotations
+
+import zipfile
+from collections.abc import Iterator
+from datetime import tzinfo
+from pathlib import Path
+
+from whatstk import df_from_whatsapp
+from whatstk.whatsapp.auto_header import extract_header_from_text
+
+from ..model import RawRecord
+from . import ParseError
+
+_MAX_BYTES = 50 * 1024 * 1024
+_ATTACH_MARKERS = ("<attached:", "(file attached)", "<Media omitted>")
+# In 1:1 iOS chats these notices carry the other person's name, so whatstk's
+# message_type cannot label them system. English exports only, for now.
+_NOTICE_PREFIXES = (
+    "Messages and calls are end-to-end encrypted",
+    "Messages to this chat and calls are now secured",
+    "This message was deleted",
+    "You deleted this message",
+    "Missed voice call",
+    "Missed video call",
+    "Your security code with",
+    "Disappearing messages",
+)
+
+
+def _head_text(path: Path, limit: int = 8192) -> str:
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as zf:
+            name = next((n for n in zf.namelist() if n.lower().endswith(".txt")), None)
+            return zf.read(name)[:limit].decode("utf-8-sig", "replace") if name else ""
+    if path.suffix.lower() == ".txt":
+        with path.open("rb") as fh:
+            return fh.read(limit).decode("utf-8-sig", "replace")
+    return ""
+
+
+class WhatsAppParser:
+    source_kind = "whatsapp"
+
+    def detect(self, path: Path) -> bool:
+        try:
+            return extract_header_from_text(_head_text(path)) is not None
+        except (OSError, zipfile.BadZipFile):
+            return False
+
+    def parse(self, path: Path, owner_handles: frozenset[str], tz: tzinfo) -> Iterator[RawRecord | ParseError]:
+        try:
+            df = df_from_whatsapp(str(path), message_type=True, max_size=_MAX_BYTES)  # noqa: experimental flag, pinned <0.11
+        except Exception as exc:  # whatstk raises several types for unreadable chats
+            yield ParseError(f"{path.name}: {type(exc).__name__}: {exc}")
+            return
+        thread = path.stem
+        for row in df.itertuples(index=False):
+            if row.message_type != "user":
+                continue  # "Messages are end-to-end encrypted", "X added Y"
+            body = str(row.message)
+            if body.lstrip("\u200e ").startswith(_NOTICE_PREFIXES):
+                continue
+            yield RawRecord(
+                source_kind=self.source_kind,
+                source_ref=str(path),
+                event_date=row.date.to_pydatetime().replace(tzinfo=tz),
+                author_role="owner" if row.username in owner_handles else "counterpart",
+                author_handle=str(row.username),
+                thread_ref=thread,
+                body=body,
+                attachments=tuple(m for m in _ATTACH_MARKERS if m in body),
+            )

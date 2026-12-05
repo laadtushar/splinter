@@ -215,3 +215,9 @@ The paper's Method and Related Work sections are written from this file.
 - Risk for the paper: an ethics committee may refuse Counterpart persona modelling or unhandled commitment Actions; that would block Tester recruitment, not the build. [Guessing]
 - Applied: retirement protocol, onboarding cards, Grantee opt-in, study protocol (baseline, third-party consent and ratings, familiarity-stratified blind tests, Owner self-concept measures, ethics approval + monitor before Testers).
 - Closest prior work: "The Personal Imitation Game" (arXiv 2611.24888) — undisclosed, short chats; we differ by disclosed, weeks-long, acting autonomously. Venues: CSCW main, FAccT governance.
+
+## 2026-12-05 — First code: WhatsApp ingestion
+- Owner asked to reuse open-source libraries before writing our own. MemryLab's parsers are Rust, so "copy" meant a Python port; instead WhatsApp uses whatstk 0.10 (96 header layouts, per-chat day/month order, iOS zip). [Certain: tested on synthetic iOS and US-Android chats]
+- whatstk is GPL-3.0-only: fine for server-side SaaS (no distribution) [Likely]; a shipped client must not bundle it.
+- Gap found: in 1:1 iOS chats the encryption notice is attributed to the other person and whatstk labels it 'user'; added an English notice-prefix filter. Non-English exports untested.
+- whatstk documents header injection inside multi-line messages: chat Records are not proof of authorship (relevant to agent-security).
