@@ -17,6 +17,7 @@ by Pseudonyms or placeholders. Speakers appear as "owner" or a Pseudonym.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -52,35 +53,45 @@ SCHEMA: dict[str, Any] = {
 
 
 def claude_judge(client: Any, *, model: str = "claude-opus-5-5", chunk: int = 50,
-                 before: int = 10, after: int = 5, max_chars: int = 1500) -> Judge:
+                 before: int = 10, after: int = 5, max_chars: int = 1500, workers: int = 1) -> Judge:
     """A Judge backed by the Claude API. `client` is an `anthropic.Anthropic()`; passing one
     is the Owner's choice to send these (already pseudonymised) messages to Anthropic.
 
     The thread is labelled `chunk` messages per request, each request also showing `before`
-    earlier and `after` later messages marked as context only. A request that does not end
-    normally raises, so a failed call never passes as "nothing sensitive"."""
+    earlier and `after` later messages marked as context only. Requests are independent, so
+    `workers` of them run at once; a long chat otherwise takes one request time per 50
+    messages. A request that does not end normally raises, so a failed call never passes as
+    "nothing sensitive"."""
+
+    def label(turns: Sequence[Turn], start: int) -> dict[int, tuple[Kind, ...]]:
+        end = min(len(turns), start + chunk)
+        lines = []
+        for j in range(max(0, start - before), min(len(turns), end + after)):
+            tag = "" if start <= j < end else " (context only, do not label)"
+            speaker, text = turns[j]
+            lines.append(f"[{j}] {speaker}{tag}: {text[:max_chars]}")
+        body = f"Label messages {start} to {end - 1}.\n\n" + "\n".join(lines)
+        r = client.messages.create(
+            model=model, max_tokens=16000, system=SYSTEM,
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+            messages=[{"role": "user", "content": body}])
+        if r.stop_reason != "end_turn":
+            raise RuntimeError(f"judge request for messages {start}-{end - 1} stopped: {r.stop_reason}")
+        text = next(b.text for b in r.content if b.type == "text")
+        return {item["i"]: tuple(k for k in KINDS if k in item["kinds"])
+                for item in json.loads(text)["sensitive"] if start <= item["i"] < end}
 
     def judge(turns: Sequence[Turn]) -> list[tuple[Kind, ...]]:
         out: list[tuple[Kind, ...]] = [() for _ in turns]
-        for start in range(0, len(turns), chunk):
-            end = min(len(turns), start + chunk)
-            lines = []
-            for j in range(max(0, start - before), min(len(turns), end + after)):
-                tag = "" if start <= j < end else " (context only, do not label)"
-                speaker, text = turns[j]
-                lines.append(f"[{j}] {speaker}{tag}: {text[:max_chars]}")
-            body = f"Label messages {start} to {end - 1}.\n\n" + "\n".join(lines)
-            r = client.messages.create(
-                model=model, max_tokens=16000, system=SYSTEM,
-                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-                messages=[{"role": "user", "content": body}])
-            if r.stop_reason != "end_turn":
-                raise RuntimeError(f"judge request for messages {start}-{end - 1} stopped: {r.stop_reason}")
-            text = next(b.text for b in r.content if b.type == "text")
-            for item in json.loads(text)["sensitive"]:
-                i = item["i"]
-                if start <= i < end:
-                    out[i] = tuple(k for k in KINDS if k in item["kinds"])
+        starts = range(0, len(turns), chunk)
+        if workers > 1 and len(starts) > 1:
+            with ThreadPoolExecutor(min(workers, len(starts))) as pool:
+                labelled = list(pool.map(lambda s: label(turns, s), starts))
+        else:
+            labelled = [label(turns, s) for s in starts]
+        for found in labelled:
+            for i, kinds in found.items():
+                out[i] = kinds
         return out
 
     return judge
