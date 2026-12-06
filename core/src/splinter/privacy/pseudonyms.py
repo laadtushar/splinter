@@ -3,7 +3,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 import unicodedata
+
+PREFIX = "Person-"
+PSEUDONYM = re.compile(PREFIX + r"[a-z2-7]{8}")
+"""A Pseudonym as `Pseudonymiser` writes it: the prefix and 8 lowercase base32 characters."""
 
 
 def normalise_name(text: str) -> str:
@@ -22,4 +27,4 @@ class Pseudonymiser:
 
     def for_identity(self, identity: str) -> str:
         digest = hmac.new(self._key, identity.encode("utf-8"), hashlib.sha256).digest()
-        return "Person-" + base64.b32encode(digest[:5]).decode("ascii").lower()
+        return PREFIX + base64.b32encode(digest[:5]).decode("ascii").lower()

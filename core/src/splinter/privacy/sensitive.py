@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from typing import Literal
 
+from .pseudonyms import PSEUDONYM
+
 Kind = Literal["health", "secret", "vice", "intimate"]
 
 # Order is precedence when one Record matches several kinds.
@@ -87,7 +89,12 @@ def looks_like_credential(text: str) -> bool:
     and digits ("Name@123"); a letters-and-digits token right before or after "password"; a
     message that is one mixed-case token with digits. Chats carry shared logins; such a Record
     is dropped whoever wrote it, and reaches neither the Record store nor the Vault. Measured
-    in docs/RESEARCH_LOG.md (2026-12-05 and 2026-12-06)."""
+    in docs/RESEARCH_LOG.md (2026-12-05 and 2026-12-06).
+
+    Pseudonyms are read as a plain word: they mix letters and digits by design, and the
+    privacy step's own output must pass this check (257 of 31,657 real output lines failed it
+    on Pseudonyms alone)."""
+    text = PSEUDONYM.sub("Person", text)
     if _NAME_SYMBOL_DIGITS.search(text):
         return True
     for m in (m for rx in _NEAR_PASSWORD for m in rx.finditer(text)):
