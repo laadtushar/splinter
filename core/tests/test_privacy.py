@@ -45,7 +45,8 @@ def test_indian_and_uk_phones_and_email(detector):
 
 
 def test_pin_codes_and_dates_are_not_phones(detector):
-    assert detector.find("pin 110001, flat 302, 2023-11-04 ko milte") == []
+    spans = detector.find("pin 110001, flat 302, 2023-11-04 ko milte")
+    assert [s.kind for s in spans] == ["address"]  # an address, not a phone
 
 
 def test_dictionary_only_leaves_hinglish_words_alone(detector):
@@ -179,6 +180,36 @@ def test_gp_and_swiping_routed():
     assert classify("right swipe karke dekh") == ("intimate",)
     assert classify("me drunkkkk") == ("vice",)
     assert classify("Achaaa ok") == ()
+
+
+# Postal addresses (privacy/address.py). All addresses below are made up.
+
+def test_address_found_by_postcode_or_pin_and_replaced_whole(detector):
+    from splinter.privacy.address import find_addresses
+    uk = "send it here:\nFlat 4, 17 Example Road,\nTestford ZZ9 9ZZ\nthanks"
+    (a, b), = find_addresses(uk)
+    assert uk[a:b] == "Flat 4, 17 Example Road,\nTestford ZZ9 9ZZ"
+    india = "mera address B-14, Shanti Apts, Test Nagar, Pune 411000 hai"
+    (a, b), = find_addresses(india)
+    assert india[a:b] == "mera address B-14, Shanti Apts, Test Nagar, Pune 411000"  # runs from the clause start
+    assert find_addresses("Rahul Verma, 3 Mock Lane, Sampleton, ZZ1 2AB") == [(0, 44)]
+
+
+def test_address_shapes_that_are_not_addresses(detector):
+    from splinter.privacy.address import find_addresses
+    for text in ["enter my invite code: *T123PB*", "Your OTP is 482913. Don't share it",
+                 "https://jobs.example.com/job?jobid=R-482913&title=Analyst", "G713IC-HN033T Gaming Laptop",
+                 "Rs 250000 bhej diye", "call 98765 43210", "ZZ9 9ZZ"]:
+        assert find_addresses(text) == [], text
+
+
+def test_process_replaces_address_and_the_name_inside_it(detector):
+    out = []
+    report = process([_rec("owner", "Me", "Rahul Verma, 3 Mock Lane, Sampleton, ZZ1 2AB pe aa jana")],
+                     detector=detector, pseudonyms=Pseudonymiser(KEY), consent={}, write=out.append,
+                     vault=lambda v: None)
+    assert out[0].text == "<address> pe aa jana"
+    assert report.spans_replaced["address"] == 1  # the one name counted is the thread label
 
 
 # Context judge (privacy/judge.py): a second layer that reads the whole thread.

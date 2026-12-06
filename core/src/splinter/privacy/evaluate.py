@@ -6,7 +6,7 @@ from collections import Counter
 
 from .detect import Detector
 
-_KIND = {"name": "name", "stranger": "name", "phone": "phone", "email": "email"}
+_KIND = {"name": "name", "stranger": "name", "phone": "phone", "email": "email", "address": "address"}
 
 
 def score(detector: Detector, messages: list[dict]) -> dict:

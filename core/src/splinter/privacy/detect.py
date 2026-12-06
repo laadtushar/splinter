@@ -1,5 +1,6 @@
 """Layered identifier detection on Presidio (MIT): contact dictionary, phone and email
-recognisers, and optionally spaCy NER for names outside the dictionary.
+recognisers, postal addresses by postcode or PIN (`address.py`), and optionally spaCy NER
+for names outside the dictionary.
 
 spaCy's English NER mislabels common Hinglish words ("kal", "haan pakka") as PERSON,
 so NER is off by default and switched on only where measurement shows it pays."""
@@ -14,6 +15,7 @@ from presidio_analyzer import AnalyzerEngine, PatternRecognizer, RecognizerRegis
 from presidio_analyzer.nlp_engine import NlpEngineProvider
 from presidio_analyzer.predefined_recognizers import EmailRecognizer, PhoneRecognizer
 
+from .address import find_addresses
 from .pseudonyms import normalise_name
 
 CONTACT = "CONTACT"
@@ -48,10 +50,10 @@ class Contact:
 
 @dataclass(frozen=True)
 class Span:
-    kind: str  # name | phone | email
+    kind: str  # name | phone | email | address
     start: int
     end: int
-    identity: str | None  # contact identity, "name:<n>" for other people, None for phone/email
+    identity: str | None  # contact identity, "name:<n>" for other people, None otherwise
 
 
 class Detector:
@@ -86,7 +88,8 @@ class Detector:
         kinds = {"EMAIL_ADDRESS": "email", "PHONE_NUMBER": "phone", CONTACT: "name", "PERSON": "name"}
         wanted = [k for k in kinds if k != "PERSON" or self.use_ner]
         results = self._engine.analyze(text, language="en", entities=wanted)
-        spans: list[Span] = []
+        # a postal address is replaced whole, names and numbers inside it included
+        spans: list[Span] = [Span("address", a, b, None) for a, b in find_addresses(text)]
         # strongest first: dictionary and pattern hits beat NER; then longer beats shorter
         rank = {CONTACT: 0, "EMAIL_ADDRESS": 0, "PHONE_NUMBER": 1, "PERSON": 2}
         for r in sorted(results, key=lambda r: (rank[r.entity_type], -(r.end - r.start))):
