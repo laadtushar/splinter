@@ -25,6 +25,7 @@ class Parser(Protocol):
 
 
 def registry() -> list[Parser]:
+    from .linkedin import LinkedInParser
     from .whatsapp import WhatsAppParser
 
-    return [WhatsAppParser()]
+    return [WhatsAppParser(), LinkedInParser()]
