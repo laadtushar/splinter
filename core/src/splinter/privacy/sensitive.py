@@ -65,6 +65,14 @@ def classify(text: str) -> tuple[Kind, ...]:
 
 _URL_OR_EMAIL = re.compile(r"^(\w+://|www\.)|^[\w.+-]+@[\w-]+\.[\w.]+$")
 _WRAP = "()[]{}<>【】\"',.;:"
+# Paths, file names and lists ("GPT-4/Claude", "Final_Draft_v2") are words joined, not one token.
+_JOINERS = re.compile(r"[/_()]+")
+# "Name@123", "Pune#2024": hand-picked passwords. Not after @ or . (emails, handles, versions).
+_NAME_SYMBOL_DIGITS = re.compile(r"(?<![\w@.])[A-Za-z]{3,}[@#$!&*][0-9]{2,}")
+_NEAR_PASSWORD = (  # the token after the word, and the token before it
+    re.compile(r"\b(?:password|passcode|pwd)\b\W{0,3}(?:(?:is|hai)\s+)?(\S{6,})", re.IGNORECASE),
+    re.compile(r"(\S{6,})\s+(?:password|passcode|pwd)\b", re.IGNORECASE),
+)
 
 
 def _class(c: str) -> str:
@@ -73,16 +81,31 @@ def _class(c: str) -> str:
 
 def looks_like_credential(text: str) -> bool:
     """A password-shaped token: 10+ characters once wrapping punctuation is stripped, no
-    spaces, not a URL or email, both cases plus a digit or symbol, and switching character
-    class on at least 45% of steps (real words and promo codes switch far less). Chats carry
-    shared logins; such a Record is dropped whoever wrote it, and reaches neither the Record
-    store nor the Vault. Tuned on one real chat (3 of 3 passwords, 0 false hits in 300)."""
-    for raw in text.split():
-        token = raw.strip(_WRAP)
-        if len(token) < 10 or _URL_OR_EMAIL.search(token):
+    spaces, not a URL or email, both cases and a digit, and switching character
+    class on at least 45% of steps (real words and promo codes switch far less). Also the
+    shapes people pick by hand, which switch class too rarely for that test: a word, a symbol
+    and digits ("Name@123"); a letters-and-digits token right before or after "password"; a
+    message that is one mixed-case token with digits. Chats carry shared logins; such a Record
+    is dropped whoever wrote it, and reaches neither the Record store nor the Vault. Measured
+    in docs/RESEARCH_LOG.md (2026-12-05 and 2026-12-06)."""
+    if _NAME_SYMBOL_DIGITS.search(text):
+        return True
+    for m in (m for rx in _NEAR_PASSWORD for m in rx.finditer(text)):
+        token = m.group(1).strip(_WRAP)
+        if not _URL_OR_EMAIL.search(token) and any(c.isalpha() for c in token) and any(c.isdigit() for c in token):
+            return True
+    lone = text.strip().strip(_WRAP)
+    if len(lone) >= 8 and len(lone.split()) == 1 and not _URL_OR_EMAIL.search(lone):
+        kinds = [_class(c) for c in lone]
+        if {"u", "l", "d"} <= set(kinds) and sum(a != b for a, b in zip(kinds, kinds[1:])) >= 4:
+            return True
+    words = [w.strip(_WRAP) for w in text.split()]
+    for token in (part for w in words if not _URL_OR_EMAIL.search(w) for part in _JOINERS.split(w)):
+        token = token.strip(_WRAP)
+        if len(token) < 10:
             continue
         kinds = [_class(c) for c in token]
-        if not ({"u", "l"} <= set(kinds) and {"d", "s"} & set(kinds)):
+        if not ({"u", "l"} <= set(kinds) and "d" in kinds):
             continue
         switches = sum(a != b for a, b in zip(kinds, kinds[1:]))
         if switches / (len(token) - 1) >= 0.45:
