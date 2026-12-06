@@ -174,6 +174,26 @@ def test_shared_password_dropped_whoever_sent_it(detector):
     assert report.dropped_by_rule == 1 and vault == [] and len(out) == 1
 
 
+def test_hand_picked_password_shapes_are_credentials():
+    from splinter.privacy.sensitive import looks_like_credential as cred
+    assert cred("Testname@123*")
+    assert cred("Mail: someone@example.com\nTestcity#2024")
+    assert cred("Wifi password\nTestnetwork999")
+    assert cred("Testname999 password")
+    assert cred("Password - testuser123")
+    assert cred("Ab12cd3456")
+
+
+def test_words_with_punctuation_are_not_credentials():
+    from splinter.privacy.sensitive import looks_like_credential as cred
+    for text in ["Loved working end-to-End/ML-Ops with you", "Chicken McDonald's tonight",
+                 "Check out ExampleApp.ai", "#OpenToWork #DataEngineering", "I reset my password",
+                 "Mera password yaad nahi", "someone@example.com", "Ver 2.10 is out", "Rs.500 de do",
+                 "Room no 304 hai", "iPhone15 lena hai", "sent Final_Draft_V2_ReportEdit.docx",
+                 "using GPT-4/ClaudeOpus4/Gemini", "https://ex.com/aB3dE5fG7hJ"]:
+        assert not cred(text), text
+
+
 def test_gp_and_swiping_routed():
     from splinter.privacy.sensitive import classify
     assert classify("GP ka call aaya?") == ("health",)
