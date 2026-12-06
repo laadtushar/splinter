@@ -317,6 +317,30 @@ def test_claude_judge_chunks_with_context_and_keeps_in_chunk_labels():
     assert "[3] owner (context only, do not label): m3" in client.bodies[0]
 
 
+def test_claude_judge_workers_label_every_chunk_in_place():
+    from types import SimpleNamespace as NS
+
+    from splinter.privacy import claude_judge
+
+    class ByChunk:
+        """Answers by the chunk named in the request, whatever order the requests arrive in."""
+
+        def __init__(self):
+            self.messages, self.calls = self, 0
+
+        def create(self, **kw):
+            self.calls += 1
+            first = int(kw["messages"][0]["content"].split()[2])
+            text = json.dumps({"sensitive": [{"i": first + 1, "kinds": ["secret"]}]})
+            return NS(stop_reason="end_turn", content=[NS(type="text", text=text)])
+
+    client = ByChunk()
+    got = claude_judge(client, chunk=3, workers=4)([("owner", f"m{i}") for i in range(10)])
+    assert client.calls == 4
+    assert [n for n, k in enumerate(got) if k] == [1, 4, 7]
+    assert all(k in ((), ("secret",)) for k in got)
+
+
 def test_claude_judge_refuses_a_truncated_answer():
     from splinter.privacy import claude_judge
     with pytest.raises(RuntimeError):
