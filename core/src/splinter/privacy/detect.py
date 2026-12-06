@@ -24,6 +24,9 @@ CONTACT = "CONTACT"
 # "Rohan Kapoor" is not merged with the contact "Rohan".
 _SURNAME = re.compile(r" ([A-Z][a-z]{2,})\b")
 _NOT_SURNAMES = frozenset({"Bhai", "Bhaiya", "Sir", "Ji", "Bro", "Didi", "Uncle", "Aunty", "Ka", "Ko", "Ke", "Ki", "Se", "Ne"})
+# A contact's own name word joined to their mention by spaces, a line break, a hyphen,
+# "_" or "." ("Neha\nVerma", "neha-verma-4a5b" in a profile URL) is part of the mention.
+_JOINED_WORD = re.compile(r"[ \t\n\-_.]{1,3}([^\W\d_]+)")
 _DATE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
 
 
@@ -44,8 +47,15 @@ class Contact:
         return "contact:" + normalise_name(self.handle)
 
     def names(self) -> tuple[str, ...]:
-        first = self.handle.split()[0] if self.handle.split() else self.handle
-        return tuple(dict.fromkeys([self.handle, first, *self.aliases]))
+        """The handle, its first word, every run of two or more of its words ("Neha Verma"
+        in "Tinu Neha Verma") and the aliases."""
+        words = self.handle.split()
+        runs = [" ".join(words[i:j]) for i in range(len(words)) for j in range(i + 2, len(words) + 1)]
+        return tuple(dict.fromkeys([self.handle, words[0] if words else self.handle, *runs, *self.aliases]))
+
+    def words(self) -> frozenset[str]:
+        """Every word of every name, normalised: the words that may follow a mention of them."""
+        return frozenset(w for n in (self.handle, *self.aliases) for w in normalise_name(n).split())
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,7 @@ class Detector:
         self.ner_threshold = ner_threshold
         self._phone_regions = phone_regions
         self._by_name = {normalise_name(n): c.identity for c in contacts for n in c.names()}
+        self._words = {c.identity: c.words() for c in contacts}
 
     @cached_property
     def _engine(self) -> AnalyzerEngine:
@@ -100,13 +111,20 @@ class Detector:
             if any(r.start < s.end and s.start < r.end for s in spans):
                 continue
             end = r.end
-            if r.entity_type == CONTACT:  # "Rohan Mehra": take the surname too, or it stays readable
-                m = _SURNAME.match(text, end)
-                if m and m.group(1) not in _NOT_SURNAMES:
-                    end = m.end()
-            value = text[r.start:end]
             identity = None
-            if kinds[r.entity_type] == "name":
+            if r.entity_type == CONTACT:
+                contact = self._by_name.get(normalise_name(text[r.start:end]))
+                own = self._words.get(contact, frozenset())
+                while (m := _JOINED_WORD.match(text, end)) and normalise_name(m.group(1)) in own:
+                    end = m.end()
+                if end > r.end:
+                    identity = contact  # their own surname: still them
+                else:  # "Rohan Mehra": take an unknown surname too, or it stays readable
+                    m = _SURNAME.match(text, end)
+                    if m and m.group(1) not in _NOT_SURNAMES:
+                        end = m.end()
+            value = text[r.start:end]
+            if kinds[r.entity_type] == "name" and identity is None:
                 identity = self._by_name.get(normalise_name(value), "name:" + normalise_name(value))
             spans.append(Span(kinds[r.entity_type], r.start, end, identity))
         return sorted(spans, key=lambda s: s.start)

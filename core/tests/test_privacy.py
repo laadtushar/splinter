@@ -166,6 +166,33 @@ def test_contact_surname_hidden_with_its_own_identity():
     assert [(s.start, s.end) for s in det.find("Rohan Bhai aa gaya")] == [(0, 5)]
 
 
+# Gaps found on the full real run (2026-12-06); text invented.
+
+@pytest.mark.parametrize("text, end", [
+    ("Neha  verma ko bol diya", 11),                   # lowercase, two spaces
+    ("linkedin.com/in/neha-verma-4a5b6c7d", 26),      # profile slug
+    ("Thanks,\nNeha\nVerma\nMobile", 18),              # contact card, one word a line
+    ("Partners: Neha\n- Verma, Director", 22),          # list layout
+])
+def test_contacts_own_surname_next_to_them_is_hidden(text, end):
+    det = Detector([Contact("Neha Verma")])
+    spans = [s for s in det.find(text) if s.kind == "name"]
+    assert [s.end for s in spans] == [end]
+    assert spans[0].identity == Contact("Neha Verma").identity
+
+
+def test_full_name_without_the_nickname_in_the_handle_is_found():
+    det = Detector([Contact("Tinu Neha Verma")])
+    spans = det.find("Thanks\n\nNeha Verma\nRecruiter")
+    assert [(s.start, s.end, s.identity) for s in spans] == [(8, 18, Contact("Tinu Neha Verma").identity)]
+
+
+def test_another_persons_surname_is_not_taken_from_a_contact():
+    det = Detector([Contact("Asha Mehta")])
+    assert [(s.start, s.end) for s in det.find("Kalpana mehta was an astronaut")] == []
+    assert [(s.start, s.end) for s in det.find("Asha aur kalpana")] == [(0, 4)]
+
+
 def test_shared_password_dropped_whoever_sent_it(detector):
     recs = [_rec("owner", "Me", "someone@example.com ⏎ Zq7!mPx2-wR9"),
             _rec("owner", "Me", "mail me at someone.else@example.com, link https://ex.com/a?B=9xQ_7"),]
