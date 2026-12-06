@@ -295,3 +295,10 @@ The paper's Method and Related Work sections are written from this file.
 - The same rule hit 63 messages that hold no credential: hyphenated phrases, paths, file names, CamelCase domains and possessives in the Owner's documents and LinkedIn text, and one Hinglish chat. Each was dropped whole, a loss of training text. Of its 66 hits, 3 were credentials. [Certain: counts, read masked]
 - DECISION: add the three shapes; the class-switching token test now needs a digit and splits tokens on `/`, `_` and brackets (after setting URLs and emails aside). On the same sources: 12 hits, every one a credential by shape; the 3 earlier catches kept. [Certain: on these sources; Likely: no credential is missed, since a recall check needs a labelled set]
 
+
+## 2026-12-06 — Name lists for every consented source
+- The chat-1 method (GLiNER proposes per source, ≥30% flag rate and mean score ≥0.7, minus common synthetic-Hinglish words; a person ticks) run on 11 more sources: 6 Instagram chats, the earlier WhatsApp export of chat 1's Counterpart, LinkedIn messages and posts, the Owner's documents and a voice transcript. About 5 to 10 distinct messages a second on 4 CPU cores. [Certain: timed]
+- 2,201 candidates after merging spellings of one person; 486 ticked (by Claude at the Owner's request). Per source the share is 0% to 87%: high in LinkedIn messages (347 of 401, mostly recruiters and contacts addressed by name), low in Hinglish chats (21 of 899 in the largest), where filler phrases dominate the list. [Certain: counts]
+- Left visible: public figures, fictional characters and the example personas in the Owner's app ideas, the Owner's own spellings, and words that might not be names (Owner's rule, 2026-12-05). [Certain]
+- Three candidates were passwords; their lines were removed and the miss led to the credential fix above. [Certain]
+- Same caveat as chat 1: one annotator, no independent check of the ticks. [Certain]
