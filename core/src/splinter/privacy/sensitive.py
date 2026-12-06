@@ -44,6 +44,9 @@ _LEXICON: dict[Kind, list[str]] = {
     ],
 }
 
+KINDS_ORDER: tuple[Kind, ...] = tuple(_LEXICON)
+"""Precedence order of the kinds, as `classify` returns them."""
+
 _PATTERNS: dict[Kind, re.Pattern[str]] = {
     kind: re.compile(r"(?<![\w])(?:" + "|".join(words) + r")(?![\w])", re.IGNORECASE)
     for kind, words in _LEXICON.items()

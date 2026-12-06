@@ -7,8 +7,9 @@ from typing import Literal
 
 from ..ingestion.model import RawRecord, content_hash
 from .detect import Detector
+from .judge import Judge
 from .pseudonyms import Pseudonymiser, normalise_name
-from .sensitive import Kind, classify, looks_like_credential
+from .sensitive import KINDS_ORDER, Kind, classify, looks_like_credential
 
 ConsentStatus = Literal["none", "context-only", "full"]
 _PLACEHOLDER = {"phone": "<phone>", "email": "<email>"}
@@ -68,19 +69,26 @@ def process(
     consent: Mapping[str, ConsentStatus],
     write: Callable[[RecordOut], None],
     vault: Callable[[VaultItem], None],
+    judge: Judge | None = None,
 ) -> PrivacyReport:
     """Pseudonymise, apply Consent status and route sensitive content (FR-2.1 to 2.4).
 
-    Sensitive content (health, secrets, vices, dating; see `sensitive.py`): the Owner's goes
-    to `vault`, never to `write`; a Counterpart's is dropped, because it is their special-
-    category data and the Owner cannot consent for them.
+    Sensitive content (health, secrets, vices, dating): a message is sensitive if the word
+    list in `sensitive.py` matches it or, when a `judge` is given, the judge marks it after
+    reading its whole thread (`judge.py`). The Owner's goes to `vault`, never to `write`; a
+    Counterpart's is dropped, because it is their special-category data and the Owner cannot
+    consent for them.
 
     `consent` is keyed by contact identity; a Counterpart with no entry is treated as "none".
     none → their messages are dropped (only the Owner's side remains); context-only → kept,
     not quotable, not trainable; full → kept and quotable, still not trainable (Voice trains
-    on the Owner's own turns only)."""
+    on the Owner's own turns only).
+
+    With a judge, all records are read before any is written, because a message's verdict
+    depends on the messages after it."""
     report = PrivacyReport()
     handle_identity = {normalise_name(c.handle): c.identity for c in detector.contacts}
+    kept: list[tuple[RawRecord, str, bool, bool, str, str]] = []
     for r in records:
         if r.author_role == "owner":
             author, quotable, trainable = "owner", True, bool(r.body.strip())
@@ -94,12 +102,28 @@ def process(
         if looks_like_credential(r.body):
             report.dropped_by_rule += 1
             continue
-        kinds = classify(r.body)
+        text = pseudonymise(r.body, detector, pseudonyms, report)
+        thread = pseudonymise(r.thread_ref, detector, pseudonyms, report)
+        kept.append((r, author, quotable, trainable, text, thread))
+
+    judged: list[tuple[Kind, ...]] = [() for _ in kept]
+    if judge is not None:
+        by_thread: dict[str, list[int]] = {}
+        for n, (_, _, _, _, _, thread) in enumerate(kept):
+            by_thread.setdefault(thread, []).append(n)
+        for idx in by_thread.values():
+            verdicts = judge([(kept[n][1], kept[n][4]) for n in idx])
+            if len(verdicts) != len(idx):
+                raise ValueError(f"judge returned {len(verdicts)} verdicts for {len(idx)} messages")
+            for n, v in zip(idx, verdicts):
+                judged[n] = v
+
+    for (r, author, quotable, trainable, text, thread), extra in zip(kept, judged):
+        found = set(classify(r.body)) | set(extra)
+        kinds = tuple(k for k in KINDS_ORDER if k in found)
         if kinds and r.author_role != "owner":
             report.dropped_by_rule += 1
             continue
-        text = pseudonymise(r.body, detector, pseudonyms, report)
-        thread = pseudonymise(r.thread_ref, detector, pseudonyms, report)
         if kinds:
             vault(VaultItem(kinds, r.event_date, thread, text,
                             content_hash(r.source_kind, thread, author, r.event_date, text, r.ordinal)))

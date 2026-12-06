@@ -228,7 +228,9 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Ingestion: WhatsApp | ✅ merged; tested on a real export |
 | Synthetic Owner corpus | ✅ merged |
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
-| Privacy gaps: names outside the contact list, sensitive-topic recall, postal addresses | ⏭️ next |
+| Privacy: names outside the contact list (model proposes, a person ticks) | ✅ merged |
+| Privacy: sensitive-topic recall (context judge behind the word list) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
+| Privacy gap: postal addresses | ⏭️ next |
 | EXP-001 Hinglish register retention | 🔨 data split; training next |
 | Record store, Self-model, Twin conversation, Voice, Access, Agency | ⏳ planned |
 
