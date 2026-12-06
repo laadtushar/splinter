@@ -187,6 +187,15 @@ def test_full_name_without_the_nickname_in_the_handle_is_found():
     assert [(s.start, s.end, s.identity) for s in spans] == [(8, 18, Contact("Tinu Neha Verma").identity)]
 
 
+def test_a_shared_first_name_takes_the_surname_of_whichever_contact_it_is():
+    neha_verma, neha_rao = Contact("Neha Verma"), Contact("Neha Rao")
+    det = Detector([neha_verma, neha_rao, Contact("Neha")])
+    for text, contact in (("Neha  verma ko bol", neha_verma), ("Thanks,\nNeha\nRao", neha_rao)):
+        span = [s for s in det.find(text) if s.kind == "name"][0]
+        assert (text[span.start:span.end].split()[-1].lower(), span.identity) == (
+            contact.handle.split()[-1].lower(), contact.identity)
+
+
 def test_another_persons_surname_is_not_taken_from_a_contact():
     det = Detector([Contact("Asha Mehta")])
     assert [(s.start, s.end) for s in det.find("Kalpana mehta was an astronaut")] == []

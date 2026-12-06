@@ -74,7 +74,11 @@ class Detector:
         self.ner_threshold = ner_threshold
         self._phone_regions = phone_regions
         self._by_name = {normalise_name(n): c.identity for c in contacts for n in c.names()}
-        self._words = {c.identity: c.words() for c in contacts}
+        # every contact a name can mean, with their words: "Neha" may be Neha Verma or Neha Rao
+        self._meanings: dict[str, list[tuple[str, frozenset[str]]]] = {}
+        for c in contacts:
+            for n in c.names():
+                self._meanings.setdefault(normalise_name(n), []).append((c.identity, c.words()))
 
     @cached_property
     def _engine(self) -> AnalyzerEngine:
@@ -113,12 +117,16 @@ class Detector:
             end = r.end
             identity = None
             if r.entity_type == CONTACT:
-                contact = self._by_name.get(normalise_name(text[r.start:end]))
-                own = self._words.get(contact, frozenset())
-                while (m := _JOINED_WORD.match(text, end)) and normalise_name(m.group(1)) in own:
-                    end = m.end()
+                # the next word decides which contact a shared name is, then their words extend it
+                meanings = self._meanings.get(normalise_name(text[r.start:end]), [])
+                while m := _JOINED_WORD.match(text, end):
+                    word = normalise_name(m.group(1))
+                    taken = [(i, w) for i, w in meanings if word in w]
+                    if not taken:
+                        break
+                    meanings, end = taken, m.end()
                 if end > r.end:
-                    identity = contact  # their own surname: still them
+                    identity = meanings[0][0]  # their own surname: still them
                 else:  # "Rohan Mehra": take an unknown surname too, or it stays readable
                     m = _SURNAME.match(text, end)
                     if m and m.group(1) not in _NOT_SURNAMES:
