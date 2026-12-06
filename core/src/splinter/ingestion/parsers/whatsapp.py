@@ -13,6 +13,7 @@ from chats are therefore never treated as proof of who said what (agent-security
 from __future__ import annotations
 
 import re
+import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Iterator
@@ -44,15 +45,25 @@ _NOTICE_PREFIXES = (
 )
 
 
-def _head_text(path: Path, limit: int = 8192) -> str:
+def _read_text(path: Path, limit: int | None = None) -> str:
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as zf:
             name = next((n for n in zf.namelist() if n.lower().endswith(".txt")), None)
-            return zf.read(name)[:limit].decode("utf-8-sig", "replace") if name else ""
-    if path.suffix.lower() == ".txt":
+            data = zf.read(name) if name else b""
+    elif path.suffix.lower() == ".txt":
         with path.open("rb") as fh:
-            return fh.read(limit).decode("utf-8-sig", "replace")
-    return ""
+            data = fh.read() if limit is None else fh.read(limit)
+    else:
+        return ""
+    # Android writes U+202F before "am"/"pm"; whatstk's 12-hour layouts expect a plain space.
+    return (data if limit is None else data[:limit]).decode("utf-8-sig", "replace").replace("\u202f", " ")
+
+
+def _header(text: str) -> str | None:
+    """The chat's header layout. A continuation line that starts with ": " gives whatstk
+    (0.10) an empty possible header, and the IndexError it raises on that aborts detection
+    for the whole chat, so such lines are left out; they can never be headers."""
+    return extract_header_from_text("\n".join(line for line in text.split("\n") if not line.startswith(":")))
 
 
 class WhatsAppParser:
@@ -60,13 +71,23 @@ class WhatsAppParser:
 
     def detect(self, path: Path) -> bool:
         try:
-            return extract_header_from_text(_head_text(path)) is not None
+            return _header(_read_text(path, 8192)) is not None
         except (OSError, zipfile.BadZipFile):
             return False
 
     def parse(self, path: Path, owner_handles: frozenset[str], tz: tzinfo) -> Iterator[RawRecord | ParseError]:
         try:
-            df = df_from_whatsapp(str(path), message_type=True, max_size=_MAX_BYTES)  # noqa: experimental flag, pinned <0.11
+            if path.stat().st_size > _MAX_BYTES:
+                raise ValueError(f"larger than {_MAX_BYTES} bytes")
+            text = _read_text(path)
+            hformat = _header(text)
+            if hformat is None:
+                raise ValueError("no WhatsApp header layout found")
+            with tempfile.TemporaryDirectory() as tmp:
+                chat = Path(tmp) / "chat.txt"
+                chat.write_text(text, encoding="utf-8")
+                df = df_from_whatsapp(str(chat), hformat=hformat, message_type=True,  # noqa: experimental flag, pinned <0.11
+                                      max_size=_MAX_BYTES)
         except Exception as exc:  # whatstk raises several types for unreadable chats
             yield ParseError(f"{path.name}: {type(exc).__name__}: {exc}")
             return
