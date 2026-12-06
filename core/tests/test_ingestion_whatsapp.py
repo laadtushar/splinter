@@ -141,3 +141,22 @@ def test_export_furniture_removed_from_body(tmp_path):
     assert recs[5].body == "kal aata hu"
     _, ios = _run(_write(tmp_path, "a.txt", IOS))
     assert ios[2].body == "" and ios[2].attachments == ("<attached:",)
+
+
+def test_continuation_line_starting_with_colon_does_not_break_detection(tmp_path):
+    # whatstk 0.10 aborts its header guess on a line that starts with ": ".
+    text = "".join(f"{d:02d}/03/2024, 1{d % 10}:05 - Owner A: hi {d}\n" for d in range(1, 20))
+    text += "14/03/2024, 15:00 - Friend B: details below\n: see the link\n"
+    path = _write(tmp_path, "colon.txt", text)
+    assert WhatsAppParser().detect(path)
+    report, recs = _run(path)
+    assert report.failed == 0 and len(recs) == 20
+    assert recs[-1].body == "details below\n: see the link"
+
+
+def test_android_narrow_space_before_am_pm(tmp_path):
+    lines = [f"{d:02d}/03/24, {h}:05\u202f{ap} - Owner A: msg {d}" for d in range(1, 15) for h, ap in ((9, "am"), (10, "pm"))]
+    lines += ["14/03/24, 3:00\u202fpm - Friend B: details", ": next line"]
+    report, recs = _run(_write(tmp_path, "android12.txt", "\n".join(lines) + "\n"))
+    assert report.failed == 0 and len(recs) == 29
+    assert sorted({r.event_date.hour for r in recs}) == [9, 15, 22]
