@@ -213,10 +213,13 @@ def test_judge_sees_pseudonyms_and_no_unconsented_or_credential_text(detector):
     assert "<phone>" in joined and "hello" not in joined and "Xk9" not in joined
 
 
-def test_judge_union_with_word_list_and_counterpart_still_dropped(detector):
-    recs = [_rec("owner", "Me", "doctor ne bola"), _rec("counterpart", "Rahul Verma", "haan sahi")]
-    report, out = _run_judged(recs, {"contact:rahul verma": "full"}, detector, [], lambda t: [(), ("health",)])
-    assert out == [] and report.vault_items == 1 and report.dropped_by_rule == 1
+def test_judge_decides_over_the_word_list_and_counterpart_still_dropped(detector):
+    # A degree subject names a topic, not a disclosure: the word list hits it, the judge clears it.
+    recs = [_rec("owner", "Me", "psychology ka syllabus bhej do"), _rec("counterpart", "Rahul Verma", "haan sahi")]
+    vault = []
+    report, out = _run_judged(recs, {"contact:rahul verma": "full"}, detector, vault, lambda t: [(), ("health",)])
+    assert [o.text for o in out] == ["psychology ka syllabus bhej do"]
+    assert vault == [] and report.dropped_by_rule == 1
 
 
 def test_judge_is_called_once_per_thread(detector):
