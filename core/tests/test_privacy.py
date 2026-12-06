@@ -345,3 +345,13 @@ def test_claude_judge_refuses_a_truncated_answer():
     from splinter.privacy import claude_judge
     with pytest.raises(RuntimeError):
         claude_judge(_FakeClient([[]], stop="max_tokens"))([("owner", "x")])
+
+
+def test_pseudonyms_are_not_credentials():
+    from splinter.privacy import Pseudonymiser
+    from splinter.privacy.sensitive import looks_like_credential
+    p = Pseudonymiser(b"k" * 32)
+    names = [p.for_identity(f"contact:person {i}") for i in range(40)]
+    assert not any(looks_like_credential(f"kal {n} bola tha") for n in names)
+    assert not any(looks_like_credential(n) for n in names)
+    assert looks_like_credential(f"{names[0]} ka password Xk9mPq2vL7")
