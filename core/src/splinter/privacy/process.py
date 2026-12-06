@@ -12,7 +12,7 @@ from .pseudonyms import Pseudonymiser, normalise_name
 from .sensitive import KINDS_ORDER, Kind, classify, looks_like_credential
 
 ConsentStatus = Literal["none", "context-only", "full"]
-_PLACEHOLDER = {"phone": "<phone>", "email": "<email>"}
+_PLACEHOLDER = {"phone": "<phone>", "email": "<email>", "address": "<address>"}
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class PrivacyReport:
     vault_items: int = 0
     dropped_by_consent: int = 0
     dropped_by_rule: int = 0
-    spans_replaced: dict[str, int] = field(default_factory=lambda: {"name": 0, "phone": 0, "email": 0})
+    spans_replaced: dict[str, int] = field(default_factory=lambda: {"name": 0, "phone": 0, "email": 0, "address": 0})
 
 
 def pseudonymise(text: str, detector: Detector, pseudonyms: Pseudonymiser, report: PrivacyReport) -> str:

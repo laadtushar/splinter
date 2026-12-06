@@ -230,7 +230,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: names outside the contact list (model proposes, a person ticks) | ✅ merged |
 | Privacy: sensitive-topic recall (context judge behind the word list) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
-| Privacy gap: postal addresses | ⏭️ next |
+| Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | EXP-001 Hinglish register retention | 🔨 data split; training next |
 | Record store, Self-model, Twin conversation, Voice, Access, Agency | ⏳ planned |
 
