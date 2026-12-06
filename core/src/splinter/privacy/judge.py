@@ -1,4 +1,4 @@
-"""Judge sensitive content in context: the second layer behind the word list (FR-2.3, FR-2.4).
+"""Judge sensitive content in context, in place of the word list when given (FR-2.3, FR-2.4).
 
 Most sensitive messages in a chat carry no sensitive word: a short reply ("haan wahi",
 "kab se?") is sensitive because of the thread it answers. Measured on seven real chats

@@ -73,9 +73,13 @@ def process(
 ) -> PrivacyReport:
     """Pseudonymise, apply Consent status and route sensitive content (FR-2.1 to 2.4).
 
-    Sensitive content (health, secrets, vices, dating): a message is sensitive if the word
-    list in `sensitive.py` matches it or, when a `judge` is given, the judge marks it after
-    reading its whole thread (`judge.py`). The Owner's goes to `vault`, never to `write`; a
+    Sensitive content (health, secrets, vices, dating): with a `judge`, a message is sensitive
+    if the judge marks it after reading its whole thread (`judge.py`); without one, if the
+    word list in `sensitive.py` matches it. The judge replaces the list rather than adding to
+    it: in seven real chats, none of the 32 list hits that neither of two Claude judges
+    flagged was sensitive (each named a topic, such as a degree subject or a drink at an
+    event), and in the Owner's professional writing such hits would move 121 of their own
+    paragraphs into the Vault (docs/RESEARCH_LOG.md, 2026-12-06). The Owner's goes to `vault`, never to `write`; a
     Counterpart's is dropped, because it is their special-category data and the Owner cannot
     consent for them.
 
@@ -118,8 +122,8 @@ def process(
             for n, v in zip(idx, verdicts):
                 judged[n] = v
 
-    for (r, author, quotable, trainable, text, thread), extra in zip(kept, judged):
-        found = set(classify(r.body)) | set(extra)
+    for (r, author, quotable, trainable, text, thread), verdict in zip(kept, judged):
+        found = verdict if judge is not None else classify(r.body)
         kinds = tuple(k for k in KINDS_ORDER if k in found)
         if kinds and r.author_role != "owner":
             report.dropped_by_rule += 1
