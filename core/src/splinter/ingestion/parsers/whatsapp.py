@@ -23,7 +23,7 @@ from pathlib import Path
 from whatstk import df_from_whatsapp
 from whatstk.whatsapp.auto_header import extract_header_from_text
 
-from ..model import RawRecord, normalise_body
+from ..model import RawRecord, author_role, normalise_body
 from . import ParseError
 
 _MAX_BYTES = 50 * 1024 * 1024
@@ -107,7 +107,7 @@ class WhatsAppParser:
                 source_kind=self.source_kind,
                 source_ref=str(path),
                 event_date=when,
-                author_role="owner" if row.username in owner_handles else "counterpart",
+                author_role=author_role(str(row.username), owner_handles),
                 author_handle=str(row.username),
                 thread_ref=thread,
                 body=text,

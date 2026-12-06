@@ -35,7 +35,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 
-from ..model import RawRecord, normalise_body
+from ..model import RawRecord, author_role, normalise_body
 from . import ParseError
 
 _MESSAGES = "messages.csv"
@@ -148,7 +148,7 @@ class LinkedInParser:
                     source_kind="linkedin_message",
                     source_ref=str(file),
                     event_date=when,
-                    author_role="owner" if author in owner_handles else "counterpart",
+                    author_role=author_role(author, owner_handles),
                     author_handle=author,
                     thread_ref=thread,
                     body=body,

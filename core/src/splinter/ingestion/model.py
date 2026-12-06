@@ -41,3 +41,11 @@ def normalise_body(text: str) -> str:
 def content_hash(source_kind: str, thread_ref: str, author: str, event_date: datetime, body: str, ordinal: int = 0) -> bytes:
     key = "\x1f".join([source_kind, thread_ref, author, event_date.isoformat(), normalise_body(body), str(ordinal)])
     return hashlib.sha256(key.encode("utf-8")).digest()
+
+
+def author_role(handle: str, owner_handles: frozenset[str]) -> AuthorRole:
+    """Whether an export's author handle is the Owner's. Compared in NFC, because exports
+    spell the same name in different Unicode forms (Instagram writes the precomposed
+    Devanagari "\u095c"; a handle typed by hand is usually decomposed)."""
+    nfc = unicodedata.normalize("NFC", handle)
+    return "owner" if any(unicodedata.normalize("NFC", h) == nfc for h in owner_handles) else "counterpart"
