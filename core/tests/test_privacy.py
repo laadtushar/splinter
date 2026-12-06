@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -178,3 +179,91 @@ def test_gp_and_swiping_routed():
     assert classify("right swipe karke dekh") == ("intimate",)
     assert classify("me drunkkkk") == ("vice",)
     assert classify("Achaaa ok") == ()
+
+
+# Context judge (privacy/judge.py): a second layer that reads the whole thread.
+
+def test_judge_flags_a_reply_the_word_list_misses(detector):
+    lines = ["kal kya scene hai", "pichle hafte se neend nahi aa rahi", "kab se?", "haan wahi"]
+    seen = []
+
+    def judge(turns):
+        seen.append(list(turns))
+        return [(), ("health",), ("health",), ()]
+
+    vault = []
+    _, out = _run_judged([_rec("owner", "Me", t) for t in lines], {}, detector, vault, judge)
+    assert [v.text for v in vault] == ["pichle hafte se neend nahi aa rahi", "kab se?"]
+    assert [o.text for o in out] == ["kal kya scene hai", "haan wahi"]
+    assert len(seen) == 1 and [s for s, _ in seen[0]] == ["owner"] * 4
+
+
+def test_judge_sees_pseudonyms_and_no_unconsented_or_credential_text(detector):
+    recs = [_rec("owner", "Me", "Rahul ko bolna"), _rec("counterpart", "Priya Nair", "mera number 98765 43210"),
+            _rec("counterpart", "Stranger", "hello"), _rec("owner", "Me", "pw: Xk9#mQ2$vL7!")]
+    seen = []
+
+    def judge(turns):
+        seen.extend(turns)
+        return [() for _ in turns]
+
+    _run_judged(recs, {"contact:priya nair": "full"}, detector, [], judge)
+    joined = " ".join(f"{s} {t}" for s, t in seen)
+    assert len(seen) == 2 and "Rahul" not in joined and "Priya" not in joined and "98765" not in joined
+    assert "<phone>" in joined and "hello" not in joined and "Xk9" not in joined
+
+
+def test_judge_union_with_word_list_and_counterpart_still_dropped(detector):
+    recs = [_rec("owner", "Me", "doctor ne bola"), _rec("counterpart", "Rahul Verma", "haan sahi")]
+    report, out = _run_judged(recs, {"contact:rahul verma": "full"}, detector, [], lambda t: [(), ("health",)])
+    assert out == [] and report.vault_items == 1 and report.dropped_by_rule == 1
+
+
+def test_judge_is_called_once_per_thread(detector):
+    recs = [_rec("owner", "Me", "a", thread="T1"), _rec("owner", "Me", "b", thread="T2"), _rec("owner", "Me", "c", thread="T1")]
+    calls = []
+    _run_judged(recs, {}, detector, [], lambda t: calls.append([x for _, x in t]) or [() for _ in t])
+    assert sorted(calls) == [["a", "c"], ["b"]]
+
+
+def test_judge_wrong_length_is_an_error(detector):
+    with pytest.raises(ValueError):
+        _run_judged([_rec("owner", "Me", "a"), _rec("owner", "Me", "b")], {}, detector, [], lambda t: [()])
+
+
+def _run_judged(records, consent, detector, vault, judge):
+    out = []
+    report = process(records, detector=detector, pseudonyms=Pseudonymiser(KEY), consent=consent,
+                     write=out.append, vault=vault.append, judge=judge)
+    return report, out
+
+
+class _FakeClient:
+    """Answers like the Anthropic SDK: one canned verdict list per request, in order."""
+
+    def __init__(self, answers, stop="end_turn"):
+        self.answers, self.stop, self.bodies = list(answers), stop, []
+        self.messages = self
+
+    def create(self, **kw):
+        from types import SimpleNamespace as NS
+        self.bodies.append(kw["messages"][0]["content"])
+        text = json.dumps({"sensitive": self.answers.pop(0)})
+        return NS(stop_reason=self.stop, content=[NS(type="text", text=text)])
+
+
+def test_claude_judge_chunks_with_context_and_keeps_in_chunk_labels():
+    from splinter.privacy import claude_judge
+    turns = [("owner", f"m{i}") for i in range(5)]
+    # Second answer also names message 1, which is context there: it must be ignored.
+    client = _FakeClient([[{"i": 1, "kinds": ["vice", "health"]}], [{"i": 1, "kinds": ["secret"]}, {"i": 3, "kinds": ["intimate"]}]])
+    got = claude_judge(client, chunk=3, before=2, after=1)(turns)
+    assert got == [(), ("health", "vice"), (), ("intimate",), ()]
+    assert "[3] owner: m3" in client.bodies[1] and "[1] owner (context only, do not label): m1" in client.bodies[1]
+    assert "[3] owner (context only, do not label): m3" in client.bodies[0]
+
+
+def test_claude_judge_refuses_a_truncated_answer():
+    from splinter.privacy import claude_judge
+    with pytest.raises(RuntimeError):
+        claude_judge(_FakeClient([[]], stop="max_tokens"))([("owner", "x")])
