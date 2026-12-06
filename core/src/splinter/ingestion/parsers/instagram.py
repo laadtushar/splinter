@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from datetime import datetime, tzinfo
 from pathlib import Path
 
-from ..model import RawRecord, normalise_body
+from ..model import RawRecord, author_role, normalise_body
 from . import ParseError
 
 _MAX_BYTES = 50 * 1024 * 1024
@@ -121,7 +121,7 @@ class InstagramParser:
                 source_kind=self.source_kind,
                 source_ref=str(part),
                 event_date=when,
-                author_role="owner" if author in owner_handles else "counterpart",
+                author_role=author_role(author, owner_handles),
                 author_handle=author,
                 thread_ref=thread,
                 body=text,

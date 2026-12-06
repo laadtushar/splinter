@@ -160,3 +160,9 @@ def test_android_narrow_space_before_am_pm(tmp_path):
     report, recs = _run(_write(tmp_path, "android12.txt", "\n".join(lines) + "\n"))
     assert report.failed == 0 and len(recs) == 29
     assert sorted({r.event_date.hour for r in recs}) == [9, 15, 22]
+
+
+def test_author_role_ignores_unicode_form():
+    from splinter.ingestion.model import author_role
+    assert author_role("Café", frozenset({"Café"})) == "owner"
+    assert author_role("Cafe", frozenset({"Café"})) == "counterpart"

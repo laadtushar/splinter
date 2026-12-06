@@ -148,3 +148,11 @@ def test_unreadable_part_reported_and_rest_parsed(tmp_path):
     report, recs = _run(folder)
     assert report.failed == 1
     assert [r.body for r in recs] == ["ok", "ok", "", "same here", "same here"]
+
+
+def test_owner_handle_matches_in_any_unicode_form(tmp_path):
+    # Instagram writes the precomposed U+095C; the Owner types the decomposed U+0921 U+093C.
+    written, typed = "डड़", "डड़"
+    path = _export(tmp_path, [[_msg(written, T0, "hi"), _msg("Test Friend", T0 + 1_000, "yo")]])
+    recs = [r for r in InstagramParser().parse(path, frozenset({typed}), LONDON) if isinstance(r, RawRecord)]
+    assert [r.author_role for r in sorted(recs, key=lambda r: r.event_date)] == ["owner", "counterpart"]
