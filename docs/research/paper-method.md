@@ -1,6 +1,6 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (privacy and notice decisions).
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (study protocol; CPU embedding benchmark).
 
 ## 1. Venues
 
@@ -113,7 +113,7 @@ For each dimension, the table gives how to measure it, the baselines to report a
 | **Factual-claim checks** | Factual claims must cite Records or dodge. A checker runs on tagged claims. | Untagged-fact rate (a grader extracts claims on the frozen set and a sample of live Transcripts); claim-check pass, regenerate and dodge rates |
 | **Style pool** | Each Transcript records its pool: Grantee's own, channel top-up, or casual-chat. | Voice results stratified by pool |
 | **Feedback signals** | Owner rewrites tagged style, fact or judgement; "what would you do" decision pairs in the Owner's review queue (dated decision data); Grantee thumbs with reason chips (not like them, wrong fact, off); pick-one-of-two in the Owner's review queue. | Counts and rates per signal; thumbs on claim-check failures excluded |
-| **Retrieval comparison** | 3 embedding models x 3 units (message, exchange, message keyword plus exchange embedding). | Recall@5/10 and MRR with paired CIs [U: no verdict yet] |
+| **Retrieval comparison** | 3 embedding models x 3 units (message, exchange, message keyword plus exchange embedding). | Recall@1/5/10, MRR@10 and nDCG@10 with paired CIs, from `splinter.eval.retrieval_bench` (dense, BM25 and RRF fusion) [U: no verdict yet]. Serving cost is measured, not guessed: all three models answer a query in 0.1–0.4 s on 2 CPU threads ([CPU benchmark](embedding-cpu-benchmark.md)), so latency rules none out and the choice rests on quality |
 | **Repeat-wave ceiling** | Twin-2K-500 style: the Owner answers items twice, about 2 weeks apart [V, 2505.17479]. | Human test-retest is the ceiling; normalised accuracy |
 | **Behaviour learners** | Three adapters behind one seam (ADR 0006), each compared on the same held-out decisions and the frozen post-T set: a learned profile, an inference-time reranker, and weight-level DPO/KTO on judgement rewrites and decision pairs. The weight-trained adapter is Owner-only until it wins. | Persona prompt plus retrieval (ADR 0001) |
 | **Baselines** | Twin vs persona-prompt vs base LLM on the same items; Funhouse Mirrors (2509.19088) found twins barely beat the base (r = 0.20) [V]. | Same items, paired differences |
