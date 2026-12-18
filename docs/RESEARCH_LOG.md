@@ -310,3 +310,9 @@ The paper's Method and Related Work sections are written from this file.
 - The probe found three defects on earlier passes, each fixed in code with a test on invented text: Pseudonyms matched the credential rule (257 lines; #28); a contact's surname stayed readable when joined to their first name by two spaces, a hyphen in a profile URL, a line break in a contact card or "- " in a list, and a handle with a nickname first missed the name written without it (#30); a first name shared by several contacts took the identity of one that does not own the surname (#31). [Certain]
 - Known residue, left visible: a nickname in brackets between a Pseudonym and a surname (1 line), a first name inside a shared contact-card file name (1), and a public figure's name hidden as a contact who shares the first name (1, over-hiding). [Certain]
 - The first probe read a field the records do not have and reported zero; a check that reports zero is now checked against a planted hit first. [Certain]
+
+## 2026-12-18 — Paper plan brought up to date
+- `docs/research/paper-method.md` now matches the v0 decisions (#36, #37, #38, #41, #43, #44, #46). Header carries a last-updated date. [Certain]
+- Deadlines read on official pages: ARR 4 Jan 2027 (commitment 15 Mar), ICWSM 15 Jan 2027. CHI posters 21 Jan could not be read on the official site, so it is back to unverified. Neither ARR nor ICWSM can be met with results. [Certain: pages read; Likely: schedule]
+- Ethics covers chatting Grantees: consent naming study use, per event, revocable; independent opinion in parallel; accepted risk stated. [Likely: committee reluctance]
+- Evaluation and related work gained the v0 items and ten behaviour-learning sources. Park et al. figure updated to the v2 numbers (72.8% vs 79.5%). [Certain: ids checked by the coordinator]
