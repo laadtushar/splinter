@@ -351,6 +351,12 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION (Owner): five relationship classes are required, each with at least 20 eligible Records after T: friends one-to-one, friend group chats, professional, work calls and the Owner's own writing. `choose_t(required=...)` and `--require` enforce it; the manifest records the list. [Certain: decision]
 - T is still chosen after the full exports arrive; on current data the friend classes alone would put T near the end of 2025. [Likely]
 
+## 2026-12-18 — Related work: individual-imitation precedents found
+
+- Searched 2025–26 literature (Firecrawl research index, Lacuna, arXiv pages) on twins of individuals, imitation from personal chats, memory and abstention, third-party privacy and scoped access, single-user preference learning, Hinglish, and acquaintance-judged evaluation. 41 sources kept; every arXiv id fetched returned HTTP 200 and the quoted lines were read in abstracts, plus the full text of 2603.01289. Two DOIs (Science Advances, PNAS) return 403 to bots; their PMC records were read instead. Result: `docs/research/related-work.md`. [Certain]
+- Finding: acquaintance-judged imitation of one person from private messages is already published (arXiv 2603.01289, 2504.04332, 2611.24888, 2612.06886). Our novelty claim moves to the pre-registered rater-level design, the consent and Grant layer, and the multi-Grantee disclosed deployment. Scoped, audience-bound memory also exists as benchmarks (2609.36373, 2609.35233, 2609.12320). [Certain: papers read; Likely: that this covers all of it, one index searched]
+- Superseded in `paper-method.md`: Park et al.'s paper is now titled "AI Simulations Grounded in Rich Self-Reports…"; Funhouse Mirrors is now in Science Advances. Both updated. No paper on one person's Hinglish style was found. [Likely]
+
 ## 2026-12-18 — Learner seam and the learned-profile adapter (ADR 0006)
 
 - DECISION: `splinter.learners` holds the seam (`Learner.observe(owner, items)`, `Learner.guidance(owner, as_of, grant, context)`) and one scope rule, `visible(scope, grant)`. The learned profile is the first adapter; a few-shot dummy in the tests is the second, so the contract suite is real. [Certain]
