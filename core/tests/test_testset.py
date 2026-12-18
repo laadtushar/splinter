@@ -117,6 +117,22 @@ def test_pooled_group_must_still_reach_the_floor():
     assert r.t is None and "a|*|*" in r.reason
 
 
+def test_required_class_absent_after_late_t_pushes_t_earlier():
+    counts = flat_counts("2025-01", 12, 10)
+    for m in months("2025-01", 6):
+        counts[m]["friend|chat|own"] = 10  # the chats stop in June
+    # without the requirement, a late T simply drops the friend class
+    assert choose_t(counts, floor=20, min_months_after=3, last_month_complete=True).t == "2025-10"
+    r = choose_t(counts, floor=20, min_months_after=3, last_month_complete=True, required=["friend"])
+    assert r.t == "2025-05"  # May + June: 20 friend Records after T
+
+
+def test_required_class_that_never_reaches_the_floor_names_itself():
+    counts = flat_counts("2025-01", 12, 10)
+    r = choose_t(counts, floor=20, min_months_after=3, last_month_complete=True, required=["missing"])
+    assert r.t is None and "missing (required)" in r.reason
+
+
 def test_choose_t_rejects_text():
     with pytest.raises(TypeError):
         choose_t({"2025-01": {"a|w|x": "hello"}}, floor=1)  # type: ignore[dict-item]
