@@ -1,6 +1,6 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (study protocol; CPU embedding benchmark; Vault-label tie-break; frozen test-set builder; D7 pooling and required classes). Detail lives in three companion documents: the pre-registration plan [`preregistration-draft.md`](preregistration-draft.md), the training protocol [`training-protocol.md`](training-protocol.md) and the ethics routes [`ethics-review-routes.md`](ethics-review-routes.md); where this file summarises them, they govern.
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (related work: new file `related-work.md`, individual-imitation papers added; earlier same day: study protocol; CPU embedding benchmark; Vault-label tie-break; frozen test-set builder; D7 pooling and required classes). Detail lives in three companion documents: the pre-registration plan [`preregistration-draft.md`](preregistration-draft.md), the training protocol [`training-protocol.md`](training-protocol.md) and the ethics routes [`ethics-review-routes.md`](ethics-review-routes.md); where this file summarises them, they govern.
 
 ## 1. Venues
 
@@ -16,11 +16,19 @@ Status key: **[V]** checked against a source this session; **[U]** unverified, f
 
 **Recommendation.** The ARR (4 Jan) and ICWSM (15 Jan) deadlines cannot be met with results, so skip them. v1: an arXiv preprint of the protocol and harness, plus a CHI 2027 protocol poster (21 Jan, date [U]) only if it can be written without results; otherwise a CHI 2027 workshop paper. Full paper: CSCW (rolling) or CHI 2028. Privacy/grant results: ARR (ACL/EMNLP) or a PrivateNLP-type workshop. Consent/governance argument: FAccT 2028.
 
-Closest prior art to cite and position against:
-- Park et al., *Generative Agent Simulations of 1,000 People*, arXiv 2411.10109 [V]. Revised Nov 2026 (v2): the agents reach 72.8% against a human test-retest ceiling of 79.5%. Figures copied from v1 are stale: https://lacuna.tiptreesystems.com/work/generative-agent-simulations-of-1-000-people
+Closest prior art to cite and position against. The full grouped draft and a 41-row source table are in [`related-work.md`](related-work.md) (2026-12-18); this list keeps the papers that bear most on our claims.
+- **Closest, found 2026-12-18, [V]: acquaintance-judged imitation of one person from private messages.**
+  - *Individual Turing Test*, Guo et al., arXiv 2603.01289 (Mar 2026): a decade of one volunteer's messages, 7 acquaintances and 5 strangers; "current LLM-based simulation methods do not pass". Fine-tuning helps style, retrieval and memory help opinions.
+  - *IMPersona*, Shi et al., arXiv 2504.04332 (2025): fine-tuned plus memory retrieval judged human in 44.44% of blind interactions against 25.00% for prompting.
+  - *The Personal Imitation Game*, Wellyanto et al., arXiv 2611.24888 (Nov 2026): undisclosed system, friends as interrogators, chance-level. See also PTT-Lab, arXiv 2612.06886 (Dec 2026).
+  - Novelty is therefore **not** the idea of acquaintance discrimination. It is the pre-registered rater-level analysis, the consent and Grant layer, and the multi-Grantee, disclosed, weeks-long design.
+- **Scoped memory is published as benchmarks, [V]:** audience-bound persistent memory (arXiv 2609.36373), AIM (2609.12320), EP-Mem (2609.35233). Claim the human-subject test of Grant enforcement, not the access model.
+- Park et al., arXiv 2411.10109, now titled *AI Simulations Grounded in Rich Self-Reports Increase Accuracy and Reduce Distortion* [V, arXiv page 2026-12-18]. The earlier title, *Generative Agent Simulations of 1,000 People*, is superseded. Revised Nov 2026 (v2): the agents reach 72.8% against a human test-retest ceiling of 79.5%. Figures copied from v1 are stale: https://lacuna.tiptreesystems.com/work/generative-agent-simulations-of-1-000-people
 - Schwitzgebel et al., *Creating a LLM of a Philosopher*, Mind & Language 39(2) 2024, arXiv 2302.01339. Experts tried to tell fine-tuned-GPT-3 Dennett from the real Dennett [V].
-- TwinVoice benchmark, arXiv 2510.25536 [V, Lacuna]. It scores persona simulation on several dimensions; compare our Voice test against it.
+- TwinVoice benchmark, arXiv 2510.25536 [V]. It scores persona simulation on six capabilities and finds LLMs fall short on "syntactic style and memory recall"; compare our Voice test against it.
 - *How Far are LLMs from Being Our Digital Twins?*, ACL Findings 2025 [V, Lacuna]
+- Jones & Bergen, *Large Language Models Pass the Turing Test*, arXiv 2503.23674, published in PNAS 2026 [V, arXiv; DOI blocks bots]: the generic, stranger-judged baseline for our acquaintance test.
+- Not found: any paper on one person's Hinglish style (searched 2026-12-18, one index; absence is not proof).
 
 Edits as preference signal (feedback loop, section 5):
 - Yao et al., arXiv 2310.05857: learning from a user's edits of model output [V, cited in ticket 43].
@@ -33,7 +41,7 @@ Personalisation and behaviour learning:
 - Non-weight personalisation: CIPHER 2404.15269, HyperTrace 2609.09835, PrefReward 2607.21067 [V].
 - Few-shot personal rewards need a population prior: arXiv 2601.18731 and VPL 2408.10075 [V].
 - Centaur (Nature 2025): fine-tuning at large N, the counter-case. The contrast with N=1 is the argument for ADR 0001 [V].
-- Funhouse Mirrors (arXiv 2509.19088): twins barely beat the base model (r = 0.20) [V].
+- Funhouse Mirrors (arXiv 2509.19088; now Science Advances 2026, doi 10.1126/sciadv.aeh8260): twins barely beat the base model (r = 0.20) [V].
 
 ## 2. Methodology for an N=1 study
 
