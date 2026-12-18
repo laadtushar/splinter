@@ -17,3 +17,21 @@ Splinter: a Twin of one person built from their own data, and a research study. 
 ## Checks
 - `cd core && uv venv && uv pip install -e '.[dev]' && uv run --no-sync pytest -q`
 - `python3 scripts/leak_guard.py` from the repo root
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (public: no real data in them), driven through `gh api`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The seven default labels, each named after its role. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` at the root is the glossary; ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+
+### External peers
+
+`auto`: the Claude or Codex adapter chosen from the host. See `docs/agents/cross-model.json`.
