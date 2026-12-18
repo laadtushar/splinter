@@ -2,7 +2,9 @@
 
 Read 2026-12-18. **Not legal or ethics advice.** Tags: **[V]** read in the primary page or document this session; **[Likely]** reasoned from a source; **[U]** not verified; **[Guessing]** open. Prices are the providers' own published figures on the read date and can change.
 
-**Question.** The Owner is an independent researcher in the UK with no university affiliation. About nine consented friends, mostly in India (Grantees), chat with the Twin. Their Transcripts and feedback are research data (ticket 44). Where can the Owner get an independent ethics opinion before or alongside data collection, at what cost and turnaround, and what would an application contain? Background: `paper-method.md` section 3 names UKRIO advice, paid independent RECs and a university collaborator as routes. This file checks each against the source.
+**Owner decision (2026-12-18).** The independent opinion runs **in parallel with the first friend chats**, as ticket 44 decided. The SRA route (C) is therefore ruled out, because it does no retrospective appraisal. **Unlock Psychology REC (B) is the first choice among paid routes.** The academic co-investigator route (A) stays open; no contact is named yet. A reviewer may note that the study had already begun when the opinion was sought; this is stated as a limitation, not hidden.
+
+**Question.** The Owner is an independent researcher in the UK with no university affiliation. About nine consented friends, mostly in India (Grantees), chat with the Twin. Their Transcripts and feedback are research data (ticket 44). Where can the Owner get an independent ethics opinion alongside data collection, at what cost and turnaround, and what would an application contain? Background: `paper-method.md` section 3 names UKRIO advice, paid independent RECs and a university collaborator as routes. This file checks each against the source.
 
 ## 1. Summary
 
@@ -10,16 +12,17 @@ Read 2026-12-18. **Not legal or ethics advice.** Tags: **[V]** read in the prima
 |---|---|---|---|---|---|
 | A | **Academic collaborator** (co-investigator whose university REC and sponsorship cover the study) | £0 to the Owner in cash [Likely]; some universities charge external applicants [V, BPS] | Not published. Set by the university's committee cycle [U] | An REC outcome **and** a sponsor, which a bare ethics opinion does not give [V, UKRIO] | Needs a willing academic. Takes time to find one |
 | B | **Unlock Psychology Research Ethics Committee** (commercial, independent) | £750 per application, one round of amendments included [V] | About 3 weeks from a complete submission, plus 1-2 business days for the scope check [V] | An approval certificate or letter from a panel with a clinical-psychologist chair, a lay member and an ethics expert [V] | No official recognition exists for such committees. Journals may still ask for the sponsor. Psychology and mental-health focus. UK-based studies only, though international recruitment is allowed [V] |
-| C | **Social Research Association (SRA) Ethics Appraisal Service** | £800 standard, £1,100 enhanced, no VAT, invoiced after the first review meeting [V] | Not published: the SRA first checks the reviewers' availability "within the timeline" [V] | A "favourable opinion", explicitly not a REC approval [V] | **No retrospective appraisals** [V], so it must be requested before data collection starts |
+| C | **Social Research Association (SRA) Ethics Appraisal Service**: **ruled out** (no retrospective appraisal) | £800 standard, £1,100 enhanced, no VAT, invoiced after the first review meeting [V] | Not published: the SRA first checks the reviewers' availability "within the timeline" [V] | A "favourable opinion", explicitly not a REC approval [V] | **No retrospective appraisals** [V], so it must be requested before data collection starts |
 | D | **UKRIO advice** | Free, no fee stated [V] | Not stated | Confidential advice on research conduct, not a review [V] | UKRIO does not review and "does not endorse any organisation" that does [V] |
 | E | **Indian independent ethics committee** | Not found [U] | Not found [U] | Possible in principle: ICMR allows independent ECs for researchers with "no institutional attachments" [V] | The national registry covers research "for health". This study is not health research, so scope is doubtful (section 4) |
 
-**Recommendation [Likely].**
-1. Start the academic-collaborator search (A) now. It is the only route that also supplies a sponsor, and it is the route `paper-method.md` calls most credible.
-2. In parallel, send a scope enquiry to B and C and pick one. They are the only paid UK routes found that give a documented opinion in weeks. B quotes a turnaround and takes UK-based studies that recruit internationally. C is cheaper per round only if the study is standard complexity, and it refuses retrospective review.
-3. Treat E as optional. No Indian rule found requires it, and it adds cost and delay for little standing in a UK paper.
+**Decision and plan.**
+1. **Paid route: B (Unlock Psychology REC), first choice.** It quotes a turnaround and takes UK-based studies that recruit internationally [V]. Send it the scope enquiry (section 7) now; the enquiry asks whether it will review a study whose first friend chats have already happened, because its page does not say [U].
+2. **Academic collaborator (A) stays open.** It is the only route that also supplies a sponsor. No academic is named yet. Starting the search costs nothing and does not depend on B.
+3. **C is ruled out.** The SRA says it "does not conduct retrospective appraisals" [V], and the Owner has decided that friend chats start before the opinion is in hand.
+4. **E (Indian committee) is optional.** No Indian rule found requires it, and it adds cost and delay for little standing in a UK paper [Likely].
 
-**Timing problem.** Ticket 44 decided that an independent opinion is sought in parallel and does not block a Grantee's first chat, and the Owner accepted that committees may be reluctant to approve data collected before review. This file's findings sharpen that risk: the SRA says it "does not conduct retrospective appraisals" [V]. Once friends have chatted, route C may be closed for that data. Submitting to B or C before the first chat keeps both open without changing the Owner's decision to let chats start without an extra consent kit [Likely].
+**Timing and the limitation to state.** Ticket 44 decided that the independent opinion is sought in parallel and does not block a Grantee's first chat. The opinion will therefore be sought for a study that has begun, and a reviewer may note that. The paper states this plainly: data collected before review, an accepted risk [Likely: committee reluctance]. The Owner chose not to add an extra consent kit before the first chat; every Grantee still sees the full notice and agrees before each conversation (section 6).
 
 ## 2. UKRIO guidance
 
@@ -58,7 +61,7 @@ Source: https://www.unlockpsychology.co.uk/research-ethics-committee, read 2026-
 - **Scope.** Psychology, social and behavioural research, low to medium risk [V]. Studies needing NHS REC or MHRA approval are excluded [V].
 - **International.** "Can review studies that are UK-based but aim to recruit internationally"; "cannot review internationally-based studies at present" [V]. The Owner is UK-based and recruits friends in India, so this should fit [Likely]. Confirm in the scope enquiry.
 - **Status.** "There is no official recognition for Research Ethics Committees in the UK, outside of those who are governed by the Health Research Authority", and no accrediting body exists [V]. It says approval does not replace sponsorship: "you would need to seek this elsewhere before starting your study" [V].
-- **Retrospective review.** Not stated [U]. Ask.
+- **Retrospective review.** Not stated [U]. Ask whether a study already under way can be reviewed, and what the certificate would say about timing.
 - **Fit.** A study of LLM personas is not mental-health research, which is the committee's stated specialism [V]. Ask whether the panel can cover AI and data-protection issues.
 
 ### 3.3 Social Research Association Ethics Appraisal Service
@@ -67,7 +70,7 @@ Source: https://the-sra.org.uk/SRA/Ethics/Ethics-appraisal-service.aspx, read 20
 - **Purpose.** "Designed for organisations and individuals who wish to have an independent ethical review of their research proposals, and can't access this another way." [V]
 - **Status.** "This is not a REC … and it doesn't formally 'approve' research proposals. But it can offer a 'favourable opinion' or make suggestions for improvement." Clients "must not misrepresent it as having given approval." [V] (The same page also calls its panel the SRA REC. The wording is inconsistent, so quote it as a favourable opinion.)
 - **Fee.** £800 standard complexity, £1,100 enhanced, no VAT. The SRA decides which applies, invoices after the first review meeting, payment terms 30 days. A resubmission after changed plans "will be treated as a resubmission, with a further fee" [V].
-- **Retrospective.** "The SRA does not conduct retrospective appraisals." [V]
+- **Retrospective.** "The SRA does not conduct retrospective appraisals." [V] This is why the route is ruled out (section 1).
 - **Turnaround.** Not published [U].
 - **Scope limits.** It does not advise on research methods except where they affect ethics, and does not assess medical or clinical projects where an organisational committee exists [V].
 - **Other SRA help.** Members can use a free confidential Ethics Forum, and the SRA publishes ethics guidance and Responsible AI guidelines (2021) [V, https://the-sra.org.uk/SRA/Ethics/Research-ethics-guidance.aspx]. Membership cost not checked [U].
@@ -88,7 +91,7 @@ Source: https://the-sra.org.uk/SRA/Ethics/Ethics-appraisal-service.aspx, read 20
 
 **Other Indian routes not checked.** A university or social-science institute collaborator in India, which would also help the DPDP re-notice (`supabase-terms-dpdp.md`) [U]. Indian social-science councils' rules not read [U].
 
-**Practical reading [Likely].** For nine Grantees in India, the UK opinion (A, B or C) should cover participants abroad, with the pack showing how Indian participants are protected: Indian-law data protection, English-only notice risk and withdrawal. An Indian committee is a bonus, not a requirement.
+**Practical reading [Likely].** For nine Grantees in India, the UK opinion (A or B) should cover participants abroad, with the pack showing how Indian participants are protected: Indian-law data protection, English-only notice risk and withdrawal. An Indian committee is a bonus, not a requirement.
 
 ## 5. Partnering with an academic
 
@@ -112,8 +115,9 @@ Use for any of routes A to E. Write in the Owner's voice. Public copy has no per
    - Vulnerability: friendship coercion, language, any participant who is a Counterpart in the Owner's data.
 4. **Consent and withdrawal.**
    - Notice at the start of every conversation with an "I agree" step. It states the AI disclosure, purpose including the paper, what is stored, contact and complaint route, and how to withdraw. Each agreement is logged with notice version and language (ticket 54).
-   - Withdrawal ends the Grant and erases that Grantee's Transcripts and feedback. Records of their messages rest on a separate consent, withdrawn on request and applied in the next pipeline run (ticket 54).
+   - A Grantee withdraws in the chat itself by typing "withdraw" (adopted 2026-12-18), or through the contact route. Withdrawal ends the Grant and erases that Grantee's Transcripts and feedback. Records of their messages rest on a separate consent, withdrawn on request and applied in the next pipeline run (ticket 54).
    - Accepted risk: no extra consent kit before the first chat (ticket 44). State this and why.
+   - Results are reported as groups, not as individual words (adopted 2026-12-18): no Grantee's wording is quoted in the paper.
    - Attach: participant information, the notice text, the consent record fields.
 5. **Data handling.**
    - Data types, storage region and processor terms (see `supabase-terms-dpdp.md`), pseudonymisation (Counterparts become Pseudonyms), retention, backups and erasure.
@@ -133,17 +137,20 @@ Use for any of routes A to E. Write in the Owner's voice. Public copy has no per
 8. **Dissemination.** Intended venues, what is released, what stays private, how participants are told about results, the permanent contact for queries after publication (UKRIO asks for one [V]).
 9. **Attachments.** Notice and consent text, participant information, data management plan and DPIA, the consent record schema, interaction examples, risk assessment, and the conflict-of-interest statement.
 
-## 7. Open questions for the Owner
+## 7. Scope enquiry and what is still open
 
-1. **Hold the first chat until a UK opinion is submitted?** The SRA does not review retrospectively. Ticket 44 lets chats start first. Submitting before the first chat keeps route C open. Which comes first?
-2. **Which paid route?** Send the same scope enquiry to B and C: UK-based, recruiting friends in India, not health research, AI and data-protection topics, retrospective policy, turnaround.
-3. **Is there an academic the Owner already knows** who could act as co-investigator or point to a university REC that takes external applicants?
-4. **Is an Indian committee wanted at all?** Nothing found requires one.
-5. **Sponsor.** If no organisation sponsors the study, the Owner accepts personal liability (UKRIO). Is that accepted? Is there insurance?
+**Decided (2026-12-18):** opinion in parallel with the first chats; SRA ruled out; Unlock first among paid routes; academic route open; in-chat withdraw command and group reporting adopted.
+
+**Scope enquiry to send to Unlock (B):** UK-based, recruiting about nine friends in India, not health research, AI and data-protection topics, a study whose first chats may precede the opinion, expected turnaround, and the scope of the amendment round.
+
+**Still open:**
+1. **An academic co-investigator.** No contact is named. Is there an academic the Owner knows, or a university REC that takes external applicants?
+2. **Is an Indian committee wanted at all?** Nothing found requires one.
+3. **Sponsor.** If no organisation sponsors the study, the Owner accepts personal liability (UKRIO). Is that accepted? Is there insurance?
 
 ## 8. Limits of this note
 
-- Prices and turnaround were read from provider pages on 2026-12-18. None was confirmed by a quote or reply.
+- Prices and turnaround were read from provider pages on 2026-12-18. None was confirmed by a quote or reply. The SRA figures are kept for the record only, since that route is ruled out.
 - I read the ICMR and DHR pages for the registry. I did not find a public list of committees or any fee schedule.
 - Not read: ARMA (HTTP 403), the AREC domain (spam), the SRA application form, any university REC's external-applicant policy, ICO guidance on research.
 - Searches for other UK independent RECs found only the two above. More may exist.

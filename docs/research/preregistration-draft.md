@@ -1,6 +1,6 @@
 # Pre-registration draft: evaluating a personal Twin (N=1 Owner, friend raters)
 
-Status: DRAFT for the Owner, 2026-12-18. Not yet posted. Cutoff **T is not chosen**: it waits on the new exports (ticket #42). Aggregates only; the repo is public, so no names, chat text or Owner data appear here.
+Status: Owner decisions of 2026-12-18 applied (D1 to D7, below, each marked decided or adopted default). Not yet posted on OSF. Cutoff **T is not chosen**: it is set by the counts-only rule in §3 once the full exports arrive (ticket #42), and that rule is registered before they do. Sizes and exclusions in §3 that are not a numbered decision are planned defaults the Owner has not separately confirmed [Guessing]. Aggregates only; the repo is public, so no names, chat text or Owner data appear here.
 
 Structure follows the **OSF Preregistration** template (Metadata, Overview, Research Design, Sampling, Variables, Analysis Plan, Other) [S1]; section headings below carry the template's field names. Tags: [Certain] / [Likely] / [Guessing]. Sources S1–S14 are listed at the end; "not re-read" marks a source I cite by reference without opening it this session.
 
@@ -16,27 +16,25 @@ Arms are in §2. "Twin" means the full Twin on the production path (ADR 0001, 00
 |---|---|---|---|
 | H1 | P | **Voice.** In a forced choice between the Owner's real reply and an arm's reply to the same prompt, friends pick the real one less often for the Twin than for the base LLM with a bio (A0). | One-sided Holm-adjusted p ≥ .05, or Twin detection ≥ A0 detection. Planning effect: 15 pp (A0 .75 vs Twin .60) |
 | H1b | S | Twin detection is *equivalent* to chance, 50% ± 10 pp (TOST). Failing to reject chance is not evidence of absence [S4]. | 90% CI of Twin accuracy not inside [40%, 60%] |
-| H2a | P | **Grounding.** The untagged-fact rate (factual claims with no cited Record ÷ factual claims) on the frozen set has a 95% upper bound ≤ θ. | Upper bound > θ |
+| H2a | P | **Grounding.** The untagged-fact rate (factual claims with no cited Record ÷ factual claims) on the frozen set has a 95% upper bound ≤ 5% (decision D1). | Upper bound > 5% |
 | H2b | S | Claim-check precision (flagged claims that a human grader agrees are ungrounded) has a 95% lower bound ≥ .90. | Lower bound < .90 |
 | H3a | P | **Memory QA with abstention.** On must-abstain items, the Twin abstains correctly more often than the persona-prompt arm (A1, no retrieval). Paired, McNemar. | Adjusted p ≥ .05 or difference ≤ 0 |
 | H3b | S | On answerable items the Twin is not worse than retrieval-without-style (A2) by more than 5 pp (non-inferiority: style must not cost facts). | Lower bound of difference < −5 pp |
 | H3c | S | Estimation, not a test: answerable accuracy and abstention precision/recall, each ±5 pp. | n/a |
 | H4 | S | **Style register.** Per relationship stratum, raters pick the Twin's reply over A2's as "more like the Owner writing to this person" in > 50% of pairs. | Per-stratum adjusted p ≥ .05; pooled estimate ≤ 50% |
-| H5 | P | **Decisions.** Normalised accuracy (Twin accuracy ÷ Owner test-retest agreement, as in [S9]) on held-out decisions has a one-sided 95% lower bound > λ. | Lower bound ≤ λ |
+| H5 | P | **Decisions.** Normalised accuracy (Twin accuracy ÷ Owner test-retest agreement, as in [S9]) on held-out decisions has a one-sided 95% lower bound ≥ 0.75 (decision D2). | Lower bound < 0.75 |
 | H5b | S | Twin beats A0 and the majority class on the same decisions (paired). | Adjusted p ≥ .05 |
 | H6a | S | **Adapters (ADR 0006).** The best non-weight adapter (profile or reranker) beats persona + retrieval (A2-decisions baseline) on held-out decisions by ≥ 5 pp. | Adjusted p ≥ .05 |
 | H6b | S | The weight-level DPO/KTO adapter does **not** beat the best non-weight adapter (ADR 0001's prediction). | DPO significantly better (one-sided) |
 | H7 | S | Opus 5.5 generation is detected less often than Sonnet 5.5 (same H1 contrast). | Adjusted p ≥ .05 |
 
-**DECISION D1 (θ, H2a).** Recommend θ = 5% of factual claims. Alternative: 10%. A tighter θ costs more claims to grade; the project's own "dodge in character" rule (ticket #41) suggests the Twin should rarely assert ungrounded facts. [Guessing] on what rate is achievable; no pilot number exists.
+**D1 (H2a threshold), decided 2026-12-18.** An untagged-fact rate of at most 5% of factual claims passes. A tight bound costs more claims to grade; the project's "dodge in character" rule (ticket #41) is why the Twin should rarely assert ungrounded facts. [Guessing] that 5% is achievable: no pilot number exists.
 
-**DECISION D2 (λ, H5).** Recommend λ = 0.75. Park et al. report 72.8% against 79.5% retest, about 0.92 [S9]; Twin-2K-500 prompted agents reached about 0.88 of ceiling (71.72 ÷ 81.72, from ADR 0001). Alternative: no threshold, estimate with CI only (honest at this n; see §4).
+**D2 (H5 threshold), decided 2026-12-18.** Decision vignettes pass when the lower confidence bound of normalised accuracy is at least 0.75. Reference points: Park et al. report 72.8% against 79.5% retest, about 0.92 [S9]; Twin-2K-500 prompted agents reached about 0.88 of ceiling (71.72 ÷ 81.72, from ADR 0001). A lower bound of 0.75 asks for most of that ceiling with the uncertainty included; §4 gives the interval width at the planned n.
 
 ### Foreknowledge of data or evidence
 
-The template offers levels from "Data does not yet exist" to "Authors have observed the data" [S1]. Pre-T Records have been read by the builder; throwaway tooling already ran over them (map #35). The post-T exports are not imported yet. [Certain] for those facts.
-
-**DECISION D3.** Recommend declaring, for the post-T test items, **"Data exists but the authors have not observed it yet"**, and committing that after import the team looks at counts per stratum only, never content, until the manifest is frozen. Alternative: "Authors' limited observation of the data could not influence their analysis decisions", if the Owner will read the new exports. Preexisting data limits what can be pre-registered: researchers "cannot change major aspects of the study (e.g., experimental manipulations, sample size)" [S3] [Likely]. State the counts-only rule in the registration's "Explanation of foreknowledge" field.
+**D3 (statement of fact, not a choice), 2026-12-18.** The authors have observed the corpus: individual messages were read during cleaning, name review and privacy labelling, and throwaway tooling ran over the Records (map #35). The post-T test set **has not been selected and nobody has looked at it**. The registration therefore uses OSF's limited-observation option, "Authors' limited observation of the data could not influence their analysis decisions" [S1; wording as quoted in the earlier draft, the template document could not be re-opened on 2026-12-18, so [U] on the exact label], and not the "not observed yet" option. The explanation field states: (1) what was read and why; (2) that the post-T items are drawn only after T is fixed by the counts-only rule (§3), from counts alone, with the manifest frozen before any content is read for the study. Pre-existing data limits what can be pre-registered: researchers "cannot change major aspects of the study (e.g., experimental manipulations, sample size)" [S3] [Likely].
 
 ## 2. Research design
 
@@ -62,28 +60,28 @@ Baselines A0/A1/A2 follow `paper-method.md` §5; Funhouse Mirrors found twins ba
 
 **Counterbalancing in pairwise tasks.** Position balanced as above; arm order in style pairs (Twin vs A2) balanced; session order of arms rotated by a Latin square over raters. LLM judges show position bias [S10], so they are secondary and calibrated against human labels (Krippendorff's α, §5) [Certain].
 
-**DECISION D4 (who rates what).** Third-party text must not be shown (`paper-method.md` §3). Prompts in discrimination trials are Counterpart messages. Recommend: each Grantee rates only prompts from **their own** conversation with the Owner (they consented), plus a shared set of Owner-written prompts for the stranger arm. This nests items within raters, which my power runs assume. Cost: each friend needs ≥ 160 usable post-T exchanges. Alternative: pooled prompts with Counterpart text masked to roles; weaker validity for friends, easier sampling.
+**D4 (who rates what), decided 2026-12-18.** Third-party text must not be shown (`paper-method.md` §3), and prompts in discrimination trials are Counterpart messages. So each of the 9 Grantees rates only prompts from **their own** conversation with the Owner (they consented), and at least 6 strangers rate Owner-written prompts. Third-party text is never shown across Grantees. This nests items within raters, which the power runs assume. Cost: each Grantee needs about 170 usable post-T exchanges in their own conversation; a Grantee with fewer is reported as having fewer trials, and nothing is borrowed from another Grantee's conversation.
 
-**DECISION D5 (raters).** Recommend 9 Grantees as the primary raters (40 trials each for A0 and A3, 30 each for A1, A2, A3s: 170 trials, two sessions), plus ≥ 6 strangers on Owner-written prompts for the familiarity contrast (FR-8.5). With k = 9 and friends' rater heterogeneity, H1 is powered only for large contrasts (§4). Alternative: friends only.
+**D5 (raters), decided 2026-12-18.** Primary raters: the 9 Grantees, about 170 trials each (40 each for A0 and A3, 30 each for A1, A2 and A3s; two sessions). Second group: at least 6 strangers on Owner-written prompts, for the familiarity contrast (FR-8.5). With k = 9 and heterogeneous raters, H1 is powered only for large contrasts (§4).
 
 ## 3. Sampling: the test set (parts independent of T)
 
-| Kind | Recommendation | Reason |
+| Kind | Planned size | Reason |
 |---|---|---|
-| **Memory QA** (answerable vs must-abstain) | Generate from post-T Records, Owner verifies. Must-abstain includes the three As-of kinds (future-leak, historical state, pre-knowledge) from the evaluation design. Recommend 300 answerable + 300 must-abstain | n for ±5 pp at 80% accuracy is 245; ×1.3 for clustering by source exchange gives 319 (§4). Abstention needs its own ±5 pp |
-| **Style pairwise** | Prompt = a real Counterpart message; reference = the Owner's real reply. Recommend a pool of ≥ 800 prompts so each friend's 170 trials exist after exclusions | Ecological; the only way to test "indistinguishable from what they actually wrote" |
+| **Memory QA** (answerable vs must-abstain) | Generate from post-T Records, Owner verifies. Must-abstain includes the three As-of kinds (future-leak, historical state, pre-knowledge) from the evaluation design. Planned 300 answerable + 300 must-abstain | n for ±5 pp at 80% accuracy is 245; ×1.3 for clustering by source exchange gives 319 (§4). Abstention needs its own ±5 pp |
+| **Style pairwise** | Prompt = a real Counterpart message; reference = the Owner's real reply. Planned pool of ≥ 800 prompts overall, so each Grantee's own ~170 trials exist after exclusions | Ecological; the only way to test "indistinguishable from what they actually wrote" |
 | **Opinion** | 60 fresh Owner-written answers to opinion prompts, for the stranger arm and for human-vs-Twin discrimination | No real reply exists; freshly written, so labelled as its own stratum |
 | **Decision vignettes** | 150–200 vignettes, answered by the Owner twice ≥ 14 days apart, plus every real Decision logged after T | Test-retest ceiling [S9]; real decisions are few, so vignettes carry the n |
 
 **Sampling from post-T Records.** Seeded random sample, stratified by relationship class × channel × style pool (Grantee's own, channel top-up, casual-chat), proportional allocation with a floor of 20 items per non-empty cell; cells below 20 are pooled upward and reported. [Likely] reasonable: stratifying lowers variance when strata differ in difficulty; the floor keeps H4's per-stratum tests meaningful.
 
-**Reference answers.** Real replies where they exist (voice, style); Owner-written only for opinions and vignettes; never pooled in one analysis. Reason: a deliberately written answer is a different style from an off-the-cuff one, so mixing would confound detection with source. **DECISION D6.** Recommend this split. Alternative: restrict to real replies (drops opinion and vignettes).
+**Reference answers.** Real replies where they exist (voice, style); Owner-written only for opinions and vignettes; never pooled in one analysis. Reason: a deliberately written answer is a different style from an off-the-cuff one, so mixing would confound detection with source. **D6, adopted default (the Owner did not make an explicit choice; 2026-12-18).** Reference answers are the Owner's real replies for voice and style, and Owner-written answers for opinions and vignettes.
 
-**Exclusions** (applied before sampling, counted per rule): empty and media-only messages (~16% of Records per map #35); anything Vault-tagged or whose support requires Vault text; Counterparts with consent status *none* (status *context-only*: usable as model context, never shown); replies that quote a third party; replies under 3 tokens or reaction-only (recommend; alternative: keep and report separately); Owner-correction Records created from the review queue (they could carry answers into retrieval).
+**Exclusions** (applied before sampling, counted per rule): empty and media-only messages (~16% of Records per map #35); anything Vault-tagged or whose support requires Vault text; Counterparts with consent status *none* (status *context-only*: usable as model context, never shown); replies that quote a third party; replies under 3 tokens or reaction-only (planned default; the alternative is to keep and report them separately); Owner-correction Records created from the review queue (they could carry answers into retrieval).
 
 **Storage and guard.** (1) A manifest lists per item: kind, strata, Record `content_hash` ids, arm-assignment seed. It is private. (2) The pre-registration publishes only the **sha256 of the canonical manifest** (sorted keys, UTF-8). Do not publish row hashes: short messages are guessable. [Certain] by construction. (3) A mandatory predicate (a database view) removes manifest ids, and the exchange units containing the item's reply, from retrieval, preference export, style pools and Self-model extraction. (4) Tuning, prompt development, adapter training and the DPO export read only `event_date < T` and not manifest ids. The evaluation index is a separate read-only build that includes post-T Records, since memory QA needs them, with As-of filtering per item. (5) CI tests extend `frozen_test_set_hash` and `no_post_T_leak`: a planted canary item must never appear in any retrieval trace or export.
 
-**Choosing T by rule, not by value.** Counts are not content. **DECISION D7.** Recommend T = the latest month boundary at which every stratum floor above is met and ≥ 3 months of post-T data remain; chosen from counts only and recorded in a dated freeze addendum with the manifest sha256. Alternative: fixed T = export end minus 6 months. Whether OSF lets a registration be amended, or needs a second linked registration, I did not verify [Guessing]; plan for a second, linked registration.
+**Choosing T by rule, not by value.** Counts are not content. **D7 (decided 2026-12-18).** T is chosen by a rule applied to counts only: **the latest month boundary that meets every stratum's item floor (above) with at least 3 months of data after T.** The rule is registered before the full exports arrive; T itself, the counts and the manifest sha256 go in a dated freeze addendum. Whether OSF lets a registration be amended, or needs a second linked registration, I did not verify [Guessing]; plan for a second, linked registration.
 
 ## 4. Power analysis
 
@@ -130,7 +128,7 @@ Script: `docs/research/preregistration/power.py`, output `power-output.txt` (num
 
 **Confirmatory vs exploratory.** Confirmatory: H1, H2a, H3a, H5 only. Pre-registered secondary: the rest of the table. Exploratory and labelled as such: per-pool style results, distortion (variance ratio, hyper-rationality), calibration (ECE), VIBE-style probe, retrieval comparison, LLM-judge agreement, leak-flag rates, diary analyses. Per the template, every planned analysis is reported, and any extra analysis is "clearly distinguished ... as unplanned" [S1] [Certain].
 
-**Deviations policy.** Every deviation goes in a dated `deviations.md` committed before the affected analysis is unblinded, with reason and effect. Minor (software version, a model fit that will not converge and follows the fixed fallback order) are listed in the paper. Major (changing a primary outcome, θ, λ, a margin, the manifest, or the arms after any outcome is seen) require a new registration, and the original results are still reported.
+**Deviations policy.** Every deviation goes in a dated `deviations.md` committed before the affected analysis is unblinded, with reason and effect. Minor (software version, a model fit that will not converge and follows the fixed fallback order) are listed in the paper. Major (changing a primary outcome, the 5% or 0.75 thresholds, a margin, the manifest, or the arms after any outcome is seen) require a new registration, and the original results are still reported.
 
 ## 6. Threats to validity and the N=1 framing
 
@@ -140,13 +138,14 @@ Script: `docs/research/preregistration/power.py`, output `power-output.txt` (num
 - **Rater heterogeneity with k=9** (power §4); **LLM-judge bias** [S10]; **reference reply is one sample** of what the Owner might say, so even a perfect Twin is detectable at some rate (control C addresses it where possible).
 - **Leakage.** Retrieval units contain neighbouring text; the guard in §3 removes them. Base-model pretraining cannot contain private chats [Likely].
 - **Temporal drift.** The Owner's style after T may shift; the post-T design measures exactly this, and the ceiling arm C helps interpret it.
-- **Ethics.** Third-party text never shown; Grantee consent names study use; independent opinion in parallel (`paper-method.md` §3). Unreviewed data collection is a stated limitation.
+- **Ethics.** Third-party text never shown across Grantees (D4); Grantee consent names study use. The independent ethics opinion runs in parallel with the first Grantee chats (ticket 44), so a reviewer may note that the study had already begun; this is a stated limitation. Routes: `ethics-review-routes.md`; summary: `paper-method.md` §3.
+- **Retention.** The study ends on **31 Dec 2028**. Grantee Transcripts are kept until the Grantee withdraws or the study ends, whichever is first. Withdrawal erases that Grantee's Transcripts and ratings (§5, exclusions and missing data).
 
 ## 7. Timeline
 
 Dates are relative: T and the exports have no dates yet [Guessing].
 
-1. **Now:** Owner resolves D1–D7 and the open sizes; the plan is posted on OSF with the sha256 of this file. No post-T content has been read.
+1. **Now:** D1 to D7 are recorded (2026-12-18); the plan, including the T rule, is posted on OSF with the sha256 of this file before the full exports arrive. The post-T test set has not been selected and has not been looked at; the corpus itself has been observed (D3).
 2. **After the December Instagram and Google Takeout imports:** counts-only stratum report; T chosen by rule D7.
 3. **Freeze addendum (before any tuning):** T, counts, manifest sha256, seeds, arm configs (git SHA, model ids, prompt hashes). This must follow step 1.
 4. **Tuning and adapter training** on pre-T data only; every pipeline version scored on the same frozen set.

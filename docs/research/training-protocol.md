@@ -1,11 +1,11 @@
 # Training protocol: Voice model, ADR 0006 adapters and reranker
 
-Checked 2026-12-18. **[Certain]** read in a primary source this session; **[Likely]** supported by a source I did not read in full, or from memory of a paper; **[Guessing]** my estimate. No Owner data was read or sent anywhere.
+Checked 2026-12-18; Owner decisions of the same day applied (section "Decisions"). **[Certain]** read in a primary source this session; **[Likely]** supported by a source I did not read in full, or from memory of a paper; **[Guessing]** my estimate; **[U]** not verified. No Owner data was read or sent anywhere.
 
-## 0. Two things to settle first
+## 0. Ground rules
 
-1. **ADR 0003 and the Voice design disagree.** ADR 0003 says Adaption receives "only synthetic data" until a DPA and licence carve-out exist. `voice/design.md` and ticket 35 (FR-5.3) allow the Owner's own pseudonymised outgoing text on Adaption. Until the Owner reconciles them, this memo treats ADR 0003 as binding: **no real text goes to Adaption.** [Certain]
-2. **Every GPU host sees plaintext training data.** ADR 0003 names only Adaption; the terms of Modal, RunPod, Kaggle and Colab are **not read** here. See DECISION 3.
+1. **Adaption.** Adaption receives only what FR-5.3 of `voice/design.md` permits: the Owner's own pseudonymised outgoing text, never Counterparts' words, Vault content or the pseudonym key.
+2. **Real text is trained on the Owner's own machine only.** Nothing is sent to a cloud GPU. Synthetic-data sweeps may run on Kaggle's free tier (section 4).
 
 ## 1. Base model for the Voice model
 
@@ -23,24 +23,24 @@ EXP-001 (pre-registered, not run) tests Qwen3-4B-Base and Gemma 3 4B. No source 
 
 `decisions-drift-language.md` cites Indi-RomCoM (arXiv:2606.30790): most open models answer in English rather than the code-mixed register, Indic-pretrained ones hold it. I did not re-read the paper [Likely].
 
-**Recommendation.** Add Qwen3.5-4B-Base and Gemma-4-E4B to EXP-001 as a logged Deviation *before* the run, keep the registered decision rule, and treat Qwen3-4B-Base as the default if the CIs overlap (dense architecture, mature LoRA and vLLM paths, Apache). Add a Sarvam-30B arm only if the Owner has a larger GPU. [Likely]
+**Adopted default (2026-12-18, the Owner did not object).** EXP-001 runs three arms: Qwen3-4B-Base, Qwen3.5-4B-Base and Gemma-4-E4B. Adding the two new arms is logged as a Deviation *before* the run. The registered decision rule is kept, and treat Qwen3-4B-Base as the default if the CIs overlap (dense architecture, mature LoRA and vLLM paths, Apache). A Sarvam-30B arm is out of reach on a 12 GB card (section 4). [Likely]
 
 **Open model, not a hosted API.**
 - OpenAI: "The self-serve fine-tuning API and the Fine-tuning tab in the dashboard shut down on December 15, 2026" ([deprecations](https://developers.openai.com/api/docs/deprecations)). [Certain] This is the deprecation risk that pinned weights avoid.
 - Anthropic: a docs search for fine-tuning returned no such page ([docs](https://platform.claude.com/docs/en/models/overview)); I found no first-party fine-tuning API. [Likely]
 - Vertex AI: Gemini SFT on seven models, preference tuning on only 2.5 Flash and 2.5 Flash-Lite; the page names no open models ([docs](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/tune-models)). [Certain] Weights are not ours.
 - Fireworks: "Managed SFT and DPO no longer accept new jobs" ([docs](https://docs.fireworks.ai/fine-tuning/fine-tuning-models)). [Certain]
-- Together: LoRA and DPO on Qwen3.5 4B/9B, Llama 3.1 8B ([models](https://docs.together.ai/docs/fine-tuning-models)). Real data would go to a vendor whose terms are unread.
+- Together: LoRA and DPO on Qwen3.5 4B/9B, Llama 3.1 8B ([models](https://docs.together.ai/docs/fine-tuning-models)). Not used: real text is never sent to a vendor.
 - Adaption AutoScientist: see §4.
 
-Open weights on a rented or free GPU give pinned artefacts and per-Owner replication.
+Open weights on the Owner's own GPU give pinned artefacts and per-Owner replication.
 
 ## 2. Method
 
 **LoRA/QLoRA, not full fine-tuning.** Style from ~30k short messages is a small-data task.
 - Thinking Machines: "for dataset sizes that are typical in post-training, LoRA has sufficient capacity to store the essential information", and "applying LoRA to all layers, in particular, the MLP" matters; "Optimal LR is 10 times higher for LoRA" ([LoRA Without Regret](https://thinkingmachines.ai/blog/lora/)). [Certain]
 - Biderman et al.: LoRA "substantially underperforms full finetuning" in code/maths at large data, but "better maintains the base model's performance on tasks outside the target domain" ([2405.09673](https://arxiv.org/abs/2405.09673)). [Certain] Less forgetting suits us.
-- QLoRA: 4-bit NF4 base with LoRA, "preserving full 16-bit finetuning task performance" ([2305.14314](https://arxiv.org/abs/2305.14314)). [Certain] It lets a 4B–9B model train on a 16 GB card.
+- QLoRA: 4-bit NF4 base with LoRA, "preserving full 16-bit finetuning task performance" ([2305.14314](https://arxiv.org/abs/2305.14314)). [Certain] It lets a 4B-class model train on a 12 GB card (section 4).
 
 **Sweep starting values** ([Likely]; QLoRA's 2e-4 and r=64 are from memory):
 - SFT: rank 16 and 64, alpha = 2×rank (also AutoScientist's rule: `lora_alpha` "must be exactly one or two times `lora_r`", `lora_r` ≤ 64), all linear layers, dropout 0.05, LR 1e-4 to 4e-4, 2–3 epochs, cosine, loss on Owner turns only (as in `voice/design.md`). Avoid embeddings, `use_rslora` and GDN `in_proj_*` on Qwen3.5 (`infra.md`).
@@ -73,19 +73,30 @@ Open weights on a rented or free GPU give pinned artefacts and per-Owner replica
 
 ## 4. Compute and cost
 
-**Workload [Guessing].** 30k messages × ~60 tokens with template and one turn of context ≈ 1.8M tokens per epoch, ~5M for 3 epochs. QLoRA on a 4B model at roughly 2–4k tokens/s on an L4 or T4-class card gives **0.4–0.8 GPU-h per SFT run**; budget 1 h. About 1k DPO pairs at ~300 tokens is ~0.3M tokens: **under 0.5 h**. Plan: 12 sweep runs (≈6 h) + 5 SFT seeds (≈5 h) + ablations (≈6 h) + DPO sweeps and seeds (≈4 h) + EXP-001 (≈1 h) → **~25–35 GPU-h**. Measure the first run and replace these numbers.
+**Where.** Real-text training (SFT, DPO, KTO, the canary audit model) runs only on the Owner's own machine: a 12 GB consumer laptop GPU of the NVIDIA Blackwell generation. Nothing is sent to a cloud GPU. Synthetic-data sweeps (EXP-001 on synthetic text, search-space dry runs) may run on Kaggle's free tier, because no Owner data is involved. Modal is no longer a candidate for real data.
 
-| Option | Price / limit (page read 2026-12-18) | Fit |
+**Compute note (Blackwell).** Blackwell needs CUDA 12.8 or newer and PyTorch 2.7 or newer. PyTorch 2.7's release post lists "support for the NVIDIA Blackwell GPU architecture and pre-built wheels for CUDA 12.8" and calls Blackwell support a prototype feature, shipping Triton 3.3 for it ([PyTorch 2.7 release](https://pytorch.org/blog/pytorch-2-7/)). [Certain] for that sentence. Later release notes say PyPI wheels moved to CUDA 13.0 and that CUDA 12.8 binaries stay on `download.pytorch.org` or were removed from the build matrix, depending on the version ([release notes](https://github.com/pytorch/pytorch/releases); the version of that page was not recorded) [Likely]: install a wheel built for CUDA 12.8 or newer, and record the exact wheel in the run JSON. The consumer-card compute capability (sm_120) and the minimum NVIDIA driver version are [U]: I did not read the NVIDIA release notes for them. A forum thread reports "sm_120" errors with a wrong wheel, so first run `torch.cuda.get_arch_list()` and a bf16 matmul ([thread](https://www.reddit.com/r/LocalLLaMA/comments/1law1go/rtx_5090_training_issues_pytorch_doesnt_support/), secondary source). bitsandbytes 4-bit, flash-attention and vLLM builds for this architecture are [U] and are part of the smoke run.
+
+**12 GB VRAM feasibility (QLoRA, 4-bit NF4 base, LoRA on all linear layers).** No arm has been run on this card. Every verdict below is "to be measured in a smoke run" (one SFT step and one DPO step, peak memory from `torch.cuda.max_memory_allocated`, at the planned sequence length of about 512 tokens and batch 4 with gradient checkpointing [Guessing: planned settings]). The arithmetic is mine [Guessing]:
+
+| Arm | Size | 4-bit weights (estimate) | Verdict |
+|---|---|---|---|
+| Qwen3-4B-Base | about 4B [Likely: card not re-read] | about 2.5–3 GB, embeddings kept in 16-bit | Likely fits with room for activations. To be measured in a smoke run |
+| Qwen3.5-4B-Base | parameter count and any vision tower not read [U] | about 3–5 GB [Guessing] | Likely fits. To be measured in a smoke run; the hybrid Gated-DeltaNet layers' kernels and their memory on Blackwell are [U] |
+| Gemma-4-E4B | **4.5B effective, 8B with embeddings** ([card](https://huggingface.co/google/gemma-4-E4B), Total Parameters row) [Certain]; the card also lists vision (~150M) and audio (~300M) encoders | about 2.5 GB for the 4.5B effective part, **plus about 3.5B of per-layer embedding parameters** (8B − 4.5B, derived [Likely]). Quantisation libraries normally quantise linear layers only, so those tables may stay in 16-bit, about 7 GB [Guessing] | **At risk: weights alone may reach about 9–10 GB, leaving little for activations.** To be measured in a smoke run; mitigations: keep the embedding tables on CPU, load text tower only, or drop the arm |
+
+**DPO with the LoRA-disabled reference.** The reference model is the same weights with the adapter switched off, so there is no second copy of the base (TRL's behaviour when a PEFT model is passed without a separate reference [Likely: documentation read earlier, not re-read now]). The extra cost is a forward pass without gradients per step and a chosen-plus-rejected batch, so activations are about double those of SFT at the same batch size [Likely]. Where DPO starts from the SFT adapter, the reference is that adapter frozen (section 2), which needs the SFT adapter and a second trainable adapter in memory, or precomputed reference log-probabilities (`precompute_ref_log_probs` [U: option name not re-checked]). Each of the three arms is "to be measured in a smoke run" for DPO as well; Gemma-4-E4B carries the same flag.
+
+**Workload [Guessing].** 30k messages × ~60 tokens with template and one turn of context ≈ 1.8M tokens per epoch, ~5M for 3 epochs. Throughput on this laptop card is unmeasured; assuming 2–4k tokens/s for a 4B QLoRA run gives **0.4–0.8 GPU-h per SFT run**; budget 1 h. About 1k DPO pairs at ~300 tokens is ~0.3M tokens: **under 0.5 h**. Plan: 12 sweep runs (≈6 h) + 5 SFT seeds (≈5 h) + ablations (≈6 h) + DPO sweeps and seeds (≈4 h) + EXP-001 (≈1 h) → **~25–35 GPU-h**, which on one laptop is days of wall-clock time. Measure the first run and replace these numbers. Laptop thermal throttling during multi-hour runs is a known risk [Likely]: log clocks and temperature.
+
+| Option | Used for | Price / limit (page read 2026-12-18) |
 |---|---|---|
-| Kaggle free | T4×2 / P100; "GPU quota: 30 hours remaining" in a [Kaggle thread](https://www.kaggle.com/discussions/product-feedback/760923) (weekly quota has varied 30–43 h, [dataset](https://www.kaggle.com/datasets/headsortails/kaggle-weekly-gpu-quotas)) [Likely] | Whole sweep in 1–2 weeks. Queue delays reported. Data uploaded to Kaggle. |
-| Colab free / Pro | Free: "access to expensive resources like GPUs is heavily restricted", ≤12 h sessions ([FAQ](https://research.google.com/colaboratory/faq.html)) [Certain]. Paid prices not retrievable (page empty) [unverified] | Backup; unreliable for seeds. |
-| Modal | L4 $0.7416/h, A10 $0.99, L40S $1.99, A100-80 $2.69, H100 $4.29; Starter "$30 / month free credits" ([pricing](https://modal.com/pricing)) [Certain] | ~40 L4-h a month free; per-second billing; clean scripting for config hash and manifest. |
-| RunPod | Secure Cloud: 4090 $0.89/h, L40S $1.09, A100-80 PCIe $2.09, H100 SXM $4.39 ([pricing](https://www.runpod.io/pricing)) [Certain] | Cheapest paid L40S. |
-| Lambda | A10 $1.29, A100-40 $1.99, H100 PCIe $3.79, GH200 $2.59 ([pricing](https://lambda.com/pricing)) [Certain] | No free tier; dearer than Modal at the low end. |
-| Together (managed) | $0.34 per 1M tokens SFT, $0.84 DPO, $4 minimum, 4B–9B ([pricing](https://www.together.ai/pricing)) [Certain] | ~$2 per SFT run; terms unread. |
-| Adaption AutoScientist | Public docs state no price ("training credits"). SFT minimum 1,000 rows; **alignment needs ≥12,000 preference pairs** ([supported models](https://docs.adaptionlabs.ai/autoscientist/supported-models/)) [Certain] | Our ~1k DPO pairs are far below the floor and ADR 0003 bars real data. Synthetic SFT only (`Qwen3-4B-Base`, `Qwen3.5-4B/9B`, `gemma-3-4b-pt` are listed). |
+| Owner's laptop GPU (12 GB) | **All real-text training and the canary audit** | No rental cost; electricity only |
+| Kaggle free | Synthetic-data sweeps only | T4×2 / P100; "GPU quota: 30 hours remaining" in a [Kaggle thread](https://www.kaggle.com/discussions/product-feedback/760923) (weekly quota has varied 30–43 h, [dataset](https://www.kaggle.com/datasets/headsortails/kaggle-weekly-gpu-quotas)) [Likely]. Queue delays reported |
+| Colab free | Backup for synthetic runs | "access to expensive resources like GPUs is heavily restricted", ≤12 h sessions ([FAQ](https://research.google.com/colaboratory/faq.html)) [Certain] |
+| Adaption AutoScientist | Synthetic SFT, and only what FR-5.3 permits | Public docs state no price ("training credits"). SFT minimum 1,000 rows; **alignment needs ≥12,000 preference pairs** ([supported models](https://docs.adaptionlabs.ai/autoscientist/supported-models/)) [Certain]; our ~1k DPO pairs are far below that floor. Lists `Qwen3-4B-Base`, `Qwen3.5-4B/9B`, `gemma-3-4b-pt` |
 
-**Recommendation (free first).** Develop and sweep on **synthetic data on Kaggle free**. Run **final real-data runs on Modal inside the $30/month credit** (≈40 L4-h), with an ephemeral volume deleted after each run, once DECISION 3 is settled. Expected cost: **$0 to ~$25**. Fallback if no third-party GPU may see real text: a local 12–16 GB GPU [Guessing].
+Paid GPU clouds (Modal, RunPod, Lambda, Together's managed tuning) are not used: they would see the training text in plain form. Expected cash cost: **$0**.
 
 ## 5. Logging and model card
 
@@ -103,8 +114,8 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 
 ## Recommended v1 training protocol
 
-- [ ] Reconcile ADR 0003 with FR-5.3; decide which GPU hosts may see real text (DECISIONs 1, 3).
-- [ ] Log a Deviation in EXP-001 adding Qwen3.5-4B-Base and Gemma-4-E4B; run it on synthetic data on Kaggle free; apply the registered rule.
+- [ ] Install a CUDA 12.8+ PyTorch 2.7+ build on the Owner's laptop; run the VRAM smoke run for all three arms (SFT and DPO step) and record peak memory.
+- [ ] Log a Deviation in EXP-001 adding Qwen3.5-4B-Base and Gemma-4-E4B *before* the run; run it on synthetic data (Kaggle free or the laptop); apply the registered rule. Drop Gemma-4-E4B if the smoke run does not fit.
 - [ ] Freeze the post-T test set; build train / validation (4–8 weeks pre-T) / test by time and by thread.
 - [ ] Run the leakage audit (content_hash, MinHash 5-gram, embedding cosine) and store its output.
 - [ ] Mask entities; exclude Vault Records; loss on Owner turns only.
@@ -116,12 +127,12 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 - [ ] Canary audit model plus MIA; ship the canary-free model.
 - [ ] Log config hash, data manifest hash, seed, git sha, versions, GPU-h; fill the model card; fill ARR checklist C1–C4.
 
-## DECISION: the Owner's choices
+## Decisions (Owner, 2026-12-18)
 
-1. **Adaption and real text.** *Recommend:* keep ADR 0003 (synthetic only) and amend `voice/design.md` FR-5.3 to match. *Alternative:* sign a DPA and carve-out first, then allow pseudonymised outgoing text; note the 12,000-pair floor still blocks DPO there.
-2. **Base model.** *Recommend:* EXP-001 with three arms (Qwen3-4B-Base, Qwen3.5-4B-Base, Gemma-4-E4B), Qwen3-4B-Base on a tie. *Alternative:* keep the two registered arms and add nothing.
-3. **Where real text is trained.** *Recommend:* Modal inside the $30 free credit after reading its data terms, sweeps on synthetic data on Kaggle. *Alternative:* local GPU only (slower, no third party).
-4. **Preference method.** *Recommend:* DPO for pairs, KTO for thumbs, ORPO/SimPO as ablations. *Alternative:* skip weight-level training in v1 and ship only the profile and reranker adapters.
-5. **Seeds and search budget.** *Recommend:* 5 seeds, ≤12 configs. *Alternative:* 3 seeds, ≤6 configs if compute is short, declared in the registration.
-6. **Who the weight-trained model serves.** *Recommend:* Owner only until it beats the other adapters; the Grantee-serving model trains only on every-Grant-visible text. *Alternative:* no Grantee-serving fine-tune at all.
-7. **Canary audit.** *Recommend:* run it and report it. *Alternative:* skip and state the extraction risk as unmeasured in the paper.
+1. **Adaption and real text, decided.** Adaption receives only what FR-5.3 of `voice/design.md` permits: the Owner's own pseudonymised outgoing text, never Counterparts' words, Vault content or the pseudonym key.
+2. **Base model, adopted default.** EXP-001 with three arms (Qwen3-4B-Base, Qwen3.5-4B-Base, Gemma-4-E4B), logged as a Deviation before the run; Qwen3-4B-Base on a tie.
+3. **Where real text is trained, decided.** Only on the Owner's own 12 GB Blackwell-generation laptop GPU; nothing goes to a cloud GPU. Kaggle free tier for synthetic sweeps only.
+4. **Preference method, adopted default.** DPO for pairs, KTO for thumbs; ORPO and SimPO only as ablations.
+5. **Seeds and search budget, adopted default.** 5 seeds and at most 12 search configurations per method, all reported.
+6. **Who the weight-trained model serves, adopted default.** The Owner only until it wins (ADR 0006); the Grantee-serving model trains only on every-Grant-visible text.
+7. **Canary audit, adopted default.** Run it and report it.
