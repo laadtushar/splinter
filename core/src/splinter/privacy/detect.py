@@ -27,6 +27,14 @@ _NOT_SURNAMES = frozenset({"Bhai", "Bhaiya", "Sir", "Ji", "Bro", "Didi", "Uncle"
 # A contact's own name word joined to their mention by spaces, a line break, a hyphen,
 # "_" or "." ("Neha\nVerma", "neha-verma-4a5b" in a profile URL) is part of the mention.
 _JOINED_WORD = re.compile(r"[ \t\n\-_.]{1,3}([^\W\d_]+)")
+# A contact name that is also an everyday word is that word when written in lowercase
+# ("I will come", "sara din"), unless the contact's own surname follows it. Capitalised,
+# it is still taken as the name, sentence starts included: over-hiding, not a leak.
+_COMMON_WORDS = frozenset({
+    "will", "may", "june", "april", "august", "mark", "bill", "hope", "faith", "grace", "joy",
+    "rose", "dawn", "sunny", "rich", "frank", "guy", "ray", "max", "art", "buddy", "chase",
+    "summer", "sky", "pat", "sara", "sona", "chanda", "raja", "rani", "pyaar", "khushi",
+})
 _DATE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
 
 
@@ -127,6 +135,8 @@ class Detector:
                     meanings, end = taken, m.end()
                 if end > r.end:
                     identity = meanings[0][0]  # their own surname: still them
+                elif text[r.start:end].islower() and normalise_name(text[r.start:end]) in _COMMON_WORDS:
+                    continue  # "will", not Will
                 else:  # "Rohan Mehra": take an unknown surname too, or it stays readable
                     m = _SURNAME.match(text, end)
                     if m and m.group(1) not in _NOT_SURNAMES:
