@@ -202,6 +202,19 @@ def test_another_persons_surname_is_not_taken_from_a_contact():
     assert [(s.start, s.end) for s in det.find("Asha aur kalpana")] == [(0, 4)]
 
 
+# Gap found building the first Twin (2026-12-18): a contact called Will hid every "will".
+
+@pytest.mark.parametrize("text, found", [
+    ("I will send it tomorrow", []),
+    ("sara din kaam", []),
+    ("Will said hi", ["Will"]),
+    ("ask will smith", ["will smith"]),
+])
+def test_a_name_that_is_an_everyday_word_is_the_word_in_lowercase(text, found):
+    det = Detector([Contact("Will Smith"), Contact("Sara")])
+    assert [text[s.start:s.end] for s in det.find(text) if s.kind == "name"] == found
+
+
 def test_shared_password_dropped_whoever_sent_it(detector):
     recs = [_rec("owner", "Me", "someone@example.com ⏎ Zq7!mPx2-wR9"),
             _rec("owner", "Me", "mail me at someone.else@example.com, link https://ex.com/a?B=9xQ_7"),]
