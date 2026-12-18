@@ -13,9 +13,11 @@ from splinter.eval.testset import (
     Candidate,
     FrozenTestSet,
     build_manifest,
+    canonical_bytes,
     choose_t,
     count_table,
     eligible,
+    exchange_context,
     load_candidates,
     main,
     manifest_hash,
@@ -34,7 +36,7 @@ def months(first: str, n: int) -> list[str]:
     return out
 
 
-def flat_counts(first: str, n: int, per_month: int, strata=("a", "b")) -> dict:
+def flat_counts(first: str, n: int, per_month: int, strata=("a|w|x", "b|w|x")) -> dict:
     return {m: {s: per_month for s in strata} for m in months(first, n)}
 
 
@@ -63,7 +65,7 @@ def test_latest_month_is_treated_as_partial_unless_declared_complete():
 
 def test_every_non_empty_stratum_must_meet_the_floor():
     counts = flat_counts("2025-01", 12, 10)
-    counts["2025-12"]["rare"] = 5  # a stratum with only 5 records ever
+    counts["2025-12"]["rare|w|x"] = 5  # a whole relationship class with only 5 records
     r = choose_t(counts, floor=20, min_months_after=3, last_month_complete=True)
     assert r.t is None
     assert "rare" in r.reason
@@ -88,9 +90,36 @@ def test_t_needs_data_before_it():
     assert r.t == "2025-02"
 
 
+def test_stratum_that_exists_only_before_t_does_not_block_t():
+    counts = flat_counts("2025-01", 12, 10)
+    counts["2025-01"]["old|w|x"] = 100  # all of its Records predate any candidate T
+    counts["2025-02"]["old|w|x"] = 100
+    r = choose_t(counts, floor=20, min_months_after=3, last_month_complete=True)
+    assert r.t == "2025-10"
+
+
+def test_rare_channel_is_pooled_and_does_not_block_t():
+    counts = flat_counts("2025-01", 12, 10)
+    for m in months("2025-01", 12):
+        counts[m]["a|rare-channel|x"] = 1  # 3 after T at best: below the floor, pooled into class a
+    r = choose_t(counts, floor=20, min_months_after=3, last_month_complete=True)
+    assert r.t == "2025-10"
+
+
+def test_pooled_group_must_still_reach_the_floor():
+    counts = flat_counts("2025-01", 12, 10, strata=("a|w|x",))
+    for m in months("2025-01", 12):
+        counts[m]["a|w|y"] = 1
+        counts[m]["a|w|z"] = 1  # y + z pool to (a, w, *): 2 a month, so 6 after T < 20 -> pooled into (a,w,x)
+    assert choose_t(counts, floor=20, min_months_after=3, last_month_complete=True).t == "2025-10"
+    # a class too small even after pooling everything still blocks T
+    r = choose_t(flat_counts("2025-01", 12, 1, strata=("a|w|x",)), floor=20, min_months_after=3, last_month_complete=True)
+    assert r.t is None and "a|*|*" in r.reason
+
+
 def test_choose_t_rejects_text():
     with pytest.raises(TypeError):
-        choose_t({"2025-01": {"a": "hello"}}, floor=1)  # type: ignore[dict-item]
+        choose_t({"2025-01": {"a|w|x": "hello"}}, floor=1)  # type: ignore[dict-item]
 
 
 # --- sample ---------------------------------------------------------------------------------
@@ -119,7 +148,7 @@ def synth_candidates(seed=0, spread_months=8) -> list[Candidate]:
             style_pool="grantee-own" if n % 2 == 0 else "casual-chat",
             quotable=(owner or cp["consent"] == "full"),
             vault_kinds=(m["label"],) if m["label"] and owner else (),
-            text=m["text"] + f" #{n}",
+            text=m["text"] + f" #{n}", thread=m["chat"], order=m["index"],
         ))
     return out
 
@@ -171,15 +200,15 @@ def test_cell_below_floor_is_pooled_upward_and_reported():
         cell("friend", ch="telegram", pool="grantee-own"): 30,
     })
     s = sample(pool, total=200, floor=20, seed=1)
-    # 8 + 9 = 17 < 20 at (friend, whatsapp), so they go up again to (friend, *, *);
-    # the 300-cell and the 30-cell are real cells of their own: pooling only merges small ones.
-    assert ("friend", "whatsapp", "*") not in s.picked
-    assert ("friend", "*", "*") in s.picked
+    # 8 + 9 = 17 < 20 at (friend, whatsapp, *) and still short at the class level, so both go
+    # into the class's largest group; the 300-cell and the 30-cell are real cells of their own.
+    big = ["friend", "whatsapp", "grantee-own"]
     assert [p["from"] for p in s.pooled] == [
         ["friend", "whatsapp", "casual-chat"], ["friend", "whatsapp", "channel-top-up"]
     ]
-    assert all(p["to"] == ["friend", "*", "*"] for p in s.pooled)
-    assert len(s.picked[("friend", "*", "*")]) == 17  # all of it: nothing larger exists to draw from
+    assert all(p["to"] == big for p in s.pooled)
+    assert set(s.picked) == {tuple(big), ("friend", "telegram", "grantee-own")}
+    assert len(s.picked[tuple(big)]) >= 20
 
 
 def test_pooled_cell_that_reaches_floor_stops_there():
@@ -220,7 +249,7 @@ def test_manifest_items_have_kind_strata_ids_and_seed_and_no_text():
     m = r.manifest
     assert m["items"]
     for it in m["items"]:
-        assert set(it) == {"kind", "strata", "record_ids", "arm_seed"}
+        assert set(it) == {"kind", "strata", "record_ids", "context_ids", "arm_seed"}
         assert it["kind"] == "style_pairwise" and it["arm_seed"] == 3
         assert all(len(i) == 64 for i in it["record_ids"])
     texts = {c.text for c in cands}
@@ -310,3 +339,33 @@ def test_count_table_and_stratum_label():
     t = count_table(cands)
     assert t == {"2025-06": {"family|whatsapp|grantee-own": 2, "friend|whatsapp|casual-chat": 3}}
     assert stratum_of(cands[0]) == "friend|whatsapp|casual-chat"
+
+
+# --- exchange exclusion ---------------------------------------------------------------------------
+
+def test_guard_also_blocks_the_exchange_around_each_item(tmp_path):
+    base = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    cands = [Candidate(f"{n:064x}", base + timedelta(hours=2 * n), "whatsapp", "friend", "casual-chat", True, (),
+                       f"five words in this message {n}", thread="t1", order=n) for n in range(2900)]
+    r = build_manifest(cands, seed=3, floor=5, total=50, min_tokens=1, last_month_complete=True)
+    item = next(it for it in r.manifest["items"] if it["context_ids"])
+    path = tmp_path / "m.json"
+    path.write_bytes(canonical_bytes(r.manifest))
+    g = FrozenTestSet.load(path)
+    neighbour = item["context_ids"][0]
+    assert neighbour not in g  # not a test item itself ...
+    assert g.blocks(neighbour)  # ... but blocked from retrieval, pools and exports
+    kept = g.exclude(cands)
+    assert neighbour not in {c.content_hash for c in kept}
+    ids = {i for it in r.manifest["items"] for i in it["record_ids"]}
+    assert all(c.content_hash not in ids for c in kept)
+
+
+def test_exchange_context_comes_from_the_retrieval_exchange_unit():
+    base = datetime(2025, 6, 1, tzinfo=timezone.utc)
+    rows = [Candidate(f"{n:064x}", base + timedelta(minutes=n), "whatsapp", "friend", "casual-chat", True, (),
+                      "word " * 80, thread="t1", order=n) for n in range(6)]
+    # ~104 tokens each: two per 256-token exchange -> pairs (0,1) (2,3) (4,5)
+    ctx = exchange_context(rows)
+    assert ctx[rows[0].content_hash] == [rows[1].content_hash]
+    assert ctx[rows[3].content_hash] == [rows[2].content_hash]
