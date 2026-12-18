@@ -344,3 +344,9 @@ The paper's Method and Related Work sections are written from this file.
 - On the kind, 30 items got three different answers; those go to the Owner, whose call overrides the majority. The other 445 are settled by majority. [Certain: counts]
 - Cost: 113k input and 8k output tokens, $0.31. [Certain: billed usage]
 - Limitation: the settled labels are still model labels; the third judge shares a vendor and a prompt with the first two, so their errors may be correlated. [Likely]
+
+## 2026-12-18 — Choosing T: register the classes the test set must contain
+
+- A counts-only dry run of the D7 rule on the current Records (no text read, no sample drawn) chose T = March 2026. Every friend chat in the current exports ends before then, so the test set would have held no friend conversations: the rule let a late T qualify by dropping a whole relationship class. [Certain: counts]
+- DECISION (Owner): five relationship classes are required, each with at least 20 eligible Records after T: friends one-to-one, friend group chats, professional, work calls and the Owner's own writing. `choose_t(required=...)` and `--require` enforce it; the manifest records the list. [Certain: decision]
+- T is still chosen after the full exports arrive; on current data the friend classes alone would put T near the end of 2025. [Likely]

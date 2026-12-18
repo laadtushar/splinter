@@ -27,7 +27,7 @@ import hashlib
 import json
 import random
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -150,11 +150,14 @@ def choose_t(
     floor: int = 20,
     min_months_after: int = 3,
     last_month_complete: bool = False,
+    required: Collection[str] = (),
 ) -> TResult:
     """The latest month boundary T such that, among the Records at or after T, every group that
     `sample` would form (cells pooled upward by `pool_cells`) has at least `floor` Records, with
     at least `min_months_after` full months after T and at least one month of data before it.
-    A stratum or class with no Records after T does not count.
+    A stratum or class with no Records after T does not count, unless it is a `required`
+    relationship class: each of those must have at least `floor` Records after T, so a late T
+    cannot qualify by dropping a class the hypotheses need (registered before the freeze).
 
     `counts` is month ("YYYY-MM") -> stratum -> count; a stratum is (relationship class, channel,
     style pool) as a tuple or "a|b|c". A non-int count (text, say) raises TypeError. The newest
@@ -188,12 +191,19 @@ def choose_t(
     if latest_allowed <= first:
         return TResult(None, f"needs at least {min_months_after} full months after T and data before it; "
                              f"the data span {last - first + 1} months")
+    def short_at(i: int) -> list[str]:
+        groups = groups_after(i)
+        by_class: dict[str, int] = defaultdict(int)
+        for key, n in groups.items():
+            by_class[key[0]] += n
+        return sorted(["|".join(k) for k, n in groups.items() if n < floor]
+                      + [f"{c} (required)" for c in required if by_class.get(c, 0) < floor])
+
     for i in range(latest_allowed, first, -1):
-        if all(n >= floor for n in groups_after(i).values()):
+        if not short_at(i):
             return TResult(_month_str(i))
-    short = sorted("|".join(k) for k, n in groups_after(first + 1).items() if n < floor)
-    return TResult(None, f"even at the earliest boundary {_month_str(first + 1)}, groups below the floor of "
-                         f"{floor} after pooling: {', '.join(short)}")
+    return TResult(None, f"even at the earliest boundary {_month_str(first + 1)}, below the floor of "
+                         f"{floor} after pooling: {', '.join(short_at(first + 1))}")
 
 
 # --- stratified sample ---------------------------------------------------------------------------
@@ -276,13 +286,14 @@ def build_manifest(
     min_tokens: int = 3,
     min_months_after: int = 3,
     last_month_complete: bool = False,
+    required: Collection[str] = (),
 ) -> Frozen:
     """Exclude, choose T from counts, sample post-T Records, and return manifest + sha256.
     Raises ValueError when no T qualifies."""
     candidates = list(candidates)
     pool = eligible(candidates, min_tokens=min_tokens)
     tr = choose_t(count_table(pool), floor=floor, min_months_after=min_months_after,
-                  last_month_complete=last_month_complete)
+                  last_month_complete=last_month_complete, required=required)
     if tr.t is None:
         raise ValueError(f"no T qualifies: {tr.reason}")
     post = [c for c in pool if month_of(c) >= tr.t]
@@ -293,6 +304,7 @@ def build_manifest(
         "t": tr.t,
         "seed": seed,
         "floor": floor,
+        "required": sorted(required),
         "total": total,
         "min_tokens": min_tokens,
         "min_months_after": min_months_after,
@@ -388,18 +400,21 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--min-tokens", type=int, default=3)
     ap.add_argument("--min-months-after", type=int, default=3)
     ap.add_argument("--last-month-complete", action="store_true", help="the newest month in the data is a full month")
+    ap.add_argument("--require", action="append", default=[], metavar="CLASS",
+                    help="a relationship class that must reach the floor after T (repeatable; the registered list)")
     args = ap.parse_args(argv)
     pool = eligible(load_candidates(args.records), min_tokens=args.min_tokens)
     table = count_table(pool)
     tr = choose_t(table, floor=args.floor, min_months_after=args.min_months_after,
-                  last_month_complete=args.last_month_complete)
+                  last_month_complete=args.last_month_complete, required=args.require)
     if args.counts_only:
         print(format_counts(table, tr))
         return
     if args.out is None or args.seed is None:
         ap.error("--out and --seed are required unless --counts-only")
     frozen = build_manifest(pool, seed=args.seed, floor=args.floor, total=args.total, min_tokens=args.min_tokens,
-                            min_months_after=args.min_months_after, last_month_complete=args.last_month_complete)
+                            min_months_after=args.min_months_after, last_month_complete=args.last_month_complete,
+                            required=args.require)
     args.out.write_bytes(canonical_bytes(frozen.manifest))
     print(f"T = {frozen.manifest['t']}  items = {len(frozen.manifest['items'])}  "
           f"pooled cells = {len(frozen.manifest['pooled'])}\nmanifest sha256 = {frozen.sha256}")
