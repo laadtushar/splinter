@@ -350,3 +350,9 @@ The paper's Method and Related Work sections are written from this file.
 - A counts-only dry run of the D7 rule on the current Records (no text read, no sample drawn) chose T = March 2026. Every friend chat in the current exports ends before then, so the test set would have held no friend conversations: the rule let a late T qualify by dropping a whole relationship class. [Certain: counts]
 - DECISION (Owner): five relationship classes are required, each with at least 20 eligible Records after T: friends one-to-one, friend group chats, professional, work calls and the Owner's own writing. `choose_t(required=...)` and `--require` enforce it; the manifest records the list. [Certain: decision]
 - T is still chosen after the full exports arrive; on current data the friend classes alone would put T near the end of 2025. [Likely]
+
+## 2026-12-18 — Gmail mbox importer
+
+- Built the Gmail importer (`ingestion/parsers/gmail.py`, `python -m splinter.ingestion --source gmail`) for the Takeout mbox. Scope follows the Owner's consent: their own sent mail to non-automated correspondents, all years; mail to any recipient on an exclusion list (employer, practice clients) is skipped whole; quoted replies, forwards, signatures and legal footers are removed so only the Owner's own words become Records. [Certain: decision as briefed]
+- The parser refuses to run without an exclusion list (an empty file is allowed). Recipients are pseudonymised exactly as other sources are and written as `counterparts`; no address reaches the output. [Certain]
+- Not yet run on a real export: tested on invented mail only. The localised "wrote:" lines (de, fr, es, it, pt, nl, sv) are written from knowledge of Gmail's formats, not checked against a real export, so quote leakage in those languages is possible. [Guessing]
