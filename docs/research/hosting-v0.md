@@ -59,3 +59,39 @@ Reasoning: Each ask makes several DB round trips (RLS retrieval, brief, transcri
 4. Estimated infra: **~$25 Supabase + $0–5 (scale-to-zero) or ~$35 (one warm instance) Cloud Run + SMTP free tier ≈ $30–65/month per Owner**, excluding Claude API usage. SMTP price not verified. [Guessing]
 
 Open items that could change this: measured CPU latency and cold start for the chosen embedder; Render and Railway prices; Hinglish retrieval quality across Qwen3, BGE-M3, e5 and Voyage; a legal view on India transfers.
+
+## Free-tier stack (added 2026-12-18; Owner: free tiers first, region irrelevant)
+All pages read 2026-12-18. ⚠ marks a clause that bars or undermines commercial/production use.
+
+**Database**
+- **Supabase Free** ([pricing](https://supabase.com/pricing)): "Free projects are paused after 1 week of inactivity. Limit of 2 active projects", 500 MB database, shared CPU, 500 MB RAM, 5 GB egress, 50,000 MAU. [Certain] Backups: "Daily backups stored for 7 days" is listed under Pro only, so none on Free. [Certain] pgvector is a documented extension ([docs](https://supabase.com/docs/guides/database/extensions/pgvector)). Custom SMTP "work[s] on the Free Plan" ([docs](https://supabase.com/docs/guides/auth/auth-smtp)). [Certain]
+  - ⚠ [Terms](https://supabase.com/terms): Customer "accesses and uses the Services for purposes relating to a trade, business, craft, or profession and not as a consumer." I saw no Free-plan carve-out, so it applies to Free. [Likely] The Terms define the DPA by reference ([DPA](https://supabase.com/legal/dpa)); I found no text limiting it to paid plans, but did not confirm it covers Free. [Guessing]
+- **Neon Free** ([pricing](https://neon.com/pricing), [plans](https://neon.com/docs/introduction/plans)): 100 projects, "1 GB of storage per project", "100 CU-hrs monthly per project", up to 2 CU (8 GB RAM), scale to zero "after 5 minutes", no card. [Certain] It wakes on request rather than being paused for a week. pgvector support not checked on these pages.
+- **Aiven Free** ([page](https://aiven.io/free-postgresql-database)): "1GB of storage, 1GB of RAM, and 1 CPU", no HA, docs-only support, "Service powers off after a period of inactivity"; pgvector listed. [Certain]
+- **Nile Free** ([pricing](https://www.thenile.dev/pricing)): "No pauses, always available", 1 GB storage, 500 connections; "Unlimited # of vector embeddings". [Certain]
+- **Prisma Postgres Free** ([pricing](https://www.prisma.io/pricing)): "Free forever for production apps within its limits", 2 GB, 200k operations. pgvector not checked. [Certain]
+- **Xata, Tembo:** pages did not render usable text; not verified.
+
+**Compute (embedder needs ~2–4 GiB)**
+- **Cloud Run** ([pricing](https://cloud.google.com/run/pricing)): request-based free tier "180,000 vCPU-seconds", "360,000 GiB-seconds", "2 million requests" per month. [Certain] A 4 GiB instance gets ~25 h/month; at tens of chats a day with ~30 s of billed time each (including model load) that is roughly 50 × 30 × 4 ≈ 6,000 GiB-s per day, ≈180k a month, so it fits. [Likely] Billing account (card) required. [Likely]
+- **Oracle Always Free** ([docs](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)): A1 gives "1,500 OCPU hours and 9,000 GB hours per month", "equivalent to 2 OCPUs and 12 GB" for Always Free tenancies (not 4/24). ⚠ "Idle Always Free compute instances may be reclaimed by Oracle" (95th-percentile CPU <20% over 7 days). [Certain] Fits the model; a chat service this quiet is exactly "idle", so it needs a keep-busy job or Pay As You Go.
+- **Hugging Face Spaces** ([docs](https://huggingface.co/docs/hub/spaces-overview)): "Gradio and Docker Spaces run on compute and require a paid plan to create"; free hardware sleeps. Ruled out. [Certain]
+- **Koyeb** ([pricing](https://www.koyeb.com/pricing)): Free is 0.25 vCPU, 1 GB RAM. Too small. **Railway** ([free plan](https://docs.railway.com/reference/pricing/free-trial)): Free services "up to 1 vCPU and 0.5 GB RAM", "sleeps after 5 to 10 minutes". Too small. **Render** ([free](https://render.com/docs/free)): "Do not use them for production applications"; 750 h/month; spins down after 15 min idle. ⚠ [Certain]
+- **Fly.io** ([pricing](https://docs.fly.io/about/pricing)): "$5 of usage every month once you add a card", up to 3 Machines. A 2 GB machine is $13.39/month, so it is not free. [Certain]
+
+**Embedding APIs:** Voyage: "first 200 million tokens … free" ([pricing](https://docs.voyageai.com/docs/pricing)); I did not read its terms. Jina: "free tokens" for new users, hosted API commercial use "covered by the service terms", but its open weights are CC BY-NC ([page](https://jina.ai/embeddings/)). ⚠ Cohere: "Trial keys are free but limited", "1,000 API calls a month", "Production keys are paid" ([limits](https://docs.cohere.com/docs/rate-limits)); trial is not for production. ⚠ [Certain]
+
+**Web UI:** Vercel Hobby: "only use the Services under a Hobby plan for your personal or non-commercial use" ([terms](https://vercel.com/legal/terms)); it can also pause a Hobby team over limits. ⚠ Fine for a closed research study, not for a hosted service. Cloudflare Pages/Workers Free: 500 builds/month, 100,000 Worker requests/day ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)); I saw no non-commercial clause but did not read its terms. [Guessing]
+
+**Email (Supabase SMTP):** Resend Free "Daily limit 100" ([pricing](https://resend.com/pricing)); Brevo free "up to 300 emails per day" ([pricing](https://www.brevo.com/pricing/)); SES: free plan "available for 6 months", then paid at $0.10 per 1,000 ([pricing](https://aws.amazon.com/ses/pricing/)). Nine friends fit any of them.
+
+### $0/month v0 stack
+Supabase Free (or Neon Free to avoid weekly pausing) + Cloud Run free tier running Qwen3-0.6B in-process + Vercel Hobby + Resend free SMTP. Claude API usage is the only cost.
+
+| What breaks first | Why | Paid fix |
+|---|---|---|
+| Project pause | Supabase Free pauses after 1 week idle (a quiet study will hit it) | Pro $25, or Neon Free |
+| Cold starts | scale-to-zero reloads the model, ~10–30 s [Guessing] | Cloud Run min-instance 1 (~$32–39) |
+| RAM | Cloud Run free GiB-seconds if traffic grows; Supabase 500 MB RAM under pgvector | larger instance; Pro |
+| Storage | 500 MB database | Pro 8 GB |
+| Terms | Vercel Hobby non-commercial; Supabase business-use warranty | Vercel Pro / Cloudflare before any hosted service |
