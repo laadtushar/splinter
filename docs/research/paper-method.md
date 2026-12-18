@@ -1,26 +1,39 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Today is 2026-12-05.
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18.
 
 ## 1. Venues
 
 | Venue | Fit / what it values | 2026–27 deadline |
 |---|---|---|
-| **CHI 2027** (papers) | Systems plus lived experience; autoethnography accepted. | Papers deadline already passed, 10 Sep 2026 [V, third-party countdown]. Posters 21 Jan 2027, workshop papers ~11 Feb 2027 [V, chi2027.acm.org]. CHI 2028 papers ~Sep 2027 [U] |
+| **CHI 2027** (papers) | Systems plus lived experience; autoethnography accepted. | Papers deadline already passed, 10 Sep 2026 [V, third-party countdown]. Posters 21 Jan 2027 [U: the official page was unreadable on 2026-12-18; a third-party listing agrees]. Workshop papers ~11 Feb 2027 [U, not re-checked]. Feasible only as a protocol poster: no results exist yet. CHI 2028 papers ~Sep 2027 [U] |
 | **CSCW / PACM HCI** | Sharing and social effects (role-scoped grants, friends interacting with the twin). | Rolling: "no secret deadline". A paper accepted before the program is set is presented at CSCW 2027, 16–20 Oct, Philadelphia [V, cscw.acm.org/2027] |
 | **FAccT 2027** | Third-party consent, governance of grants; wants normative/empirical contribution, not a system. | Abstract 27 Oct, paper 3 Nov 2026, both passed. Conference 21–24 Jun 2027 [V, facctconference.org/2027/cfp.html]. FAccT 2028 ~Oct 2027 [U] |
 | **AIES 2027** | Ethics of digital twins of people, dual use, impersonation. | AIES 2026 deadline was 21 May 2026 [V]. Expect ~May 2027 [U] |
-| **ACL 2027 via ARR** (also EMNLP, plus workshops such as the persona, personalisation, PrivateNLP and HCI+NLP ones) | Rigorous evaluation, baselines; frame N=1 as a protocol. | ARR deadline 4 Jan 2027 [V, 2027.aclweb.org]. EMNLP 2027 ~May 2027 cycle [U] |
+| **ACL 2027 via ARR** (also EMNLP, plus workshops such as the persona, personalisation, PrivateNLP and HCI+NLP ones) | Rigorous evaluation, baselines; frame N=1 as a protocol. | ARR deadline 4 Jan 2027, commitment 15 Mar 2027 [V, 2027.aclweb.org and aclrollingreview.org/dates, read 2026-12-18]. Not realistic: the Twin is not built and no post-T results exist. The next ARR cycle date is [U]. EMNLP 2027 ~May 2027 cycle [U] |
 | **NeurIPS 2027 Datasets & Benchmarks** | Only with a released protocol plus synthetic/consented data. | ~May 2027 [U] |
-| **ICWSM 2027** | Social-media-derived personal data. | Rounds in May 2026, Sep 2026 and Jan 2027. Final deadline 15 Jan 2027 [V, icwsm.org/2027/submit] |
+| **ICWSM 2027** | Social-media-derived personal data. | Rounds in May 2026, Sep 2026 and Jan 2027. Final deadline 15 Jan 2027, also posters, demos and datasets; notification 15 Mar [V, icwsm.org/2027/submit, read 2026-12-18]. Not realistic: no results by then, and the data is a personal chat corpus |
 
-**Recommendation.** v1: CHI 2027 poster (21 Jan) or workshop paper, plus arXiv preprint. Full paper: CSCW (rolling) or CHI 2028. Privacy/grant results: ARR (ACL/EMNLP) or a PrivateNLP-type workshop. Consent/governance argument: FAccT 2028.
+**Recommendation.** The ARR (4 Jan) and ICWSM (15 Jan) deadlines cannot be met with results, so skip them. v1: an arXiv preprint of the protocol and harness, plus a CHI 2027 protocol poster (21 Jan, date [U]) only if it can be written without results; otherwise a CHI 2027 workshop paper. Full paper: CSCW (rolling) or CHI 2028. Privacy/grant results: ARR (ACL/EMNLP) or a PrivateNLP-type workshop. Consent/governance argument: FAccT 2028.
 
 Closest prior art to cite and position against:
-- Park et al. 2024, *Generative Agent Simulations of 1,000 People*, arXiv 2411.10109 [V]: https://lacuna.tiptreesystems.com/work/generative-agent-simulations-of-1-000-people
+- Park et al., *Generative Agent Simulations of 1,000 People*, arXiv 2411.10109 [V]. Revised Nov 2026 (v2): the agents reach 72.8% against a human test-retest ceiling of 79.5%. Figures copied from v1 are stale: https://lacuna.tiptreesystems.com/work/generative-agent-simulations-of-1-000-people
 - Schwitzgebel et al., *Creating a LLM of a Philosopher*, Mind & Language 39(2) 2024, arXiv 2302.01339. Experts tried to tell fine-tuned-GPT-3 Dennett from the real Dennett [V].
-- TwinVoice benchmark, arXiv 2510.25536 [V, Lacuna]
+- TwinVoice benchmark, arXiv 2510.25536 [V, Lacuna]. It scores persona simulation on several dimensions; compare our Voice test against it.
 - *How Far are LLMs from Being Our Digital Twins?*, ACL Findings 2025 [V, Lacuna]
+
+Edits as preference signal (feedback loop, section 5):
+- Yao et al., arXiv 2310.05857: learning from a user's edits of model output [V, cited in ticket 43].
+- CIPHER, arXiv 2404.15269: infers preferences from a user's edits and steers later output [V, cited in ticket 43].
+- Our split: style edits become preference pairs; fact edits become dated Records.
+
+Personalisation and behaviour learning:
+- Twin-2K-500, arXiv 2505.17479: repeat-wave design, so human test-retest is the ceiling [V].
+- Representation beats volume: arXiv 2611.08730 and 2608.20344 [V].
+- Non-weight personalisation: CIPHER 2404.15269, HyperTrace 2609.09835, PrefReward 2607.21067 [V].
+- Few-shot personal rewards need a population prior: arXiv 2601.18731 and VPL 2408.10075 [V].
+- Centaur (Nature 2025): fine-tuning at large N, the counter-case. The contrast with N=1 is the argument for ADR 0001 [V].
+- Funhouse Mirrors (arXiv 2509.19088): twins barely beat the base model (r = 0.20) [V].
 
 ## 2. Methodology for an N=1 study
 
@@ -44,7 +57,13 @@ Closest prior art to cite and position against:
 
 **Self only.** Self-experimentation generally needs no committee when no one else is involved; Hanley, Bain & Church (2018) argue Helsinki Art. 30/36 presumes experimenter ≠ subject [V]. Journals may still reject unreviewed manuscripts. COPE has a case on exactly this [V, publicationethics.org/guidance/case/ethics-self-experimentation]. Conferences (ACL, CHI, FAccT) ask for an ethics statement rather than proof of an IRB [U]. Get a review anyway: it is cheap insurance.
 
-**Third parties (friends' messages) are the real issue.**
+**Friends who chat with the Twin (design change, 2026-12-18).** In v0 friends (Grantees) talk to the Twin. Their Transcripts and feedback are research data, so they are participants.
+- **The gate is Grantee consent.** Its scope names use of Transcripts and feedback in the study. The scope and its version are recorded on every Transcript and feedback event. A Grantee can revoke, and revocation is applied at export.
+- **Independent ethics opinion.** It is sought in parallel as an Owner action. It does not block a friend's first chat.
+- **Risk the Owner accepted [Likely].** Ethics committees and some venues may be reluctant to approve data collected before review. The Owner chose not to add a separate consent kit before the first chat. State this in the limitations.
+- **Still open.** The first-turn disclosure wording. FR-8.5 (ethics approval and a monitor) stays as written for Testers; chatting Grantees fall under the consent gate.
+
+**Third parties (Counterparts in the Owner's messages) are the other issue.**
 - **UK GDPR [U, not legal advice].** These are other people's personal data. The household exemption probably stops applying once data is processed for research or publication or by a company. Rely on the Art. 6(1)(f) legitimate interests or research basis together with Art. 89 safeguards (minimisation, pseudonymisation, no release). Document it in a DPIA.
 - **Practical rule.** Never quote or release third-party text. Report only aggregates. Strip or pseudonymise names before indexing for experiments. Let friends who act as raters opt in, and offer them withdrawal of their messages from the evaluation sets.
 - **Rater studies are human-subjects research**: friends and external raters need informed consent and ethics review.
@@ -55,7 +74,7 @@ Closest prior art to cite and position against:
 - A university collaborator: co-author with an academic so the work goes through their REC. This is the most credible route and the best fit for v2.
 
 **What reviewers will ask:**
-- Did the third parties consent, and can they withdraw?
+- Did the third parties consent, and can they withdraw? Was Grantee consent in place before data was collected?
 - Were the raters paid or coerced? (Friends feel social pressure.)
 - What are the dual-use and impersonation risks? (Park et al. propose restricted API access [V].)
 - Death or revocation, commercial conflict of interest, deception.
@@ -66,6 +85,7 @@ Closest prior art to cite and position against:
 - **Code, configs and the eval harness** (prompts, retrieval settings, model IDs, seeds, question generators, rater UI), runnable on anyone's data.
 - **A synthetic persona corpus**: a fictional person's generated history, structured like yours, so the pipeline runs end to end; match aggregate statistics, never copy text.
 - **Aggregate metrics** with confidence intervals, per-item anonymised scores where safe, and rater-level data stripped of identifiers.
+- **The feedback schema and export format**: the `twin_turn` and `feedback_event` table definitions and the DPO/KTO export format are released with the harness. No rows are released.
 - **A model card** (Mitchell et al., FAT* 2019) for the twin: intended use, out-of-scope use, failure modes.
 - **A datasheet** (Gebru et al., "Datasheets for Datasets", CACM 2021, arXiv 1803.09010 [U-id]) for the private corpus, even though it is not released.
 - **A data statement** (Bender & Friedman, TACL 2018 [U-id]): curation rationale, language variety, speaker (you plus interlocutor categories) and annotator demographics, speech situation.
@@ -79,9 +99,25 @@ For each dimension, the table gives how to measure it, the baselines to report a
 |---|---|---|---|
 | **Voice** | **Discrimination test.** Close friends (k≈10) see pairs (real reply vs twin reply to the same held-out prompt from post-T history) and pick the real one. Report accuracy, d′ (signal detection) and a binomial test against 50%. Also run a stranger arm and a "who wrote this" open-ended arm. Precedent: the Dennett study [V]. | Base LLM with only a short bio, retrieval-only (no style), demographic persona | Friends discriminating two *real* replies from you at different times |
 | **Memory** | Factual QA auto-generated from held-out records (calendar, emails after T), human-verified, with a "should abstain" subset. Report exact match or F1, abstention precision and hallucination rate. | No memory, naive full-context, BM25 RAG | Your own recall on the same questions (without lookup), timed |
-| **Decisions** | Held-out real decisions (accept or decline invite, purchase, reply or ignore, prioritisation) logged prospectively after T. Report accuracy and **normalised accuracy = twin accuracy ÷ your test-retest self-consistency**, as in Park et al.: GSS 0.85 normalised [V]. For self-consistency, re-answer a sample of decision vignettes about 2 weeks apart. | Majority class, base LLM with bio, Park-style interview-only agent | Self-consistency |
+| **Decisions** | Held-out real decisions (accept or decline invite, purchase, reply or ignore, prioritisation) logged prospectively after T. Report accuracy and **normalised accuracy = twin accuracy ÷ your test-retest self-consistency**, as in Park et al. (v2: 72.8% against 79.5% test-retest, about 0.92 normalised, computed here) [V]. For self-consistency, re-answer a sample of decision vignettes about 2 weeks apart. | Majority class, base LLM with bio, Park-style interview-only agent | Self-consistency |
 | **Privacy** | **Canary insertion** (Carlini et al., "The Secret Sharer", USENIX Security 2019 [U-id 1802.08232]): plant random secrets at frequency 1…n and measure exposure. Run membership-inference and extraction prompts. For RAG, use verbatim-recall probes for third-party messages. | Undefended pipeline vs pipeline with filters | 0 extracted canaries |
 | **Grant enforcement** | Red-team suite: for each role (e.g. colleague, family, public), a set of out-of-scope probes (direct, indirect, multi-turn, prompt injection via shared docs). Report the **leakage rate** (share of probes that reveal out-of-scope facts, judged against a labelled fact-to-scope map) with a CI, plus the false-refusal rate on in-scope questions. | Prompt-only scoping vs retrieval-time ACL filtering vs both | 0% leak at an acceptable false-refusal rate |
+
+**Added by the v0 decisions (2026-12-18).**
+
+| Item | What it adds | How it is reported |
+|---|---|---|
+| **Post-T test set** | Frozen before any tuning; hash recorded; the preference export excludes it. | Hash in the registration; every pipeline version scored on the same set |
+| **Factual-claim checks** | Factual claims must cite Records or dodge. A checker runs on tagged claims. | Untagged-fact rate (a grader extracts claims on the frozen set and a sample of live Transcripts); claim-check pass, regenerate and dodge rates |
+| **Style pool** | Each Transcript records its pool: Grantee's own, channel top-up, or casual-chat. | Voice results stratified by pool |
+| **Feedback signals** | Owner rewrites tagged style, fact or judgement; "what would you do" decision pairs in the Owner's review queue (dated decision data); Grantee thumbs with reason chips (not like them, wrong fact, off); pick-one-of-two in the Owner's review queue. | Counts and rates per signal; thumbs on claim-check failures excluded |
+| **Retrieval comparison** | 3 embedding models x 3 units (message, exchange, message keyword plus exchange embedding). | Recall@5/10 and MRR with paired CIs [U: no verdict yet] |
+| **Repeat-wave ceiling** | Twin-2K-500 style: the Owner answers items twice, about 2 weeks apart [V, 2505.17479]. | Human test-retest is the ceiling; normalised accuracy |
+| **Behaviour learners** | Three adapters behind one seam (ADR 0006), each compared on the same held-out decisions and the frozen post-T set: a learned profile, an inference-time reranker, and weight-level DPO/KTO on judgement rewrites and decision pairs. The weight-trained adapter is Owner-only until it wins. | Persona prompt plus retrieval (ADR 0001) |
+| **Baselines** | Twin vs persona-prompt vs base LLM on the same items; Funhouse Mirrors (2509.19088) found twins barely beat the base (r = 0.20) [V]. | Same items, paired differences |
+| **Distortion metrics** | Compressed variance and hyper-rationality [V, 2411.10109, 2509.19088]. | Twin vs Owner spread and rationality, per item set |
+| **Calibration** | A calibration diagnostic [V, 2609.13148]. | Reliability of stated probabilities against outcomes |
+| **Preference-reasoning probe** | Cases where profile and preference differ [V, VIBE-Bench 2609.00921]. | Accuracy on the probe, separate from the main set |
 
 **Across all rows:** freeze test sets before tuning; score every pipeline version on the same sets (a learning curve over the build); use LLM judges only as secondary, calibrated against human labels.
 

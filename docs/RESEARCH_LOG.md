@@ -311,8 +311,15 @@ The paper's Method and Related Work sections are written from this file.
 - Known residue, left visible: a nickname in brackets between a Pseudonym and a surname (1 line), a first name inside a shared contact-card file name (1), and a public figure's name hidden as a contact who shares the first name (1, over-hiding). [Certain]
 - The first probe read a field the records do not have and reported zero; a check that reports zero is now checked against a planted hit first. [Certain]
 
+## 2026-12-18 — Paper plan brought up to date
+- `docs/research/paper-method.md` now matches the v0 decisions (#36, #37, #38, #41, #43, #44, #46). Header carries a last-updated date. [Certain]
+- Deadlines read on official pages: ARR 4 Jan 2027 (commitment 15 Mar), ICWSM 15 Jan 2027. CHI posters 21 Jan could not be read on the official site, so it is back to unverified. Neither ARR nor ICWSM can be met with results. [Certain: pages read; Likely: schedule]
+- Ethics covers chatting Grantees: consent naming study use, per event, revocable; independent opinion in parallel; accepted risk stated. [Likely: committee reluctance]
+- Evaluation and related work gained the v0 items and ten behaviour-learning sources. Park et al. figure updated to the v2 numbers (72.8% vs 79.5%). [Certain: ids checked by the coordinator]
+
 ## 2026-12-18 — Behaviour learning: research and ADR 0006
 
 - Survey of preference learning beyond style (`docs/research/behaviour-preference-learning.md`): no source shows weight-level DPO/RLHF on one person's choices beating persona prompt plus retrieval on held-out decisions. [Likely]
 - ADR 0006 refines ADR 0001: behaviour learners sit behind one seam with three measured adapters (profile, reranker, weight-level DPO/KTO). The weight-trained adapter serves the Owner only until it wins and is scope-safe. [Certain: decision]
+- `docs/research/paper-method.md` evaluation table gains a behaviour-learners row. [Certain]
 - Feedback capture gains a "judgement" rewrite tag and Owner "what would you do" decision pairs (ticket 43 addendum). [Certain: decision]
