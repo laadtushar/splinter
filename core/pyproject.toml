@@ -13,6 +13,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 names = ["gliner>=0.2.30,<0.3", "sentencepiece", "protobuf"]  # Apache-2.0: names outside the contact list
+bench = ["sentence-transformers>=3,<6", "numpy", "optimum[onnxruntime]"]  # Apache-2.0: embedding-model retrieval benchmark (splinter.eval.retrieval_bench); torch CPU wheel installed separately
 ner = [
   "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
