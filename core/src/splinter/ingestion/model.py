@@ -26,6 +26,9 @@ class RawRecord:
     # ("ok" twice, three photos in one minute); the ordinal keeps them apart while a
     # re-import of the same export still reproduces the same hashes.
     ordinal: int = 0
+    # Who else the Record was written to (an email's recipients), as raw handles for Privacy to
+    # pseudonymise; never written out as they are, and not part of the hash.
+    counterparts: tuple[str, ...] = field(default=(), compare=False)
 
     @property
     def content_hash(self) -> bytes:

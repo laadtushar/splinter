@@ -26,8 +26,9 @@ class Parser(Protocol):
 
 def registry() -> list[Parser]:
     from .documents import DocumentsParser
+    from .gmail import GmailMboxParser
     from .instagram import InstagramParser
     from .linkedin import LinkedInParser
     from .whatsapp import WhatsAppParser
 
-    return [WhatsAppParser(), InstagramParser(), LinkedInParser(), DocumentsParser()]
+    return [WhatsAppParser(), InstagramParser(), LinkedInParser(), DocumentsParser(), GmailMboxParser()]
