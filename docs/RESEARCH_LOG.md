@@ -323,3 +323,8 @@ The paper's Method and Related Work sections are written from this file.
 - ADR 0006 refines ADR 0001: behaviour learners sit behind one seam with three measured adapters (profile, reranker, weight-level DPO/KTO). The weight-trained adapter serves the Owner only until it wins and is scope-safe. [Certain: decision]
 - `docs/research/paper-method.md` evaluation table gains a behaviour-learners row. [Certain]
 - Feedback capture gains a "judgement" rewrite tag and Owner "what would you do" decision pairs (ticket 43 addendum). [Certain: decision]
+
+## 2026-12-18 — Paper plan: privacy, notice and leak decisions
+
+- Ethics section of `docs/research/paper-method.md` gains the v0 notice and withdrawal rules, Grant scope (every Record but the Vault), name handling, leak outcomes and the DPDP timeline. [Certain: decisions on #39, #40, #52, #53, #54]
+- Accepted risks recorded: cross-friend verbatim leakage (logged, not blocked) and an English-only notice. [Likely]

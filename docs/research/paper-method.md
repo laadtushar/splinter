@@ -1,6 +1,6 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18.
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (privacy and notice decisions).
 
 ## 1. Venues
 
@@ -61,7 +61,9 @@ Personalisation and behaviour learning:
 - **The gate is Grantee consent.** Its scope names use of Transcripts and feedback in the study. The scope and its version are recorded on every Transcript and feedback event. A Grantee can revoke, and revocation is applied at export.
 - **Independent ethics opinion.** It is sought in parallel as an Owner action. It does not block a friend's first chat.
 - **Risk the Owner accepted [Likely].** Ethics committees and some venues may be reluctant to approve data collected before review. The Owner chose not to add a separate consent kit before the first chat. State this in the limitations.
-- **Still open.** The first-turn disclosure wording. FR-8.5 (ethics approval and a monitor) stays as written for Testers; chatting Grantees fall under the consent gate.
+- **Notice and withdrawal (decided 2026-12-18).** Each conversation opens with the full notice (AI disclosure, study purpose, what is stored, contact, how to withdraw) and an agreement logged with notice version and language; English only in v0. Withdrawal ends the Grant and erases that Grantee's Transcripts and feedback; their messages as Records rest on a separate consent, withdrawn through the pipeline's consent filter. FR-8.5 (ethics approval and a monitor) stays as written for Testers; chatting Grantees fall under the consent gate.
+- **Grant scope and leak handling (decided 2026-12-18).** The first 9 Grantees may draw on every Record except the Vault, with no expiry. Replies name only the Grantee; other people become roles. Vault-traceable detail is never sent; third-party sensitive categories are regenerated once then dodged; another friend's words may appear verbatim but every case is logged (without text) for Owner review. Accepted risk [Likely]: one friend's words can reach another friend. Report leak-flag rates by kind in the paper.
+- **India's DPDP Act [Likely, not legal advice].** Substantive duties commence around 13 May 2027 (G.S.R. 843(E)); Indian Grantees likely bring processing into scope and the research exemption is doubtful for a per-friend Twin, so every Grantee is re-noticed before that date. Detail: `docs/research/supabase-terms-dpdp.md` (branch `research/supabase-dpdp`).
 
 **Third parties (Counterparts in the Owner's messages) are the other issue.**
 - **UK GDPR [U, not legal advice].** These are other people's personal data. The household exemption probably stops applying once data is processed for research or publication or by a company. Rely on the Art. 6(1)(f) legitimate interests or research basis together with Art. 89 safeguards (minimisation, pseudonymisation, no release). Document it in a DPIA.
