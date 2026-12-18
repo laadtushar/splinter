@@ -82,6 +82,14 @@ _Avoid_: Task, decision, automation
 A model trained on the Owner's Decisions that predicts which option the Owner would choose in a new situation, with a probability; it records which Decisions and Counterparts it was trained with.
 _Avoid_: Decision engine, predictor, brain
 
+**Factual claim**:
+A statement in a Twin reply about events, dates, places, work, study, money, health, possessions or another person; it may be made only with the Records that ground it cited, and is otherwise replaced by an in-character dodge. Tastes are grounded when Records show them; opinions, banter and style are not Factual claims.
+_Avoid_: Fact (the Record-derived layer), assertion, statement
+
+**Commitment**:
+An agreement, promise or plan a reply would make on the Owner's behalf; a Twin conversation never makes one and defers it to the Owner.
+_Avoid_: Promise, booking, Action (an Action is carried out, a Commitment only spoken)
+
 **As-of date**:
 The date a Twin answers from; only evidence with an Event date before it may be used.
 _Avoid_: Snapshot, version, point in time
