@@ -316,3 +316,10 @@ The paper's Method and Related Work sections are written from this file.
 - Deadlines read on official pages: ARR 4 Jan 2027 (commitment 15 Mar), ICWSM 15 Jan 2027. CHI posters 21 Jan could not be read on the official site, so it is back to unverified. Neither ARR nor ICWSM can be met with results. [Certain: pages read; Likely: schedule]
 - Ethics covers chatting Grantees: consent naming study use, per event, revocable; independent opinion in parallel; accepted risk stated. [Likely: committee reluctance]
 - Evaluation and related work gained the v0 items and ten behaviour-learning sources. Park et al. figure updated to the v2 numbers (72.8% vs 79.5%). [Certain: ids checked by the coordinator]
+
+## 2026-12-18 — Behaviour learning: research and ADR 0006
+
+- Survey of preference learning beyond style (`docs/research/behaviour-preference-learning.md`): no source shows weight-level DPO/RLHF on one person's choices beating persona prompt plus retrieval on held-out decisions. [Likely]
+- ADR 0006 refines ADR 0001: behaviour learners sit behind one seam with three measured adapters (profile, reranker, weight-level DPO/KTO). The weight-trained adapter serves the Owner only until it wins and is scope-safe. [Certain: decision]
+- `docs/research/paper-method.md` evaluation table gains a behaviour-learners row. [Certain]
+- Feedback capture gains a "judgement" rewrite tag and Owner "what would you do" decision pairs (ticket 43 addendum). [Certain: decision]
