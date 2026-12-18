@@ -350,3 +350,10 @@ The paper's Method and Related Work sections are written from this file.
 - A counts-only dry run of the D7 rule on the current Records (no text read, no sample drawn) chose T = March 2026. Every friend chat in the current exports ends before then, so the test set would have held no friend conversations: the rule let a late T qualify by dropping a whole relationship class. [Certain: counts]
 - DECISION (Owner): five relationship classes are required, each with at least 20 eligible Records after T: friends one-to-one, friend group chats, professional, work calls and the Owner's own writing. `choose_t(required=...)` and `--require` enforce it; the manifest records the list. [Certain: decision]
 - T is still chosen after the full exports arrive; on current data the friend classes alone would put T near the end of 2025. [Likely]
+
+## 2026-12-18 — Learner seam and the learned-profile adapter (ADR 0006)
+
+- DECISION: `splinter.learners` holds the seam (`Learner.observe(owner, items)`, `Learner.guidance(owner, as_of, grant, context)`) and one scope rule, `visible(scope, grant)`. The learned profile is the first adapter; a few-shot dummy in the tests is the second, so the contract suite is real. [Certain]
+- DECISION: a profile statement reaches a Grant only if every Evidence id it cites is visible to that Grant; a statement mixing Vault and Facet Evidence is withheld whole, because its wording may carry the Vault part. This is stricter than "pattern yes, detail no" (self-model design), which needs Owner-approved `grant_safe_text` not built yet. [Likely]
+- DECISION: the default model for profile summarising is the smallest Claude model (`claude-haiku-5-5`), injected; calls are cached by a hash of the request. No other module states a cheap-model rule, so this is new and unmeasured. [Guessing]
+- No Grant/Facet code existed in `core`, so `Grant` and `Scope` are defined in the seam as the minimum needed; the SQL `access.allowed_facets()` stays the authority at retrieval time.
