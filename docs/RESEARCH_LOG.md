@@ -310,3 +310,9 @@ The paper's Method and Related Work sections are written from this file.
 - The probe found three defects on earlier passes, each fixed in code with a test on invented text: Pseudonyms matched the credential rule (257 lines; #28); a contact's surname stayed readable when joined to their first name by two spaces, a hyphen in a profile URL, a line break in a contact card or "- " in a list, and a handle with a nickname first missed the name written without it (#30); a first name shared by several contacts took the identity of one that does not own the surname (#31). [Certain]
 - Known residue, left visible: a nickname in brackets between a Pseudonym and a surname (1 line), a first name inside a shared contact-card file name (1), and a public figure's name hidden as a contact who shares the first name (1, over-hiding). [Certain]
 - The first probe read a field the records do not have and reported zero; a check that reports zero is now checked against a planted hit first. [Certain]
+
+## 2026-12-18 — Behaviour learning: research and ADR 0006
+
+- Survey of preference learning beyond style (`docs/research/behaviour-preference-learning.md`): no source shows weight-level DPO/RLHF on one person's choices beating persona prompt plus retrieval on held-out decisions. [Likely]
+- ADR 0006 refines ADR 0001: behaviour learners sit behind one seam with three measured adapters (profile, reranker, weight-level DPO/KTO). The weight-trained adapter serves the Owner only until it wins and is scope-safe. [Certain: decision]
+- Feedback capture gains a "judgement" rewrite tag and Owner "what would you do" decision pairs (ticket 43 addendum). [Certain: decision]
