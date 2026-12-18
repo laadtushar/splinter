@@ -362,3 +362,10 @@ The paper's Method and Related Work sections are written from this file.
 - Built the Gmail importer (`ingestion/parsers/gmail.py`, `python -m splinter.ingestion --source gmail`) for the Takeout mbox. Scope follows the Owner's consent: their own sent mail to non-automated correspondents, all years; mail to any recipient on an exclusion list (employer, practice clients) is skipped whole; quoted replies, forwards, signatures and legal footers are removed so only the Owner's own words become Records. [Certain: decision as briefed]
 - The parser refuses to run without an exclusion list (an empty file is allowed). Recipients are pseudonymised exactly as other sources are and written as `counterparts`; no address reaches the output. [Certain]
 - Not yet run on a real export: tested on invented mail only. The localised "wrote:" lines (de, fr, es, it, pt, nl, sv) are written from knowledge of Gmail's formats, not checked against a real export, so quote leakage in those languages is possible. [Guessing]
+
+## 2026-12-18 — Learner seam and the learned-profile adapter (ADR 0006)
+
+- DECISION: `splinter.learners` holds the seam (`Learner.observe(owner, items)`, `Learner.guidance(owner, as_of, grant, context)`) and one scope rule, `visible(scope, grant)`. The learned profile is the first adapter; a few-shot dummy in the tests is the second, so the contract suite is real. [Certain]
+- DECISION: a profile statement reaches a Grant only if every Evidence id it cites is visible to that Grant; a statement mixing Vault and Facet Evidence is withheld whole, because its wording may carry the Vault part. This is stricter than "pattern yes, detail no" (self-model design), which needs Owner-approved `grant_safe_text` not built yet. [Likely]
+- DECISION: the default model for profile summarising is the smallest Claude model (`claude-haiku-5-5`), injected; calls are cached by a hash of the request. No other module states a cheap-model rule, so this is new and unmeasured. [Guessing]
+- No Grant/Facet code existed in `core`, so `Grant` and `Scope` are defined in the seam as the minimum needed; the SQL `access.allowed_facets()` stays the authority at retrieval time.
