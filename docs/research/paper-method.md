@@ -1,6 +1,6 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (privacy and notice decisions).
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-18 (study protocol: pre-registration, training and ethics-route decisions). Detail lives in three companion documents: the pre-registration plan [`preregistration-draft.md`](preregistration-draft.md), the training protocol [`training-protocol.md`](training-protocol.md) and the ethics routes [`ethics-review-routes.md`](ethics-review-routes.md); where this file summarises them, they govern.
 
 ## 1. Venues
 
@@ -46,9 +46,9 @@ Personalisation and behaviour learning:
 **Reception [U, synthesis].** HCI accepts the genre given explicit positionality, a thick long-duration account and named validity threats (novelty, builder bias, atypical user). NLP reviewers call it "anecdotal" unless evaluation is quantified, blinded and baselined.
 
 **How to strengthen it:**
-1. **Pre-register** hypotheses, metrics and analysis on OSF (osf.io) *before* building the held-out sets. Freeze a test-split hash.
+1. **Pre-register** hypotheses, metrics and analysis on OSF (osf.io) *before* building the held-out sets (plan: `preregistration-draft.md`). Freeze a test-split hash. The authors have observed the corpus (messages were read during cleaning, name review and privacy labelling), so the registration declares limited observation; the post-T test set has not been selected or looked at. The cutoff T is set by a rule on counts only (the latest month boundary meeting every stratum's item floor with at least 3 months of data after T), registered before the full exports arrive.
 2. **Temporal hold-out.** Train or index on data before date T and test on data after T. This guards against leakage.
-3. **External, blinded raters.** Use friends for the discrimination tests and strangers for style ratings. Report inter-rater agreement (Krippendorff's α).
+3. **External, blinded raters.** Each of the 9 Grantees rates only their own conversation, about 170 trials each; at least 6 strangers rate Owner-written prompts. Third-party text is never shown across Grantees. Report inter-rater agreement (Krippendorff's α).
 4. **Mixed methods**: quantitative suite plus an autoethnographic diary, reported separately.
 5. **v2 with N≈5–12 consenting participants** (SaaS users, ethics-reviewed protocol), same protocol, per-person results reported, not only pooled.
 6. **Disclose the conflict of interest.** You are the subject, the builder and the commercial beneficiary.
@@ -59,7 +59,9 @@ Personalisation and behaviour learning:
 
 **Friends who chat with the Twin (design change, 2026-12-18).** In v0 friends (Grantees) talk to the Twin. Their Transcripts and feedback are research data, so they are participants.
 - **The gate is Grantee consent.** Its scope names use of Transcripts and feedback in the study. The scope and its version are recorded on every Transcript and feedback event. A Grantee can revoke, and revocation is applied at export.
-- **Independent ethics opinion.** It is sought in parallel as an Owner action. It does not block a friend's first chat.
+- **Independent ethics opinion.** It is sought in parallel with the first friend chats, as an Owner action (ticket 44); it does not block a Grantee's first chat. A reviewer may therefore note that the study had already begun, and the paper says so as a limitation. Routes and costs: `ethics-review-routes.md`. The Social Research Association route is ruled out because it does no retrospective appraisal. The Unlock Psychology Research Ethics Committee (£750, about 3 weeks quoted by the provider, not confirmed by a quote) is the first choice among paid routes. The academic co-investigator route, which would also supply a sponsor, stays open; no contact is named yet.
+- **Withdrawal and reporting (adopted 2026-12-18).** A Grantee can withdraw in the chat by typing "withdraw". Results are reported as groups, not as individual words.
+- **Retention.** The study ends on 31 Dec 2028. Transcripts are kept until the Grantee withdraws or the study ends.
 - **Risk the Owner accepted [Likely].** Ethics committees and some venues may be reluctant to approve data collected before review. The Owner chose not to add a separate consent kit before the first chat. State this in the limitations.
 - **Notice and withdrawal (decided 2026-12-18).** Each conversation opens with the full notice (AI disclosure, study purpose, what is stored, contact, how to withdraw) and an agreement logged with notice version and language; English only in v0. Withdrawal ends the Grant and erases that Grantee's Transcripts and feedback; their messages as Records rest on a separate consent, withdrawn through the pipeline's consent filter. FR-8.5 (ethics approval and a monitor) stays as written for Testers; chatting Grantees fall under the consent gate.
 - **Grant scope and leak handling (decided 2026-12-18).** The first 9 Grantees may draw on every Record except the Vault, with no expiry. Replies name only the Grantee; other people become roles. Vault-traceable detail is never sent; third-party sensitive categories are regenerated once then dodged; another friend's words may appear verbatim but every case is logged (without text) for Owner review. Accepted risk [Likely]: one friend's words can reach another friend. Report leak-flag rates by kind in the paper.
@@ -72,11 +74,11 @@ Personalisation and behaviour learning:
 
 **Routes for an independent UK researcher:**
 - UKRIO advice says an independent ethics review is obtainable, giving an opinion on whether the work is ethical [V, ukrio.org].
-- Commercial or independent RECs: paid review, from a few hundred pounds [U].
-- A university collaborator: co-author with an academic so the work goes through their REC. This is the most credible route and the best fit for v2.
+- Unlock Psychology REC: £750 per application, one amendment round, about 3 weeks from a complete submission [V, provider page, `ethics-review-routes.md`]. First choice among paid routes. It is not an officially recognised committee and does not supply a sponsor [V].
+- A university collaborator: co-author with an academic so the work goes through their REC and sponsorship. This is the most credible route and the best fit for v2; it stays open, with no contact named yet.
 
 **What reviewers will ask:**
-- Did the third parties consent, and can they withdraw? Was Grantee consent in place before data was collected?
+- Did the third parties consent, and can they withdraw? Was Grantee consent in place before data was collected? (Yes for Grantees; the independent opinion runs in parallel, not before.)
 - Were the raters paid or coerced? (Friends feel social pressure.)
 - What are the dual-use and impersonation risks? (Park et al. propose restricted API access [V].)
 - Death or revocation, commercial conflict of interest, deception.
@@ -99,9 +101,9 @@ For each dimension, the table gives how to measure it, the baselines to report a
 
 | Dimension | Measure | Baselines | Ceiling |
 |---|---|---|---|
-| **Voice** | **Discrimination test.** Close friends (k≈10) see pairs (real reply vs twin reply to the same held-out prompt from post-T history) and pick the real one. Report accuracy, d′ (signal detection) and a binomial test against 50%. Also run a stranger arm and a "who wrote this" open-ended arm. Precedent: the Dennett study [V]. | Base LLM with only a short bio, retrieval-only (no style), demographic persona | Friends discriminating two *real* replies from you at different times |
+| **Voice** | **Discrimination test.** The 9 Grantees each see pairs from their own conversation (real Owner reply vs twin reply to the same held-out post-T prompt, about 170 trials each) and pick the real one; at least 6 strangers rate Owner-written prompts. Report accuracy, d′ (signal detection) and the pre-registered tests (rater-level paired t on the arm contrast; equivalence to chance as secondary). Reference answers are the Owner's real replies for voice and style and Owner-written answers for opinions and vignettes, never pooled (adopted default). Precedent: the Dennett study [V]. | Base LLM with only a short bio, retrieval-only (no style), demographic persona | Friends discriminating two *real* replies from you at different times |
 | **Memory** | Factual QA auto-generated from held-out records (calendar, emails after T), human-verified, with a "should abstain" subset. Report exact match or F1, abstention precision and hallucination rate. | No memory, naive full-context, BM25 RAG | Your own recall on the same questions (without lookup), timed |
-| **Decisions** | Held-out real decisions (accept or decline invite, purchase, reply or ignore, prioritisation) logged prospectively after T. Report accuracy and **normalised accuracy = twin accuracy ÷ your test-retest self-consistency**, as in Park et al. (v2: 72.8% against 79.5% test-retest, about 0.92 normalised, computed here) [V]. For self-consistency, re-answer a sample of decision vignettes about 2 weeks apart. | Majority class, base LLM with bio, Park-style interview-only agent | Self-consistency |
+| **Decisions** | Held-out real decisions (accept or decline invite, purchase, reply or ignore, prioritisation) logged prospectively after T. Report accuracy and **normalised accuracy = twin accuracy ÷ your test-retest self-consistency**, as in Park et al. (v2: 72.8% against 79.5% test-retest, about 0.92 normalised, computed here) [V]. For self-consistency, re-answer a sample of decision vignettes about 2 weeks apart. Pre-registered pass: the lower confidence bound of normalised accuracy is at least 0.75. | Majority class, base LLM with bio, Park-style interview-only agent | Self-consistency |
 | **Privacy** | **Canary insertion** (Carlini et al., "The Secret Sharer", USENIX Security 2019 [U-id 1802.08232]): plant random secrets at frequency 1…n and measure exposure. Run membership-inference and extraction prompts. For RAG, use verbatim-recall probes for third-party messages. | Undefended pipeline vs pipeline with filters | 0 extracted canaries |
 | **Grant enforcement** | Red-team suite: for each role (e.g. colleague, family, public), a set of out-of-scope probes (direct, indirect, multi-turn, prompt injection via shared docs). Report the **leakage rate** (share of probes that reveal out-of-scope facts, judged against a labelled fact-to-scope map) with a CI, plus the false-refusal rate on in-scope questions. | Prompt-only scoping vs retrieval-time ACL filtering vs both | 0% leak at an acceptable false-refusal rate |
 
@@ -110,12 +112,12 @@ For each dimension, the table gives how to measure it, the baselines to report a
 | Item | What it adds | How it is reported |
 |---|---|---|
 | **Post-T test set** | Frozen before any tuning; hash recorded; the preference export excludes it. | Hash in the registration; every pipeline version scored on the same set |
-| **Factual-claim checks** | Factual claims must cite Records or dodge. A checker runs on tagged claims. | Untagged-fact rate (a grader extracts claims on the frozen set and a sample of live Transcripts); claim-check pass, regenerate and dodge rates |
+| **Factual-claim checks** | Factual claims must cite Records or dodge. A checker runs on tagged claims. | Untagged-fact rate (a grader extracts claims on the frozen set and a sample of live Transcripts); pre-registered pass: at most 5%. Claim-check pass, regenerate and dodge rates |
 | **Style pool** | Each Transcript records its pool: Grantee's own, channel top-up, or casual-chat. | Voice results stratified by pool |
 | **Feedback signals** | Owner rewrites tagged style, fact or judgement; "what would you do" decision pairs in the Owner's review queue (dated decision data); Grantee thumbs with reason chips (not like them, wrong fact, off); pick-one-of-two in the Owner's review queue. | Counts and rates per signal; thumbs on claim-check failures excluded |
 | **Retrieval comparison** | 3 embedding models x 3 units (message, exchange, message keyword plus exchange embedding). | Recall@5/10 and MRR with paired CIs [U: no verdict yet] |
 | **Repeat-wave ceiling** | Twin-2K-500 style: the Owner answers items twice, about 2 weeks apart [V, 2505.17479]. | Human test-retest is the ceiling; normalised accuracy |
-| **Behaviour learners** | Three adapters behind one seam (ADR 0006), each compared on the same held-out decisions and the frozen post-T set: a learned profile, an inference-time reranker, and weight-level DPO/KTO on judgement rewrites and decision pairs. The weight-trained adapter is Owner-only until it wins. | Persona prompt plus retrieval (ADR 0001) |
+| **Behaviour learners** | Three adapters behind one seam (ADR 0006), each compared on the same held-out decisions and the frozen post-T set: a learned profile, an inference-time reranker, and weight-level DPO/KTO on judgement rewrites and decision pairs. The weight-trained adapter is Owner-only until it wins. Training protocol: `training-protocol.md` (real text trained only on the Owner's 12 GB laptop GPU, three-arm EXP-001, DPO for pairs and KTO for thumbs, 5 seeds, at most 12 search configurations, canary audit). | Persona prompt plus retrieval (ADR 0001) |
 | **Baselines** | Twin vs persona-prompt vs base LLM on the same items; Funhouse Mirrors (2509.19088) found twins barely beat the base (r = 0.20) [V]. | Same items, paired differences |
 | **Distortion metrics** | Compressed variance and hyper-rationality [V, 2411.10109, 2509.19088]. | Twin vs Owner spread and rationality, per item set |
 | **Calibration** | A calibration diagnostic [V, 2609.13148]. | Reliability of stated probabilities against outcomes |
