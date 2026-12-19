@@ -379,10 +379,10 @@ def test_resend_mailer_posts_the_documented_request_and_never_shows_the_key():
         raise urllib.error.HTTPError(req.full_url, 403, "no", {}, None)
 
     with pytest.raises(MailError) as e:
-        ResendMailer(key, "a@b.c", opener=boom).send(to="o@example.com", subject="s", text="t", idempotency_key="k")
+        ResendMailer(key, "a@example.org", opener=boom).send(to="o@example.com", subject="s", text="t", idempotency_key="k")
     assert key not in str(e.value) and "o@example.com" not in str(e.value) and "403" in str(e.value)
     with pytest.raises(MailError):
-        ResendMailer(key, "a@b.c", opener=lambda r, t: _Resp(500)).send(to="o@e.com", subject="s", text="t", idempotency_key="k")
+        ResendMailer(key, "a@example.org", opener=lambda r, t: _Resp(500)).send(to="o@example.net", subject="s", text="t", idempotency_key="k")
 
 
 def test_serve_builds_the_mailer_from_the_environment_and_fails_closed():
@@ -396,7 +396,7 @@ def test_serve_builds_the_mailer_from_the_environment_and_fails_closed():
         mailer_from_env({"RESEND_API_KEY": "re_x"}, friend_chat=False)
     with pytest.raises(RuntimeError):
         mailer_from_env({"RESEND_API_KEY": "re_x", "SPLINTER_ALERT_FROM": "none"}, friend_chat=False)
-    assert mailer_from_env({"RESEND_API_KEY": "re_x", "SPLINTER_ALERT_FROM": "T <a@b.c>"}, friend_chat=True).sender == "T <a@b.c>"
+    assert mailer_from_env({"RESEND_API_KEY": "re_x", "SPLINTER_ALERT_FROM": "T <a@example.org>"}, friend_chat=True).sender == "T <a@example.org>"
 
 
 # --- the per-conversation guard ------------------------------------------------------------------------------
