@@ -1,0 +1,98 @@
+"""S0 acceptance 1 and 2: migrations on a clean database, Record load, idempotency. Needs Postgres."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
+
+from splinter.store.postgres import PostgresRecordStore, unit_id  # noqa: E402
+
+from twin_fixtures import OWNER_A, OWNER_B, make_record, synthetic_records  # noqa: E402
+
+SCHEMAS = ("records", "access", "twin")
+
+
+def tables(conn):
+    return conn.execute(
+        "select n.nspname, c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace "
+        "where c.relkind = 'r' and n.nspname = any(%s) order by 1, 2", [list(SCHEMAS)]).fetchall()
+
+
+def test_migrations_build_the_schema_and_every_table_has_owner_id_and_rls(conn):
+    found = tables(conn)
+    assert {f"{s}.{t}" for s, t, _ in found} == {
+        "records.record", "records.unit", "records.embedding_stage",
+        "access.grant", "access.consent_record",
+        "twin.conversation", "twin.twin_turn", "twin.feedback_event", "twin.failure_log"}
+    assert all(rls for _, _, rls in found), "RLS is off on a table"
+    without_owner = conn.execute(
+        "select table_schema, table_name from information_schema.tables t where table_schema = any(%s) and not exists "
+        "(select 1 from information_schema.columns c where c.table_schema = t.table_schema "
+        "and c.table_name = t.table_name and c.column_name = 'owner_id' and c.is_nullable = 'NO')", [list(SCHEMAS)]).fetchall()
+    assert without_owner == []
+
+
+def test_every_table_has_a_policy_and_there_is_no_vault(conn):
+    unpoliced = conn.execute(
+        "select schemaname || '.' || tablename from pg_tables t where schemaname = any(%s) and not exists "
+        "(select 1 from pg_policies p where p.schemaname = t.schemaname and p.tablename = t.tablename)", [list(SCHEMAS)]).fetchall()
+    assert unpoliced == []
+    assert conn.execute("select count(*) from pg_namespace where nspname ilike '%vault%'").fetchone()[0] == 0
+    assert conn.execute("select count(*) from pg_tables where tablename ilike '%vault%'").fetchone()[0] == 0
+
+
+def test_record_schema_matches_the_spec(conn):
+    cols = dict(conn.execute(
+        "select column_name, udt_name from information_schema.columns where table_schema = 'records' and table_name = 'record'").fetchall())
+    assert {"id", "owner_id", "event_date", "author", "thread", "text", "source_kind", "facet_id", "quotable", "trainable",
+            "embedding", "embed_model", "fts", "owner_correction", "created_at"} == set(cols)
+    assert cols["fts"] == "tsvector" and cols["id"] == "bytea"
+    index_defs = " ".join(r[0] for r in conn.execute("select indexdef from pg_indexes where schemaname = 'records'"))
+    assert "gin (fts)" in index_defs and "gin_trgm_ops" in index_defs and "hnsw" in index_defs
+    # the FTS config is `simple`: no stemming, so Hinglish and English tokens are indexed as written
+    conn.execute("insert into records.record (id, owner_id, event_date, author, thread, text, source_kind, facet_id, quotable, trainable)"
+                 " values ('\\x01', %s, now(), 'owner', 't', 'running runs', 'whatsapp', 'general', true, true)", [OWNER_A])
+    assert conn.execute("select fts::text from records.record").fetchone()[0] == "'running':1 'runs':2"
+
+
+def test_synthetic_owner_loads_with_row_counts_equal_to_input(conn):
+    recs = synthetic_records(1)
+    assert len(recs) > 100
+    store = PostgresRecordStore(conn, OWNER_A)
+    assert store.write_records(recs) == len(recs)
+    assert conn.execute("select count(*) from records.record where owner_id = %s", [OWNER_A]).fetchone()[0] == len(recs)
+    # every unit's members exist, each Record is in exactly one exchange unit
+    members = [bytes(i) for (ids,) in conn.execute("select record_ids from records.unit") for i in ids]
+    assert sorted(members) == sorted(r.content_hash for r in recs)
+
+
+def test_reloading_adds_no_rows(conn):
+    recs = synthetic_records(1)
+    store = PostgresRecordStore(conn, OWNER_A)
+    store.write_records(recs)
+    before = (conn.execute("select count(*) from records.record").fetchone()[0], conn.execute("select count(*) from records.unit").fetchone()[0])
+    assert store.write_records(recs) == 0
+    assert store.write_records(list(recs) + list(recs[:5])) == 0
+    after = (conn.execute("select count(*) from records.record").fetchone()[0], conn.execute("select count(*) from records.unit").fetchone()[0])
+    assert before == after
+
+
+def test_two_owners_can_hold_the_same_record_id(conn):
+    recs = synthetic_records(2)[:20]
+    PostgresRecordStore(conn, OWNER_A).write_records(recs)
+    PostgresRecordStore(conn, OWNER_B).write_records(recs)
+    counts = dict(conn.execute("select owner_id::text, count(*) from records.record group by 1").fetchall())
+    assert counts == {OWNER_A: 20, OWNER_B: 20}
+
+
+def test_late_records_recut_units_without_leaving_stale_ones(conn):
+    store = PostgresRecordStore(conn, OWNER_A)
+    first = [make_record(n, text="word " * 40) for n in range(0, 12, 2)]
+    store.write_records(first)
+    store.write_records([make_record(n, text="word " * 40) for n in range(1, 12, 2)])
+    members = [bytes(i) for (ids,) in conn.execute("select record_ids from records.unit") for i in ids]
+    assert len(members) == len(set(members)) == 12
+    ids = [bytes(i) for (i,) in conn.execute("select id from records.unit")]
+    for (rids, uid) in conn.execute("select record_ids, id from records.unit"):
+        assert bytes(uid) == unit_id([bytes(r) for r in rids])

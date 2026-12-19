@@ -1,0 +1,44 @@
+name: DB dump
+# Weekly off-platform backup of the Twin's Supabase Postgres (spec §12 item 1).
+# Needs two repository secrets: SUPABASE_DB_URL and DUMP_PASSPHRASE. Without them the run fails
+# with a message saying which is missing, so a missing backup is never silent.
+on:
+  schedule:
+    - cron: "17 3 * * 0"  # Sundays 03:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DUMP_PASSPHRASE: ${{ secrets.DUMP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -n "$SUPABASE_DB_URL" ] || missing="$missing SUPABASE_DB_URL"
+          [ -n "$DUMP_PASSPHRASE" ] || missing="$missing DUMP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error::No dump was made: repository secret(s) not set:$missing. See docs/ops/db-restore.md."
+            exit 1
+          fi
+      - name: Install a pg_dump at least as new as the server (Supabase runs Postgres 17)
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null
+      - name: Dump and encrypt
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DUMP_PASSPHRASE: ${{ secrets.DUMP_PASSPHRASE }}
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: scripts/db_dump.sh dumps
+      # The repo is public and so are its artifacts: only the AES-256 encrypted file is uploaded.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: splinter-db-dump
+          path: dumps/*.gpg
+          retention-days: 30
+          if-no-files-found: error

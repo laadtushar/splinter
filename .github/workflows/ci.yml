@@ -16,6 +16,33 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev]'
       - run: uv run --no-sync pytest -q
+  # The database tests (RLS, Record load, embedding, dump and restore) against a real
+  # pgvector. SPLINTER_REQUIRE_DB turns "no database" into a failure instead of a skip.
+  core-db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SPLINTER_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      SPLINTER_REQUIRE_DB: "1"
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv && uv pip install -e '.[dev,db]'
+      - run: uv run --no-sync pytest -q -rs
   leak-guard:
     runs-on: ubuntu-latest
     steps:
