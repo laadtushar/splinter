@@ -15,3 +15,11 @@ class GrantInactive(PermissionError):
 
 class FriendChatClosed(PermissionError):
     """A Grantee turn with no frozen test set loaded: friend chat fails closed (spec §12 item 3)."""
+
+
+class TurnNotFound(LookupError):
+    """A thumb on an unknown turn, another caller's turn or an erased one: the same 404."""
+
+
+class TurnNotRatable(ValueError):
+    """A thumb on a paused turn (the in-character pause line, no model reply): HTTP 422."""

@@ -3,7 +3,7 @@ import { readConfig } from "./config";
 export type Notice = { version: string; language: string; text: string };
 
 export type AskOutcome =
-  | { kind: "reply"; conversationId: string; reply: string; disclosureShown: boolean; blocked: boolean }
+  | { kind: "reply"; conversationId: string; reply: string; disclosureShown: boolean; blocked: boolean; turnId: string | null }
   | { kind: "notice"; conversationId: string; notice: Notice; disclosureShown: boolean }
   | { kind: "error"; error: ApiError };
 
@@ -17,6 +17,10 @@ export type ApiError =
   | { code: "rate_limited"; retryAfterSeconds: number } // 429
   | { code: "unavailable" } // 502, 503 and anything else on the server side
   | { code: "network" }; // the request never got an answer
+
+export type Thumb = "up" | "down";
+export type ThumbReason = "not_like_owner" | "wrong_fact" | "off";
+export type FeedbackOutcome = { kind: "recorded" } | { kind: "error"; error: ApiError };
 
 export type WithdrawOutcome = { kind: "withdrawn" } | { kind: "error"; error: ApiError };
 
@@ -78,7 +82,23 @@ export async function ask(
     };
   }
   if (typeof data.reply !== "string") return { kind: "error", error: { code: "unavailable" } };
-  return { kind: "reply", conversationId: data.conversation_id, reply: data.reply, disclosureShown, blocked: data.blocked === true };
+  const turnId = typeof data.turn_id === "string" ? data.turn_id : null; // null: the pause line, which cannot be rated
+  return { kind: "reply", conversationId: data.conversation_id, reply: data.reply, disclosureShown, blocked: data.blocked === true, turnId };
+}
+
+/** One thumb on one reply. A second call for the same turn replaces the first on the server. */
+export async function sendFeedback(
+  token: string,
+  args: { turnId: string; thumb: Thumb; reason?: ThumbReason },
+): Promise<FeedbackOutcome> {
+  const res = await post("/v1/feedback", token, {
+    turn_id: args.turnId,
+    thumb: args.thumb,
+    ...(args.reason ? { reason: args.reason } : {}),
+  });
+  if (!res) return { kind: "error", error: { code: "network" } };
+  if (!res.ok) return { kind: "error", error: await errorFor(res) };
+  return { kind: "recorded" };
 }
 
 export async function withdraw(token: string): Promise<WithdrawOutcome> {

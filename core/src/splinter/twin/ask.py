@@ -29,7 +29,7 @@ from ..store.twin_log import ConversationRow, FailureRow, TurnRecord
 from .caller import Caller, GrantCaller
 from .claimcheck import ClaimChecker, ClaimExtractor
 from .config import OwnerConfig
-from .errors import ConversationNotFound, FriendChatClosed, GrantInactive
+from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, TurnNotFound, TurnNotRatable
 from .expand import QueryExpander
 from .generate import Generation, Generator
 from .guard import CallRecord, Evaluation, evaluate
@@ -54,6 +54,7 @@ class AskResult:
     blocked: bool = False
     notice: Notice | None = None  # set when the Grantee must agree first: no reply, no model call
     disclosure_shown: bool = False  # the notice was shown and agreed to for this conversation (Grantees)
+    turn_id: str | None = None  # the written turn, what a thumb refers to; None for a notice and a paused turn
 
 
 @dataclass(frozen=True)
@@ -286,7 +287,7 @@ class AskService:
                   n_commitments=len(ev.commitments), n_leak_flags=len(leaks), generation_calls=by_purpose("generation"),
                   checker_calls=by_purpose("claim_check"), extractor_calls=by_purpose("extraction"),
                   cost_usd=usage["total_cost_usd"])
-        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure)
+        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id)
 
     def _cap_reached(self, access, caller: GrantCaller) -> str:
         """The abuse caps of spec §12 item 10, counted from `twin_turn` for today (UTC): this Grantee's
@@ -309,3 +310,19 @@ class AskService:
             usage=usage_summary([]), style_pool_id=NO_POOL, guard_outcome="paused", failures=[FailureRow("cap", cap)]))
         log_event("ask_paused", conversation_id=cid, cap=cap)
         return AskResult(cid, reply, (), disclosure_shown=disclosure)
+
+    def thumb(self, caller: Caller, turn_id: str, thumb: str, reason: str | None) -> None:
+        """A thumb on one of the caller's own turns (spec §5 S6): one `feedback_event` per rater and turn, a second
+        thumb replaces the first. No model call. `GrantInactive` (a Grantee whose Grant is not active),
+        `TurnNotFound` (unknown, another caller's, or erased) or `TurnNotRatable` (a paused turn: no reply)."""
+        cfg = self.config
+        with self.database.session() as conn:
+            status = self.database.twin_store(conn, cfg.owner_id).record_thumb(
+                caller, turn_id, thumb, reason, scope_version=cfg.consent_scope_version, notice_version=cfg.notice_version)
+        if status == "grant_inactive":
+            raise GrantInactive(caller.grant_id)
+        if status == "not_found":
+            raise TurnNotFound(turn_id)
+        if status == "not_ratable":
+            raise TurnNotRatable(turn_id)
+        log_event("thumb", turn_id=turn_id, thumb=thumb, reason=reason, caller="grantee" if isinstance(caller, GrantCaller) else "owner")

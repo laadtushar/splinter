@@ -1,6 +1,6 @@
 # Twin web chat (S4b)
 
-The browser side of the Twin for invited friends (Grantees): email sign-in with a 6-digit code, the notice and "I agree" step, the chat, sign out, and one-click withdrawal. It talks to the Twin API (`POST /v1/ask`, `POST /v1/withdraw`, contract in the docstring of `core/src/splinter/twin/app.py`) with the user's Supabase access token as the bearer.
+The browser side of the Twin for invited friends (Grantees): email sign-in with a 6-digit code, the notice and "I agree" step, the chat with a thumb up/down (and three optional reasons) under each Twin reply, sign out, and one-click withdrawal. It talks to the Twin API (`POST /v1/ask`, `POST /v1/feedback`, `POST /v1/withdraw`, contract in the docstring of `core/src/splinter/twin/app.py`) with the user's Supabase access token as the bearer.
 
 Next.js (App Router), TypeScript, pnpm. The app is client-rendered: there is no server code, no API route and no secret. It holds only the Supabase **publishable** key. No analytics, no third-party scripts, no telemetry (`NEXT_TELEMETRY_DISABLED=1` is set in every script and in CI).
 
@@ -50,5 +50,6 @@ The browser calls the Twin API directly, so the API (a different origin from thi
 - Sign-in never creates a user (`shouldCreateUser: false`) and always shows the same text after an email is submitted, whether or not it is invited. Supabase's email templates must contain `{{ .Token }}` so the email carries a code.
 - A new conversation's first request returns the notice with no reply; "I agree" repeats the request with `conversation_id`, the same message and `agree: true`. Every new conversation asks again.
 - Errors: 403 `grant_inactive` ends access; 403 `friend_chat_closed` says the chat is not open; 429 pauses sending for `Retry-After` seconds; 502/503 say try again; 401 signs the user out.
+- Feedback: each reply that has a `turn_id` shows "Good reply" / "Bad reply" buttons (`aria-pressed`); a bad reply offers "Not like the Owner", "Wrong fact" and "Something's off", all optional. A second tap sends a replacement for the same turn. A failed send shows an error with "Try again"; 401 signs out and any 403 shows "Access ended". The pause line has no `turn_id`, so no thumbs.
 - Withdraw: confirm step, `POST /v1/withdraw`, sign out, confirmation page.
 - No feedback buttons yet (S6).
