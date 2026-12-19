@@ -1,0 +1,4 @@
+{"date":"2026-01-06T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-000000001389","rater_role":"owner","sampling_probability":1.0,"source":"rewrite_style","turn_id":"00000000-0000-0000-0000-0000000003e9"}
+{"date":"2026-01-06T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-0000000013a4","rater_role":"owner","sampling_probability":1.0,"source":"rewrite_style","turn_id":"00000000-0000-0000-0000-0000000003e9"}
+{"date":"2026-01-07T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-00000000138a","rater_role":"owner","sampling_probability":1.0,"source":"rewrite_judgement","turn_id":"00000000-0000-0000-0000-0000000003ea"}
+{"date":"2026-02-14T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-00000000138f","rater_role":"owner","sampling_probability":0.2,"source":"pick","turn_id":"00000000-0000-0000-0000-000000000410"}
