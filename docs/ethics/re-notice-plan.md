@@ -23,7 +23,7 @@ So the new notice (version `<next>`) lists:
 1. Each kind of personal data, itemised: chat messages to the Twin (Transcripts), feedback, the sign-in email address, display name, and messages the Grantee sent the Owner that sit in the Owner's Records (a separate consent, `docs/research/paper-method.md`). Done when the list matches what the tables hold (check `supabase/migrations/`).
 2. The purposes: the Twin chat, and the research study with its end date, 31 Dec 2028. Transcripts and feedback are kept until the Grantee withdraws or that date.
 3. That the Twin is an AI (existing rule).
-4. How to withdraw: typing "withdraw" in the chat ends the Grant and erases Transcripts and feedback; the same ease as agreeing. Plus a second route (email the Owner) for a Grantee who cannot open the chat.
+4. How to withdraw: the withdraw button in the chat ends the Grant and erases Transcripts and feedback; the same ease as agreeing. Plus a second route (email the Owner) for a Grantee who cannot open the chat.
 5. How to exercise rights (see the existing notice for access and erasure), and how to complain to the Data Protection Board of India. Also, for UK Grantees, to the ICO. Done when both are named with the current official address, checked in the week of sending.
 6. The contact for questions: the Owner's contact as in the current notice. Placeholder here: `<Owner contact>`.
 7. How a breach would be told: by email to the address they sign in with (`docs/runbooks/breach.md`).

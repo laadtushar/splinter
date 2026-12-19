@@ -15,8 +15,8 @@ The data stores in scope:
 | Store | What it holds | Where the notice comes from |
 |---|---|---|
 | Supabase Postgres (one project per Owner) | pseudonymised Records, Grants, consent records, Transcripts, feedback | Supabase email (step 3) |
-| Cloud Run service and its secrets | the Supabase service key, the Anthropic key, the pseudonym key if mounted | Google Cloud email (step 3) |
-| Private data repo `laadtushar/splinter-data` | real Records, labels, consent records | GitHub, or you notice it |
+| Cloud Run service and its secrets | the Supabase service key and the Anthropic key (the pseudonym key is never mounted: it lives only in the private data repo, and the Twin needs no key at reply time) | Google Cloud email (step 3) |
+| Private data repo | real Records, labels, consent records, the pseudonym key | GitHub, or you notice it |
 | GitHub Actions artifact `splinter-db-dump` | encrypted weekly dump of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
 | Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
 | Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
@@ -104,7 +104,7 @@ Template (placeholders only; fill them in the private note, never in this repo):
 > **What it involves.** <which of: your chats with the Twin, your feedback, your sign-in email address, messages you sent me that are in my Records>. It does not involve <what is not affected>.
 > **What this could mean for you.** <likely consequences, plainly, or "I do not know yet">.
 > **What I have done.** <contained it, changed keys, paused the Twin, told the regulator if relevant>.
-> **What you can do.** <for example: be careful with emails that look like sign-in links; tell me if you get anything odd; you can withdraw by typing "withdraw" in the chat or by writing to me>.
+> **What you can do.** <for example: be careful with emails that look like sign-in links; tell me if you get anything odd; you can withdraw with the withdraw button in the chat or by writing to me>.
 > **Who to ask.** <Owner contact, the same one as in the study notice>. I will send another update by <date>.
 
 Checks against the sources:
