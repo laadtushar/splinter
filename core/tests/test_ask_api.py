@@ -89,7 +89,7 @@ def test_each_reply_writes_exactly_one_turn_with_every_required_field(world):  #
     assert turn["expanded_query"] == "dentist appointment thursday"
     usage = turn["usage"]
     assert (usage["input_tokens"], usage["cached_tokens"], usage["cache_creation_tokens"], usage["output_tokens"]) == (1000, 4000, 500, 200)
-    assert usage["cost_usd"] == pytest.approx(1000 * 4e-6 + 4000 * 0.4e-6 + 500 * 5e-6 + 200 * 20e-6)
+    assert usage["cost_usd"] == pytest.approx(1000 * 4e-6 + 4000 * 0.2e-6 + 500 * 5e-6 + 200 * 20e-6)
     assert usage["expansion"]["model"] == "claude-haiku-5-5" and usage["total_cost_usd"] > usage["cost_usd"]
     # the prompt as sent: the stable prefix is the cached block, the evidence and message come after it
     prompt = turn["rendered_prompt"]

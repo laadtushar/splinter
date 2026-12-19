@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from ..eval.retrieval_bench import Record as _ThreadRecord
 from ..eval.retrieval_bench import build_units
+from ..eval.testset import FrozenTestSet
 from ..privacy.process import RecordOut
 from ..twin.caller import Caller
 from .embedding import _literal
@@ -42,10 +43,12 @@ def unit_id(record_ids: Sequence[bytes]) -> bytes:
 
 
 class PostgresRecordStore:
-    def __init__(self, conn: Connection, owner_id: str, *, embedder=None):
+    def __init__(self, conn: Connection, owner_id: str, *, embedder=None, frozen: FrozenTestSet | None = None):
         """`embedder` (a `retrieval_bench.Embedder`) embeds the live query in `retrieve`; its
-        `name` selects which stored vectors are searched (rows embedded under another id are not)."""
-        self.conn, self.owner_id, self.embedder = conn, owner_id, embedder
+        `name` selects which stored vectors are searched (rows embedded under another id are not).
+        `frozen`, when given, is the frozen test set: `retrieve` never returns an exchange holding a
+        Record it blocks, whichever search leg found it (the index build only clears its vector)."""
+        self.conn, self.owner_id, self.embedder, self.frozen = conn, owner_id, embedder, frozen
 
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = DEFAULT_FACET) -> int:
         """Load Records; the id is `content_hash`, so loading twice changes nothing. Returns how
@@ -137,12 +140,20 @@ class PostgresRecordStore:
                         where {_BEFORE_AS_OF} and u.embedding is not null and u.embed_model = %(model)s
                         order by u.embedding <=> %(vec)s::extensions.halfvec limit %(n)s""",
                     params | {"model": self.embedder.name, "vec": qvec})])
-            candidates = sorted({i for leg in legs for i in leg})
-            if not candidates:
+            found = sorted({i for leg in legs for i in leg})
+            if not found:
                 return []
             rows = {bytes(i): (ids, start, thread) for i, ids, start, thread in self.conn.execute(
                 "select id, record_ids, start_date, thread from records.unit where owner_id = %s and id = any(%s)",
-                [self.owner_id, candidates])}
+                [self.owner_id, found])}
+            # The test set stays out of every leg, not only the dense one: FTS and trigram search
+            # read text, which the index build leaves in place for blocked exchanges.
+            if self.frozen is not None:
+                blocked = {u for u, (ids, _, _) in rows.items() if any(self.frozen.blocks(bytes(r)) for r in ids)}
+                legs = [[i for i in leg if i not in blocked] for leg in legs]
+            candidates = sorted({i for leg in legs for i in leg})
+            if not candidates:
+                return []
             index = {uid: n for n, uid in enumerate(candidates)}
             ranked = rank_candidates([[index[i] for i in leg] for leg in legs], [rows[u][1] for u in candidates], as_of,
                                      depth=LEG_DEPTH)

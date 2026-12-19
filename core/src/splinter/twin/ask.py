@@ -42,8 +42,10 @@ def _usage_dict(usage: Usage, cost: float) -> dict:
 class AskService:
     def __init__(self, *, config: OwnerConfig, database: Database, embedder, expander: QueryExpander, generator: Generator,
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 k: int = RETRIEVE_K):
-        self.config, self.database, self.embedder = config, database, embedder
+                 k: int = RETRIEVE_K, frozen=None):
+        """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
+        retrieval then leaves its exchanges out. None before the freeze (Owner testing only)."""
+        self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
         self.expander, self.generator, self.clock, self.k = expander, generator, clock, k
         self.templates = templates or BundledPromptTemplates()
 
@@ -57,7 +59,7 @@ class AskService:
             return now
 
         with self.database.session() as conn:
-            records, turns = self.database.owner_stores(conn, self.config.owner_id, self.embedder)
+            records, turns = self.database.owner_stores(conn, self.config.owner_id, self.embedder, self.frozen)
             if conversation_id is None:
                 effective = as_of or self.clock()
                 cid, history = turns.create_conversation(caller, as_of=effective, notice_version=self.config.notice_version), []

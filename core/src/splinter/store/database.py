@@ -35,5 +35,5 @@ class Database:
             conn.close()
 
     @staticmethod
-    def owner_stores(conn: Connection, owner_id: str, embedder) -> tuple[PostgresRecordStore, PostgresTwinStore]:
-        return PostgresRecordStore(conn, owner_id, embedder=embedder), PostgresTwinStore(conn, owner_id)
+    def owner_stores(conn: Connection, owner_id: str, embedder, frozen=None) -> tuple[PostgresRecordStore, PostgresTwinStore]:
+        return PostgresRecordStore(conn, owner_id, embedder=embedder, frozen=frozen), PostgresTwinStore(conn, owner_id)

@@ -58,13 +58,15 @@ def test_clean_expansion_never_returns_devanagari():
     assert clean_expansion("कुछ भी") == ""
 
 
-def test_cost_uses_the_one_price_table_and_cache_multipliers():
-    assert PRICES_USD_PER_MTOK["claude-opus-5-5"] == ModelPrice(4.0, 20.0)
-    assert PRICES_USD_PER_MTOK["claude-haiku-5-5"] == ModelPrice(0.10, 0.50)
+def test_cost_uses_the_one_price_table_with_per_model_cache_prices():
+    # Anthropic's pricing page, 2026-12-19: Opus 5.5 cache hits are 0.05x input, Haiku 5.5 0.1x
+    assert PRICES_USD_PER_MTOK["claude-opus-5-5"] == ModelPrice(4.0, 20.0, 5.0, 0.20)
+    assert PRICES_USD_PER_MTOK["claude-haiku-5-5"] == ModelPrice(0.10, 0.50, 0.125, 0.01)
     assert cost_usd("claude-opus-5-5", Usage(input_tokens=1_000_000)) == pytest.approx(4.0)
     assert cost_usd("claude-opus-5-5", Usage(output_tokens=1_000_000)) == pytest.approx(20.0)
-    assert cost_usd("claude-opus-5-5", Usage(cache_read_tokens=1_000_000)) == pytest.approx(0.4)
+    assert cost_usd("claude-opus-5-5", Usage(cache_read_tokens=1_000_000)) == pytest.approx(0.2)
     assert cost_usd("claude-opus-5-5", Usage(cache_creation_tokens=1_000_000)) == pytest.approx(5.0)
+    assert cost_usd("claude-haiku-5-5", Usage(cache_read_tokens=1_000_000)) == pytest.approx(0.01)
     assert cost_usd("claude-haiku-5-5", Usage(100, 0, 0, 20)) == pytest.approx(100 * 0.1e-6 + 20 * 0.5e-6)
     with pytest.raises(UnknownModelPrice):
         cost_usd("claude-unknown", Usage())

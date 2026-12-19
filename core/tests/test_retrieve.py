@@ -188,3 +188,25 @@ def test_the_property_test_is_not_vacuous_and_a_straddling_exchange_is_excluded(
         " and r.event_date >= %s)", [as_of, as_of])]
     assert straddling, "the corpus should hold an exchange spanning the As-of date"
     assert not {u.unit_id for u in got} & set(straddling)
+
+
+def test_a_frozen_exchange_is_never_returned_even_when_only_text_search_finds_it(conn):
+    """The index build clears a blocked exchange's vector; FTS and trigram search still read its
+    text, so `retrieve` must drop it itself (spec §2: FrozenTestSet guards retrieval)."""
+    from splinter.eval.testset import FrozenTestSet
+    held = [make_record(n, thread="Person-bbbbbbbb", text=f"zebra crossing plan {n}",
+                        author="owner" if n % 2 else "Person-bbbbbbbb") for n in range(2)]
+    other = [make_record(10 + n, thread="Person-cccccccc", text=f"zebra crossing other {n}",
+                         author="owner" if n % 2 else "Person-cccccccc") for n in range(2)]
+    frozen = FrozenTestSet([held[1].content_hash])
+    emb = FakeEmbedder()
+    plain = store_for(conn, embedder=emb)
+    plain.write_records(held + other)
+    plain.build_index(emb, frozen=frozen)
+    without = plain.retrieve(CALLER_A, "zebra crossing plan", FAR_FUTURE, 5)
+    assert any(ln.record_id == held[1].content_hash for u in without for ln in u.lines)  # the leak this guards
+    guarded = PostgresRecordStore(conn, OWNER_A, embedder=emb, frozen=frozen)
+    got = guarded.retrieve(CALLER_A, "zebra crossing plan", FAR_FUTURE, 5)
+    ids = {ln.record_id for u in got for ln in u.lines}
+    assert not ids & {r.content_hash for r in held}
+    assert ids & {r.content_hash for r in other}

@@ -1,28 +1,30 @@
 """Token usage and cost, with every price in one table (spec §9).
 
-Per-MTok prices in USD. Cached reads and cache writes are multiples of the model's input price,
-per Anthropic's prompt-caching documentation: a cache read costs 0.1x input and a 5-minute cache
-write 1.25x input [Likely: from the documented multipliers, not re-fetched when this was written;
-change the two constants here if the docs differ]. Nothing else in the code holds a price.
+Per-MTok prices in USD from Anthropic's pricing page
+(https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-19) [Certain]. The cache
+read price differs by model (0.025x to 0.1x input; Opus 5.5 is 0.05x, Haiku 5.5 0.1x), so each
+model carries its own cache prices rather than one shared multiplier. Cache writes are the default
+5-minute cache (`cache_control {"type": "ephemeral"}`), 1.25x input. Haiku 5.5 charges more for
+prompts over 100,000 tokens; query expansion never comes near that, so only the lower tier is
+here. Nothing else in the code holds a price.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-CACHE_READ_MULTIPLIER = 0.10
-CACHE_WRITE_MULTIPLIER = 1.25  # the default 5-minute cache; cache_control {"type": "ephemeral"}
-
 
 @dataclass(frozen=True)
 class ModelPrice:
     input_per_mtok: float
     output_per_mtok: float
+    cache_write_5m_per_mtok: float
+    cache_read_per_mtok: float
 
 
 PRICES_USD_PER_MTOK: dict[str, ModelPrice] = {
-    "claude-opus-5-5": ModelPrice(4.00, 20.00),
-    "claude-haiku-5-5": ModelPrice(0.10, 0.50),
+    "claude-opus-5-5": ModelPrice(4.00, 20.00, 5.00, 0.20),
+    "claude-haiku-5-5": ModelPrice(0.10, 0.50, 0.125, 0.01),  # prompts up to 100,000 tokens
 }
 
 
@@ -56,11 +58,10 @@ def cost_usd(model: str, usage: Usage) -> float:
         p = PRICES_USD_PER_MTOK[model]
     except KeyError:
         raise UnknownModelPrice(model) from None
-    per_token_in = p.input_per_mtok / 1_000_000
     total = (
-        usage.input_tokens * per_token_in
-        + usage.cache_read_tokens * per_token_in * CACHE_READ_MULTIPLIER
-        + usage.cache_creation_tokens * per_token_in * CACHE_WRITE_MULTIPLIER
-        + usage.output_tokens * p.output_per_mtok / 1_000_000
-    )
+        usage.input_tokens * p.input_per_mtok
+        + usage.cache_read_tokens * p.cache_read_per_mtok
+        + usage.cache_creation_tokens * p.cache_write_5m_per_mtok
+        + usage.output_tokens * p.output_per_mtok
+    ) / 1_000_000
     return round(total, 8)

@@ -15,8 +15,9 @@ from .errors import UpstreamError
 from .pricing import Usage
 
 OPUS_MODEL = "claude-opus-5-5"
-# Only what is sent is recorded: sampling parameters are left at the API default because whether
-# Opus 5.5 accepts `temperature` was not checked against the docs. [Guessing]
+# Only what is sent is recorded. No sampling parameters: the API's migration guide removes
+# `temperature`, `top_p` and `top_k` on Opus 4.7 and later and on every model from API version
+# 2026-10-21 [Likely: Claude API skill, shared/model-migration.md], so the model default applies.
 GENERATION_PARAMS = {"max_tokens": 600}
 
 
