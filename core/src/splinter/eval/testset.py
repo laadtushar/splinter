@@ -37,6 +37,7 @@ from .retrieval_bench import Record as _ThreadRecord
 from .retrieval_bench import build_units
 
 KIND = "style_pairwise"
+MEMORY_QA_KIND = "memory_qa"  # the item kind `retrieval_select` and `replay` read a query from
 WILDCARD = "*"
 Cell = tuple[str, str, str]  # relationship class, channel, style pool ("*" once pooled)
 
@@ -310,19 +311,24 @@ def build_manifest(
         "min_months_after": min_months_after,
         "last_month_complete": last_month_complete,
         "pooled": s.pooled,
-        "items": [
-            {
-                "kind": KIND,
-                "strata": {"relationship_class": k[0], "channel": k[1], "style_pool": k[2]},
-                "record_ids": [i],
-                "context_ids": context.get(i, []),
-                "arm_seed": seed,
-            }
-            for k, ids in s.picked.items()
-            for i in ids
-        ],
+        "items": [manifest_item(KIND, k, [i], context.get(i, []), arm_seed=seed) for k, ids in s.picked.items() for i in ids],
     }
     return Frozen(manifest, manifest_hash(manifest))
+
+
+def manifest_item(kind: str, cell: Sequence[str], record_ids: Sequence[str], context_ids: Sequence[str], **extra) -> dict:
+    """One manifest item: kind, strata, Record ids and the exchange neighbours that leave retrieval with them. Every
+    item a manifest holds has this shape, the frozen set's and the pre-T development set's (`devset`)."""
+    rel, channel, pool = cell
+    return {"kind": kind, "strata": {"relationship_class": rel, "channel": channel, "style_pool": pool},
+            "record_ids": list(record_ids), "context_ids": list(context_ids), **extra}
+
+
+def memory_qa_item(cell: Sequence[str], record_id: str, context_ids: Sequence[str], *, item_id: str, query: str,
+                   as_of: str) -> dict:
+    """A memory-QA item as `retrieval_select.frozen_items` and `replay.build_items` read it: {kind "memory_qa",
+    item_id, query, as_of, strata, record_ids (the relevant Record), context_ids}."""
+    return manifest_item(MEMORY_QA_KIND, cell, [record_id], context_ids, item_id=item_id, query=query, as_of=as_of)
 
 
 # --- guard -----------------------------------------------------------------------------------------------
