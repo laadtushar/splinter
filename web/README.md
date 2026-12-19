@@ -53,3 +53,7 @@ The browser calls the Twin API directly, so the API (a different origin from thi
 - Feedback: each reply that has a `turn_id` shows "Good reply" / "Bad reply" buttons (`aria-pressed`); a bad reply offers "Doesn’t sound like them", "Wrong fact" and "Something's off", all optional. A second tap sends a replacement for the same turn. A failed send shows an error with "Try again"; 401 signs out and any 403 shows "Access ended". The pause line has no `turn_id`, so no thumbs.
 - Withdraw: confirm step, `POST /v1/withdraw`, sign out, confirmation page.
 - No feedback buttons yet (S6).
+
+## Owner review page (S7)
+
+`/review` is the Owner's page: recent replies, flags (kind and outcome only), compare-two-replies, rewrite with a tag (style, fact, judgement) and a "what would you do" vignette. It calls `POST /v1/review/*` (contract in `core/src/splinter/twin/app.py`); a Grantee's session is told the page is not for it and the API answers 403 anyway.

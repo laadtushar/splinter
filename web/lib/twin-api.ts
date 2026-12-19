@@ -107,3 +107,43 @@ export async function withdraw(token: string): Promise<WithdrawOutcome> {
   if (!res.ok) return { kind: "error", error: await errorFor(res) };
   return { kind: "withdrawn" };
 }
+
+// --- The Owner's review queue (S7). Every route is Owner-only: a Grantee's token is a 403 `forbidden`. ---
+
+export type ReviewTurn = {
+  turn_id: string; created_at: string; caller: "owner" | "grantee"; user_message: string; reply: string;
+  guard_outcome: string; pair: null | "pending" | "generating" | "ready" | "unavailable"; done: boolean;
+  rewrite_tag: string | null; picked: number | null;
+};
+export type LeakEntry = { turn_id: string; index: number; kind: string; record_ids: string[]; outcome: string; created_at: string };
+export type PairCandidate = { id: string; position: number; text: string };
+export type ReviewPair = { turn_id: string; status: string; sampling_probability: number; picked: number | null; candidates: PairCandidate[] };
+export type ReviewQueue = { turns: ReviewTurn[]; leak_flags: LeakEntry[]; pairs: ReviewPair[] };
+export type Vignette = { id: string; scenario: string; options: { a: string; b: string } };
+export type RewriteTag = "style" | "fact" | "judgement";
+
+export type ReviewError = ApiError | { code: "review_closed" } | { code: "conflict"; reason: string } | { code: "vignettes_unavailable" };
+export type Reviewed<T> = { kind: "ok"; data: T } | { kind: "error"; error: ReviewError };
+
+async function review<T>(path: string, token: string, body: unknown): Promise<Reviewed<T>> {
+  const res = await post(`/v1/review/${path}`, token, body);
+  if (!res) return { kind: "error", error: { code: "network" } };
+  if (res.ok) {
+    const data = await res.json().catch(() => null);
+    return data ? { kind: "ok", data: data as T } : { kind: "error", error: { code: "unavailable" } };
+  }
+  const code = ((await res.clone().json().catch(() => null)) as { error?: string } | null)?.error ?? "";
+  if (res.status === 403 && code === "review_closed") return { kind: "error", error: { code: "review_closed" } };
+  if (res.status === 404 && code === "vignettes_unavailable") return { kind: "error", error: { code: "vignettes_unavailable" } };
+  if (res.status === 409) return { kind: "error", error: { code: "conflict", reason: code } };
+  return { kind: "error", error: await errorFor(res) };
+}
+
+export const loadQueue = (token: string) => review<ReviewQueue>("queue", token, {});
+export const makePair = (token: string, turnId: string) => review<ReviewPair>("pair", token, { turn_id: turnId });
+export const pickCandidate = (token: string, turnId: string, position: 0 | 1) => review<{ recorded: boolean }>("pick", token, { turn_id: turnId, position });
+export const rewriteReply = (token: string, turnId: string, text: string, tag: RewriteTag) =>
+  review<{ edit_distance: number; edit_class: string; record_id: string | null }>("rewrite", token, { turn_id: turnId, text, tag });
+export const nextVignette = (token: string) => review<{ vignette: Vignette | null; remaining: number }>("vignette", token, {});
+export const answerVignette = (token: string, vignetteId: string, choice: "a" | "b", reason?: string) =>
+  review<{ answered_at: string }>("decision", token, { vignette_id: vignetteId, choice, ...(reason ? { reason } : {}) });

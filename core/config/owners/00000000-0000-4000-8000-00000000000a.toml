@@ -25,6 +25,9 @@ ip_requests_per_minute = 60  # per client IP, in memory per instance (docs/ops/s
 ip_burst = 30
 ip_trusted_hops = 1          # proxies in front that append to X-Forwarded-For
 
+[review]
+pair_sampling_rate = 0.2  # share of reviewable turns that get a second candidate for the Owner's pick (S7)
+
 [notice]
 version = "halvorsen-notice-v1"
 consent_scope_version = "halvorsen-scope-v1"

@@ -1,0 +1,11 @@
+{
+  "version": "synthetic-bank-v1",
+  "vignettes": [
+    {"id": "syn-vignette-001", "scenario": "A synthetic harbour committee asks you to chair a meeting on the same evening as a boat race you promised to watch.",
+     "options": {"a": "Chair the meeting and skip the race.", "b": "Watch the race and send apologies to the committee."}},
+    {"id": "syn-vignette-002", "scenario": "A synthetic ledger club member offers you a spare ticket to a concert, but you have an early start the next morning.",
+     "options": {"a": "Accept the ticket and go.", "b": "Decline politely and sleep early."}},
+    {"id": "syn-vignette-003", "scenario": "A synthetic neighbour asks you to look after a plant for a month.",
+     "options": {"a": "Agree and set a watering reminder.", "b": "Say no and suggest someone else."}}
+  ]
+}

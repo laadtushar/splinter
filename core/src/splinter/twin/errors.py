@@ -23,3 +23,33 @@ class TurnNotFound(LookupError):
 
 class TurnNotRatable(ValueError):
     """A thumb on a paused turn (the in-character pause line, no model reply): HTTP 422."""
+
+
+class OwnerOnly(PermissionError):
+    """A review-queue call by a Grantee: HTTP 403, and nothing is read or written."""
+
+
+class ReviewClosed(PermissionError):
+    """The review queue is locked until a frozen test set is loaded (spec §12 item 3): HTTP 403 `review_closed`."""
+
+
+class ReviewConflict(Exception):
+    """The request is well formed but the queue's state refuses it: HTTP 409 with `code`
+    (`budget_paused`, `pair_pending`, `pair_unavailable`, `pair_not_ready`, `already_reviewed`)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class ReviewInvalid(ValueError):
+    """The request is well formed but cannot be a review of this turn: HTTP 422 with `code`
+    (`not_sampled`, `no_change`, `contains_name`, `unknown_vignette`)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class VignettesUnavailable(LookupError):
+    """No vignette bank is configured (SPLINTER_VIGNETTE_BANK): HTTP 404 `vignettes_unavailable`."""
