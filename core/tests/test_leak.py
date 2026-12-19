@@ -1,0 +1,191 @@
+"""S4a, no database: the name swap, the Vault hash index, the notice text and the pure pieces of the
+friend gate (spec §6 steps 9 and 10, §7, S4 acceptance 5 and 7)."""
+
+from __future__ import annotations
+
+import random
+import re
+import tomllib
+
+import pytest
+
+from splinter.privacy.pseudonyms import PSEUDONYM, Pseudonymiser
+from splinter.twin.config import OwnerConfig, OwnerConfigError
+from splinter.twin.leak import VaultIndex, contains_pseudonym, pseudonyms_in, role_phrase, swap_names
+from splinter.twin.notice import current_notice, is_agreed
+from splinter.twin.seams import GranteeLabel
+
+from twin_ask_fixtures import config
+from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B
+
+FRIEND = "Person-ffffffff"
+MAPPED = "Person-aaaaaaaa"  # a relationship class member in Owner A's synthetic config
+MAPPED_ROLE = "a harbourmate"
+STRANGER = "Person-sssssssz"  # no class: cannot be swapped
+LABEL = GranteeLabel(FRIEND, "Pat")
+
+
+def test_the_grantees_own_pseudonym_becomes_the_display_name_and_a_classed_one_a_role():
+    out = swap_names(f"{FRIEND} said {MAPPED} was late, and {FRIEND} agreed.", LABEL, config())
+    assert out.text == f"Pat said {MAPPED_ROLE} was late, and Pat agreed."
+    assert (out.own, out.roles, out.survivors) == (2, 1, 0)
+
+
+def test_a_pseudonym_with_no_class_survives_and_is_counted():
+    out = swap_names(f"ask {STRANGER} about it", LABEL, config())
+    assert out.survivors == 1 and STRANGER in out.text
+
+
+def test_an_owner_chat_has_no_display_name_so_even_the_friends_pseudonym_needs_a_class():
+    out = swap_names(f"{FRIEND} and {MAPPED}", None, config())
+    assert out.survivors == 1 and out.roles == 1 and MAPPED_ROLE in out.text
+
+
+@pytest.mark.parametrize("written", [
+    "person-ffffffff", "PERSON-FFFFFFFF", "Person\u2011ffffffff", "Person_ffffffff", "Person\u2013ffffffff", "Person-ffffffff's",
+    "Person-ff\u200bffffff",
+])
+def test_spellings_a_model_might_use_are_still_the_same_pseudonym(written):
+    out = swap_names(f"hi {written}!", LABEL, config())
+    assert out.survivors == 0 and not contains_pseudonym(out.text), out.text  # swapped, or counted as a survivor: never silent
+
+
+def test_an_invisible_character_inside_a_pseudonym_is_not_silently_passed():
+    out = swap_names("hi Person-ff\u200bffffff!", LABEL, config())
+    assert not contains_pseudonym(out.text) or out.survivors > 0
+
+
+def test_ordinary_text_is_untouched():
+    text = "a person-to-person chat; Persons of interest; Person 12345678"
+    assert swap_names(text, LABEL, config()) .text == text and not contains_pseudonym(text)
+
+
+def test_role_phrase_picks_the_article():
+    assert role_phrase("college friend") == "a college friend"
+    assert role_phrase("old_friend") == "an old friend"
+
+
+def _synthetic_reply(rng: random.Random, pseudonym_pool: list[str]) -> str:
+    words = "yaar kal milte hain bas thoda late ho jaunga theek hai chalo dekhte hain movie ya khana".split()
+    parts = []
+    for _ in range(rng.randint(3, 9)):
+        parts.append(rng.choice(pseudonym_pool) if rng.random() < 0.35 else " ".join(rng.choices(words, k=rng.randint(2, 5))))
+    return " ".join(parts)
+
+
+def test_no_pseudonym_survives_the_swap_over_500_synthetic_replies_unless_it_is_counted():  # S4 acceptance 5, pure part
+    """A reply whose Pseudonyms all have a place (the Grantee's own, or a class) comes out with none; one with any other is
+    counted as a survivor, which the turn answers with the regeneration and then a refusal (tests in test_friend_gate.py)."""
+    gen = Pseudonymiser(b"synthetic-key-for-swap-test")
+    known = [FRIEND, MAPPED, "Person-bbbbbbbb"]  # own, and the two classes of Owner A's config
+    others = [gen.for_identity(f"stranger-{n}") for n in range(20)]
+    rng = random.Random(7)
+    seen_clean = seen_survivor = 0
+    for n in range(500):
+        pool = known if n % 2 == 0 else known + others
+        text = _synthetic_reply(rng, pool)
+        out = swap_names(text, LABEL, config())
+        if out.survivors:
+            seen_survivor += 1
+            assert contains_pseudonym(out.text)  # counted, so the caller cannot ship it
+        else:
+            seen_clean += 1
+            assert not PSEUDONYM.search(out.text) and not contains_pseudonym(out.text) and not pseudonyms_in(out.text)
+    assert seen_clean > 200 and seen_survivor > 100
+
+
+# --- the Vault index -----------------------------------------------------------------------------------
+
+KEY = b"synthetic-vault-key-0123456789"
+VAULT_A = bytes.fromhex("aa" * 32)
+VAULT_B = bytes.fromhex("bb" * 32)
+
+
+def vault_index():
+    return VaultIndex.from_items(KEY, [(VAULT_A, "the zebra password is quartz seven nine"), (VAULT_B, "meet at the old mill after dark")])
+
+
+def test_the_index_holds_no_text_and_finds_repeated_wording_with_the_item_id():
+    index = vault_index()
+    assert index.find("honestly the zebra password is quartz seven nine, ok?") == (VAULT_A,)
+    assert index.find("we will meet at the old mill after dark tonight") == (VAULT_B,)
+    assert index.find("plain chat about lunch and the weather") == ()
+    assert index.find("ZEBRA   Password is Quartz seven-nine") == (VAULT_A,)  # case, spacing and punctuation do not hide it
+
+
+def test_a_short_vault_message_is_matched_whole_and_a_tiny_one_is_ignored():
+    index = VaultIndex.from_items(KEY, [(VAULT_A, "quartz seven nine"), (VAULT_B, "ok fine")])
+    assert index.find("it was quartz seven nine") == (VAULT_A,)
+    assert index.find("ok fine") == ()  # two words tell nothing from ordinary chat: not indexed
+
+
+def test_the_saved_index_has_no_vault_text_and_survives_a_round_trip(tmp_path):
+    path = tmp_path / "vault.json"
+    vault_index().save(path)
+    raw = path.read_text()
+    assert "zebra" not in raw and "quartz" not in raw and "mill" not in raw
+    loaded = VaultIndex.load(path, KEY)
+    assert loaded.find("the zebra password is quartz seven nine") == (VAULT_A,) and len(loaded) == len(vault_index())
+    assert VaultIndex.load(path, b"another-key-0123456789ab").find("the zebra password is quartz seven nine") == ()  # keyed
+
+
+def test_a_weak_key_is_refused():
+    with pytest.raises(ValueError):
+        VaultIndex(b"short")
+
+
+# --- notice and config ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("owner", [OWNER_A, OWNER_B])
+def test_each_synthetic_notice_says_what_the_spec_requires(owner):  # S4 acceptance 7 (content)
+    cfg = config(owner)
+    text = current_notice(cfg).text.lower()
+    assert cfg.contact_email in current_notice(cfg).text and "{contact}" not in text
+    for topic, words in {"AI disclosure": ("an ai",), "purpose incl. study use": ("study",), "what is stored": ("transcript", "feedback"),
+                         "complaint route": ("complain",), "withdrawal": ("withdraw",), "separate Record consent": ("separate consent",)}.items():
+        assert all(w in text for w in words), topic
+    assert current_notice(cfg).language == "en" and current_notice(cfg).version == cfg.notice_version
+
+
+def test_agreement_is_to_the_current_version_only():
+    cfg = config()
+    from datetime import datetime, timezone
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    assert not is_agreed(cfg, notice_version=cfg.notice_version, agreed_at=None)
+    assert is_agreed(cfg, notice_version=cfg.notice_version, agreed_at=now)
+    assert not is_agreed(cfg, notice_version="an-older-version", agreed_at=now)
+
+
+def test_a_notice_template_without_a_contact_placeholder_is_refused(tmp_path):
+    raw = tomllib.loads((CONFIG_DIR / f"{OWNER_A}.toml").read_text())
+    raw["notice"]["template"] = "You are talking to an AI."
+    with pytest.raises(OwnerConfigError, match="contact"):
+        OwnerConfig._from_dict(OWNER_A, raw, "x.toml")
+
+
+def test_vault_index_fails_closed_once_friend_chat_is_on():
+    import pytest
+
+    from splinter.twin.leak import vault_from_env
+
+    assert vault_from_env({}, friend_chat=False) is None  # Owner-only service: nothing to protect from Grantees
+    with pytest.raises(RuntimeError, match="friend chat is on"):
+        vault_from_env({}, friend_chat=True)  # never silently off with friends enabled
+    assert vault_from_env({"SPLINTER_VAULT_INDEX": "none"}, friend_chat=True) is None  # deliberate opt-out
+    with pytest.raises(RuntimeError):
+        vault_from_env({"SPLINTER_VAULT_INDEX": "none", "SPLINTER_VAULT_INDEX_KEY": "00"}, friend_chat=True)
+    with pytest.raises(RuntimeError):
+        vault_from_env({"SPLINTER_VAULT_INDEX": "/x"}, friend_chat=True)  # path without key
+    with pytest.raises(RuntimeError):
+        vault_from_env({"SPLINTER_VAULT_INDEX_KEY": "00"}, friend_chat=False)  # key without path
+
+
+def test_vault_index_loads_from_env(tmp_path):
+    from splinter.twin.leak import VaultIndex
+    from splinter.twin.leak import vault_from_env
+
+    key = bytes(32)
+    path = tmp_path / "vault.idx"
+    VaultIndex.from_items(key, [(b"v1", "the quick brown fox jumps over the lazy dog")]).save(path)
+    got = vault_from_env({"SPLINTER_VAULT_INDEX": str(path), "SPLINTER_VAULT_INDEX_KEY": key.hex()}, friend_chat=True)
+    assert isinstance(got, VaultIndex)

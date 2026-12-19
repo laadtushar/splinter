@@ -121,6 +121,8 @@ class OwnerConfig:
             problems.append("embedding.targets must be a non-empty subset of record, unit")
         if len(self.prompt_sha256) != 64 or set(self.prompt_sha256) - set("0123456789abcdef"):
             problems.append("prompts.sha256 must be 64 hex characters")
+        if "{contact}" not in self.notice_template:
+            problems.append("notice.template must contain {contact}: the notice names the Owner's contact")
         if not isinstance(self.extract_untagged_claims, bool):
             problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:

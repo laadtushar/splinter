@@ -20,7 +20,7 @@ from typing import Protocol, runtime_checkable
 from ..learners import Evidence, Grant, Guidance, Learner, OwnerId
 from ..privacy.process import RecordOut
 from ..store.retrieval import Line, RetrievedUnit, StyleCandidate
-from .caller import Caller
+from .caller import Caller, GrantCaller
 
 BehaviourGuidance = Learner
 
@@ -92,7 +92,8 @@ class RecordStore(Protocol):
 
 @runtime_checkable
 class GrantStore(Protocol):
-    def get(self, owner_id: OwnerId, grant_id: str) -> GrantRecord | None: ...
+    def get(self, caller: GrantCaller) -> GrantRecord | None:
+        """The caller's own Grant, read as the caller, whatever its status; None when none is visible."""
 
 
 @runtime_checkable
@@ -100,7 +101,7 @@ class StylePool(Protocol):
     def choose(self, caller: Caller, as_of: datetime, *, grantee: GranteeLabel | None = None,
                relationship: str | None = None):
         """A `stylepool.StyleChoice`: the examples, the pool id and whether the prompt carries the
-        language-following line. `grantee` is the Grantee's label from the Grant row (S4 supplies it);
+        language-following line. `grantee` is the Grantee's label from the Grant row (`GrantStore.get`);
         `relationship` is an Owner's chosen relationship class."""
 
 

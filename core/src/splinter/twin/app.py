@@ -1,11 +1,29 @@
-"""The HTTP surface: `POST /v1/ask` (spec S1). Starlette, no pydantic: the body is four fields.
+"""The HTTP surface: `POST /v1/ask` and `POST /v1/withdraw`. Starlette, no pydantic.
 
-Request:  {"conversation_id": uuid|null, "message": str, "as_of": ISO-8601 with offset (optional)}
-Response: {"conversation_id", "reply", "evidence_ids": [hex], "blocked": false}
-Status:   401 no or invalid token; 403 Grantee token, another Owner, or a non-user token;
-          404 unknown or another Owner's conversation; 422 bad body; 502 a model call failed;
-          503 the Supabase JWKS endpoint is unreachable, so the token cannot be checked.
-`disclosure_shown` joins the response in S4.
+POST /v1/ask   (Owner or Grantee bearer token)
+  Request:  {"conversation_id": uuid|null, "message": str, "as_of": ISO-8601 with offset (optional),
+             "relationship": str (optional, Owner chats), "agree": bool (optional, Grantees)}
+  Reply:    {"conversation_id", "reply", "evidence_ids": [hex], "blocked", "disclosure_shown"}
+  Notice:   a Grantee's first request in a conversation (`conversation_id` null), or one in a conversation
+            that has not agreed to the current notice version, gets no reply and no model call:
+            {"conversation_id", "reply": null, "evidence_ids": [], "blocked": false, "disclosure_shown": true,
+             "notice": {"version", "language", "text"}}. The client shows the notice; on "I agree" it
+            repeats the request with that `conversation_id`, the same `message` and `"agree": true`; that
+            writes the consent record and the reply comes back in the same response. `agree` without a
+            `conversation_id` is 422 (the notice must have been returned first); changing the Owner's
+            notice version makes every conversation ask for agreement again.
+  Abuse cap: past the Grantee's or the Owner's daily limit the reply is the in-character pause line (200,
+            `disclosure_shown` true, no evidence, no model call).
+  `blocked` is true only for a refusal after the one regeneration (a Pseudonym that could not be swapped).
+  Status:   401 no or invalid token; 403 another Owner or a non-user token, `grant_inactive` (a Grantee whose
+            Grant is revoked, expired or missing: nothing in `records.*` is read) or `friend_chat_closed`
+            (a Grantee, and no frozen test set loaded); 404 unknown or another caller's conversation;
+            422 bad body; 502 a model call failed; 503 the Supabase JWKS endpoint is unreachable.
+
+POST /v1/withdraw   (Grantee bearer token, no body)
+  The one withdrawal action: Grant revoked, a `withdrawn` consent record, the Grantee's turn text erased
+  and feedback deleted (a tombstone keeps counts and time). 200 {"withdrawn": true}; 403 `grant_inactive`
+  if the Grant was not active (the Owner's token is 403 too). Records stay.
 """
 
 from __future__ import annotations
@@ -22,8 +40,9 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .ask import AskService
-from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, owner_caller
-from .errors import ConversationNotFound, UpstreamError
+from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, caller_from_claims
+from .caller import GrantCaller
+from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, UpstreamError
 from .telemetry import log_event
 
 MAX_MESSAGE_CHARS = 4000
@@ -33,8 +52,8 @@ def _error(status: int, code: str, headers: dict | None = None) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status, headers=headers)
 
 
-def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | None, str, datetime | None, str | None]:
-    """(conversation_id, message, as_of, relationship) from the request body; ValueError when it is
+def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | None, str, datetime | None, str | None, bool]:
+    """(conversation_id, message, as_of, relationship, agree) from the request body; ValueError when it is
     malformed. `relationship` is optional and must be one of the Owner's relationship classes."""
     if not isinstance(body, dict):
         raise ValueError("body")
@@ -50,43 +69,73 @@ def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | No
     relationship = body.get("relationship")
     if relationship is not None and relationship not in relationship_classes:
         raise ValueError("relationship")
-    return conversation_id, message, as_of, relationship
+    agree = body.get("agree", False)
+    if not isinstance(agree, bool) or (agree and conversation_id is None):
+        raise ValueError("agree")  # agreement answers a notice that a conversation already holds
+    return conversation_id, message, as_of, relationship, agree
 
 
 def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
-    async def ask(request: Request) -> JSONResponse:
+    async def authenticate(request: Request):
+        """The verified caller, or the error response to return."""
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         try:
             if scheme.lower() != "bearer" or not token:
                 raise Unauthenticated("no bearer token")
             claims = await run_in_threadpool(verifier.verify, token)  # a JWKS refresh is a blocking fetch
-            caller = owner_caller(claims, owner_id)
+            return caller_from_claims(claims, owner_id), None
         except Unauthenticated:
-            return _error(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
+            return None, _error(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
         except Forbidden:
-            return _error(403, "forbidden")
+            return None, _error(403, "forbidden")
         except AuthUnavailable:
-            return _error(503, "auth_unavailable", {"Retry-After": "5"})
+            return None, _error(503, "auth_unavailable", {"Retry-After": "5"})
+
+    async def ask(request: Request) -> JSONResponse:
+        caller, failure = await authenticate(request)
+        if failure:
+            return failure
         try:
-            conversation_id, message, as_of, relationship = _parse(await request.json(), classes)
+            conversation_id, message, as_of, relationship, agree = _parse(await request.json(), classes)
         except ValueError:  # includes bad JSON, a bad UUID and a bad date
             return _error(422, "invalid_request")
         try:
-            result = await run_in_threadpool(service.ask, caller, conversation_id, message, as_of, relationship)
+            result = await run_in_threadpool(service.ask, caller, conversation_id, message, as_of, relationship, agree)
         except ConversationNotFound:
             return _error(404, "conversation_not_found")
+        except GrantInactive:
+            return _error(403, "grant_inactive")
+        except FriendChatClosed:
+            return _error(403, "friend_chat_closed")
         except UpstreamError:
             return _error(502, "upstream_unavailable")
-        return JSONResponse({"conversation_id": result.conversation_id, "reply": result.reply,
-                             "evidence_ids": [i.hex() for i in result.evidence_ids], "blocked": result.blocked})
+        body = {"conversation_id": result.conversation_id, "reply": result.reply, "evidence_ids": [i.hex() for i in result.evidence_ids],
+                "blocked": result.blocked, "disclosure_shown": result.disclosure_shown}
+        if result.notice is not None:
+            body |= {"reply": None, "notice": {"version": result.notice.version, "language": result.notice.language,
+                                               "text": result.notice.text}}
+        return JSONResponse(body)
+
+    async def withdraw(request: Request) -> JSONResponse:
+        caller, failure = await authenticate(request)
+        if failure:
+            return failure
+        if not isinstance(caller, GrantCaller):
+            return _error(403, "forbidden")  # the Owner has no Grant to withdraw
+        try:
+            await run_in_threadpool(service.withdraw, caller)
+        except GrantInactive:
+            return _error(403, "grant_inactive")
+        return JSONResponse({"withdrawn": True})
 
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
 
-    app = Starlette(routes=[Route("/v1/ask", ask, methods=["POST"]), Route("/healthz", health, methods=["GET"])])
+    app = Starlette(routes=[Route("/v1/ask", ask, methods=["POST"]), Route("/v1/withdraw", withdraw, methods=["POST"]),
+                            Route("/healthz", health, methods=["GET"])])
 
     async def log_latency(request: Request, call_next):
         t0 = time.perf_counter()

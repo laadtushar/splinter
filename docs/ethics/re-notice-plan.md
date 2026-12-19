@@ -42,10 +42,10 @@ Revisit it now:
 
 ## How agreement is recorded
 
-Planned mechanism. The friend gate is still being built, so none of this is shipped; check it against the code before relying on it.
+Built server-side in Twin v0 S4a; the web screens are S4b.
 
-- The table `access.consent_record` already exists, with `notice_version`, `scope_version`, `language`, `purpose`, `event` (`agreed` or `withdrawn`) and `at`. It is append-only.
-- Planned: when the notice version changes, the app asks each Grantee to agree again at their next chat and writes a new `agreed` row with the new `notice_version` and their chosen `language`. A Grantee with no row for the current version is shown the notice before the next reply, and cannot chat until they agree.
+- The table `access.consent_record` has `notice_version`, `scope_version`, `language`, `purpose`, `event` (`agreed` or `withdrawn`) and `at`. It is append-only; a Grantee can insert only an `agreed` row for its own active Grant.
+- When the notice version in the Owner's config changes, the next request in any conversation returns the notice and no reply, and the Grantee cannot chat until they agree; agreeing writes a new `agreed` row with the new `notice_version` and their `language` (tests `test_changing_the_notice_version_forces_a_new_agreement` and `test_no_reply_before_agreement_and_the_agreement_is_recorded` in `core/tests/test_friend_gate.py`). [Certain: tests]
 - Not planned: ticking on the Grantee's behalf, or treating silence as agreement.
 - Proposed, not decided: for a Grantee who does not come back before the deadline: the Owner writes to them once more. If they still have not agreed by 13 May 2027, the Owner pauses their Grant. A pause is not erasure; the Owner decides about erasure with the ethics reviewer. Done when the pause or erasure is logged for each.
 - Count only; the list of who agreed stays in the private data repo, not here.
@@ -56,7 +56,7 @@ Planned mechanism. The friend gate is still being built, so none of this is ship
 |---|---|---|
 | 15 Jan 2027 | Draft the new notice and the language question | Draft in the private note |
 | 1 Feb 2027 | Ethics reviewer reads the draft; re-check the Gazette for date changes | Reviewer sign-off and a log line |
-| 15 Feb 2027 | Gate built: new `agreed` row on a version change | A test shows the row is written; recorded in `docs/RESEARCH_LOG.md` |
+| 15 Feb 2027 | Web screens for the notice and agreement live (S4b); the server side is built and tested (S4a) | A Grantee on the deployed app sees the new notice and their agreement writes a row |
 | 1 Mar 2027 | **Send the re-notice to every Grantee** | Count sent equals count of Grantees |
 | 29 Mar 2027 | Chase anyone who has not agreed | Count agreed is logged |
 | 12 Apr 2027 | **Hard deadline**: every Grantee has agreed, or the Owner has paused their Grant | Count agreed plus paused equals count of Grantees |

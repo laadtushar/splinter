@@ -7,3 +7,11 @@ class UpstreamError(RuntimeError):
 
 class ConversationNotFound(LookupError):
     """Unknown conversation id, or one that belongs to another Owner: the same 404."""
+
+
+class GrantInactive(PermissionError):
+    """The caller's Grant is revoked, expired or missing: HTTP 403, and no Record is read (spec §6 step 1)."""
+
+
+class FriendChatClosed(PermissionError):
+    """A Grantee turn with no frozen test set loaded: friend chat fails closed (spec §12 item 3)."""
