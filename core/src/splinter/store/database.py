@@ -45,5 +45,10 @@ class Database:
         return PostgresAccessStore(conn, owner_id)
 
     @staticmethod
+    def twin_store(conn: Connection, owner_id: str) -> PostgresTwinStore:
+        """The turn log alone (no Record store, no embedder): for requests that read or write no Records."""
+        return PostgresTwinStore(conn, owner_id)
+
+    @staticmethod
     def budget_store(conn: Connection, owner_id: str) -> PostgresBudgetStore:
         return PostgresBudgetStore(conn, owner_id)

@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "../lib/supabase";
 import { ask, withdraw, type ApiError, type Notice } from "../lib/twin-api";
+import { Feedback } from "./Feedback";
 import { messageFor } from "./messages";
 
-type Msg = { role: "you" | "twin"; text: string };
+type Msg = { role: "you" | "twin"; text: string; turnId?: string };
 type Pending = { conversationId: string; notice: Notice; message: string };
 
 async function freshToken(fallback: string): Promise<string> {
@@ -75,7 +76,7 @@ export function Chat({
       return true;
     }
     setPending(null);
-    setMessages((m) => [...m, { role: "twin", text: out.reply }]);
+    setMessages((m) => [...m, { role: "twin", text: out.reply, turnId: out.turnId ?? undefined }]);
     return true;
   }
 
@@ -163,6 +164,7 @@ export function Chat({
               {m.role === "you" ? "You" : <>Twin <span className="ai-label" title="Written by an AI">AI</span></>}
             </div>
             <div>{m.text}</div>
+            {m.turnId && <Feedback key={m.turnId} turnId={m.turnId} getToken={() => freshToken(session.access_token)} onAuthError={fail} />}
           </li>
         ))}
       </ol>

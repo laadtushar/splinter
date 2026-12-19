@@ -26,4 +26,4 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 
 export const NOTICE = { version: "1", language: "en", text: "You are talking to an AI. Your chats are stored for study." };
 export const noticeBody = { conversation_id: "c1", reply: null, evidence_ids: [], blocked: false, disclosure_shown: true, notice: NOTICE };
-export const replyBody = { conversation_id: "c1", reply: "Hello from the Twin", evidence_ids: [], blocked: false, disclosure_shown: true };
+export const replyBody = { conversation_id: "c1", reply: "Hello from the Twin", evidence_ids: [], blocked: false, disclosure_shown: true, turn_id: "t1" };

@@ -23,3 +23,18 @@ export function messageFor(error: ApiError): string {
       return "The chat is temporarily unavailable. Please try again in a moment.";
   }
 }
+
+/** Wording for a thumb that did not save. The 401 and 403 cases are handled by the chat itself. */
+export function feedbackMessageFor(error: ApiError): string {
+  switch (error.code) {
+    case "rate_limited":
+      return `You are going too fast. Please wait ${error.retryAfterSeconds} seconds and try again.`;
+    case "network":
+      return "Could not reach the chat, so your feedback was not saved.";
+    case "not_found":
+    case "invalid":
+      return "This reply can no longer be rated.";
+    default:
+      return "Your feedback was not saved. Please try again.";
+  }
+}

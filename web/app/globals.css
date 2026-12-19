@@ -28,3 +28,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .ai-label { border: 1px solid var(--muted); border-radius: 4px; padding: 0 0.3rem; font-size: 0.75rem; }
 .confirm { border: 2px solid var(--err); border-radius: 8px; padding: 1rem; margin-top: 1.5rem; }
 .footer { margin-top: 2rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.feedback { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin-top: 0.5rem; white-space: normal; }
+.feedback button { padding: 0.2rem 0.6rem; }
+.feedback button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { .feedback button[aria-pressed="true"] { color: #000; } }
+.chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.chip { font-size: 0.85rem; }
+.saved { font-size: 0.8rem; color: var(--muted); }
+.feedback .error { font-size: 0.85rem; }

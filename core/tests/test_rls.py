@@ -182,8 +182,10 @@ def test_grantee_cannot_widen_its_own_grant_or_read_other_grants(two_owners):
 def test_grantee_reads_only_its_own_conversations_and_turns(two_owners):  # S4a: a Grantee's turn is written as the Grantee
     conn, *_ = two_owners
     as_session(conn, claims(OWNER_A, FRIEND_A))
-    for t in ("twin.feedback_event", "twin.failure_log", "records.embedding_stage"):
+    for t in ("twin.failure_log", "records.embedding_stage"):
         assert count(conn, t) == 0, t
+    assert count(conn, "twin.feedback_event") == 1  # S6: its own thumb, none of Owner A's or of the other Owner's
+    assert conn.execute("select count(*) from twin.feedback_event where rater_grant_id = %s", [FRIEND_A]).fetchone()[0] == 1
     assert count(conn, "twin.conversation") == 1 and count(conn, "twin.twin_turn") == 1  # its own, not Owner A's others
 
 

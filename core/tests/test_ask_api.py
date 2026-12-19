@@ -62,7 +62,7 @@ def test_ask_contract_shape(world):  # S1 acceptance 1
     r = ask(http, {"conversation_id": None, "message": "kal ka plan kya hai?"})
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"conversation_id", "reply", "evidence_ids", "blocked", "disclosure_shown"}
+    assert set(body) == {"conversation_id", "reply", "evidence_ids", "blocked", "disclosure_shown", "turn_id"}
     assert body["disclosure_shown"] is False  # an Owner chat has no notice
     uuid.UUID(body["conversation_id"])
     assert body["reply"] == SECRET_REPLY and body["blocked"] is False

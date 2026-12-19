@@ -154,3 +154,14 @@ class PostgresTwinStore:
                 "and guard_outcome in ('ok', 'regenerated') "
                 "order by created_at, id", [self.owner_id]).fetchall()
         return [list(r[0]) for r in rows]
+
+
+    def record_thumb(self, caller: Caller, turn_id: str, thumb: str, reason: str | None, *, scope_version: str,
+                     notice_version: str) -> str:
+        """`twin.record_thumb`: one thumb per rater and turn (a second replaces the first). Returns
+        'recorded', 'grant_inactive', 'not_found' or 'not_ratable'; the function derives the rater, the
+        Grantee's notice version and `exclude_from_training` from the JWT and the turn row."""
+        with as_caller(self.conn, caller):
+            (status,) = self.conn.execute("select twin.record_thumb(%s, %s, %s, %s, %s)",
+                                          [turn_id, thumb, reason, scope_version, notice_version]).fetchone()
+        return status
