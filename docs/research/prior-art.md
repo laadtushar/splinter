@@ -28,6 +28,8 @@ Implication for our design: measure decision fidelity on held-out choices agains
 - **Impersonating individual authors** (arXiv 2611.05771): in a LUAR authorship-embedding test on Amazon reviews, prompted frontier models mostly failed (Claude Opus 2.5% under the same-author threshold). Gemini's 32.5% came from verbatim copying (>700 exact sentence matches). Each model leaves its own stylistic fingerprint.
 - **LLM as personalized judge** (EMNLP Findings 2024, doi 10.18653/v1/2024.findings-emnlp.592): judges agree with the target person ~70% of the time and near chance on subjective tasks. Keeping only high-certainty judgments raises this to **79.2%**, ahead of human crowd proxies at 71.4%.
 
+Acquaintance-judged tests of one person's imitation are now a small literature: ITT (arXiv 2603.01289), IMPersona (2504.04332), PTT-Lab (2612.06886), ECHO (above) and the Personal Imitation Game (2611.24888) [V, 2026-12-19; protocols compared in `preregistration-draft.md` §2]. Using the format is not novel; the registered analysis is.
+
 Implication for our design: use three metrics. (a) A blinded pairwise test with people who know the person. (b) An authorship-verification embedding distance, checked for copied text. (c) An LLM judge used only with certainty filtering and calibrated against (a).
 
 ## 4. Memorisation and extraction risk from fine-tuning on private data
@@ -56,4 +58,4 @@ Implication for our design: enforce grants **before retrieval** (filter the inde
 | **Personal AI** (Human AI Labs) | A "Personal Language Model" per memory stack. Now mostly enterprise personas over SMS and voice | SOC 2, HIPAA and GDPR claimed ([Agentic Index](https://agenticindex.io/vendors/personal-ai)) | Pricing page not readable; enterprise **[unverified]** |
 | **Sensay** | Started as a consumer "replica". Now AI-led offboarding interviews that build a knowledge base queried in Slack and Teams | Admin-managed access | $500/yr per knowledge base ([pricing](https://sensay.io/pricing)) |
 
-Implication for our design: comparable products sell either a public expert clone (Delphi) or an enterprise twin with per-asker filtering (Viven). None publishes how per-grant enforcement works. Our differentiators should be verifiable retrieval-level scoping, an owner-visible query log, mandatory AI disclosure, and consent with ID verification of the person being cloned.
+Implication for our design: comparable products sell either a public expert clone (Delphi) or an enterprise twin with per-asker filtering (Viven). None publishes how per-grant enforcement works. Our differentiators should be verifiable retrieval-level scoping, an owner-visible query log, mandatory AI disclosure, and consent with ID verification of the person being cloned. Scoped, audience-bound memory is itself published as benchmarks (arXiv 2609.36373, 2609.35233, 2609.12320; `related-work.md`), so the access model is not new here; a human-subject test of Grant enforcement is the claim.
