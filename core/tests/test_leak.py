@@ -166,7 +166,7 @@ def test_a_notice_template_without_a_contact_placeholder_is_refused(tmp_path):
 def test_vault_index_fails_closed_once_friend_chat_is_on():
     import pytest
 
-    from splinter.twin.serve import vault_from_env
+    from splinter.twin.leak import vault_from_env
 
     assert vault_from_env({}, friend_chat=False) is None  # Owner-only service: nothing to protect from Grantees
     with pytest.raises(RuntimeError, match="friend chat is on"):
@@ -182,7 +182,7 @@ def test_vault_index_fails_closed_once_friend_chat_is_on():
 
 def test_vault_index_loads_from_env(tmp_path):
     from splinter.twin.leak import VaultIndex
-    from splinter.twin.serve import vault_from_env
+    from splinter.twin.leak import vault_from_env
 
     key = bytes(32)
     path = tmp_path / "vault.idx"
