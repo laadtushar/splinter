@@ -45,7 +45,7 @@ def clean_expansion(text: str) -> str:
 class HaikuQueryExpander:
     """`client` is an `anthropic.Anthropic()`, injected so tests pass a fake and no key is read here."""
 
-    def __init__(self, client: Any, *, model: str = HAIKU_MODEL, max_tokens: int = 120):
+    def __init__(self, client: Any, *, model: str = HAIKU_MODEL, max_tokens: int = 1024):  # Haiku 5.5 thinks by default and thinking counts toward the cap (RESEARCH_LOG, S2)
         self.client, self.model, self.max_tokens = client, model, max_tokens
 
     def expand(self, query: str) -> Expansion:

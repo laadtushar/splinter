@@ -50,6 +50,9 @@ class OwnerConfig:
     # Embeddings: the model id is data, so changing it is a config change (spec S0 item 7)
     embed_model: str = DEFAULT_EMBED_MODEL
     embed_targets: tuple[str, ...] = ("unit",)  # spec §12 item 2: exchange units only at first
+    # Untagged-fact switch (spec S2, off by default): one extra independent claim-extraction call per
+    # reply. Turn it on when the eval grader's rate on its sample exceeds the registered threshold.
+    extract_untagged_claims: bool = False
 
     @classmethod
     def load(cls, owner_id: str, *, config_dir: str | os.PathLike | None = None) -> OwnerConfig:
@@ -101,6 +104,7 @@ class OwnerConfig:
             prompt_sha256=need("prompts", "sha256"),
             embed_model=embed.get("model", DEFAULT_EMBED_MODEL),
             embed_targets=tuple(embed.get("targets", ("unit",))),
+            extract_untagged_claims=raw.get("guard", {}).get("extract_untagged_claims", False),
         )
         cfg.validate(source)
         return cfg
@@ -117,6 +121,8 @@ class OwnerConfig:
             problems.append("embedding.targets must be a non-empty subset of record, unit")
         if len(self.prompt_sha256) != 64 or set(self.prompt_sha256) - set("0123456789abcdef"):
             problems.append("prompts.sha256 must be 64 hex characters")
+        if not isinstance(self.extract_untagged_claims, bool):
+            problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:
             problems.append("embedding.model is empty")
         if problems:

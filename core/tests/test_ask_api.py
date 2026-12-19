@@ -17,6 +17,7 @@ from starlette.testclient import TestClient  # noqa: E402
 from splinter.store.database import Database  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
@@ -42,7 +43,7 @@ def world(db_url):
         store.build_index(embedder)
     client = FakeAnthropic(reply=SECRET_REPLY)
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client))
+                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     return http, client, db_url
 
@@ -85,13 +86,18 @@ def test_each_reply_writes_exactly_one_turn_with_every_required_field(world):  #
     (turn,) = [dict(zip(cols, r)) for r in rows(db_url, f"select {', '.join(cols)} from twin.twin_turn where turn_index = 0")]
     assert all(v is not None for v in turn.values()), [k for k, v in turn.items() if v is None]
     assert turn["guard_outcome"] == "ok" and turn["regenerations"] == 0 and turn["sampling_probability"] == 1.0
-    assert turn["model_id"] == "claude-opus-5-5" and turn["params"] == {"max_tokens": 600}
+    assert turn["model_id"] == "claude-opus-5-5" and turn["params"]["max_tokens"] == 4096
+    assert turn["params"]["output_config"]["format"]["type"] == "json_schema"
     assert len(turn["template_sha"]) == 64 and len(turn["evidence_ids"]) > 0
     assert turn["expanded_query"] == "dentist appointment thursday"
     usage = turn["usage"]
-    assert (usage["input_tokens"], usage["cached_tokens"], usage["cache_creation_tokens"], usage["output_tokens"]) == (1000, 4000, 500, 200)
-    assert usage["cost_usd"] == pytest.approx(1000 * 4e-6 + 4000 * 0.2e-6 + 500 * 5e-6 + 200 * 20e-6)
-    assert usage["expansion"]["model"] == "claude-haiku-5-5" and usage["total_cost_usd"] > usage["cost_usd"]
+    # usage sums every call (S2): the Opus generation and the Haiku expansion, with each call's own figures
+    gen_cost = 1000 * 4e-6 + 4000 * 0.2e-6 + 500 * 5e-6 + 200 * 20e-6
+    exp_cost = 100 * 0.1e-6 + 20 * 0.5e-6
+    assert (usage["input_tokens"], usage["cached_tokens"], usage["cache_creation_tokens"], usage["output_tokens"]) == (1100, 4000, 500, 220)
+    assert usage["cost_usd"] == pytest.approx(gen_cost + exp_cost) == pytest.approx(usage["total_cost_usd"])
+    assert [(c["purpose"], c["model"]) for c in usage["calls"]] == [("expansion", "claude-haiku-5-5"), ("generation", "claude-opus-5-5")]
+    assert usage["calls"][1]["cost_usd"] == pytest.approx(gen_cost)
     # the prompt as sent: the stable prefix is the cached block, the evidence and message come after it
     prompt = turn["rendered_prompt"]
     assert prompt["system"][0]["cache_control"] == {"type": "ephemeral"}
@@ -104,7 +110,7 @@ def test_each_reply_writes_exactly_one_turn_with_every_required_field(world):  #
     models = [c["model"] for c in fake.calls]
     assert models[:2] == ["claude-haiku-5-5", "claude-opus-5-5"]
     opus = fake.calls[1]
-    assert opus["system"][0]["cache_control"] == {"type": "ephemeral"} and opus["max_tokens"] == 600
+    assert opus["system"][0]["cache_control"] == {"type": "ephemeral"} and opus["max_tokens"] == 4096
     second = fake.calls[3]["messages"]  # turn 2 carries turn 1 as history before the new evidence block
     assert [m["role"] for m in second] == ["user", "assistant", "user"] and second[1]["content"] == SECRET_REPLY
 
@@ -172,7 +178,7 @@ def test_expansion_never_carries_devanagari_into_the_turn(db_url):
         PostgresRecordStore(c, OWNER_A, embedder=embedder).write_records(synthetic_records(1))
     client = FakeAnthropic(expansion="doctor डॉक्टर appointment अपॉइंटमेंट")
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client))
+                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     assert ask(http, {"conversation_id": None, "message": "doctor kab?"}).status_code == 200
     (expanded,) = rows(db_url, "select expanded_query from twin.twin_turn")[0]
@@ -187,7 +193,7 @@ def test_a_failing_model_call_is_a_502_and_writes_no_turn(db_url):
                 raise ConnectionError("api key sk-ant-synthetic leaked in an error message")
 
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(Down), generator=ClaudeGenerator(Down))
+                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(Down), generator=ClaudeGenerator(Down), checker=HaikuClaimChecker(Down))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     r = ask(http, {"conversation_id": None, "message": "hi"})
     assert r.status_code == 502 and "sk-ant" not in r.text
@@ -203,7 +209,7 @@ def test_an_unreachable_jwks_is_a_503_and_does_no_work(db_url):
 
     client = FakeAnthropic(reply="unused")
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client))
+                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
     http = TestClient(create_app(service, verifier=Unreachable()))
     r = ask(http, {"conversation_id": None, "message": "hi"})
     assert r.status_code == 503 and r.headers["retry-after"] == "5"

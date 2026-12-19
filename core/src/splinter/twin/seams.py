@@ -19,7 +19,7 @@ from typing import Protocol, runtime_checkable
 
 from ..learners import Evidence, Grant, Guidance, Learner, OwnerId
 from ..privacy.process import RecordOut
-from ..store.retrieval import RetrievedUnit
+from ..store.retrieval import Line, RetrievedUnit
 from .caller import Caller
 
 BehaviourGuidance = Learner
@@ -77,6 +77,10 @@ class RecordStore(Protocol):
     def retrieve(self, caller: Caller, query: str, as_of: datetime, k: int) -> list[RetrievedUnit]:
         """Hybrid search as `caller` (an `OwnerCaller` now; a Grantee later) over exchanges dated
         before `as_of`, returned in time order with the speaker named."""
+
+    def load_records(self, caller: Caller, record_ids: Sequence[bytes], as_of: datetime) -> list[Line]:
+        """The cited Records the caller may see, dated before `as_of` and not blocked by the frozen
+        set (the claim checker's input, S2)."""
 
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = ...) -> int:
         """Store Records, idempotent on `content_hash`. Returns how many were new."""
