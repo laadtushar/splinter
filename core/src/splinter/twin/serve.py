@@ -21,6 +21,7 @@ from ..store.database import Database
 from ..store.embedding import default_embedder
 from .app import create_app
 from .ask import AskService
+from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
@@ -36,5 +37,5 @@ def build_app():
     service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
                          embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
-                           frozen=frozen)
+                         checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen)
     return create_app(service, jwt_secret=os.environ["SUPABASE_JWT_SECRET"])

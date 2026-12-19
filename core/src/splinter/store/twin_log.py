@@ -34,9 +34,19 @@ class PriorTurn:
 
 
 @dataclass(frozen=True)
+class FailureRow:
+    """One `twin.failure_log` row (§4.6). Kind, Record ids and outcome only: no text field exists,
+    by design, so none can be written."""
+
+    kind: str
+    outcome: str
+    record_ids: Sequence[bytes] = ()
+
+
+@dataclass(frozen=True)
 class TurnRecord:
-    """Everything §4.3 marks required for S1. Claims, commitments and the claim check are S2;
-    `style_pool_id` is S3 (its column is nullable, so it stays null)."""
+    """Everything §4.3 marks required for S1 and S2. `style_pool_id` is S3 (its column is
+    nullable, so it stays null)."""
 
     conversation_id: str
     user_message: str
@@ -51,6 +61,10 @@ class TurnRecord:
     usage: dict
     guard_outcome: str = "ok"
     regenerations: int = 0
+    claims: Sequence[dict] = ()  # [{text, record_ids (hex), source}]
+    commitments: Sequence[str] = ()
+    claim_check: Sequence[dict] = ()  # [{index, passed, reason}]
+    failures: Sequence[FailureRow] = ()
     sampling_probability: float = 1.0
     step_down: bool = False
 
@@ -88,17 +102,31 @@ class PostgresTwinStore:
             row = self.conn.execute(
                 """insert into twin.twin_turn
                      (conversation_id, owner_id, grant_id, turn_index, user_message, as_of, rendered_prompt, template_sha,
-                      evidence_ids, expanded_query, regenerations, guard_outcome, reply_text, model_id, step_down, params,
+                      evidence_ids, expanded_query, claims, commitments, claim_check, regenerations, guard_outcome, reply_text, model_id, step_down, params,
                       sampling_probability, usage)
                    select %(conv)s, %(owner)s, null, coalesce(max(turn_index) + 1, 0), %(msg)s, %(as_of)s, %(prompt)s, %(sha)s,
-                          %(evidence)s, %(expanded)s, %(regen)s, %(guard)s, %(reply)s, %(model)s, %(step)s, %(params)s,
+                          %(evidence)s, %(expanded)s, %(claims)s, %(commitments)s, %(check)s, %(regen)s, %(guard)s, %(reply)s, %(model)s, %(step)s, %(params)s,
                           %(prob)s, %(usage)s
                    from twin.twin_turn where conversation_id = %(conv)s and owner_id = %(owner)s
                    returning id, turn_index""",
                 {"conv": turn.conversation_id, "owner": self.owner_id, "msg": turn.user_message, "as_of": turn.as_of,
                  "prompt": Jsonb(turn.rendered_prompt), "sha": turn.template_sha,
                  "evidence": [bytes(i) for i in turn.evidence_ids], "expanded": turn.expanded_query,
-                 "regen": turn.regenerations, "guard": turn.guard_outcome, "reply": turn.reply_text,
+                 "claims": Jsonb(list(turn.claims)), "commitments": Jsonb(list(turn.commitments)),
+                 "check": Jsonb(list(turn.claim_check)), "regen": turn.regenerations, "guard": turn.guard_outcome, "reply": turn.reply_text,
                  "model": turn.model_id, "step": turn.step_down, "params": Jsonb(turn.params),
                  "prob": turn.sampling_probability, "usage": Jsonb(turn.usage)}).fetchone()
+            for f in turn.failures:
+                self.conn.execute(
+                    "insert into twin.failure_log (twin_turn_id, owner_id, kind, record_ids, outcome) values (%s, %s, %s, %s, %s)",
+                    [row[0], self.owner_id, f.kind, [bytes(i) for i in f.record_ids], f.outcome])
         return str(row[0]), row[1]
+
+    def claims_for_grading(self, caller: Caller) -> list[list[dict]]:
+        """The stored claim list of every un-erased turn of this Owner, one list per turn (the
+        untagged-fact grader's input, S2). Claim text comes back with it; the grader only counts."""
+        with as_caller(self.conn, caller):
+            rows = self.conn.execute(
+                "select claims from twin.twin_turn where owner_id = %s and erased_at is null and claims is not null "
+                "order by created_at, id", [self.owner_id]).fetchall()
+        return [list(r[0]) for r in rows]

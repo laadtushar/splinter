@@ -102,6 +102,26 @@ class PostgresRecordStore:
         return embed_pending(self.conn, self.owner_id, embedder, frozen=frozen, mode=mode, targets=targets,
                              batch_size=batch_size)
 
+    def load_records(self, caller: Caller, record_ids: Sequence[bytes], as_of: datetime) -> list[Line]:
+        """The cited Records, as `caller` (RLS applies, so a Facet the caller may not see is absent),
+        dated strictly before `as_of` and not blocked by the frozen set. Only Records that pass all
+        three come back, in time order; a caller never learns why an id is missing."""
+        if caller.owner_id != self.owner_id:
+            raise PermissionError("caller belongs to a different Owner than this store")
+        if as_of.tzinfo is None:
+            raise ValueError("as_of must be timezone-aware")
+        ids = sorted({bytes(i) for i in record_ids})
+        if self.frozen is not None:
+            ids = [i for i in ids if not self.frozen.blocks(i)]
+        if not ids:
+            return []
+        with as_caller(self.conn, caller):
+            rows = self.conn.execute(
+                "select id, event_date, author, text from records.record "
+                "where owner_id = %s and id = any(%s) and event_date < %s order by event_date, id",
+                [self.owner_id, ids, as_of]).fetchall()
+        return [Line(bytes(i), d, a, t) for i, d, a, t in rows]
+
     def retrieve(self, caller: Caller, query: str, as_of: datetime, k: int) -> list[RetrievedUnit]:
         """Hybrid search over exchange units as `caller` (RLS applies), strictly before `as_of`.
 
