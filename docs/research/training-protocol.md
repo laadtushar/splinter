@@ -2,10 +2,23 @@
 
 Checked 2026-12-18; Owner decisions of the same day applied (section "Decisions"). **[Certain]** read in a primary source this session; **[Likely]** supported by a source I did not read in full, or from memory of a paper; **[Guessing]** my estimate; **[U]** not verified. No Owner data was read or sent anywhere.
 
+## Amendment 2026-12-19 (Owner decisions; A3 now depends on this protocol)
+
+1. **A3's generator is the 4B model trained here.** The pre-registration (Amendment 1) redefines arm A3 as the full Twin pipeline with the EXP-001 winner (Qwen3-4B-Base on a tie) plus the SFT style LoRA generating, replacing Opus 5.5. Its rating items are generated offline on the Owner's laptop for the frozen post-T prompts. H1 therefore waits on EXP-001 and the final SFT run (seeds per section 3). **Data scope:** because Grantees rate this model's outputs, it trains only on Records every Grant may see (Vault excluded) and never on frozen test-set items (decision 6 below; ADR 0001, ADR 0006). **A3s is replaced by A3o** (Opus 5.5 generating, the live configuration), and **B3 (DPO/KTO) is a second stage on A3's SFT adapter**, so it shares A3's SFT run.
+2. **AutoScientist may be used for training** (Owner, 2026-12-19). FR-5.3 still governs: Adaption may receive only the Owner's own pseudonymised outgoing text.
+   - *Synthetic runs.* EXP-001 and the hyperparameter or recipe search may run on AutoScientist with synthetic chats, as an alternative to Kaggle or the laptop.
+   - *Real text, Owner-only.* A secondary style SFT run may train there on Owner-only text. Pairs are built only from the Owner's own messages: earlier Owner message(s) in the same thread → the next Owner message, or a fixed neutral instruction → the Owner message. No Counterpart text, no Vault Records, no frozen test-set items or their exchange neighbours (`FrozenTestSet.exclude`). Data augmentation is 0 domain and 0 general rows, so no generated text enters the training set.
+   - *The laptop run stays primary.* The laptop SFT, which can use Counterpart context, defines A3's LoRA. This is fixed now, before any training. The AutoScientist Owner-only run is an exploratory comparison and is not part of H1.
+   - *DPO is not run there:* alignment runs need at least 12,000 preference pairs and we expect about 1,000.
+   - *Reproducibility.* AutoScientist chooses the recipe automatically and scores by its own win rate; its docs say "Changing individual hyperparameters is not recommended." For every run commit to the private data repo (only aggregates and config go public): the exported config JSON, run id and model id, best iteration, and win rate. Score the downloaded adapter on **our frozen test set**, never on the win rate. The paper says plainly that the recipe search is a vendor black box.
+   - *Cost.* No fixed per-run price is documented; pricing is in credits with a quote before launch. Get the quote and compare it with the project's $100 budget before any run.
+   - *Facts [V by the coordinator, 2026-12-19; not re-read by me]:* Qwen/Qwen3-4B-Base supports sft and dpo, lora and full; Qwen3.5-4B, Qwen3.5-9B (LoRA) and Gemma 3 4B PT (SFT) are listed; minimum 1,000 effective rows for SFT and 12,000 preference pairs for alignment; the download is the best iteration's checkpoint (`adapter_model.safetensors`, `adapter_config.json`). Sources: https://docs.adaptionlabs.ai/autoscientist/running-autoscientist/ , .../download-the-model/ , .../recommended-hyperparameters/ .
+   - *Deviation.* This narrows ground rule 2 below (real text trains only on the laptop): Owner-only text may also train on AutoScientist. Logged as a Deviation, dated 2026-12-19, by the Owner.
+
 ## 0. Ground rules
 
 1. **Adaption.** Adaption receives only what FR-5.3 of `voice/design.md` permits: the Owner's own pseudonymised outgoing text, never Counterparts' words, Vault content or the pseudonym key.
-2. **Real text is trained on the Owner's own machine only.** Nothing is sent to a cloud GPU. Synthetic-data sweeps may run on Kaggle's free tier (section 4).
+2. **Real text is trained on the Owner's own machine only, except the Owner-only AutoScientist style run (Amendment 2026-12-19, Deviation).** Nothing else is sent to a cloud GPU. Synthetic-data sweeps may run on Kaggle's free tier (section 4).
 
 ## 1. Base model for the Voice model
 
@@ -94,9 +107,9 @@ Open weights on the Owner's own GPU give pinned artefacts and per-Owner replicat
 | Owner's laptop GPU (12 GB) | **All real-text training and the canary audit** | No rental cost; electricity only |
 | Kaggle free | Synthetic-data sweeps only | T4×2 / P100; "GPU quota: 30 hours remaining" in a [Kaggle thread](https://www.kaggle.com/discussions/product-feedback/760923) (weekly quota has varied 30–43 h, [dataset](https://www.kaggle.com/datasets/headsortails/kaggle-weekly-gpu-quotas)) [Likely]. Queue delays reported |
 | Colab free | Backup for synthetic runs | "access to expensive resources like GPUs is heavily restricted", ≤12 h sessions ([FAQ](https://research.google.com/colaboratory/faq.html)) [Certain] |
-| Adaption AutoScientist | Synthetic SFT, and only what FR-5.3 permits | Public docs state no price ("training credits"). SFT minimum 1,000 rows; **alignment needs ≥12,000 preference pairs** ([supported models](https://docs.adaptionlabs.ai/autoscientist/supported-models/)) [Certain]; our ~1k DPO pairs are far below that floor. Lists `Qwen3-4B-Base`, `Qwen3.5-4B/9B`, `gemma-3-4b-pt` |
+| Adaption AutoScientist | Synthetic EXP-001 and recipe search; one secondary Owner-only style SFT (Amendment 2026-12-19); only what FR-5.3 permits | Public docs state no price ("training credits"). SFT minimum 1,000 rows; **alignment needs ≥12,000 preference pairs** ([supported models](https://docs.adaptionlabs.ai/autoscientist/supported-models/)) [Certain]; our ~1k DPO pairs are far below that floor. Lists `Qwen3-4B-Base`, `Qwen3.5-4B/9B`, `gemma-3-4b-pt` |
 
-Paid GPU clouds (Modal, RunPod, Lambda, Together's managed tuning) are not used: they would see the training text in plain form. Expected cash cost: **$0**.
+Paid GPU clouds (Modal, RunPod, Lambda, Together's managed tuning) are not used: they would see the training text in plain form. Expected cash cost: **$0**, except any AutoScientist credits (quote first, against the $100 budget).
 
 ## 5. Logging and model card
 
@@ -134,5 +147,5 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 3. **Where real text is trained, decided.** Only on the Owner's own 12 GB Blackwell-generation laptop GPU; nothing goes to a cloud GPU. Kaggle free tier for synthetic sweeps only.
 4. **Preference method, adopted default.** DPO for pairs, KTO for thumbs; ORPO and SimPO only as ablations.
 5. **Seeds and search budget, adopted default.** 5 seeds and at most 12 search configurations per method, all reported.
-6. **Who the weight-trained model serves, adopted default.** The Owner only until it wins (ADR 0006); the Grantee-serving model trains only on every-Grant-visible text.
+6. **Who the weight-trained model serves, adopted default.** The Owner only until it wins (ADR 0006); the Grantee-serving model trains only on every-Grant-visible text. **2026-12-19:** A3's model is the Grantee-rated one, so it falls under the second clause (Amendment above).
 7. **Canary audit, adopted default.** Run it and report it.

@@ -1,0 +1,9 @@
+seed=20261219, nsim=5000 per cell, k=9; power.py inputs: rater logit SD 0.35, item logit SD 0.5, one-sided alpha .05 (paired t on rater accuracies)
+
+-- 40 trials per rater per arm  (previous allocation, for comparison)
+  (a) planning: A0 .75 vs Twin .60       power = 0.879  (Monte Carlo SE 0.005)  >= .80
+  (b) IMPersona-implied: .80 vs .68      power = 0.799  (Monte Carlo SE 0.006)  BELOW .80
+
+-- 50 trials per rater per arm  (Amendment 1)
+  (a) planning: A0 .75 vs Twin .60       power = 0.912  (Monte Carlo SE 0.004)  >= .80
+  (b) IMPersona-implied: .80 vs .68      power = 0.838  (Monte Carlo SE 0.005)  >= .80
