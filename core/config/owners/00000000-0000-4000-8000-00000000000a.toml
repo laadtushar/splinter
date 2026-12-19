@@ -38,5 +38,9 @@ version = "halvorsen-prompts-v1"
 sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
 
 [embedding]
-model = "BAAI/bge-m3"
+model = "BAAI/bge-m3"  # S9: set from the selection report's winner, then run `python -m splinter.store.embedding --swap`
 targets = ["unit"]
+# hosting = "self_hosted"  # the default. "api" is refused unless both settings below are present (spec #65 S9
+#   acceptance 4, Open question 7), and no API embedding client exists: the guard only keeps the door shut.
+# api_terms_settled = ""  # where the Owner recorded that the provider's terms question is settled
+# api_selection_report_sha256 = ""  # sha256 of the S9 selection report in which every self-hosted model lost

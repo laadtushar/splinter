@@ -46,7 +46,7 @@ from collections.abc import Mapping
 
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
-from ..store.embedding import default_embedder
+from ..store.embedding import embedder_for
 from .app import create_app
 from .cors import web_origins_from_env
 from .ask import AskService
@@ -71,7 +71,7 @@ def build_app():
     mailer = mailer_from_env(os.environ, friend_chat=frozen is not None)
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
     service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
-                         embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
+                         embedder=embedder_for(config),  # CPU, in-process, self-hosted only (S9): loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
                          mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id))  # re-read every turn

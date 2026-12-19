@@ -31,6 +31,9 @@ from pathlib import Path
 from typing import Callable, Protocol, Sequence
 
 UNITS = ("message", "exchange", "window")
+HYBRID = "msgkw+exemb"  # message keyword (BM25 over messages) + exchange embedding; an evaluation unit, not a build unit
+EVAL_UNITS = UNITS + (HYBRID,)
+SYSTEMS = ("dense", "bm25", "rrf")
 RRF_K = 60
 KS = (1, 5, 10)
 _WORD = re.compile(r"\w+", re.UNICODE)
@@ -189,14 +192,15 @@ MODEL_PREFIXES: dict[str, tuple[str, str]] = {  # name -> (query prefix, passage
 class SentenceTransformerEmbedder:
     """Needs the `bench` extra. `threads` pins torch's CPU threads (2 mimics 2 vCPU)."""
 
-    def __init__(self, name: str, *, threads: int | None = None, backend: str = "torch", max_seq_length: int = 512, batch_size: int = 16):
+    def __init__(self, name: str, *, threads: int | None = None, backend: str = "torch", max_seq_length: int = 512, batch_size: int = 16,
+                 revision: str | None = None):
         import torch  # bench extra
         from sentence_transformers import SentenceTransformer
 
         if threads:
             torch.set_num_threads(threads)
-        self.name, self.batch_size = name, batch_size
-        self.model = SentenceTransformer(name, backend=backend, device="cpu")
+        self.name, self.batch_size, self.revision = name, batch_size, revision
+        self.model = SentenceTransformer(name, backend=backend, device="cpu", revision=revision)
         self.model.max_seq_length = max_seq_length
         self.qp, self.pp = MODEL_PREFIXES.get(name, ("", ""))
 
@@ -236,6 +240,53 @@ def score_ranking(ranked_units: Sequence[Unit], relevant: frozenset[str], all_un
     return out
 
 
+def item_scores(
+    records: Sequence[Record],
+    items: Sequence[Item],
+    embedder: Embedder,
+    unit: str,
+    *,
+    target_tokens: int = 256,
+    count_tokens: Callable[[str], int] = approx_tokens,
+    depth: int = 100,
+) -> tuple[dict[str, list[dict[str, float]]], int]:
+    """Per-item metrics for one model x unit: ({system: [metrics of item 0, item 1, ...]}, number of units).
+
+    `unit` is one of `EVAL_UNITS`. For `HYBRID` ("message keyword + exchange embedding", spec S9 and §12
+    item 2: embed exchange units only, keep keyword search on messages) BM25 ranks message units and the
+    embedder ranks exchange units; the message ranking is lifted to the exchange that holds each message
+    (an exchange takes the rank of its best message) and fused with the dense ranking by `rrf`. Every
+    system of a hybrid cell is scored over exchange units, so its recall@k counts k exchanges."""
+    if unit not in EVAL_UNITS:
+        raise ValueError(f"unit must be one of {EVAL_UNITS}, got {unit!r}")
+    if not items:
+        raise ValueError("no items to evaluate")
+    known = {r.id for r in records}
+    for it in items:
+        if not it.relevant or not it.relevant <= known:
+            raise ValueError(f"item {it.query!r} has no relevant ids, or ids outside the corpus")
+    dense_unit = "exchange" if unit == HYBRID else unit
+    units = build_units(records, dense_unit, target_tokens=target_tokens, count_tokens=count_tokens)
+    doc_vecs = embedder.embed([u.text for u in units], query=False)
+    q_vecs = embedder.embed([it.query for it in items], query=True)
+    if unit == HYBRID:
+        messages = build_units(records, "message", target_tokens=target_tokens, count_tokens=count_tokens)
+        bm25 = BM25([m.text for m in messages])
+        holder = {rid: n for n, u in enumerate(units) for rid in u.record_ids}
+    else:
+        bm25 = BM25([u.text for u in units])
+    out: dict[str, list[dict[str, float]]] = {s: [] for s in SYSTEMS}
+    for it, qv in zip(items, q_vecs):
+        dense = rank_desc((doc_vecs @ qv).tolist(), depth)
+        if unit == HYBRID:
+            lexical = list(dict.fromkeys(holder[messages[i].record_ids[0]] for i in rank_desc(bm25.scores(it.query), len(messages))))[:depth]
+        else:
+            lexical = rank_desc(bm25.scores(it.query), depth)
+        for system, ranking in (("dense", dense), ("bm25", lexical), ("rrf", rrf([dense, lexical], depth=depth))):
+            out[system].append(score_ranking([units[i] for i in ranking], it.relevant, units))
+    return out, len(units)
+
+
 def evaluate(
     records: Sequence[Record],
     items: Sequence[Item],
@@ -247,24 +298,9 @@ def evaluate(
     depth: int = 100,
 ) -> dict[str, dict[str, float]]:
     """Mean metrics for one model x unit, for the systems dense, bm25 and rrf (dense + bm25)."""
-    if not items:
-        raise ValueError("no items to evaluate")
-    known = {r.id for r in records}
-    for it in items:
-        if not it.relevant or not it.relevant <= known:
-            raise ValueError(f"item {it.query!r} has no relevant ids, or ids outside the corpus")
-    units = build_units(records, unit, target_tokens=target_tokens, count_tokens=count_tokens)
-    doc_vecs = embedder.embed([u.text for u in units], query=False)
-    q_vecs = embedder.embed([it.query for it in items], query=True)
-    bm25 = BM25([u.text for u in units])
-    sums: dict[str, Counter[str]] = {s: Counter() for s in ("dense", "bm25", "rrf")}
-    for it, qv in zip(items, q_vecs):
-        dense = rank_desc((doc_vecs @ qv).tolist(), depth)
-        lexical = rank_desc(bm25.scores(it.query), depth)
-        for system, ranking in (("dense", dense), ("bm25", lexical), ("rrf", rrf([dense, lexical], depth=depth))):
-            for metric, value in score_ranking([units[i] for i in ranking], it.relevant, units).items():
-                sums[system][metric] += value
-    return {s: {m: round(v / len(items), 4) for m, v in c.items()} for s, c in sums.items()} | {"_meta": {"units": len(units), "items": len(items)}}
+    per_item, n_units = item_scores(records, items, embedder, unit, target_tokens=target_tokens, count_tokens=count_tokens, depth=depth)
+    means = {s: {m: round(sum(row[m] for row in rows) / len(rows), 4) for m in rows[0]} for s, rows in per_item.items()}
+    return means | {"_meta": {"units": n_units, "items": len(items)}}
 
 
 # ---- inputs ----------------------------------------------------------------------------------
@@ -327,14 +363,40 @@ def smoke_dataset(manifest: dict, *, per_template: int = 2) -> tuple[list[Record
     return records, items
 
 
-def run(records, items, model_names, units, *, threads=None, backend="torch", target_tokens=256) -> list[dict]:
+def run(records, items, model_names, units, *, threads=None, backend="torch", target_tokens=256, embedder_factory=None,
+        per_item=False) -> list[dict]:
+    """One row per model x unit. `embedder_factory(name)` builds the embedder (default: the real
+    `SentenceTransformerEmbedder`, which needs the `bench` extra; tests pass a fake). Each model is built once
+    and its passage embeddings are reused across units that embed the same texts (exchange and the hybrid).
+    With `per_item`, each row also carries `per_item`: {system: [metrics per item, in item order]}."""
     rows = []
     for name in model_names:
-        embedder = SentenceTransformerEmbedder(name, threads=threads, backend=backend)
+        embedder = (embedder_factory or (lambda n: SentenceTransformerEmbedder(n, threads=threads, backend=backend)))(name)
+        cached = _CachedEmbedder(embedder)
         for unit in units:
-            result = evaluate(records, items, embedder, unit, target_tokens=target_tokens)
-            rows.append({"model": name, "unit": unit, "backend": backend, "threads": threads, **result})
+            scores, n_units = item_scores(records, items, cached, unit, target_tokens=target_tokens)
+            means = {s: {m: round(sum(r[m] for r in rs) / len(rs), 4) for m in rs[0]} for s, rs in scores.items()}
+            row = {"model": name, "unit": unit, "backend": backend, "threads": threads, **means, "_meta": {"units": n_units, "items": len(items)}}
+            if per_item:
+                row["per_item"] = scores
+            rows.append(row)
     return rows
+
+
+class _CachedEmbedder:
+    """Remembers the last matrix per (query flag, texts), so a second unit over the same texts is not embedded twice."""
+
+    def __init__(self, inner):
+        self.inner, self.name, self._memo = inner, inner.name, {}
+
+    def embed(self, texts, *, query):
+        import hashlib
+
+        key = (query, hashlib.sha256("\x1f".join(texts).encode("utf-8")).hexdigest())
+        if key not in self._memo:
+            self._memo = {k: v for k, v in self._memo.items() if k[0] != query}  # one matrix per flag: bounded memory
+            self._memo[key] = self.inner.embed(texts, query=query)
+        return self._memo[key]
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -343,7 +405,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     src.add_argument("--manifest", type=Path, help="frozen set manifest (JSON)")
     src.add_argument("--smoke", action="store_true", help="synthetic smoke dataset (wiring check only)")
     ap.add_argument("--models", nargs="+", default=list(MODEL_PREFIXES)[:3])
-    ap.add_argument("--units", nargs="+", default=list(UNITS), choices=UNITS)
+    ap.add_argument("--units", nargs="+", default=list(UNITS), choices=EVAL_UNITS)
     ap.add_argument("--threads", type=int)
     ap.add_argument("--backend", default="torch", choices=["torch", "onnx"])
     ap.add_argument("--smoke-messages", type=int, default=60, help="messages per synthetic chat for --smoke")

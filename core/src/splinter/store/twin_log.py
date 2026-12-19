@@ -72,6 +72,19 @@ class TurnRecord:
     sampling_probability: float = 1.0
     step_down: bool = False
     leak_flags: Sequence[dict] = ()  # [{kind, record_ids (hex), outcome}]: never text
+    replay: bool = False  # S9: written by the eval replay runner (Owner caller only); kept out of S7, S8 and the caps
+
+
+@dataclass(frozen=True)
+class ReplayedTurn:
+    """What the S9 replay runner keeps of a turn it wrote (read back as the Owner)."""
+
+    id: str
+    model_id: str
+    step_down: bool
+    guard_outcome: str
+    cost_usd: float
+    replay: bool
 
 
 class PostgresTwinStore:
@@ -124,10 +137,10 @@ class PostgresTwinStore:
                 """insert into twin.twin_turn
                      (conversation_id, owner_id, grant_id, turn_index, user_message, as_of, rendered_prompt, template_sha,
                       evidence_ids, expanded_query, claims, commitments, claim_check, regenerations, guard_outcome, reply_text, model_id, step_down, params,
-                      sampling_probability, usage, style_pool_id, leak_flags)
+                      sampling_probability, usage, style_pool_id, leak_flags, replay)
                    select %(conv)s, %(owner)s, %(grant)s, coalesce(max(turn_index) + 1, 0), %(msg)s, %(as_of)s, %(prompt)s, %(sha)s,
                           %(evidence)s, %(expanded)s, %(claims)s, %(commitments)s, %(check)s, %(regen)s, %(guard)s, %(reply)s, %(model)s, %(step)s, %(params)s,
-                          %(prob)s, %(usage)s, %(pool)s, %(leaks)s
+                          %(prob)s, %(usage)s, %(pool)s, %(leaks)s, %(replay)s
                    from twin.twin_turn where conversation_id = %(conv)s and owner_id = %(owner)s
                    returning id, turn_index""",
                 {"conv": turn.conversation_id, "owner": self.owner_id, "grant": caller.grant_id, "leaks": Jsonb(list(turn.leak_flags)), "msg": turn.user_message, "as_of": turn.as_of,
@@ -136,22 +149,32 @@ class PostgresTwinStore:
                  "claims": Jsonb(list(turn.claims)), "commitments": Jsonb(list(turn.commitments)),
                  "check": Jsonb(list(turn.claim_check)), "regen": turn.regenerations, "guard": turn.guard_outcome, "reply": turn.reply_text,
                  "model": turn.model_id, "step": turn.step_down, "params": Jsonb(turn.params),
-                 "prob": turn.sampling_probability, "usage": Jsonb(turn.usage), "pool": turn.style_pool_id}).fetchone()
+                 "prob": turn.sampling_probability, "usage": Jsonb(turn.usage), "pool": turn.style_pool_id,
+                 "replay": turn.replay}).fetchone()
             for f in turn.failures:
                 self.conn.execute(
                     "insert into twin.failure_log (twin_turn_id, owner_id, kind, record_ids, outcome) values (%s, %s, %s, %s, %s)",
                     [row[0], self.owner_id, f.kind, [bytes(i) for i in f.record_ids], f.outcome])
         return str(row[0]), row[1]
 
+    def replayed_turn(self, caller: Caller, turn_id: str) -> ReplayedTurn | None:
+        """The model, step-down flag, outcome and cost of one turn, as the caller (RLS applies); None if unknown."""
+        with as_caller(self.conn, caller):
+            row = self.conn.execute(
+                "select id, model_id, step_down, guard_outcome, coalesce((usage ->> 'cost_usd')::float8, 0), replay "
+                "from twin.twin_turn where id = %s and owner_id = %s", [turn_id, self.owner_id]).fetchone()
+        return ReplayedTurn(str(row[0]), row[1], row[2], row[3], float(row[4]), row[5]) if row else None
+
     def claims_for_grading(self, caller: Caller) -> list[list[dict]]:
         """The claim list of every un-erased turn of this Owner whose generated reply was shown, one
         list per turn (the untagged-fact grader's input, S2). A dodged or deferred turn showed a
-        fixed line with no claims, so its stored (failed) claims are not claims the user saw. Claim
+        fixed line with no claims, so its stored (failed) claims are not claims the user saw. An S9 eval replay
+        is not live traffic and is graded from its own results file (`splinter.eval.s9_grader`). Claim
         text comes back with it; the grader only counts."""
         with as_caller(self.conn, caller):
             rows = self.conn.execute(
                 "select claims from twin.twin_turn where owner_id = %s and erased_at is null and claims is not null "
-                "and guard_outcome in ('ok', 'regenerated') "
+                "and guard_outcome in ('ok', 'regenerated') and not replay "
                 "order by created_at, id", [self.owner_id]).fetchall()
         return [list(r[0]) for r in rows]
 

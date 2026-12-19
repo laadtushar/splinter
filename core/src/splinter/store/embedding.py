@@ -6,6 +6,17 @@ Changing the model is a config change: rows embedded under another id are re-emb
 `records.embedding_stage`, the live column stays as it was, and `swap_embeddings` moves the
 staged vectors in as one job.
 
+One model per Owner's live column (S9). While the live column of a target holds vectors from a
+model other than the one embedding now, every row goes to the stage, including rows that have no
+vector yet, so the live column never holds two models. `swap_embeddings` refuses (`IncompleteReembed`)
+while any row still carries another model's live vector with no staged replacement, so after a swap
+the live column is the new model alone. Retrieval compares only vectors whose `embed_model` is the
+query embedder's (`PostgresRecordStore.retrieve`), and `require_single_model` lets a service refuse to
+start on an index that is not wholly its configured model.
+
+The job commits after every batch, so a long re-embed that stops part-way resumes where it stopped:
+a row already staged (or live) under the target model is not embedded again.
+
 The freeze guard (`eval.testset.FrozenTestSet`): a Record or unit the frozen test set blocks
 (a test item, or anything in its exchange) never gets an embedding, and one embedded before
 the freeze loses it. Friend mode refuses to build an index without a frozen set (spec §12
@@ -32,6 +43,14 @@ class FreezeNotLoaded(RuntimeError):
     """Friend mode needs the frozen test set; without it the index is not built."""
 
 
+class IncompleteReembed(RuntimeError):
+    """A swap would leave two models in the live column: some rows still have no staged vector."""
+
+
+class MixedEmbeddingModels(RuntimeError):
+    """The live index holds vectors from a model other than the configured one."""
+
+
 @dataclass
 class EmbedReport:
     embedded: int = 0  # written to the live column (first embedding of a row)
@@ -40,11 +59,24 @@ class EmbedReport:
     cleared: int = 0  # rows that had an embedding from before the freeze and lost it
 
 
+class ApiEmbeddingsRefused(RuntimeError):
+    """S9 acceptance 4: no API-hosted embedding model is used in v0."""
+
+
 def default_embedder(model_id: str):
     """The real model (needs the `bench` extra); tests inject a fake."""
     from ..eval.retrieval_bench import SentenceTransformerEmbedder
 
     return SentenceTransformerEmbedder(model_id)
+
+
+def embedder_for(config, *, factory=default_embedder):
+    """The Owner's embedder, from `config.embed_model`. Self-hosted only: `embed_hosting = "api"` passes config
+    validation only when the self-hosted models lost S9 and the terms are settled, and even then there is no API
+    client in v0 to build, so it is refused here (spec S9 acceptance 4, Open question 7)."""
+    if getattr(config, "embed_hosting", "self_hosted") != "self_hosted":
+        raise ApiEmbeddingsRefused("API-hosted embeddings are not built in v0 (spec S9 acceptance 4); use a self-hosted model")
+    return factory(config.embed_model)
 
 
 def _literal(vec) -> str:
@@ -61,6 +93,25 @@ def _blocked(frozen: FrozenTestSet | None, target: Target, row_id: bytes, record
     return any(frozen.blocks(i) for i in [bytes(row_id), *_record_ids(target, row_id, record_ids)])
 
 
+def live_models(conn: Connection, owner_id: str, targets: Sequence[Target] = ("unit",)) -> dict[str, int]:
+    """{model id: rows} of the live vectors of these targets for one Owner."""
+    out: dict[str, int] = {}
+    for target in targets:
+        for model, n in conn.execute(f"select embed_model, count(*) from {_TABLE[target]} where owner_id = %s "
+                                     "and embedding is not null group by 1", [owner_id]):
+            out[model] = out.get(model, 0) + n
+    return out
+
+
+def require_single_model(conn: Connection, owner_id: str, model: str, targets: Sequence[Target] = ("unit",)) -> None:
+    """Raise `MixedEmbeddingModels` when the live index holds any vector not made by `model` (a re-embed staged
+    but not swapped, or a config changed without its re-embed job). An empty index passes."""
+    other = {m: n for m, n in live_models(conn, owner_id, targets).items() if m != model}
+    if other:
+        raise MixedEmbeddingModels(f"the live index holds {sum(other.values())} vectors from {sorted(other)}, not {model!r}: "
+                                   "run the re-embed job and swap before serving with this model")
+
+
 def embed_pending(conn: Connection, owner_id: str, embedder, *, frozen: FrozenTestSet | None = None,
                   mode: Literal["owner", "friend"] = "owner", targets: Sequence[Target] = ("unit",),
                   batch_size: int = 64) -> EmbedReport:
@@ -68,10 +119,10 @@ def embed_pending(conn: Connection, owner_id: str, embedder, *, frozen: FrozenTe
         raise FreezeNotLoaded("friend mode needs the frozen test set manifest; none is loaded")
     model = embedder.name
     report = EmbedReport()
-    with conn.transaction():
-        for target in targets:
-            table = _TABLE[target]
-            rid_col = "id" if target == "record" else "record_ids"
+    for target in targets:
+        table = _TABLE[target]
+        rid_col = "id" if target == "record" else "record_ids"
+        with conn.transaction():  # the freeze guard first, as one step
             rows = conn.execute(
                 f"select id, {rid_col}, text, embed_model from {table} where owner_id = %s order by id",
                 [owner_id]).fetchall()
@@ -87,33 +138,46 @@ def embed_pending(conn: Connection, owner_id: str, embedder, *, frozen: FrozenTe
                                  [owner_id, target, row_id])
                 elif current != model:
                     todo.append((bytes(row_id), text, current))
+            # Another model in the live column: everything goes to the stage, so the live column stays one model.
+            restaging = any(m != model for m in live_models(conn, owner_id, (target,)))
             staged_for_model = {bytes(i) for (i,) in conn.execute(
                 "select id from records.embedding_stage where owner_id = %s and target = %s and embed_model = %s",
                 [owner_id, target, model])}
-            todo = [t for t in todo if t[2] is None or t[0] not in staged_for_model]
-            for start in range(0, len(todo), batch_size):
-                batch = todo[start:start + batch_size]
-                vecs = embedder.embed([t[1] for t in batch], query=False)
-                if vecs.shape != (len(batch), EMBED_DIM):
-                    raise ValueError(f"{model} gave vectors of shape {vecs.shape}, expected (n, {EMBED_DIM})")
+        todo = [t for t in todo if t[0] not in staged_for_model]
+        for start in range(0, len(todo), batch_size):
+            batch = todo[start:start + batch_size]
+            vecs = embedder.embed([t[1] for t in batch], query=False)
+            if vecs.shape != (len(batch), EMBED_DIM):
+                raise ValueError(f"{model} gave vectors of shape {vecs.shape}, expected (n, {EMBED_DIM})")
+            with conn.transaction():  # one commit per batch: an interrupted job resumes from here
                 for (row_id, _, current), vec in zip(batch, vecs):
-                    if current is None:
+                    if current is None and not restaging:
                         conn.execute(f"update {table} set embedding = %s, embed_model = %s where owner_id = %s and id = %s",
                                      [_literal(vec), model, owner_id, row_id])
                         report.embedded += 1
                     else:
                         conn.execute(
                             "insert into records.embedding_stage (owner_id, target, id, embed_model, embedding) "
-                            "values (%s, %s, %s, %s, %s)", [owner_id, target, row_id, model, _literal(vec)])
+                            "values (%s, %s, %s, %s, %s) on conflict do nothing", [owner_id, target, row_id, model, _literal(vec)])
                         report.staged += 1
     return report
 
 
 def swap_embeddings(conn: Connection, owner_id: str, model: str, *, targets: Sequence[Target] = ("unit",)) -> int:
-    """Make `model`'s staged vectors the live ones, in one transaction. Returns rows swapped."""
+    """Make `model`'s staged vectors the live ones, in one transaction. Returns rows swapped. Refuses
+    (`IncompleteReembed`, nothing changed) while a row still holds another model's live vector with no staged
+    `model` vector to replace it: a swap never leaves two models in the live column."""
     swapped = 0
     with conn.transaction():
         for target in targets:
+            (missing,) = conn.execute(
+                f"""select count(*) from {_TABLE[target]} t
+                    where t.owner_id = %s and t.embedding is not null and t.embed_model is distinct from %s
+                      and not exists (select 1 from records.embedding_stage s where s.owner_id = t.owner_id
+                                      and s.target = %s and s.id = t.id and s.embed_model = %s)""",
+                [owner_id, model, target, model]).fetchone()
+            if missing:
+                raise IncompleteReembed(f"{missing} {target} rows have no staged {model!r} vector yet: run the re-embed job to the end first")
             cur = conn.execute(
                 f"""update {_TABLE[target]} t set embedding = s.embedding, embed_model = s.embed_model
                     from records.embedding_stage s
@@ -129,7 +193,54 @@ def run_embedding_job(conn: Connection, config, *, embedder_factory=default_embe
                       mode: Literal["owner", "friend"] = "owner") -> EmbedReport:
     """The job as deployed: the model id and targets come from the Owner's config, so changing
     the model is a config edit followed by this job and `swap_embeddings` (spec S0 item 7)."""
-    embedder = embedder_factory(config.embed_model)
+    embedder = embedder_for(config, factory=embedder_factory)
     if embedder.name != config.embed_model:
         raise ValueError(f"embedder is {embedder.name!r} but the config says {config.embed_model!r}")
     return embed_pending(conn, config.owner_id, embedder, frozen=frozen, mode=mode, targets=config.embed_targets)
+
+
+def reembed(conn: Connection, config, *, embedder_factory=default_embedder, frozen: FrozenTestSet | None = None,
+            mode: Literal["owner", "friend"] = "owner", swap: bool = False) -> dict:
+    """The S9 re-embed job for one Owner: embed (or stage) every row of `config.embed_targets` with
+    `config.embed_model`, then, with `swap`, make the staged vectors live. Idempotent: a second run embeds
+    nothing and a second swap swaps nothing. Returns counts and the live models after the run."""
+    report = run_embedding_job(conn, config, embedder_factory=embedder_factory, frozen=frozen, mode=mode)
+    swapped = swap_embeddings(conn, config.owner_id, config.embed_model, targets=config.embed_targets) if swap else 0
+    return {"model": config.embed_model, "embedded": report.embedded, "staged": report.staged, "blocked": report.blocked,
+            "cleared": report.cleared, "swapped": swapped, "live_models": live_models(conn, config.owner_id, config.embed_targets)}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """python -m splinter.store.embedding --owner-id <uuid> [--frozen manifest.json] [--swap]
+
+    Reads the Owner's config (`SPLINTER_OWNER_CONFIG_DIR`) for the model and targets and `DATABASE_URL` (the
+    service connection that loads Records) for the database. Prints counts only."""
+    import argparse
+    import json
+    import os
+    import sys
+
+    import psycopg
+
+    from ..twin.config import OwnerConfig
+
+    ap = argparse.ArgumentParser(prog="splinter.store.embedding", description="embed or re-embed one Owner's index with the configured model")
+    ap.add_argument("--owner-id", required=True)
+    ap.add_argument("--frozen", help="the frozen test-set manifest (required for friend mode)")
+    ap.add_argument("--mode", choices=("owner", "friend"), default="owner")
+    ap.add_argument("--swap", action="store_true", help="after embedding, make the staged vectors live (refused if incomplete)")
+    args = ap.parse_args(argv)
+    config = OwnerConfig.load(args.owner_id)
+    frozen = FrozenTestSet.load(args.frozen) if args.frozen else None
+    try:
+        with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+            out = reembed(conn, config, frozen=frozen, mode=args.mode, swap=args.swap)
+    except (IncompleteReembed, FreezeNotLoaded, ApiEmbeddingsRefused) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

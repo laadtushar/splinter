@@ -58,6 +58,10 @@ class AskResult:
     notice: Notice | None = None  # set when the Grantee must agree first: no reply, no model call
     disclosure_shown: bool = False  # the notice was shown and agreed to for this conversation (Grantees)
     turn_id: str | None = None  # the written turn, what a thumb refers to; None for a notice and a paused turn
+    # S9: every claim-check verdict of the turn, both drafts when there was a regeneration, as
+    # ({draft, text, record_ids (hex), passed, reason, source}, ...). For the in-process eval replay (H2b's flagged
+    # claims); /v1/ask never sends it.
+    claim_checks: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -135,10 +139,14 @@ class AskService:
         return True
 
     def ask(self, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
-            relationship: str | None = None, agree: bool = False) -> AskResult:
+            relationship: str | None = None, agree: bool = False, replay: bool = False) -> AskResult:
         """`relationship` is an Owner chat's chosen relationship class (a value of the config's
         `relationship_classes`); a continued conversation keeps the one its pool id names. `agree` is a
-        Grantee's "I agree" to the notice of an existing conversation."""
+        Grantee's "I agree" to the notice of an existing conversation. `replay` marks the turn as an S9 eval
+        replay of a frozen-set item (`twin_turn.replay`): the Owner only, never set from HTTP; the turn runs the
+        same path and its cost counts, but the review queue, the preference export and the daily caps skip it."""
+        if replay and isinstance(caller, GrantCaller):
+            raise ValueError("an eval replay runs as the Owner, never as a Grantee")
         t0 = time.perf_counter()
         stages: dict[str, float] = {}
         cfg = self.config
@@ -199,7 +207,7 @@ class AskService:
             state = budget.state(caller, now, bs)
             paused = self._pause_reason(access, budget, caller, grantee, conversation_id, cid, state, bs)
             if paused:
-                return self._paused(turns, caller, cid, message, effective, paused, disclosure)
+                return self._paused(turns, caller, cid, message, effective, paused, disclosure, replay=replay)
             if grantee:
                 pool = pools.choose(caller, effective, grantee=label)
                 if conv.style_pool_id is None:
@@ -224,7 +232,10 @@ class AskService:
 
             model = bs.step_down_model if state.step_down else bs.generation_model  # the whole turn, retry included
 
+            checks: list[dict] = []
+
             def attempt(msgs) -> _Draft:
+                draft = sum(1 for c in calls if c.purpose == "generation")
                 gen = self.generator.generate(system, msgs, model=model)
                 calls.append(CallRecord("generation", gen.model, gen.usage))
                 vault = self.vault.find(gen.reply) if grantee and self.vault is not None else ()
@@ -233,6 +244,8 @@ class AskService:
                 ev = evaluate(gen.contract, labels=evidence_block.labels, load=lambda ids: records.load_records(caller, ids, effective),
                               render=lambda ln: render_record_line(ln, cfg), checker=self.checker, extractor=self.extractor)
                 calls.extend(ev.calls)
+                checks.extend({"draft": draft, "text": c.text, "record_ids": [bytes(i).hex() for i in c.record_ids],
+                               "passed": c.passed, "reason": c.reason, "source": c.source} for c in ev.claims)
                 return _Draft(gen, ev, swap_names(gen.reply, label, cfg))
 
             d = attempt(messages)
@@ -298,14 +311,14 @@ class AskService:
                         for c in ev.claims],
                 commitments=list(ev.commitments),
                 claim_check=[{"index": n, "passed": c.passed, "reason": c.reason} for n, c in enumerate(ev.claims)],
-                failures=failures, leak_flags=[f.as_json() for f in leaks]))
+                failures=failures, leak_flags=[f.as_json() for f in leaks], replay=replay))
             t = lap("write_ms", t)
             alerts = budget.alert(caller, now, bs)  # after the turn's own cost is in the ledger
             lap("alert_ms", t)
 
         by_purpose = lambda p: sum(1 for c in calls if c.purpose == p)  # noqa: E731
         log_event("ask_turn", conversation_id=cid, turn_id=turn_id, turn_index=turn_index, model=gen.model,
-                  caller="grantee" if grantee else "owner",
+                  caller="grantee" if grantee else "owner", replay=replay,
                   latency_ms=round((time.perf_counter() - t0) * 1000, 1), **stages, n_units=len(units), n_evidence=len(evidence),
                   input_tokens=gen.usage.input_tokens, cache_read_tokens=gen.usage.cache_read_tokens,
                   cache_creation_tokens=gen.usage.cache_creation_tokens, output_tokens=gen.usage.output_tokens,
@@ -316,7 +329,7 @@ class AskService:
                   checker_calls=by_purpose("claim_check"), extractor_calls=by_purpose("extraction"),
                   cost_usd=usage["total_cost_usd"], step_down=state.step_down, budget_fraction=round(state.fraction, 4),
                   alerts_sent=alerts)
-        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id)
+        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id, claim_checks=tuple(checks))
 
     def _pause_reason(self, access, budget: Budget, caller: Caller, grantee: bool, conversation_id: str | None, cid: str,
                       state: BudgetState, bs: BudgetSettings) -> str:
@@ -343,14 +356,15 @@ class AskService:
             return "owner_daily"
         return ""
 
-    def _paused(self, turns, caller: Caller, cid: str, message: str, effective: datetime, cap: str, disclosure: bool) -> AskResult:
+    def _paused(self, turns, caller: Caller, cid: str, message: str, effective: datetime, cap: str, disclosure: bool,
+                replay: bool = False) -> AskResult:
         """A capped turn: the in-character pause line, `guard_outcome='paused'`, no retrieval and no model call."""
         template = self.templates.get(self.config.owner_id, {"monthly_budget": "budget_pause", "conversation_budget": "conversation_pause"}.get(cap, "pause"))
         reply = fill(template, self.config)
         turns.write_turn(caller, TurnRecord(
             conversation_id=cid, user_message=message, as_of=effective, rendered_prompt={}, template_sha=template.sha256,
             evidence_ids=(), expanded_query="", reply_text=reply, model_id="none", params={},
-            usage=usage_summary([]), style_pool_id=NO_POOL, guard_outcome="paused", failures=[FailureRow("cap", cap)]))
+            usage=usage_summary([]), style_pool_id=NO_POOL, guard_outcome="paused", failures=[FailureRow("cap", cap)], replay=replay))
         log_event("ask_paused", conversation_id=cid, cap=cap)
         return AskResult(cid, reply, (), disclosure_shown=disclosure)
 
