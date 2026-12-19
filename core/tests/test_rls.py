@@ -130,6 +130,18 @@ def test_grantee_units_follow_the_same_facet_rule(two_owners):
     assert members and members <= allowed
 
 
+def test_the_unit_visibility_function_cannot_probe_another_owner(two_owners):
+    """Security definer, so it must take Owner and Facets from the JWT, never from its caller."""
+    conn, ids_a, ids_b = two_owners
+    as_session(conn, claims(OWNER_A, FRIEND_A))
+    probe = "select records.unit_visible_to_grantee(%s, %s)"
+    assert conn.execute(probe, [OWNER_A, ids_a["friends"][:2]]).fetchone()[0] is True
+    assert conn.execute(probe, [OWNER_A, ids_a["work"][:1]]).fetchone()[0] is False
+    assert conn.execute(probe, [OWNER_B, ids_b["friends"][:2]]).fetchone()[0] is False
+    as_session(conn, claims(OWNER_A))  # the Owner is not a Grantee
+    assert conn.execute(probe, [OWNER_A, ids_a["friends"][:2]]).fetchone()[0] is False
+
+
 def test_a_unit_that_mixes_facets_is_hidden_from_a_grantee_who_lacks_one(conn):
     store = PostgresRecordStore(conn, OWNER_A)
     mixed = [make_record(n, thread="Person-mixedaaa", text="short") for n in range(4)]

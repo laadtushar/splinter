@@ -60,13 +60,17 @@ create index unit_thread on records.unit (owner_id, thread, start_date);
 create index unit_embedding on records.unit using hnsw (embedding extensions.halfvec_cosine_ops)
   with (m = 16, ef_construction = 64);
 
--- True when every Record of the unit that exists lies in `facets`. Security definer because the
--- Grantee's own policy on records.record would hide exactly the Records that must veto a unit.
-create function records.unit_in_facets(o uuid, ids bytea[], facets text[]) returns boolean
+-- True when the calling session is an active Grantee of this unit's Owner and every Record of
+-- the unit that exists lies in that Grant's Facets. Security definer because the Grantee's own
+-- policy on records.record would hide exactly the Records that must veto a unit. It takes no
+-- Owner or Facet arguments: both come from the caller's JWT, so it cannot be used to probe
+-- another Owner's Records or Facets other than the caller's own Grant.
+create function records.unit_visible_to_grantee(o uuid, ids bytea[]) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select facets is not null and not exists (
+  select o = access.jwt_owner_id() and access.active_grant_facets() is not null and not exists (
     select 1 from records.record r
-    where r.owner_id = o and r.id = any (ids) and not (r.facet_id = any (facets))
+    where r.owner_id = o and r.id = any (ids)
+      and not (r.facet_id = any (access.active_grant_facets()))
   )
 $$;
 
@@ -76,6 +80,9 @@ alter table records.embedding_stage enable row level security;
 
 create policy owner_all on records.record for all to authenticated
   using (access.is_owner_of(owner_id)) with check (access.is_owner_of(owner_id));
+-- These schemas must never be exposed through Supabase's Data API (PostgREST "Exposed schemas"):
+-- only the Twin core reads them, with the caller's JWT, so every reply passes the claim and leak
+-- checks. See docs/ops/supabase-setup.md.
 -- Grantees: read only, only their Grant's Facets (ADR 0002: the database enforces it, before retrieval).
 -- No insert/update/delete policy exists for them, so every write is refused.
 create policy grantee_reads_facets on records.record for select to authenticated
@@ -84,8 +91,7 @@ create policy grantee_reads_facets on records.record for select to authenticated
 create policy owner_all on records.unit for all to authenticated
   using (access.is_owner_of(owner_id)) with check (access.is_owner_of(owner_id));
 create policy grantee_reads_facets on records.unit for select to authenticated
-  using (owner_id = access.jwt_owner_id()
-         and records.unit_in_facets(owner_id, record_ids, access.active_grant_facets()));
+  using (owner_id = access.jwt_owner_id() and records.unit_visible_to_grantee(owner_id, record_ids));
 
 create policy owner_all on records.embedding_stage for all to authenticated
   using (access.is_owner_of(owner_id)) with check (access.is_owner_of(owner_id));
