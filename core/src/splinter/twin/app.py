@@ -24,6 +24,9 @@ POST /v1/withdraw   (Grantee bearer token, no body)
   The one withdrawal action: Grant revoked, a `withdrawn` consent record, the Grantee's turn text erased
   and feedback deleted (a tombstone keeps counts and time). 200 {"withdrawn": true}; 403 `grant_inactive`
   if the Grant was not active (the Owner's token is 403 too). Records stay.
+
+Every route but /healthz is limited per client IP (`ratelimit.py`): past the bucket, 429 {"error": "rate_limited"}
+with `Retry-After` in seconds, before authentication.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ from .ask import AskService
 from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, caller_from_claims
 from .caller import GrantCaller
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, UpstreamError
+from .ratelimit import IpRateLimiter
 from .telemetry import log_event
 
 MAX_MESSAGE_CHARS = 4000
@@ -75,7 +79,7 @@ def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | No
     return conversation_id, message, as_of, relationship, agree
 
 
-def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
+def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: IpRateLimiter | None = None) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
@@ -149,4 +153,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
                       latency_ms=round((time.perf_counter() - t0) * 1000, 1))
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=log_latency)
+    cfg = service.config
+    limiter = rate_limiter or IpRateLimiter(per_minute=cfg.ip_requests_per_minute, burst=cfg.ip_burst, trusted_hops=cfg.ip_trusted_hops)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=limiter.middleware)  # added last, so outermost: a 429 costs no auth or body read
     return app

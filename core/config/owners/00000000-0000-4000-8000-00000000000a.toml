@@ -21,6 +21,9 @@ step_down_model = "claude-sonnet-5-5"
 [limits]
 grantee_daily_turns = 40
 owner_daily_turns = 200
+ip_requests_per_minute = 60  # per client IP, in memory per instance (docs/ops/supabase-setup.md)
+ip_burst = 30
+ip_trusted_hops = 1          # proxies in front that append to X-Forwarded-For
 
 [notice]
 version = "halvorsen-notice-v1"
