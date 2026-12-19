@@ -1,0 +1,3 @@
+{"completion":[{"content":"yes, the weather held","role":"assistant"}],"label":true,"prompt":[{"content":"did the trip go well?","role":"user"}]}
+{"completion":[{"content":"yes, the weather held","role":"assistant"}],"label":false,"prompt":[{"content":"did the trip go well?","role":"user"}]}
+{"completion":[{"content":"a few, I will send them","role":"assistant"}],"label":false,"prompt":[{"content":"did the trip go well?","role":"user"},{"content":"yes, the weather held","role":"assistant"},{"content":"any photos?","role":"user"}]}

@@ -67,7 +67,7 @@ Open weights on the Owner's own GPU give pinned artefacts and per-Owner replicat
 - Pre-register the null: no source shows weight-level preference training on one person beating persona prompt plus retrieval (ADR 0006), and Twin-2K found light fine-tuning worse (69.61% vs 71.72%). It ships only if it beats the other two adapters on the frozen post-T set.
 
 **Keeping fact edits out** (ticket 43: fact fixes become Owner-correction Records, never training pairs).
-1. The exporter takes `edit_class ∈ {style, judgement}` only; a unit test fails on any `fact` row.
+1. The exporter takes rewrites whose `rewrite_tag` (the `feedback_event` column) is `style` or `judgement` only; an untagged rewrite is left out too, and a unit test fails on any `fact` row (S8, `splinter.feedback.export`).
 2. A mixed edit is split by the Owner or dropped, never auto-split. A thumb on a reply whose claim check failed is excluded.
 3. After training, run a weight-fact probe: 50 dated questions on Owner facts with retrieval off; a rise in answer rate over the untuned base means facts went into weights. [Guessing on threshold]
 

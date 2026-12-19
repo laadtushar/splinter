@@ -1,0 +1,3 @@
+{"date":"2026-01-15T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-000000001390","rater_role":"grantee","sampling_probability":1.0,"source":"thumb_up","turn_id":"00000000-0000-0000-0000-0000000003f2"}
+{"date":"2026-01-15T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-000000001392","rater_role":"owner","sampling_probability":1.0,"source":"thumb_down","turn_id":"00000000-0000-0000-0000-0000000003f2"}
+{"date":"2026-01-16T09:00:00.000000+00:00","event_id":"00000000-0000-0000-0000-000000001391","rater_role":"grantee","sampling_probability":1.0,"source":"thumb_down","turn_id":"00000000-0000-0000-0000-0000000003f3"}

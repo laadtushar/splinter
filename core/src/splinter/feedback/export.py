@@ -1,0 +1,189 @@
+"""Preference export CLI and writer (spec #65, S8).
+
+  python -m splinter.feedback.export --out <dir> --frozen <manifest.json> --owner-id <uuid> \
+      --claims-json <owner-claims.json> --validation-start 2026-05-01 [--validation-end 2026-06-01]
+
+Runs in the PRIVATE data repo only. The public repo holds this code and a synthetic example; the CLI refuses an
+`--out` inside a checkout of the public repo, and `DATABASE_URL` names the Owner's Postgres. The Owner's verified JWT
+claims (`--claims-json`) make row-level security see the Owner, as in `splinter.eval.groundedness`.
+
+Writes, per format (dpo, kto) and split (train, validation): `<fmt>.<split>.jsonl` (TRL rows only) and
+`<fmt>.<split>.meta.jsonl` (same line order: source, date, sampling probability, ids), plus `manifest.json`:
+row counts, exclusion counts by reason (counts only), sha256 of each file, the frozen manifest's sha256,
+export time and code version. A text file never contains anything the manifest repeats.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..eval.testset import FrozenTestSet
+from .build import REASONS, TRAIN, VALIDATION, Built, FrozenSetNotLoaded, build_export, counts, require_frozen
+from .model import ExportSource
+
+FORMAT_VERSION = 1
+FORMATS = ("dpo", "kto")
+SPLITS = (TRAIN, VALIDATION)
+PUBLIC_MARKER = Path("core") / "src" / "splinter" / "feedback" / "export.py"
+
+
+class PublicRepoError(RuntimeError):
+    """`--out` is inside a checkout of the public repo."""
+
+
+def _dump(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validation_start: datetime, validation_end: datetime,
+                 date_basis: str, max_prior_turns: int, exported_at: datetime, code_version: str) -> dict:
+    """Write the files and the manifest; returns the manifest. Row order is (date, event id), so the same
+    input gives byte-identical files."""
+    frozen = require_frozen(frozen)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files: dict[str, str] = {}
+    for fmt in FORMATS:
+        for split in SPLITS:
+            rows = [r for r in built.rows if r.fmt == fmt and r.split == split]
+            for suffix, pick in ((f"{fmt}.{split}.jsonl", lambda r: r.body), (f"{fmt}.{split}.meta.jsonl", lambda r: r.meta)):
+                path = out_dir / suffix
+                path.write_text("".join(_dump(pick(r)) + "\n" for r in rows), encoding="utf-8", newline="\n")
+                files[suffix] = sha256_file(path)
+    by_source: dict[str, int] = {}
+    for r in built.rows:
+        by_source[r.meta["source"]] = by_source.get(r.meta["source"], 0) + 1
+    manifest = {
+        "format_version": FORMAT_VERSION,
+        "exported_at": exported_at.astimezone(timezone.utc).isoformat(timespec="seconds"),
+        "code_version": code_version,
+        "frozen_manifest_sha256": frozen.sha256,
+        "parameters": {"validation_start": validation_start.isoformat(), "validation_end": validation_end.isoformat(),
+                       "date_basis": date_basis, "max_prior_turns": max_prior_turns},
+        "events_seen": built.events_seen,
+        "rows": counts(built.rows),
+        "rows_by_source": dict(sorted(by_source.items())),
+        "excluded_by_reason": {r: built.excluded.get(r, 0) for r in REASONS},
+        "files": dict(sorted(files.items())),
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+                                           encoding="utf-8", newline="\n")
+    return manifest
+
+
+def export_to_dir(source: ExportSource, frozen: FrozenTestSet | None, out_dir: Path, *, validation_start: datetime,
+                  validation_end: datetime, date_basis: str = "as_of", max_prior_turns: int = 10,
+                  exported_at: datetime | None = None, code_version: str | None = None) -> dict:
+    """Build and write. Raises `FrozenSetNotLoaded` before anything is written when the frozen set is missing."""
+    frozen = require_frozen(frozen)
+    built = build_export(source, frozen, validation_start=validation_start, validation_end=validation_end,
+                         date_basis=date_basis, max_prior_turns=max_prior_turns)
+    return write_export(built, out_dir, frozen=frozen, validation_start=validation_start, validation_end=validation_end,
+                        date_basis=date_basis, max_prior_turns=max_prior_turns,
+                        exported_at=exported_at or datetime.now(timezone.utc), code_version=code_version or code_version_now())
+
+
+# --- the public-repo guard and code version -----------------------------------------------------------------------
+
+def public_repo_roots(code_file: Path | None = None) -> list[Path]:
+    """The public repo checkout this code sits in, if it is in one: the nearest directory above this file that holds
+    a `.git` and this module's own path. (A copy installed into a private repo's virtualenv finds none.)"""
+    here = (code_file or Path(__file__)).resolve()
+    for parent in here.parents:
+        if (parent / ".git").exists() and (parent / PUBLIC_MARKER).is_file():
+            return [parent]
+    return []
+
+
+def refuse_public_repo(out: Path) -> None:
+    """Raise `PublicRepoError` when `out` is inside a working tree of the public repo: this module's own checkout, or any
+    directory above `out` (or `out` itself) that holds this module's source path, which is another clone or a worktree."""
+    target = out.resolve()
+    for root in public_repo_roots():
+        if target == root or root in target.parents:
+            raise PublicRepoError(f"--out {out} is inside the public repo at {root}: run the export in the private data repo")
+    for parent in (target, *target.parents):
+        if (parent / PUBLIC_MARKER).is_file():
+            raise PublicRepoError(f"--out {out} is inside a checkout of the public repo ({parent}): run the export in the private data repo")
+
+
+def code_version_now() -> str:
+    root = next(iter(public_repo_roots()), None)
+    if root is None:
+        return "unknown"
+    try:
+        sha = subprocess.run(["git", "-C", str(root), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
+                               check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return sha + ("-dirty" if dirty else "")
+
+
+# --- CLI -------------------------------------------------------------------------------------------------------
+
+def _when(s: str) -> datetime:
+    d = datetime.fromisoformat(s)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _first_of_month(t: str) -> datetime:
+    y, m = t.split("-")[:2]
+    return datetime(int(y), int(m), 1, tzinfo=timezone.utc)
+
+
+def _source_from_db(owner_id: str, claims_json: str, frozen: FrozenTestSet) -> ExportSource:
+    from ..store.database import Database  # the store package owns every database connection
+    from ..twin.caller import OwnerCaller
+
+    claims = json.loads(Path(claims_json).read_text(encoding="utf-8"))
+    with Database(os.environ["DATABASE_URL"]).session() as conn:
+        return Database.feedback_export_reader(conn, owner_id).read(OwnerCaller(owner_id, claims), frozen)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Export TRL DPO and KTO preference files from Twin feedback (private data repo only)")
+    ap.add_argument("--out", type=Path, required=True, help="output directory, outside the public repo")
+    ap.add_argument("--frozen", type=Path, required=True, help="the frozen test set manifest (private)")
+    ap.add_argument("--owner-id", required=True)
+    ap.add_argument("--claims-json", required=True, help="file holding the Owner's verified JWT claims, so row-level security applies")
+    ap.add_argument("--validation-start", required=True, type=_when, help="first instant of the validation window (ISO 8601; UTC if no zone)")
+    ap.add_argument("--validation-end", type=_when, help="end of the validation window, exclusive; default: the first day of the manifest's month T")
+    ap.add_argument("--date-basis", choices=("as_of", "created_at"), default="as_of")
+    ap.add_argument("--max-prior-turns", type=int, default=10)
+    a = ap.parse_args(argv)
+    try:
+        refuse_public_repo(a.out)
+        if not os.environ.get("DATABASE_URL"):
+            ap.error("set DATABASE_URL")
+        try:
+            frozen = FrozenTestSet.load(a.frozen)
+            t = json.loads(a.frozen.read_text(encoding="utf-8")).get("t")
+        except (OSError, ValueError, KeyError) as e:
+            raise FrozenSetNotLoaded(f"cannot load the frozen manifest {a.frozen}: {type(e).__name__}") from None
+        end = a.validation_end or (_first_of_month(t) if t else None)
+        if end is None:
+            ap.error("--validation-end is required when the manifest has no T")
+        source = _source_from_db(a.owner_id, a.claims_json, frozen)
+        m = export_to_dir(source, frozen, a.out, validation_start=a.validation_start, validation_end=end,
+                          date_basis=a.date_basis, max_prior_turns=a.max_prior_turns)
+    except (PublicRepoError, FrozenSetNotLoaded, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"wrote {a.out}: dpo {m['rows']['dpo']} kto {m['rows']['kto']}; excluded {sum(m['excluded_by_reason'].values())} of {m['events_seen']} events")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

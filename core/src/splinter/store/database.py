@@ -15,6 +15,7 @@ import psycopg
 
 from .access import PostgresAccessStore
 from .budget import PostgresBudgetStore
+from .feedback_export import PostgresFeedbackExportReader
 from .postgres import PostgresRecordStore
 from .twin_log import PostgresTwinStore
 
@@ -52,3 +53,8 @@ class Database:
     @staticmethod
     def budget_store(conn: Connection, owner_id: str) -> PostgresBudgetStore:
         return PostgresBudgetStore(conn, owner_id)
+
+    @staticmethod
+    def feedback_export_reader(conn: Connection, owner_id: str) -> PostgresFeedbackExportReader:
+        """The preference export's read-only source (`splinter.feedback.export`)."""
+        return PostgresFeedbackExportReader(conn, owner_id)
