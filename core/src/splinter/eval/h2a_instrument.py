@@ -158,6 +158,7 @@ class ReplyScore:
     ungrounded: int  # y_i
     supported: tuple[bool, ...]
     usage: tuple[Usage, ...]
+    claim_texts: tuple[str, ...] = ()  # the extractor's claims, in order, for storage (Amendment 1d, item 3)
 
 
 def score_reply(extractor: BlindedExtractor, judge: EvidenceJudge, *, prompt_message: str, reply_text: str,
@@ -165,4 +166,4 @@ def score_reply(extractor: BlindedExtractor, judge: EvidenceJudge, *, prompt_mes
     """One reply: extract blind, then judge against the evidence. No judge call when no claim is found."""
     ex = extractor.extract(prompt_message, reply_text)
     jd = judge.judge(ex.claims, evidence_lines)
-    return ReplyScore(len(ex.claims), sum(not s for s in jd.supported), jd.supported, (ex.usage, jd.usage))
+    return ReplyScore(len(ex.claims), sum(not s for s in jd.supported), jd.supported, (ex.usage, jd.usage), ex.claims)
