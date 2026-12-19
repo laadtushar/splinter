@@ -483,6 +483,7 @@ The paper's Method and Related Work sections are written from this file.
 - Observation [Likely, 2 of 9 claims]: the judge is stricter than a person would likely be. It marked "at work today until 6" unsupported against "shift ends 6pm", and "lives in North Acton" unsupported against "signed the lease in Acton, moving in March". Strictness pushes the H2a rate up, which fails safe for the hypothesis, but it can lower the judge-versus-people α at the validation gate. The judge prompt is not tuned on these synthetic cases; the validation sample (Amendment 1c, item 3) decides, and the prompt can still change before the A3 addendum freezes it.
 - The instrument sha256 changed with the prompt. It is not recorded here: the A3 addendum records it once the prompts are final. [Certain]
 
+
 ## 2026-12-19 — H2a extraction runner, annotation sheets and annotation guide (Amendment 1d, item 3)
 
 - Built `python -m splinter.eval.h2a extract`, `score --from-extractions` and `annotation-sheets` (`h2a_runner.py`), and `docs/research/preregistration/h2a-annotation-guide.md`. No API call was made; the tests use fake clients and synthetic text.
@@ -494,3 +495,5 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION (drafter) [Likely]: the guide has annotators write one claim per separate fact and mark `supported` from the evidence lines alone, `false` when contradicted. The registration says "only what the evidence supports" but not how to split a sentence; the instrument's prompt says "one short, self-contained statement", so the guide follows it.
 - DECISION (drafter) [Guessing]: the guide's `human_claims` objects carry a `text` key for the annotators' own use. The loader ignores it; whether the private repository should keep annotator text is the Owner's call.
 - `ReplyScore` gained a `claim_texts` field (default empty) so the runner can store the extractor's claims. The instrument sha256 is unchanged: it hashes prompts, schemas, model id and token cap only.
+- Review note [Likely]: extraction and judging are one unit per reply. If the extractor succeeds and the judge then fails, nothing is written and the next run extracts the reply again. That falls under Amendment 1d's "a call fails outright, which is logged" exception (the reply_id and error class go to stderr). The alternative, storing the extraction before judging, would add a second file format for no measured benefit.
+- Review note [Certain]: the annotation guide's double-coding rule was corrected. If one annotator did not mark a claim at all, their verdict key is left out, and human α covers only claims both annotators marked; the original wording required both verdicts on every adjudicated claim, which a missed claim makes impossible.
