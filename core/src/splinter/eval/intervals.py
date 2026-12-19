@@ -175,3 +175,45 @@ def korn_graubard(clusters: Sequence[tuple[int, int]], *, confidence: float = CO
         return KornGraubardBounds(s, 1.0, 0.0, confidence, 1.0 if p0 is not None else None, p0)
     p_value = binom_cdf(s.x_eff, s.n_eff, p0) if p0 is not None else None
     return KornGraubardBounds(s, cp_upper(s.x_eff, s.n_eff, confidence), cp_lower(s.x_eff, s.n_eff, confidence), confidence, p_value, p0)
+
+
+BOOTSTRAP_MIN_EVENTS = 5  # Amendment 1c, item 4: the bootstrap is reported only from 5 events up
+BOOTSTRAP_REPS = 10_000
+BOOTSTRAP_SEED = 20261219  # fixed so the sensitivity is reproducible from the scored file
+
+
+@dataclass(frozen=True)
+class BootstrapUpper:
+    reported: bool  # False when fewer than BOOTSTRAP_MIN_EVENTS events (the bound would sit at or near 0)
+    events: int
+    upper: float | None  # percentile upper bound of the rate at `confidence`
+    confidence: float
+    reps: int
+    seed: int
+
+
+def cluster_bootstrap_upper(clusters: Sequence[tuple[int, int]], *, confidence: float = CONFIDENCE,
+                            reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED) -> BootstrapUpper:
+    """Sensitivity analysis for the Korn-Graubard bound (Amendment 1c, item 4): a one-sided percentile
+    cluster bootstrap, resampling replies with claims with replacement and recomputing sum(y) / sum(m).
+    The bound is the ceil(confidence * reps)-th smallest resampled rate. Seeded `random.Random`, so the
+    same file gives the same number."""
+    import random
+
+    if not 0.0 < confidence < 1.0 or reps < 1:
+        raise ValueError("confidence must be in (0, 1) and reps positive")
+    s = effective_sample(clusters)
+    rows = [(m, y) for m, y in clusters if m > 0]
+    if s.events < BOOTSTRAP_MIN_EVENTS:
+        return BootstrapUpper(False, s.events, None, confidence, reps, seed)
+    rng, k = random.Random(seed), len(rows)
+    rates = []
+    for _ in range(reps):
+        m_sum = y_sum = 0
+        for _ in range(k):
+            m, y = rows[rng.randrange(k)]
+            m_sum += m
+            y_sum += y
+        rates.append(y_sum / m_sum)
+    rates.sort()
+    return BootstrapUpper(True, s.events, rates[math.ceil(confidence * reps) - 1], confidence, reps, seed)

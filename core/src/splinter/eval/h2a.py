@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import groundedness
 from .h2a_validation import AnnotationError, load_annotations, validation_report
-from .intervals import CONFIDENCE, KornGraubardBounds, korn_graubard
+from .intervals import CONFIDENCE, KornGraubardBounds, cluster_bootstrap_upper, korn_graubard
 
 H2A_THRESHOLD = 0.05
 H2B_THRESHOLD = 0.90
@@ -78,6 +78,10 @@ def score_h2a(clusters: Sequence[tuple[int, int]], *, holm_alpha: float | None =
         out["holm"] = {"alpha": holm_alpha, "confidence": 1 - holm_alpha, "upper_bound": h.upper,
                        "p_value": h.p_value_ge, "passed": h.sample.n > 0 and h.p_value_ge <= holm_alpha}
         passed = out["holm"]["passed"]
+    boot = cluster_bootstrap_upper(clusters, confidence=CONFIDENCE if holm_alpha is None else 1 - holm_alpha)
+    out["sensitivity_cluster_bootstrap"] = {"reported": boot.reported, "events": boot.events, "upper_bound": boot.upper,
+                                            "confidence": boot.confidence, "reps": boot.reps, "seed": boot.seed,
+                                            "note": "sensitivity only; the decision uses Korn-Graubard (Amendment 1c, item 4)"}
     out["passed"] = passed
     return out
 

@@ -151,3 +151,31 @@ def test_alpha_undefined_cases_and_unpairable_units():
     assert alpha([[1, 1], [1, 1]]) is None  # one category: D_e = 0
     assert alpha([]) is None and alpha([[1], [0]]) is None  # nothing pairable
     assert alpha([[1, 1], [0], [0, 0], [1, 0]]) == alpha([[1, 1], [0, 0], [1, 0]])  # single-value units are dropped
+
+
+def test_bootstrap_not_reported_below_five_events():
+    from splinter.eval.intervals import cluster_bootstrap_upper
+
+    b = cluster_bootstrap_upper([(3, 1), (4, 1), (2, 0), (5, 2)])  # 4 events
+    assert not b.reported and b.upper is None and b.events == 4
+
+
+def test_bootstrap_reproducible_and_brackets_rate():
+    from splinter.eval.intervals import cluster_bootstrap_upper
+
+    clusters = [(4, 1), (3, 0), (5, 2), (2, 0), (6, 1), (3, 1), (4, 0), (2, 1)]  # 6 of 29
+    a = cluster_bootstrap_upper(clusters, reps=2000)
+    b = cluster_bootstrap_upper(clusters, reps=2000)
+    assert a.reported and a.upper == b.upper  # seeded
+    assert 6 / 29 < a.upper < 1.0
+    lower_conf = cluster_bootstrap_upper(clusters, reps=2000, confidence=0.80)
+    assert lower_conf.upper <= a.upper
+
+
+def test_score_h2a_carries_bootstrap_sensitivity_without_changing_decision():
+    from splinter.eval.h2a import score_h2a
+
+    clusters = [(10, 0)] * 80
+    out = score_h2a(clusters, holm_alpha=0.0125)
+    assert out["sensitivity_cluster_bootstrap"]["reported"] is False
+    assert out["passed"] is True  # 800 claims, 0 events: decision from Korn-Graubard alone
