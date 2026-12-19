@@ -3,7 +3,8 @@
 Request:  {"conversation_id": uuid|null, "message": str, "as_of": ISO-8601 with offset (optional)}
 Response: {"conversation_id", "reply", "evidence_ids": [hex], "blocked": false}
 Status:   401 no or invalid token; 403 Grantee token, another Owner, or a non-user token;
-          404 unknown or another Owner's conversation; 422 bad body; 502 a model call failed.
+          404 unknown or another Owner's conversation; 422 bad body; 502 a model call failed;
+          503 the Supabase JWKS endpoint is unreachable, so the token cannot be checked.
 `disclosure_shown` joins the response in S4.
 """
 
@@ -21,7 +22,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .ask import AskService
-from .auth import Forbidden, Unauthenticated, owner_caller, verify_token
+from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, owner_caller
 from .errors import ConversationNotFound, UpstreamError
 from .telemetry import log_event
 
@@ -48,7 +49,7 @@ def _parse(body: object) -> tuple[str | None, str, datetime | None]:
     return conversation_id, message, as_of
 
 
-def create_app(service: AskService, *, jwt_secret: str) -> Starlette:
+def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
     owner_id = service.config.owner_id
 
     async def ask(request: Request) -> JSONResponse:
@@ -56,11 +57,14 @@ def create_app(service: AskService, *, jwt_secret: str) -> Starlette:
         try:
             if scheme.lower() != "bearer" or not token:
                 raise Unauthenticated("no bearer token")
-            caller = owner_caller(verify_token(token, jwt_secret), owner_id)
+            claims = await run_in_threadpool(verifier.verify, token)  # a JWKS refresh is a blocking fetch
+            caller = owner_caller(claims, owner_id)
         except Unauthenticated:
             return _error(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
         except Forbidden:
             return _error(403, "forbidden")
+        except AuthUnavailable:
+            return _error(503, "auth_unavailable", {"Retry-After": "5"})
         try:
             conversation_id, message, as_of = _parse(await request.json())
         except ValueError:  # includes bad JSON, a bad UUID and a bad date
