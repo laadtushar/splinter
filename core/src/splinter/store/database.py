@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import psycopg
 
 from .access import PostgresAccessStore
+from .budget import PostgresBudgetStore
 from .postgres import PostgresRecordStore
 from .twin_log import PostgresTwinStore
 
@@ -42,3 +43,7 @@ class Database:
     @staticmethod
     def access_store(conn: Connection, owner_id: str) -> PostgresAccessStore:
         return PostgresAccessStore(conn, owner_id)
+
+    @staticmethod
+    def budget_store(conn: Connection, owner_id: str) -> PostgresBudgetStore:
+        return PostgresBudgetStore(conn, owner_id)

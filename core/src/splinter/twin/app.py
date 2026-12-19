@@ -14,6 +14,10 @@ POST /v1/ask   (Owner or Grantee bearer token)
             notice version makes every conversation ask for agreement again.
   Abuse cap: past the Grantee's or the Owner's daily limit the reply is the in-character pause line (200,
             `disclosure_shown` true, no evidence, no model call).
+  Budget (S5, `budget.py`): from 80% of the Owner's monthly ceiling generation uses the step-down model; at
+            100% a Grantee gets the budget pause line, and any caller whose conversation has spent its own
+            ceiling gets the conversation pause line (both 200, no model call). The Owner keeps chatting
+            past the monthly ceiling.
   `blocked` is true only for a refusal after the one regeneration (a Pseudonym that could not be swapped).
   Status:   401 no or invalid token; 403 another Owner or a non-user token, `grant_inactive` (a Grantee whose
             Grant is revoked, expired or missing: nothing in `records.*` is read) or `friend_chat_closed`

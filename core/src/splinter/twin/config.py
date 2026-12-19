@@ -20,8 +20,25 @@ DEFAULT_EMBED_MODEL = "BAAI/bge-m3"  # spec §12 item 5, until S9 decides on mea
 EMBED_DIM = 1024  # the live columns are halfvec(1024)
 
 
+DEFAULT_CONVERSATION_CEILING_USD = 3.0  # S5: ten times a typical 10-turn conversation (about $0.15 to $0.30, spec §9), 4% of the $75 month
+
+
 class OwnerConfigError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class BudgetSettings:
+    """The part of an Owner's config that is read again on every turn (S5 acceptance 4): raising the ceiling
+    in the mounted file lifts a pause on the next turn without a deploy or a restart."""
+
+    monthly_ceiling_usd: float
+    alert_levels: tuple[float, ...]
+    step_down_at: float
+    generation_model: str
+    step_down_model: str
+    conversation_ceiling_usd: float
+    alert_email: str  # where the 50% and 80% mails go; the notice contact when the config names none
 
 
 @dataclass(frozen=True)
@@ -53,12 +70,27 @@ class OwnerConfig:
     # Untagged-fact switch (spec S2, off by default): one extra independent claim-extraction call per
     # reply. Turn it on when the eval grader's rate on its sample exceeds the registered threshold.
     extract_untagged_claims: bool = False
+    # S5 (added at the end): the most one conversation may spend, and the Owner's alert address ('' = contact_email)
+    conversation_ceiling_usd: float = DEFAULT_CONVERSATION_CEILING_USD
+    alert_email: str = ""
+
     # Per-IP request limit at the edge (spec §12 item 10), in memory per instance: tokens refill at
     # `ip_requests_per_minute`, a client may burst `ip_burst`; `ip_trusted_hops` counts the proxies in
     # front of the service that append to X-Forwarded-For (core/src/splinter/twin/ratelimit.py).
     ip_requests_per_minute: int = 60
     ip_burst: int = 30
     ip_trusted_hops: int = 1
+
+    @property
+    def budget(self) -> BudgetSettings:
+        return BudgetSettings(self.monthly_ceiling_usd, self.alert_levels, self.step_down_at, self.generation_model,
+                              self.step_down_model, self.conversation_ceiling_usd, self.alert_email or self.contact_email)
+
+    @classmethod
+    def load_budget(cls, owner_id: str, *, config_dir: str | os.PathLike | None = None) -> BudgetSettings:
+        """The Owner's budget settings from the file as it is now (the whole file is parsed and validated, so a
+        half-edited file is an `OwnerConfigError`, never a half-applied ceiling)."""
+        return cls.load(owner_id, config_dir=config_dir).budget
 
     @classmethod
     def load(cls, owner_id: str, *, config_dir: str | os.PathLike | None = None) -> OwnerConfig:
@@ -111,6 +143,8 @@ class OwnerConfig:
             embed_model=embed.get("model", DEFAULT_EMBED_MODEL),
             embed_targets=tuple(embed.get("targets", ("unit",))),
             extract_untagged_claims=raw.get("guard", {}).get("extract_untagged_claims", False),
+            conversation_ceiling_usd=float(budget.get("conversation_ceiling_usd", DEFAULT_CONVERSATION_CEILING_USD)),
+            alert_email=str(budget.get("alert_email", "")),
             ip_requests_per_minute=int(limits.get("ip_requests_per_minute", 60)),
             ip_burst=int(limits.get("ip_burst", 30)),
             ip_trusted_hops=int(limits.get("ip_trusted_hops", 1)),
@@ -124,6 +158,18 @@ class OwnerConfig:
             problems.append("monthly_ceiling_usd must be positive")
         if not 0 < self.step_down_at <= 1 or any(not 0 < a <= 1 for a in self.alert_levels):
             problems.append("alert levels and step_down_at must be fractions in (0, 1]")
+        percents = [round(a * 100) for a in self.alert_levels]
+        if len(set(percents)) != len(percents) or any(abs(a * 100 - p) > 1e-6 for a, p in zip(self.alert_levels, percents)):
+            problems.append("alert levels must be distinct whole percents")
+        if self.conversation_ceiling_usd <= 0:
+            problems.append("conversation_ceiling_usd must be positive")
+        if self.alert_email and "@" not in self.alert_email:
+            problems.append("budget.alert_email must be an email address")
+        from .pricing import PRICES_USD_PER_MTOK  # a model without a price cannot be metered: refuse it at load
+
+        for key, model in (("generation_model", self.generation_model), ("step_down_model", self.step_down_model)):
+            if model not in PRICES_USD_PER_MTOK:
+                problems.append(f"budget.{key} {model!r} has no entry in the price table (pricing.py)")
         if self.grantee_daily_turns < 1 or self.owner_daily_turns < 1:
             problems.append("daily turn limits must be at least 1")
         if not set(self.embed_targets) <= {"record", "unit"} or not self.embed_targets:
