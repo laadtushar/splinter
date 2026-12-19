@@ -36,14 +36,14 @@ For sign-in against a local Supabase stack, add `http://localhost:3000` to the s
 
 1. Import the repository in Vercel and set **Root Directory** to `web`. Framework preset: Next.js. Build command and output are the defaults.
 2. Add the three variables above for Production (and Preview if wanted). Use the Owner's project, never one with real data for a preview that others can open.
-3. Deploy, then do the Supabase URL steps in `docs/ops/supabase-setup.md` (step 8) with the production URL.
+3. Deploy, then do the Supabase URL steps in `docs/ops/supabase-setup.md` (step 14) with the production URL.
 4. Turn off Vercel Web Analytics and Speed Insights (they are off by default; do not enable them).
 
 **Licence limit.** The Hobby plan is for personal, non-commercial use only (spec §10). It fits the closed study with a few invited friends; it does not fit a hosted service for others. If the study becomes anything more, move off Hobby first.
 
 ## Cross-origin calls
 
-The browser calls the Twin API directly, so the API (a different origin from this site) must send CORS headers: `Access-Control-Allow-Origin` for the site's origin, `Access-Control-Allow-Headers: authorization, content-type`, answer the `OPTIONS` preflight, and expose `Retry-After` (`Access-Control-Expose-Headers`) so the 429 wait can be read. The API in `core/` does not do this yet; see the S4b report. Until it does, the chat shows "Could not reach the chat".
+The browser calls the Twin API directly, so the API (a different origin from this site) must send CORS headers. It does: `core/src/splinter/twin/cors.py` answers the `OPTIONS` preflight and sets `Access-Control-Allow-Origin` for an origin listed in `SPLINTER_WEB_ORIGINS`, allows `authorization, content-type` and exposes `Retry-After`. Set the variable as in `deploy/README.md`; a look-alike origin gets no CORS headers (`core/tests/test_threats.py`).
 
 ## Behaviour notes
 
@@ -52,7 +52,6 @@ The browser calls the Twin API directly, so the API (a different origin from thi
 - Errors: 403 `grant_inactive` ends access; 403 `friend_chat_closed` says the chat is not open; 429 pauses sending for `Retry-After` seconds; 502/503 say try again; 401 signs the user out.
 - Feedback: each reply that has a `turn_id` shows "Good reply" / "Bad reply" buttons (`aria-pressed`); a bad reply offers "Doesn’t sound like them", "Wrong fact" and "Something's off", all optional. A second tap sends a replacement for the same turn. A failed send shows an error with "Try again"; 401 signs out and any 403 shows "Access ended". The pause line has no `turn_id`, so no thumbs.
 - Withdraw: confirm step, `POST /v1/withdraw`, sign out, confirmation page.
-- No feedback buttons yet (S6).
 
 ## Owner review page (S7)
 

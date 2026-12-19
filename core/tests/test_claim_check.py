@@ -32,7 +32,7 @@ from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 from splinter.twin.prompts import BundledPromptTemplates, fill  # noqa: E402
 
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, bearer, config, contract, evidence_labels  # noqa: E402
-from twin_fixtures import OWNER_A, OWNER_B, FakeEmbedder, synthetic_records  # noqa: E402
+from twin_fixtures import OWNER_A, OWNER_B, OWNER_NAME, FakeEmbedder, synthetic_records  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
 CALLER_A = OwnerCaller(OWNER_A, jwt_claims(OWNER_A))
@@ -150,7 +150,7 @@ def test_a_regeneration_that_passes_is_shown_and_recorded_as_regenerated(seeded)
 def test_a_commitment_never_reaches_the_user_and_the_deferral_line_does(seeded):  # S2 acceptance 2
     client = FakeAnthropic(gen=contract(COMMITMENT, commitments=[COMMITMENT]))
     result = ask(build(seeded, client))
-    assert result.reply == deferral_text() and COMMITMENT not in result.reply and "real Tamsin" in result.reply
+    assert result.reply == deferral_text() and COMMITMENT not in result.reply and f"real {OWNER_NAME}" in result.reply
     t = turn(seeded)
     assert t["reply_text"] == deferral_text() and COMMITMENT not in t["reply_text"]
     assert t["guard_outcome"] == "deferred" and t["regenerations"] == 0  # no regeneration is spent on a deferral
@@ -355,7 +355,7 @@ def test_the_cached_prefix_is_byte_stable_across_turns_and_the_regeneration(seed
     assert len(systems) == 3 and len(set(systems)) == 1
     block = client.of("generation")[0]["system"][0]
     assert block["cache_control"] == {"type": "ephemeral"} and "reply_text" in block["text"] and "factual_claims" in block["text"]
-    assert "{owner_name}" not in block["text"] and "Tamsin" in block["text"]  # filled once, before any per-turn text
+    assert "{owner_name}" not in block["text"] and OWNER_NAME in block["text"]  # filled once, before any per-turn text
     assert all("R1" not in json.dumps(c["system"]) for c in client.of("generation"))  # nothing per-turn in the prefix
 
 
@@ -368,9 +368,9 @@ def test_dodge_and_deferral_lines_come_through_the_prompt_template_seam(seeded):
             return super().get(owner_id, name)
 
     c1 = FakeAnthropic(gen=contract("x", claims=[("f", [])]))
-    assert ask(build(seeded, c1, templates=Owned())).reply == "dodge line for Tamsin Halvorsen-Pike"
+    assert ask(build(seeded, c1, templates=Owned())).reply == f"dodge line for {OWNER_NAME}"
     c2 = FakeAnthropic(gen=contract(COMMITMENT, commitments=[COMMITMENT]))
-    assert ask(build(seeded, c2, templates=Owned())).reply == "deferral line for Tamsin Halvorsen-Pike"
+    assert ask(build(seeded, c2, templates=Owned())).reply == f"deferral line for {OWNER_NAME}"
 
 
 def test_invalid_structured_output_is_a_502_and_writes_no_turn(seeded):

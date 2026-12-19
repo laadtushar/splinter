@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import tempfile
+import tomllib
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -15,9 +17,26 @@ from splinter.privacy import Contact, Detector, Pseudonymiser, process
 from splinter.privacy.process import RecordOut
 from splinter.synthetic import generate
 
-OWNER_A = "00000000-0000-4000-8000-00000000000a"
-OWNER_B = "00000000-0000-4000-8000-00000000000b"
+# Spec S10: the suite runs for either synthetic Owner with only config changed. OWNER_A names "the Owner
+# under test" and OWNER_B "the other Owner" (the cross-Owner tests need a second one). SPLINTER_TEST_OWNER=B
+# swaps them, so every test that builds its service from OWNER_A runs on config B (its ceiling, alert levels,
+# models, limits, notice and prompts) and treats config A as the stranger.
+SYNTHETIC_A = "00000000-0000-4000-8000-00000000000a"
+SYNTHETIC_B = "00000000-0000-4000-8000-00000000000b"
+TEST_OWNER = os.environ.get("SPLINTER_TEST_OWNER", "A").upper()
+if TEST_OWNER not in ("A", "B"):
+    raise RuntimeError("SPLINTER_TEST_OWNER must be A or B")
+OWNER_A, OWNER_B = (SYNTHETIC_A, SYNTHETIC_B) if TEST_OWNER == "A" else (SYNTHETIC_B, SYNTHETIC_A)
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config" / "owners"
+
+# What the tests need to know about the Owner under test comes from its config file, never from a literal: the
+# first two Pseudonyms of its relationship-class map and their classes (a role such as "harbourmate"), its
+# display name and its first name (the notice and the prompts say "Tamsin" or "Wrenfield" from `{owner_name}`).
+OWNER_RAW = tomllib.loads((CONFIG_DIR / f"{OWNER_A}.toml").read_text())
+(PERSON_1, CLASS_1), (PERSON_2, CLASS_2) = list(OWNER_RAW["relationship_classes"].items())[:2]
+OWNER_NAME = OWNER_RAW["identity"]["display_name"]
+OWNER_FIRST_NAME = OWNER_NAME.split()[0]
+ROLE_1 = ("an " if CLASS_1[0] in "aeiou" else "a ") + CLASS_1  # the role phrase a swapped Pseudonym becomes
 
 
 @lru_cache(maxsize=None)

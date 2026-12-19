@@ -33,13 +33,13 @@ from splinter.twin.notice import current_notice  # noqa: E402
 
 from pg_harness import as_session, claims  # noqa: E402
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, bearer, config, contract  # noqa: E402
-from twin_fixtures import OWNER_A, OWNER_B, FakeEmbedder  # noqa: E402
+from twin_fixtures import OWNER_A, OWNER_B, PERSON_1, PERSON_2, ROLE_1, FakeEmbedder  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
 GRANT = "00000000-0000-4000-8000-0000000000c1"
 GRANT_2 = "00000000-0000-4000-8000-0000000000c2"
 FRIEND, FRIEND_2 = "Person-ffffffff", "Person-gggggggg"
-MAPPED, MAPPED_ROLE = "Person-aaaaaaaa", "a harbourmate"  # Owner A's synthetic config maps it to a class
+MAPPED, MAPPED_ROLE = PERSON_1, ROLE_1  # the Owner under test's config maps it to a class
 STRANGER = "Person-sssssssz"  # in no class: cannot be swapped
 DAY0 = datetime(2024, 3, 1, tzinfo=timezone.utc)
 NOW = datetime.now(timezone.utc).replace(microsecond=0)  # the caps count turns by the database's own clock, so the app clock is real time
@@ -240,15 +240,16 @@ def test_a_new_conversation_asks_for_agreement_again(world):
 def test_changing_the_notice_version_forces_a_new_agreement(world):  # acceptance 7
     client = FakeAnthropic()
     cid = chat(http(service(world, client))).json()["conversation_id"]
-    v2 = dataclasses.replace(config(), notice_version="halvorsen-notice-v2")
+    v1, v2_label = config().notice_version, config().notice_version + "-next"
+    v2 = dataclasses.replace(config(), notice_version=v2_label)
     svc = http(service(world, client, cfg=v2))
     n_calls = len(client.calls)
     r = post(svc, {"conversation_id": cid, "message": "aur batao"}).json()
-    assert r["reply"] is None and r["notice"]["version"] == "halvorsen-notice-v2" and len(client.calls) == n_calls
+    assert r["reply"] is None and r["notice"]["version"] == v2_label and len(client.calls) == n_calls
     assert post(svc, {"conversation_id": cid, "message": "aur batao", "agree": True}).json()["reply"] == "synthetic reply"
     versions = [v for (v,) in rows(world, "select notice_version from access.consent_record order by at")]
-    assert versions == ["halvorsen-notice-v1", "halvorsen-notice-v2"]
-    assert rows(world, "select notice_version from twin.conversation")[0][0] == "halvorsen-notice-v2"
+    assert versions == [v1, v2_label]
+    assert rows(world, "select notice_version from twin.conversation")[0][0] == v2_label
 
 
 def test_the_notice_discloses_an_ai_and_is_the_owners_template(world):  # acceptance 7
@@ -430,7 +431,7 @@ def test_a_vault_match_in_the_retry_is_a_dodge_after_the_one_regeneration(world)
 def test_no_pseudonym_is_in_any_response_over_500_synthetic_replies(db_url):  # acceptance 5
     seed(db_url)
     rng_words = ["yaar", "kal", "milte", "hain", "late", "ho", "jaunga", "theek", "chalo", "dekhte"]
-    pool = [FRIEND, MAPPED, "Person-bbbbbbbb", STRANGER, "Person-qqqqqqqq", "person-qqqqqqqq", "PERSON_RRRRRRRR"]
+    pool = [FRIEND, MAPPED, PERSON_2, STRANGER, "Person-qqqqqqqq", "person-qqqqqqqq", "PERSON_RRRRRRRR"]
 
     def reply_for(n: int, retry: bool) -> str:
         words = [rng_words[(n * 3 + i) % len(rng_words)] for i in range(4)]
