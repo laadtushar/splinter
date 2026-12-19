@@ -394,3 +394,11 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION (Owner): Adaption's AutoScientist may train: synthetic EXP-001 and recipe search; one secondary Owner-only style SFT (no Counterpart text, no Vault, no test-set items, no augmentation), exploratory and outside H1; the laptop run defines A3's LoRA; no DPO there (needs 12,000 pairs). Within FR-5.3. Deviation from "real text trains only on the laptop", dated 2026-12-19, by the Owner. Adapter scored on our frozen set, not AutoScientist's win rate; configs and run ids go to the private repo. [Certain: decision; Likely: docs facts, checked by the coordinator]
 - Power (`preregistration/power_amendment1.py`, 5,000 sims, seed 20261219, k = 9, reusing `power.py`): 50 trials per rater per arm gives .912 for A0 .75 vs Twin .60 and .838 for A0 .80 vs Twin .68; at 40 trials .879 and .799. Both clear .80 at 50. Accuracies are planning values, not estimates for the 4B A3. [Certain: ran this session]
 - Unresolved: which arm "Twin" means in H2a/H3a/H5, who does the ranking, stranger trial counts, session length. D1 to D7, H1's text and alpha unchanged. [Certain]
+
+## 2026-12-19 — Pre-registration Amendment 1b (Owner decisions on Amendment 1's open items)
+
+- Owner confirmed A3o (Opus 5.5 generating) replacing A3s; H7 stays A3o vs A3, two-sided. [Certain]
+- DECISION: "Twin" is A3 (fine-tuned 4B) in every hypothesis, not A3o for the non-voice ones. Every primary hypothesis (H1, H2a, H3a, H5) now waits on EXP-001 and the final SFT run. [Certain]
+- DECISION: every rater, strangers included, does the ranking subtask; results per rater group. [Certain]
+- DECISION: no fallback arm. If training slips, rating is delayed until the A3 addendum is committed. [Certain]
+- Drafter's rule adopted: the A3 adapter is the seed with the best pre-T validation score. Still open: stranger trial counts and session length, and the H6a baseline generator.
