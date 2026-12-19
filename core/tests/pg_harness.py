@@ -47,6 +47,12 @@ def find_pg_bin() -> Path | None:
     return Path(found).parent if found else None
 
 
+def _client_major(tool: Path) -> int | None:
+    out = subprocess.run([str(tool), "--version"], capture_output=True, text=True).stdout
+    m = re.search(r"\(PostgreSQL\)\s+(\d+)", out)
+    return int(m.group(1)) if m else None
+
+
 class Server:
     """A reachable Postgres server and a way to make fresh databases on it."""
 
@@ -56,6 +62,20 @@ class Server:
         self._stop = stop
         with psycopg.connect(admin_url, autocommit=True) as c:
             self.vector_version = _vector_version(c)
+            self.major = int(c.execute("show server_version_num").fetchone()[0]) // 10000
+
+    def client_tool(self, name: str) -> str | None:
+        """Path of a client program (pg_dump, pg_restore) of this server's major version, or None.
+        A newer pg_dump writes settings an older server rejects on restore (pg 17+ emits
+        `SET transaction_timeout`), so a dump test must use the server's own major."""
+        dirs = [self.pg_bin, Path(f"/usr/lib/postgresql/{self.major}/bin")]
+        found = shutil.which(name)
+        if found:
+            dirs.append(Path(found).parent)
+        for d in dirs:
+            if d and (d / name).exists() and _client_major(d / name) == self.major:
+                return str(d / name)
+        return None
 
     @property
     def has_pgvector_08(self) -> bool:

@@ -24,7 +24,7 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust  # a throwaway service container: no password to commit
         ports:
           - 5432:5432
         options: >-
@@ -33,13 +33,17 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      SPLINTER_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      SPLINTER_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
       SPLINTER_REQUIRE_DB: "1"
     defaults:
       run:
         working-directory: core
     steps:
       - uses: actions/checkout@v4
+      - name: Install pg_dump and pg_restore of the server's major (the runner ships a newer one)
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 >/dev/null
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev,db]'
       - run: uv run --no-sync pytest -q -rs

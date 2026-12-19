@@ -27,11 +27,14 @@ PASSWORD = "hunter2-not-a-real-password"  # leak-guard: allow
 
 @pytest.fixture()
 def pg_tools(pg_server):
-    d = pg_server.pg_bin
-    tools = {t: (d / t if d and (d / t).exists() else shutil.which(t)) for t in ("pg_dump", "pg_restore")}
+    tools = {t: pg_server.client_tool(t) for t in ("pg_dump", "pg_restore")}
     if not all(tools.values()):
-        pytest.skip("pg_dump / pg_restore not found: install the PostgreSQL client tools or set SPLINTER_PG_BIN")
-    return {k: str(v) for k, v in tools.items()}
+        why = (f"pg_dump / pg_restore {pg_server.major} not found: install postgresql-client-{pg_server.major}"
+               " or set SPLINTER_PG_BIN")
+        if os.environ.get("SPLINTER_REQUIRE_DB"):
+            pytest.fail(why)
+        pytest.skip(why)
+    return tools
 
 
 def run_script(url: str | None, out: Path, pg_tools, **env):

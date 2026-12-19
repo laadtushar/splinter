@@ -51,7 +51,11 @@ def test_a_selective_facet_filter_still_returns_k_rows(db_url):
 
         as_session(c, claims(OWNER_A, GRANT))
         c.execute("set search_path = public, extensions")  # what a Supabase session has, so `<=>` resolves
-        c.execute("set enable_seqscan = off")  # force the HNSW index, the case that loses rows
+        # Force the HNSW index, the case that loses rows. At 3,000 rows the planner otherwise reads the
+        # (owner_id, id) key under the RLS predicate and sorts, which is exact and proves nothing; with
+        # sorting off, only the HNSW index can supply rows in distance order.
+        c.execute("set enable_seqscan = off")
+        c.execute("set enable_sort = off")
         plan = " ".join(r[0] for r in c.execute("explain " + sql, [query, k]))
         assert "record_embedding" in plan, plan
         assert len(c.execute(sql, [query, k]).fetchall()) == k
