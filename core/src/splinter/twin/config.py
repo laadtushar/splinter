@@ -53,6 +53,12 @@ class OwnerConfig:
     # Untagged-fact switch (spec S2, off by default): one extra independent claim-extraction call per
     # reply. Turn it on when the eval grader's rate on its sample exceeds the registered threshold.
     extract_untagged_claims: bool = False
+    # Per-IP request limit at the edge (spec §12 item 10), in memory per instance: tokens refill at
+    # `ip_requests_per_minute`, a client may burst `ip_burst`; `ip_trusted_hops` counts the proxies in
+    # front of the service that append to X-Forwarded-For (core/src/splinter/twin/ratelimit.py).
+    ip_requests_per_minute: int = 60
+    ip_burst: int = 30
+    ip_trusted_hops: int = 1
 
     @classmethod
     def load(cls, owner_id: str, *, config_dir: str | os.PathLike | None = None) -> OwnerConfig:
@@ -105,6 +111,9 @@ class OwnerConfig:
             embed_model=embed.get("model", DEFAULT_EMBED_MODEL),
             embed_targets=tuple(embed.get("targets", ("unit",))),
             extract_untagged_claims=raw.get("guard", {}).get("extract_untagged_claims", False),
+            ip_requests_per_minute=int(limits.get("ip_requests_per_minute", 60)),
+            ip_burst=int(limits.get("ip_burst", 30)),
+            ip_trusted_hops=int(limits.get("ip_trusted_hops", 1)),
         )
         cfg.validate(source)
         return cfg
@@ -123,6 +132,8 @@ class OwnerConfig:
             problems.append("prompts.sha256 must be 64 hex characters")
         if "{contact}" not in self.notice_template:
             problems.append("notice.template must contain {contact}: the notice names the Owner's contact")
+        if self.ip_requests_per_minute < 1 or self.ip_burst < 1 or self.ip_trusted_hops < 1:
+            problems.append("limits.ip_requests_per_minute, ip_burst and ip_trusted_hops must be at least 1")
         if not isinstance(self.extract_untagged_claims, bool):
             problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:

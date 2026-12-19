@@ -78,8 +78,8 @@ def seed(db_url, *, facets=("general",), status="active", grant=GRANT, pseudonym
 
 
 def uncapped():
-    """The daily caps off, for the tests that send hundreds of turns through one Grantee."""
-    return dataclasses.replace(config(), grantee_daily_turns=100_000, owner_daily_turns=100_000)
+    """The daily caps and the per-IP limit off, for the tests that send hundreds of turns from one test client."""
+    return dataclasses.replace(config(), grantee_daily_turns=100_000, owner_daily_turns=100_000, ip_requests_per_minute=600_000, ip_burst=100_000)
 
 
 def service(db_url, client, *, frozen=FROZEN, cfg=None, vault=None, connect=None, clock=lambda: NOW):
@@ -604,9 +604,18 @@ def test_the_cap_is_per_day_and_the_owner_wide_cap_counts_every_caller(world):
 # --- S4 item 8: `ask_uses_caller_jwt` -------------------------------------------------------------------------
 
 def test_the_core_source_has_no_service_role_path():
-    src = Path(__file__).resolve().parents[1] / "src" / "splinter"
-    offenders = [str(p) for d in ("twin", "store") for p in (src / d).rglob("*") if p.is_file() and p.suffix in {".py", ".txt"}
-                 and re.search(r"service_role|SERVICE_ROLE|service-role", p.read_text())]
+    """Nothing the served app can load mentions the service-role key. The Owner's CLI (twin/grants.py, which
+    creates Auth users) is the one place that does, and no served module may import it, directly or through another."""
+    from served_tree import SERVED_ROOTS, SRC, import_closure
+
+    served = import_closure(SERVED_ROOTS)
+    assert {"twin.app", "twin.ask", "twin.serve", "store.access", "twin.ratelimit"} <= served  # the walk reaches what it should
+    assert not {"twin.grants", "store.grants"} & served
+    offenders = [m for m in sorted(served) for p in [SRC / (m.replace(".", "/") + ".py")]
+                 if p.exists() and re.search(r"service_role|SERVICE_ROLE|service-role", p.read_text())]
+    cli_only = {"grants.py"}  # the Owner CLI: run on the Owner's machine, never loaded by the service
+    offenders += [str(p) for d in ("twin", "store") for p in (SRC / d).rglob("*") if p.is_file() and p.suffix in {".py", ".txt"}
+                  and p.name not in cli_only and re.search(r"service_role|SERVICE_ROLE|service-role", p.read_text())]
     assert offenders == []
 
 

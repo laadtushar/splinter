@@ -25,6 +25,9 @@ POST /v1/withdraw   (Grantee bearer token, no body)
   and feedback deleted (a tombstone keeps counts and time). 200 {"withdrawn": true}; 403 `grant_inactive`
   if the Grant was not active (the Owner's token is 403 too). Records stay.
 
+Every route but /healthz is limited per client IP (`ratelimit.py`): past the bucket, 429 {"error": "rate_limited"}
+with `Retry-After` in seconds, before authentication.
+
 CORS: only the origins in SPLINTER_WEB_ORIGINS (`cors.py`) get CORS headers: POST, the `Authorization` and
 `Content-Type` request headers, and `Retry-After` readable on a 429. None set means no CORS headers.
 """
@@ -48,6 +51,7 @@ from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, ca
 from .caller import GrantCaller
 from .cors import middleware_options
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, UpstreamError
+from .ratelimit import IpRateLimiter
 from .telemetry import log_event
 
 MAX_MESSAGE_CHARS = 4000
@@ -80,7 +84,8 @@ def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | No
     return conversation_id, message, as_of, relationship, agree
 
 
-def create_app(service: AskService, *, verifier: TokenVerifier, web_origins: tuple[str, ...] = ()) -> Starlette:
+def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: IpRateLimiter | None = None,
+               web_origins: tuple[str, ...] = ()) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
@@ -154,6 +159,9 @@ def create_app(service: AskService, *, verifier: TokenVerifier, web_origins: tup
                       latency_ms=round((time.perf_counter() - t0) * 1000, 1))
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=log_latency)
-    if web_origins:  # added last, so outermost: a preflight is answered before anything else runs
-        app.add_middleware(CORSMiddleware, **middleware_options(web_origins))
+    cfg = service.config
+    limiter = rate_limiter or IpRateLimiter(per_minute=cfg.ip_requests_per_minute, burst=cfg.ip_burst, trusted_hops=cfg.ip_trusted_hops)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=limiter.middleware)  # outside auth and the body read: a 429 costs neither
+    if web_origins:  # added last, so outermost: a preflight is answered first, and a 429 still carries CORS headers
+        app.add_middleware(CORSMiddleware, **middleware_options(web_origins))  # (else the browser could not read it)
     return app

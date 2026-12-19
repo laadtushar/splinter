@@ -1,18 +1,20 @@
 -- TEST ONLY. Mirrors what a Supabase project already provides, so the real migrations run on a
 -- plain Postgres. Never part of supabase/migrations: Supabase supplies all of this itself.
---   * roles anon, authenticated, service_role (service_role bypasses RLS, as on Supabase)
+--   * roles anon, authenticated, service_role (service_role bypasses RLS, as on Supabase) and
+--     supabase_auth_admin (the role Supabase Auth runs its hooks as)
 --   * schema extensions (where Supabase installs extensions)
 --   * auth.jwt(), which reads the claims PostgREST puts in request.jwt.claims, and auth.uid()
 do $$
 begin
   if not exists (select from pg_roles where rolname = 'anon') then create role anon nologin; end if;
   if not exists (select from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+  if not exists (select from pg_roles where rolname = 'supabase_auth_admin') then create role supabase_auth_admin nologin; end if;
   if not exists (select from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
 end $$;
 
 create schema if not exists extensions;
 create schema if not exists auth;
-grant usage on schema extensions, auth to anon, authenticated, service_role;
+grant usage on schema extensions, auth to anon, authenticated, service_role, supabase_auth_admin;
 
 create or replace function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb

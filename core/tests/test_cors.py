@@ -25,7 +25,7 @@ def test_no_origin_configured_means_none():
     assert parse_web_origins(None) == () == web_origins_from_env({})
 
 
-def _app(origins):
+def _app(origins, **kw):
     for module in ("psycopg", "starlette", "jwt"):
         pytest.importorskip(module, reason="the HTTP tests need the `db` and `serve` extras")
     from starlette.testclient import TestClient
@@ -35,7 +35,7 @@ def _app(origins):
     from twin_ask_fixtures import JWT_SECRET, config
 
     service = types.SimpleNamespace(config=config())  # every request below stops before the service
-    return TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET), web_origins=origins))
+    return TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET), web_origins=origins, **kw))
 
 
 SITE = "https://chat.example.com"
@@ -72,3 +72,16 @@ def test_with_no_origins_configured_the_api_sends_no_cors_headers():
     res = http.post("/v1/ask", json={"message": "hi"}, headers={"Origin": SITE})
     assert res.status_code == 401
     assert "access-control-allow-origin" not in res.headers
+
+
+def test_a_429_carries_cors_headers_so_the_browser_can_read_retry_after():
+    for module in ("psycopg", "starlette", "jwt"):
+        pytest.importorskip(module, reason="the HTTP tests need the `db` and `serve` extras")
+    from splinter.twin.ratelimit import IpRateLimiter
+
+    http = _app((SITE,), rate_limiter=IpRateLimiter(per_minute=1, burst=1))
+    http.post("/v1/ask", json={"message": "hi"}, headers={"Origin": SITE})  # takes the one token
+    res = http.post("/v1/ask", json={"message": "hi"}, headers={"Origin": SITE})
+    assert res.status_code == 429
+    assert res.headers["access-control-allow-origin"] == SITE
+    assert "retry-after" in res.headers["access-control-expose-headers"].lower() and int(res.headers["retry-after"]) >= 1

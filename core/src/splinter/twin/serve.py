@@ -31,6 +31,7 @@ Nothing here is logged.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
