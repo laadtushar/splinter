@@ -114,7 +114,9 @@ def test_the_instrument_hash_is_stable_and_covers_every_frozen_part(monkeypatch)
         assert inst.instrument_sha256() != h
 
 
-def test_the_extraction_prompt_states_amendment_1c_definition_of_a_factual_claim():
+def test_the_extraction_prompt_states_amendment_1d_definition_of_a_factual_claim():
     s = inst.EXTRACT_SYSTEM.lower()
-    for excluded in ("opinions", "tastes stated as opinions", "jokes", "greetings", "questions", "does not remember"):
+    for excluded in ("feelings", "physical state", "intentions, plans", "availability", "refusal", "opinions, tastes",
+                     "jokes", "greetings", "questions", "does not know or remember"):
         assert excluded in s
+    assert "reason that names an event" in s  # the boundary rule: the reason counts, the refusal does not
