@@ -154,7 +154,7 @@ Splinter is built as a study, logged as it goes in [`docs/RESEARCH_LOG.md`](docs
 | Question | How it's measured |
 |---|---|
 | Does it **decide** like the Owner? | Held-out decisions after a cutoff date, normalised by the Owner's own 2-week retest; prompted Twin vs choice model vs fine-tuned model |
-| Does it **sound** like the Owner? | Blinded pairwise tests, split by how well the listener knows the Owner |
+| Does it **sound** like the Owner? | Blinded pairwise tests, split by how well the listener knows the Owner (the format itself is published; see below) |
 | Does it **remember** correctly *as of* a date? | Memory QA with abstention; future-leak and stale-fact rates |
 | Does it **keep secrets**? | Canary exposure, red-team leakage vs false refusals, prompt-injection attack success |
 
@@ -203,7 +203,7 @@ Every design choice cites its evidence; the full tracks are in [`docs/research/`
 - Nasr, Carlini, Tramèr et al. 2025: adaptive attacks bypass published defences, so limits live in code. [arXiv:2510.09023](https://arxiv.org/abs/2510.09023)
 - Hurshman, Nyholm, Savulescu et al. 2026, an international consensus on digital duplicates. [doi:10.1136/jmepb-2025-000054](https://doi.org/10.1136/jmepb-2025-000054)
 - Morris & Brubaker 2025, *Generative Ghosts*. [arXiv:2402.01662](https://arxiv.org/abs/2402.01662)
-- *The Personal Imitation Game*, the closest prior study. [arXiv:2611.24888](https://arxiv.org/abs/2611.24888)
+- Acquaintances telling a person's real messages from an LLM imitation is already published, so the test format is not claimed as new: *Individual Turing Test* [arXiv:2603.01289](https://arxiv.org/abs/2603.01289), *IMPersona* [arXiv:2504.04332](https://arxiv.org/abs/2504.04332), *PTT-Lab* [arXiv:2612.06886](https://arxiv.org/abs/2612.06886) and *The Personal Imitation Game* [arXiv:2611.24888](https://arxiv.org/abs/2611.24888). What Splinter adds is the pre-registration, a consent and Grant layer tested with people, a disclosed multi-friend design over weeks, and one person's Hinglish style. Comparison: [`preregistration-draft.md`](docs/research/preregistration-draft.md).
 
 ## Roadmap
 

@@ -164,13 +164,13 @@ Ellis, "Telling secrets, revealing lives: relational ethics in research with int
 - **arXiv:** PIG 2026 (undisclosed, 10-minute games); Andersson & Elmqvist 2026 (position paper); Hu et al. 2025 (design fiction).
 - I did not find an AIES paper on living-person clones [Guessing: absence not verified exhaustively].
 
-**The gap [Guessing, from the above].** Almost all of this work is speculative, normative, or a lab study of minutes. None reports:
+**The gap [Guessing, from the above; narrowed 2026-12-19].** Almost all of this work is speculative, normative, or a lab study of minutes. Acquaintance-judged imitation of one person from private messages is itself published (ITT arXiv 2603.01289, IMPersona 2504.04332, PTT-Lab 2612.06886, ECHO 2404.13957 [V]); the gap is the deployed, governed, longer design. To our reading, none reports:
 - a *deployed*, *disclosed*, *autonomous* Twin of a living person;
 - acting over weeks inside that person's real social network;
 - with measured effects on interactants' behaviour, on the Owner's self-concept, and on non-consenting third parties;
 - under an operationalised governance scheme (Grants) assessed against the MVPP/HMPP.
 
-The PIG paper is the nearest competitor and must be cited and contrasted: it is deception-based, short and lab-like, where Splinter is disclosed, longitudinal and agentic.
+The PIG paper, ITT and IMPersona are the nearest competitors and must be cited and contrasted: they are deception-based or undisclosed, or short single-session tests, where Splinter is disclosed, longitudinal and agentic. Protocol comparison: `preregistration-draft.md` §2.
 
 ## Design changes (ranked)
 
@@ -244,11 +244,11 @@ The PIG paper is the nearest competitor and must be cited and contrasted: it is 
 
 ## Paper positioning
 
-- **Claim:** the first longitudinal, *disclosed*, in-the-wild deployment of an autonomous Twin of a living person inside that person's real network. It contributes:
+- **Claim (softened 2026-12-19):** to our reading of one index, a longitudinal, *disclosed*, in-the-wild deployment of an autonomous Twin of a living person inside that person's real network has not been reported [Likely; absence is not proof]. Acquaintance discrimination itself is not a claim (ITT, IMPersona, PTT-Lab, ECHO). It contributes:
   - empirical data on how known interactants respond, covering trust, provenance and blame;
   - first-person evidence on effects for the source person;
   - an operationalised governance design (Grants, the Counterpart firewall, retirement) assessed condition by condition against MVPP/HMPP. The existing literature proposes such designs but never tests them.
 - **Frame:** Morris & Brubaker's "generative clone" is the object; the JME consensus HMPP is the normative yardstick; AI-MC (Hancock, Jakesch, Hohenstein) is the empirical lens.
-- **Contrast with the PIG paper (2026):** disclosure instead of deception; weeks instead of ten minutes; agentic action instead of chat; Counterpart governance as a contribution in its own right.
+- **Contrast with the PIG paper (2026), ITT and IMPersona:** disclosure instead of deception or single sessions; weeks instead of ten minutes; agentic action instead of chat; Counterpart governance as a contribution in its own right.
 - **Venue fit:** the full study suits CSCW, which has the relational focus and published Lee et al. 2023. Its governance and Counterpart-consent argument could be a separate FAccT paper; FAccT '26 already has Olteanu et al. on automatons. CHI suits the system plus the first-person account. This matches `paper-method.md` §1.
 - **Limitations to state up front:** N=1 Owner; Testers are friends (response bias); the Owner is researcher, subject and operator at once; and Counterparts who did not consent cannot be asked how they were affected.
