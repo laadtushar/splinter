@@ -2,7 +2,10 @@
 
   python -m splinter.eval.h2a score --hypothesis h2a --jsonl replies.jsonl [--holm-alpha 0.0125]
   python -m splinter.eval.h2a score --hypothesis h2b --jsonl replies.jsonl
+  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl [--holm-alpha 0.0125]
   python -m splinter.eval.h2a validate --jsonl annotations.jsonl
+  python -m splinter.eval.h2a extract --items items.jsonl --out extractions.jsonl      (needs ANTHROPIC_API_KEY; see h2a_runner)
+  python -m splinter.eval.h2a annotation-sheets --items items.jsonl --human-out a.jsonl --adjudication-out b.jsonl [--extractions e.jsonl]
   python -m splinter.eval.h2a self-tagged --from-db --owner-id <uuid> --claims-json claims.json   (or --jsonl)
 
 `score` input, one reply per line (replies are the clusters; one line per reply_id):
@@ -25,6 +28,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from . import groundedness
+from . import h2a_runner
 from .h2a_validation import AnnotationError, load_annotations, validation_report
 from .intervals import CONFIDENCE, KornGraubardBounds, cluster_bootstrap_upper, korn_graubard
 
@@ -98,28 +102,47 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sc = sub.add_parser("score", help="H2a or H2b from scored replies")
     sc.add_argument("--hypothesis", choices=sorted(KEYS), required=True)
-    sc.add_argument("--jsonl", required=True)
+    src = sc.add_mutually_exclusive_group(required=True)
+    src.add_argument("--jsonl")
+    src.add_argument("--from-extractions", help="h2a only: an extraction file; a claim that is not supported is ungrounded")
     sc.add_argument("--holm-alpha", type=float, help="H2a only: Holm's level for H2a's step, e.g. 0.0125")
     va = sub.add_parser("validate", help="the validation report and gate")
     va.add_argument("--jsonl", required=True)
+    ex = sub.add_parser("extract", help="run the instrument once per reply, appending to --out (resumable)")
+    ex.add_argument("--items", required=True)
+    ex.add_argument("--out", required=True, help="no default: real data lives in a private repository")
+    sh = sub.add_parser("annotation-sheets", help="the blind human sheet and the adjudication file")
+    sh.add_argument("--items", required=True)
+    sh.add_argument("--extractions")
+    sh.add_argument("--human-out", required=True)
+    sh.add_argument("--adjudication-out", required=True)
     sub.add_parser("self-tagged", help="S2's self-tagged count (engineering metric, not H2a); takes groundedness's arguments", add_help=False)
     args, rest = ap.parse_known_args(argv)
     if args.cmd == "self-tagged":
         return groundedness.main(rest)
     if rest:
         ap.error("unrecognised arguments")
+    if args.cmd == "extract":
+        return h2a_runner.cli_extract(args.items, args.out)
+    if args.cmd == "annotation-sheets":
+        return h2a_runner.cli_annotation_sheets(args.items, args.extractions, args.human_out, args.adjudication_out)
+    if args.cmd == "score" and args.from_extractions and args.hypothesis != "h2a":
+        ap.error("--from-extractions is for h2a only")
     try:
-        text = Path(args.jsonl).read_text(encoding="utf-8").splitlines()
+        text = Path(args.jsonl or getattr(args, "from_extractions", None)).read_text(encoding="utf-8").splitlines()
         if args.cmd == "validate":
             report = validation_report(load_annotations(text))
             ok = report["gate"]["passed"]
         else:
             if args.holm_alpha is not None and (args.hypothesis != "h2a" or not 0 < args.holm_alpha < 1):
                 ap.error("--holm-alpha is for h2a and must be in (0, 1)")
-            clusters = load_scored(text, args.hypothesis)
+            if args.from_extractions:
+                clusters = h2a_runner.extraction_clusters(h2a_runner.load_extractions(text))
+            else:
+                clusters = load_scored(text, args.hypothesis)
             report = score_h2a(clusters, holm_alpha=args.holm_alpha) if args.hypothesis == "h2a" else score_h2b(clusters)
             ok = report["passed"]
-    except (ScoredSetError, AnnotationError) as e:
+    except (ScoredSetError, AnnotationError, h2a_runner.ItemsError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))
