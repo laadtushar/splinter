@@ -194,6 +194,16 @@ class PostgresRecordStore:
                 break
         return sorted(out, key=lambda u: (u.start_date, u.unit_id))
 
+    def index_models(self, caller: Caller) -> dict[str, int]:
+        """{embed_model: exchange units with a live vector}, as `caller` (RLS applies). S9: an evaluation refuses an
+        index that holds any model other than the query embedder's (a re-embed staged but not swapped)."""
+        if caller.owner_id != self.owner_id:
+            raise PermissionError("caller belongs to a different Owner than this store")
+        with as_caller(self.conn, caller):
+            rows = self.conn.execute("select embed_model, count(*) from records.unit where owner_id = %s and embedding is not null "
+                                     "group by 1 order by 1", [self.owner_id]).fetchall()
+        return {m: n for m, n in rows}
+
     def style_threads(self, caller: Caller, as_of: datetime, pseudonyms: Sequence[str]) -> list[str]:
         """Threads that are the Owner's conversation with these people (spec S3): every author seen
         before `as_of` is the Owner or one of `pseudonyms`, and one of them is in it (or names it).

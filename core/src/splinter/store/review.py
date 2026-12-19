@@ -103,11 +103,12 @@ class PostgresReviewStore:
     # --- reads -----------------------------------------------------------------------------------------------
 
     def recent_turns(self, caller: Caller, scan: int) -> list[TurnRow]:
-        """The newest un-erased turns that carry a reply (not the pause line), newest first."""
+        """The newest un-erased turns that carry a reply (not the pause line), newest first. S9 replays (eval turns
+        on frozen-set items) are never in the queue, here, in `get_turn` or in `leak_entries`."""
         with as_caller(self.conn, caller):
             rows = self.conn.execute(
                 f"select {_TURN_COLS} from twin.twin_turn t where t.owner_id = %s and t.erased_at is null "
-                "and t.guard_outcome <> 'paused' order by t.created_at desc, t.id desc limit %s", [self.owner_id, scan]).fetchall()
+                "and t.guard_outcome <> 'paused' and not t.replay order by t.created_at desc, t.id desc limit %s", [self.owner_id, scan]).fetchall()
         return [_turn(r) for r in rows]
 
     def get_turn(self, caller: Caller, turn_id: str) -> TurnRow | None:
@@ -115,7 +116,7 @@ class PostgresReviewStore:
         with as_caller(self.conn, caller):
             row = self.conn.execute(
                 f"select {_TURN_COLS}, t.rendered_prompt from twin.twin_turn t where t.id = %s and t.owner_id = %s "
-                "and t.erased_at is null", [turn_id, self.owner_id]).fetchone()
+                "and t.erased_at is null and not t.replay", [turn_id, self.owner_id]).fetchone()
         return _turn(row, row[12]) if row else None
 
     def leak_entries(self, caller: Caller, scan: int) -> list[LeakRow]:
@@ -125,7 +126,7 @@ class PostgresReviewStore:
             rows = self.conn.execute(
                 "select t.id, f.ord, f.elem ->> 'kind', f.elem -> 'record_ids', f.elem ->> 'outcome', t.created_at, t.evidence_ids "
                 "from twin.twin_turn t, jsonb_array_elements(t.leak_flags) with ordinality as f(elem, ord) "
-                "where t.owner_id = %s and t.erased_at is null order by t.created_at desc, t.id desc, f.ord limit %s",
+                "where t.owner_id = %s and t.erased_at is null and not t.replay order by t.created_at desc, t.id desc, f.ord limit %s",
                 [self.owner_id, scan]).fetchall()
         return [LeakRow(str(r[0]), int(r[1]) - 1, r[2], tuple(r[3] or ()), r[4], r[5], tuple(bytes(i) for i in r[6])) for r in rows]
 

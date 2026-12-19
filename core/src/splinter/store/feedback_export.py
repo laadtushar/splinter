@@ -41,10 +41,10 @@ class PostgresFeedbackExportReader:
                                   "from twin.feedback_event where owner_id = %s order by created_at, id", [o]).fetchall()]
             # every turn of a conversation that has feedback: the earlier turns are the prompt
             turns = [TurnRow(str(r[0]), str(r[1]), str(r[2]), r[3], _s(r[4]), r[5], r[6], r[7], r[8], r[9],
-                             [bytes(i) for i in r[10] or ()], list(r[11] or ()), [str(c) for c in r[12] or ()], float(r[13]), r[14])
+                             [bytes(i) for i in r[10] or ()], list(r[11] or ()), [str(c) for c in r[12] or ()], float(r[13]), r[14], r[15])
                      for r in ex("select t.id, t.owner_id, t.conversation_id, t.turn_index, t.grant_id, t.user_message, t.reply_text, "
                                  "t.guard_outcome, t.as_of, t.created_at, t.evidence_ids, t.claim_check, t.candidate_ids, "
-                                 "t.sampling_probability, t.erased_at is not null from twin.twin_turn t "
+                                 "t.sampling_probability, t.erased_at is not null, t.replay from twin.twin_turn t "
                                  "where t.owner_id = %s and t.conversation_id in "
                                  "(select tt.conversation_id from twin.twin_turn tt join twin.feedback_event f "
                                  " on f.twin_turn_id = tt.id and f.owner_id = tt.owner_id where tt.owner_id = %s) "

@@ -17,7 +17,8 @@ What never gets a row (each event is counted once, under the first reason that a
   untagged rewrites; erased turns; a Grant that is withdrawn or not active, or a Grantee conversation with
   no `agreed` record (rater's Grant and the turn's Grant both); a thumb on a turn whose claim check failed
   (recomputed from the turn, so a stale flag cannot let one through); paused turns and canned replies
-  (dodged, refused); a turn, or an earlier turn in its prompt, whose evidence the frozen set blocks;
+  (dodged, refused); S9 eval replays of frozen-set items (`twin_turn.replay`, the turn or an earlier turn in
+  its prompt); a turn, or an earlier turn in its prompt, whose evidence the frozen set blocks;
   turns dated outside the train and validation windows; rows whose prompt, chosen or rejected text
   contains the text of a frozen item or of its exchange neighbours.
 
@@ -38,7 +39,7 @@ from .model import EventRow, ExportSource, TurnRow
 REASONS = (
     "other_owner", "revoked_event", "exclude_from_training", "unsupported_kind", "not_owner_rater",
     "fact_rewrite", "rewrite_untagged", "no_turn", "erased_turn", "consent_withdrawn", "grant_not_active",
-    "no_agreement", "failed_claim_check", "paused_turn", "canned_reply", "frozen_evidence",
+    "no_agreement", "failed_claim_check", "paused_turn", "canned_reply", "replay_turn", "frozen_evidence",
     "outside_windows", "empty_text", "identical_pair", "pick_not_pair", "pick_inconsistent",
     "candidate_unresolved", "frozen_text", "duplicate",
 )
@@ -167,6 +168,8 @@ def build_export(source: ExportSource, frozen: FrozenTestSet | None, *, validati
         if t.guard_outcome in CANNED:
             return "canned_reply", []
         prompt, prior = prompt_for(t)
+        if t.replay or any(p.replay for p in prior):
+            return "replay_turn", []
         if blocked(t) or any(blocked(p) for p in prior):
             return "frozen_evidence", []
         when = _date(t, date_basis)

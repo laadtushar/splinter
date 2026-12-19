@@ -18,6 +18,7 @@ from typing import Mapping
 ENV_DIR = "SPLINTER_OWNER_CONFIG_DIR"
 DEFAULT_EMBED_MODEL = "BAAI/bge-m3"  # spec §12 item 5, until S9 decides on measured quality
 EMBED_DIM = 1024  # the live columns are halfvec(1024)
+EMBED_HOSTINGS = ("self_hosted", "api")  # S9 acceptance 4: "api" is refused unless both conditions below are on file
 
 
 DEFAULT_CONVERSATION_CEILING_USD = 3.0  # S5: ten times a typical 10-turn conversation (about $0.15 to $0.30, spec §9), 4% of the $75 month
@@ -83,6 +84,15 @@ class OwnerConfig:
     ip_requests_per_minute: int = 60
     ip_burst: int = 30
     ip_trusted_hops: int = 1
+
+    # S9 (added at the end), acceptance 4 and Open question 7: API-hosted embeddings are used only if every self-hosted
+    # model lost the S9 selection AND the API's terms question is settled. `embed_hosting = "api"` is refused at load
+    # unless `api_terms_settled` names the dated decision that settled the terms and `api_selection_report_sha256` is
+    # the sha256 of the S9 selection report in which the self-hosted models lost. No API embedding client exists in
+    # v0, so even then `store.embedding.embedder_for` refuses to build one.
+    embed_hosting: str = "self_hosted"
+    api_terms_settled: str = ""
+    api_selection_report_sha256: str = ""
 
     # S7 (added at the end): the share of reviewable turns that get a second candidate for the Owner's pick-one-of-two
     # (spec §12 item 9: the Owner chose 20%). Logged with each pair as its sampling probability.
@@ -156,6 +166,9 @@ class OwnerConfig:
             ip_burst=int(limits.get("ip_burst", 30)),
             ip_trusted_hops=int(limits.get("ip_trusted_hops", 1)),
             pair_sampling_rate=float(raw.get("review", {}).get("pair_sampling_rate", DEFAULT_PAIR_SAMPLING_RATE)),
+            embed_hosting=str(embed.get("hosting", "self_hosted")),
+            api_terms_settled=str(embed.get("api_terms_settled", "")),
+            api_selection_report_sha256=str(embed.get("api_selection_report_sha256", "")),
         )
         cfg.validate(source)
         return cfg
@@ -194,5 +207,15 @@ class OwnerConfig:
             problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:
             problems.append("embedding.model is empty")
+        if self.embed_hosting not in EMBED_HOSTINGS:
+            problems.append(f"embedding.hosting must be one of {', '.join(EMBED_HOSTINGS)}")
+        elif self.embed_hosting == "api":
+            sha = self.api_selection_report_sha256
+            if not self.api_terms_settled.strip():
+                problems.append("embedding.hosting = \"api\" needs embedding.api_terms_settled: the dated decision that settled "
+                                "the API's terms (spec Open question 7)")
+            if len(sha) != 64 or set(sha) - set("0123456789abcdef"):
+                problems.append("embedding.hosting = \"api\" needs embedding.api_selection_report_sha256: the sha256 of the S9 "
+                                "selection report in which every self-hosted model lost (spec S9 acceptance 4)")
         if problems:
             raise OwnerConfigError(f"{source}: " + "; ".join(problems))
