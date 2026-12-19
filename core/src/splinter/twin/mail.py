@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
 RESEND_URL = "https://api.resend.com/emails"
@@ -52,3 +52,20 @@ class ResendMailer:
             raise MailError(f"Resend unreachable: {type(e).__name__}") from None
         if not 200 <= status < 300:
             raise MailError(f"Resend answered HTTP {status}")
+
+
+def mailer_from_env(env: Mapping[str, str], *, friend_chat: bool) -> ResendMailer | None:
+    """The alert mailer, failing closed like the Vault index: `none` is the deliberate opt-out."""
+    key, sender = env.get("RESEND_API_KEY"), env.get("SPLINTER_ALERT_FROM")
+    if sender == "none":
+        if key:
+            raise RuntimeError("SPLINTER_ALERT_FROM is 'none': unset RESEND_API_KEY")
+        return None
+    if bool(key) != bool(sender):
+        raise RuntimeError("set both RESEND_API_KEY and SPLINTER_ALERT_FROM")
+    if not key:
+        if friend_chat:
+            raise RuntimeError("friend chat is on (SPLINTER_FROZEN_MANIFEST is set): set RESEND_API_KEY and "
+                               "SPLINTER_ALERT_FROM, or SPLINTER_ALERT_FROM=none to run without budget alerts on purpose")
+        return None
+    return ResendMailer(key, sender)

@@ -386,7 +386,7 @@ def test_resend_mailer_posts_the_documented_request_and_never_shows_the_key():
 
 
 def test_serve_builds_the_mailer_from_the_environment_and_fails_closed():
-    from splinter.twin.serve import mailer_from_env
+    from splinter.twin.mail import mailer_from_env
 
     assert mailer_from_env({}, friend_chat=False) is None
     with pytest.raises(RuntimeError):

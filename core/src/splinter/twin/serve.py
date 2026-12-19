@@ -35,7 +35,6 @@ Nothing here is logged.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
 
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
@@ -47,43 +46,8 @@ from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
-from .leak import VaultIndex
-from .mail import ResendMailer
-
-
-def vault_from_env(env: Mapping[str, str], *, friend_chat: bool) -> VaultIndex | None:
-    """The Vault flag's index, failing closed: with friend chat on, an unset SPLINTER_VAULT_INDEX stops the
-    service. `none` is the deliberate opt-out; it takes no key."""
-    path, key = env.get("SPLINTER_VAULT_INDEX"), env.get("SPLINTER_VAULT_INDEX_KEY")
-    if path == "none":
-        if key:
-            raise RuntimeError("SPLINTER_VAULT_INDEX is 'none': unset SPLINTER_VAULT_INDEX_KEY")
-        return None
-    if bool(path) != bool(key):
-        raise RuntimeError("set both SPLINTER_VAULT_INDEX and SPLINTER_VAULT_INDEX_KEY")
-    if not path:
-        if friend_chat:
-            raise RuntimeError("friend chat is on (SPLINTER_FROZEN_MANIFEST is set): set SPLINTER_VAULT_INDEX to the "
-                               "index path, or to 'none' to run without the Vault flag on purpose")
-        return None
-    return VaultIndex.load(path, bytes.fromhex(key))
-
-
-def mailer_from_env(env: Mapping[str, str], *, friend_chat: bool) -> ResendMailer | None:
-    """The alert mailer, failing closed like the Vault index: `none` is the deliberate opt-out."""
-    key, sender = env.get("RESEND_API_KEY"), env.get("SPLINTER_ALERT_FROM")
-    if sender == "none":
-        if key:
-            raise RuntimeError("SPLINTER_ALERT_FROM is 'none': unset RESEND_API_KEY")
-        return None
-    if bool(key) != bool(sender):
-        raise RuntimeError("set both RESEND_API_KEY and SPLINTER_ALERT_FROM")
-    if not key:
-        if friend_chat:
-            raise RuntimeError("friend chat is on (SPLINTER_FROZEN_MANIFEST is set): set RESEND_API_KEY and "
-                               "SPLINTER_ALERT_FROM, or SPLINTER_ALERT_FROM=none to run without budget alerts on purpose")
-        return None
-    return ResendMailer(key, sender)
+from .leak import vault_from_env
+from .mail import mailer_from_env
 
 
 def build_app():
