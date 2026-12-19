@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 
+from .access import PostgresAccessStore
 from .postgres import PostgresRecordStore
 from .twin_log import PostgresTwinStore
 
@@ -37,3 +38,7 @@ class Database:
     @staticmethod
     def owner_stores(conn: Connection, owner_id: str, embedder, frozen=None) -> tuple[PostgresRecordStore, PostgresTwinStore]:
         return PostgresRecordStore(conn, owner_id, embedder=embedder, frozen=frozen), PostgresTwinStore(conn, owner_id)
+
+    @staticmethod
+    def access_store(conn: Connection, owner_id: str) -> PostgresAccessStore:
+        return PostgresAccessStore(conn, owner_id)

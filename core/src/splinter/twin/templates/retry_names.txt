@@ -1,0 +1,1 @@
+Your previous draft named people with codes of the form Person-xxxxxxxx, which must never be written. Refer to every other person by their role from the evidence (for example "a friend" or "someone from work") and never write a name or a code. Write the reply again, once.

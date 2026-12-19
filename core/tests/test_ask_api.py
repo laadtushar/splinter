@@ -62,7 +62,8 @@ def test_ask_contract_shape(world):  # S1 acceptance 1
     r = ask(http, {"conversation_id": None, "message": "kal ka plan kya hai?"})
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"conversation_id", "reply", "evidence_ids", "blocked"}  # `disclosure_shown` arrives in S4
+    assert set(body) == {"conversation_id", "reply", "evidence_ids", "blocked", "disclosure_shown"}
+    assert body["disclosure_shown"] is False  # an Owner chat has no notice
     uuid.UUID(body["conversation_id"])
     assert body["reply"] == SECRET_REPLY and body["blocked"] is False
     assert body["evidence_ids"] and all(isinstance(i, str) and len(i) == 64 and bytes.fromhex(i) for i in body["evidence_ids"])
@@ -144,7 +145,7 @@ def test_another_owners_conversation_id_is_a_404(world):  # S1 acceptance 7
     assert ask(http, {"conversation_id": str(b_conv), "message": "hi"}, owner_id=OWNER_B).status_code == 403
 
 
-def test_grantee_token_is_forbidden_and_missing_or_bad_tokens_are_401(world):
+def test_a_grantee_token_with_no_grant_is_forbidden_and_missing_or_bad_tokens_are_401(world):  # the Grantee path is in test_friend_gate.py
     http, fake, db_url = world
     body = {"conversation_id": None, "message": "hi"}
     assert ask(http, body, grant_id=str(uuid.uuid4())).status_code == 403

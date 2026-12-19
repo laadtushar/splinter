@@ -25,7 +25,7 @@ owner_daily_turns = 120
 [notice]
 version = "orlowe-notice-v3"
 consent_scope_version = "orlowe-scope-v2"
-template = "This is an AI stand-in for Wrenfield, made from their own messages. Contact: {contact}."
+template = "This is an AI, not Wrenfield: a stand-in made from their own messages, and it can be wrong. This chat is part of a research study, and by agreeing you allow your messages here and any feedback you give to be kept and studied. The old chats it draws on rest on separate consent from the people in them. We store the Transcript of this conversation and your feedback, linked to your invitation, not your name. Contact: {contact}; you may also complain to your local data protection authority. You can withdraw at any time with the withdraw button, which ends your access and erases your Transcripts and feedback. Press \"I agree\" to continue."
 
 [prompts]
 version = "orlowe-prompts-v2"

@@ -25,7 +25,7 @@ owner_daily_turns = 200
 [notice]
 version = "halvorsen-notice-v1"
 consent_scope_version = "halvorsen-scope-v1"
-template = "You are talking to an AI stand-in built from Tamsin's own messages. Questions and complaints: {contact}."
+template = "You are talking to an AI, not to Tamsin. It is a stand-in built from Tamsin's own messages and it can be wrong. Why: this chat is part of a research study of how well such a stand-in can write like its person, so by agreeing you also agree that your messages here and any thumbs or feedback you give may be kept and studied. What is stored: the Transcript of this conversation (your messages and its replies) and your feedback, tied to your invitation and not to your name. Records of Tamsin's old chats that it draws on rest on separate consent from the people in them. Questions and complaints: write to {contact}; you can also complain to your local data protection authority. To withdraw: use the withdraw button at any time. It ends your access and erases your Transcripts and feedback. Press \"I agree\" to start."
 
 [prompts]
 version = "halvorsen-prompts-v1"

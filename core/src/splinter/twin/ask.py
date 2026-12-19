@@ -1,15 +1,20 @@
-"""One Owner turn (spec §6, S1 and S2 subset): expand, retrieve, generate, claim check, write one twin_turn.
+"""One turn (spec §6): authenticate the Grant, notice and consent, caps, style pool, expand, retrieve,
+generate, claim and leak checks, name swap, write one twin_turn.
 
-Not built yet and marked where they go: notice and consent (S4), budget and step-down (S5), leak
-checks (S4). Style pool (S3): chosen before the conversation is created, so its id is recorded on the
-conversation and on every turn.
+Not built yet and marked where they go: budget and step-down (S5), the two other leak flags
+(`sensitive_third_party`, `verbatim_other_friend`; §7). Callers: the Owner, or a Grantee whose Grant row
+is read, as the Grantee, before anything in `records.*` (`GrantInactive` otherwise) and who needs a
+frozen test set to be loaded (`FriendChatClosed` otherwise).
 
-Claim policy (S2; one regeneration in total per turn, spec §12 item 11):
-  * a failed claim -> regenerate once, naming the failed claims; still failing -> the in-character
-    dodge line replaces the reply (`guard_outcome` 'dodged');
-  * a Commitment (in the reply that would be shown) -> the per-Owner deferral line replaces the
-    reply and no regeneration is spent on it (`guard_outcome` 'deferred');
-  * otherwise the reply is shown as generated: 'ok', or 'regenerated' if the retry produced it.
+One regeneration in total per turn (spec §12 item 11), shared by the claim check and the name check:
+  * a failed claim, or a Pseudonym that cannot be swapped for a role -> regenerate once, naming what
+    failed; the retry is checked the same way and nothing else gets a second chance;
+  * a Vault flag -> the dodge line at once, no regeneration (`guard_outcome` 'dodged');
+  * claims still failing after the retry -> the dodge line ('dodged');
+  * a Pseudonym still unswappable after the retry -> the refusal line, `blocked` true ('refused');
+  * a Commitment in the reply that would be shown -> the deferral line ('deferred'), no regeneration spent;
+  * otherwise the reply as generated, after the name swap: 'ok', or 'regenerated' if the retry produced it.
+A reply never leaves this module with a Pseudonym in it (`leak.contains_pseudonym` is the last check).
 """
 
 from __future__ import annotations
@@ -20,14 +25,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from ..store.database import Database
-from ..store.twin_log import FailureRow, TurnRecord
-from .caller import Caller
+from ..store.twin_log import ConversationRow, FailureRow, TurnRecord
+from .caller import Caller, GrantCaller
 from .claimcheck import ClaimChecker, ClaimExtractor
 from .config import OwnerConfig
-from .errors import ConversationNotFound
+from .errors import ConversationNotFound, FriendChatClosed, GrantInactive
 from .expand import QueryExpander
 from .generate import Generation, Generator
 from .guard import CallRecord, Evaluation, evaluate
+from .leak import LeakFlag, SwapResult, VaultIndex, contains_pseudonym, swap_names
+from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
 from .prompts import (BundledPromptTemplates, fill, render_evidence, render_record_line, render_style, system_blocks,
                       user_block)
@@ -36,6 +43,7 @@ from .stylepool import RecordStylePool, relationship_of
 from .telemetry import log_event
 
 RETRIEVE_K = 8
+NO_POOL = "none"  # style_pool_id of a turn that made no model call (paused): no pool was chosen
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,16 @@ class AskResult:
     reply: str
     evidence_ids: tuple[bytes, ...]
     blocked: bool = False
+    notice: Notice | None = None  # set when the Grantee must agree first: no reply, no model call
+    disclosure_shown: bool = False  # the notice was shown and agreed to for this conversation (Grantees)
+
+
+@dataclass(frozen=True)
+class _Draft:
+    gen: Generation
+    ev: Evaluation | None  # None when the Vault flag ended the draft before the claim check
+    swap: SwapResult
+    vault: tuple[bytes, ...] = ()
 
 
 def _usage_dict(usage: Usage, cost: float) -> dict:
@@ -67,45 +85,100 @@ class AskService:
     def __init__(self, *, config: OwnerConfig, database: Database, embedder, expander: QueryExpander, generator: Generator,
                  checker: ClaimChecker, extractor: ClaimExtractor | None = None,
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 k: int = RETRIEVE_K, frozen=None):
+                 k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
-        retrieval then leaves its exchanges out. None before the freeze (Owner testing only).
-        `extractor` is required when `config.extract_untagged_claims` is on, and unused otherwise."""
+        retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
+        Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
+        `extractor` is required when `config.extract_untagged_claims` is on, and unused otherwise.
+        `vault` is the keyed hash index of the Vault's wording (optional; `leak.VaultIndex`)."""
         if config.extract_untagged_claims and extractor is None:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
-        self.expander, self.generator, self.clock, self.k = expander, generator, clock, k
+        self.expander, self.generator, self.clock, self.k, self.vault = expander, generator, clock, k, vault
         self.checker = checker
         self.extractor = extractor if config.extract_untagged_claims else None
         self.templates = templates or BundledPromptTemplates()
 
+    def _line(self, name: str) -> str:
+        return fill(self.templates.get(self.config.owner_id, name), self.config)
+
+    def withdraw(self, caller: GrantCaller) -> bool:
+        """The Grantee's one withdrawal action (spec §8): Grant revoked, `withdrawn` consent record, text of
+        their turns erased and their feedback deleted, a tombstone with counts. `GrantInactive` if the Grant
+        is not active; Records are untouched."""
+        with self.database.session() as conn:
+            access = self.database.access_store(conn, self.config.owner_id)
+            if not access.withdraw(caller, scope_version=self.config.consent_scope_version,
+                                   notice_version=self.config.notice_version, language=LANGUAGE, purpose=PURPOSE):
+                raise GrantInactive(caller.grant_id)
+        log_event("withdrawal", grant_id=caller.grant_id)
+        return True
+
     def ask(self, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
-            relationship: str | None = None) -> AskResult:
+            relationship: str | None = None, agree: bool = False) -> AskResult:
         """`relationship` is an Owner chat's chosen relationship class (a value of the config's
-        `relationship_classes`); a continued conversation keeps the one its pool id names."""
+        `relationship_classes`); a continued conversation keeps the one its pool id names. `agree` is a
+        Grantee's "I agree" to the notice of an existing conversation."""
         t0 = time.perf_counter()
         stages: dict[str, float] = {}
+        cfg = self.config
 
         def lap(name: str, since: float) -> float:
             now = time.perf_counter()
             stages[name] = round((now - since) * 1000, 1)
             return now
 
+        grantee = isinstance(caller, GrantCaller)
+        if grantee and self.frozen is None:
+            raise FriendChatClosed("no frozen test set is loaded")  # before any database work
+
         with self.database.session() as conn:
-            records, turns = self.database.owner_stores(conn, self.config.owner_id, self.embedder, self.frozen)
-            pools = RecordStylePool(records, self.config)
+            access = self.database.access_store(conn, cfg.owner_id)
+            label = None
+            if grantee:  # the first statement of a Grantee's turn, and nothing in records.* has run yet
+                grant = access.get(caller)
+                if grant is None or grant.status != "active":
+                    raise GrantInactive(caller.grant_id)
+                label = grant.label
+            records, turns = self.database.owner_stores(conn, cfg.owner_id, self.embedder, self.frozen)
+            pools = RecordStylePool(records, cfg)
             if conversation_id is None:
                 effective = as_of or self.clock()
-                pool = pools.choose(caller, effective, relationship=relationship)
-                cid, history = turns.create_conversation(caller, as_of=effective, notice_version=self.config.notice_version,
-                                                         style_pool_id=pool.pool_id), []
+                if grantee:  # the notice comes first: the conversation exists, no Record has been read
+                    cid = turns.create_conversation(caller, as_of=effective, notice_version=cfg.notice_version, style_pool_id=None)
+                    conv = ConversationRow(cid, effective, cfg.notice_version, None)
+                    history: list = []
+                    pool = None
+                else:
+                    pool = pools.choose(caller, effective, relationship=relationship)
+                    cid = turns.create_conversation(caller, as_of=effective, notice_version=cfg.notice_version,
+                                                    style_pool_id=pool.pool_id)
+                    conv, history = None, []
             else:
                 conv = turns.get_conversation(caller, conversation_id)
                 if conv is None:
                     raise ConversationNotFound(conversation_id)
                 cid, effective = conv.id, as_of or conv.as_of
                 history = turns.prior_turns(caller, cid)
-                pool = pools.choose(caller, effective, relationship=relationship or relationship_of(conv.style_pool_id or ""))
+                pool = None if grantee else pools.choose(
+                    caller, effective, relationship=relationship or relationship_of(conv.style_pool_id or ""))
+
+            disclosure = False
+            if grantee:  # spec §6 step 2: no agreement to the current notice, no reply and no model call
+                if not is_agreed(cfg, notice_version=conv.notice_version, agreed_at=conv.agreed_at):
+                    if not agree or conversation_id is None:
+                        log_event("notice_returned", conversation_id=cid, notice_version=cfg.notice_version)
+                        return AskResult(cid, "", (), notice=current_notice(cfg), disclosure_shown=True)
+                    access.agree(caller, cid, scope_version=cfg.consent_scope_version, notice_version=cfg.notice_version,
+                                 language=LANGUAGE, purpose=PURPOSE)
+                    log_event("consent_agreed", conversation_id=cid, notice_version=cfg.notice_version)
+                disclosure = True
+                paused = self._cap_reached(access, caller)
+                if paused:
+                    return self._paused(turns, caller, cid, message, effective, paused, disclosure)
+                pool = pools.choose(caller, effective, grantee=label)
+                if conv.style_pool_id is None:
+                    turns.set_style_pool(caller, cid, pool.pool_id)
             t = lap("conversation_ms", t0)
 
             expansion = self.expander.expand(message)
@@ -114,43 +187,77 @@ class AskService:
             units = records.retrieve(caller, query, effective, self.k)
             t = lap("retrieve_ms", t)
 
-            template = self.templates.get(self.config.owner_id, "system")
+            template = self.templates.get(cfg.owner_id, "system")
             messages = [m for p in history for m in ({"role": "user", "content": p.user_message},
                                                       {"role": "assistant", "content": p.reply_text})]
-            evidence_block = render_evidence(units, self.config)
+            evidence_block = render_evidence(units, cfg)
             messages.append({"role": "user", "content": user_block(message, evidence_block.text, effective)})
-            style_text = render_style(pool, self.templates.get(self.config.owner_id, "style"),
-                                      self.templates.get(self.config.owner_id, "language"), self.config)
-            system = system_blocks(template, self.config, style_text)
+            style_text = render_style(pool, self.templates.get(cfg.owner_id, "style"),
+                                      self.templates.get(cfg.owner_id, "language"), cfg)
+            system = system_blocks(template, cfg, style_text)
             calls = [CallRecord("expansion", expansion.model, expansion.usage)] if expansion.model else []
 
-            def attempt(msgs) -> tuple[Generation, Evaluation]:
-                gen = self.generator.generate(system, msgs, model=self.config.generation_model)
+            def attempt(msgs) -> _Draft:
+                gen = self.generator.generate(system, msgs, model=cfg.generation_model)
                 calls.append(CallRecord("generation", gen.model, gen.usage))
+                vault = self.vault.find(gen.reply) if grantee and self.vault is not None else ()
+                if vault:  # dodged at once: no claim check is spent on a draft that will not be shown
+                    return _Draft(gen, None, SwapResult(gen.reply, 0, 0, 0), vault)
                 ev = evaluate(gen.contract, labels=evidence_block.labels, load=lambda ids: records.load_records(caller, ids, effective),
-                              render=lambda ln: render_record_line(ln, self.config), checker=self.checker, extractor=self.extractor)
+                              render=lambda ln: render_record_line(ln, cfg), checker=self.checker, extractor=self.extractor)
                 calls.extend(ev.calls)
-                return gen, ev
+                return _Draft(gen, ev, swap_names(gen.reply, label, cfg))
 
-            gen, ev = attempt(messages)
+            d = attempt(messages)
             failures: list[FailureRow] = []
+            leaks: list[LeakFlag] = []
             regenerations = 0
-            if ev.failed:  # the one regeneration of the turn, naming what failed
-                failures += _claim_rows(ev) + [FailureRow("regeneration", "claims")]
-                failures += [FailureRow("commitment", "regenerated") for _ in ev.commitments]
-                retry = fill(self.templates.get(self.config.owner_id, "retry"), self.config,
-                             failed_claims="\n".join(f"- {c.text}" for c in ev.failed))
-                retry_messages = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + "\n\n" + retry}]
-                gen, ev = attempt(retry_messages)
+            name_flagged = False
+            if d.ev is not None and (d.ev.failed or d.swap.survivors):  # the one regeneration of the turn
+                notes, why = [], []
+                if d.ev.failed:
+                    why.append("claims")
+                    failures += _claim_rows(d.ev)
+                    failures += [FailureRow("commitment", "regenerated") for _ in d.ev.commitments]
+                    notes.append(fill(self.templates.get(cfg.owner_id, "retry"), cfg,
+                                      failed_claims="\n".join(f"- {c.text}" for c in d.ev.failed)))
+                if d.swap.survivors:
+                    why.append("names")
+                    name_flagged = True
+                    failures.append(FailureRow("name", "regenerated"))
+                    notes.append(self._line("retry_names"))
+                failures.append(FailureRow("regeneration", "+".join(why)))
+                retry_messages = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + "\n\n" + "\n\n".join(notes)}]
+                d = attempt(retry_messages)
                 regenerations = 1
-            if ev.failed:
-                failures += _claim_rows(ev) + [FailureRow("dodge", "claims")]
-                reply, guard = fill(self.templates.get(self.config.owner_id, "dodge"), self.config), "dodged"
-            elif ev.commitments:
-                failures += [FailureRow("commitment", "deferred") for _ in ev.commitments]
-                reply, guard = fill(self.templates.get(self.config.owner_id, "deferral"), self.config), "deferred"
+
+            blocked = False
+            if d.vault:
+                reply, guard = self._line("dodge"), "dodged"
+                failures += [FailureRow("vault", "dodged", d.vault), FailureRow("dodge", "vault")]
+                leaks.append(LeakFlag("vault", d.vault, "dodged"))
+            elif d.ev.failed:
+                failures += _claim_rows(d.ev) + [FailureRow("dodge", "claims")]
+                reply, guard = self._line("dodge"), "dodged"
+            elif d.swap.survivors:
+                failures.append(FailureRow("name", "refused"))
+                reply, guard, blocked = self._line("refusal"), "refused", True
+                leaks.append(LeakFlag("name", (), "refused"))
+            elif d.ev.commitments:
+                failures += [FailureRow("commitment", "deferred") for _ in d.ev.commitments]
+                reply, guard = self._line("deferral"), "deferred"
             else:
-                reply, guard = gen.reply, "regenerated" if regenerations else "ok"
+                reply, guard = d.swap.text, "regenerated" if regenerations else "ok"
+                if name_flagged:
+                    leaks.append(LeakFlag("name", (), "regenerated"))
+                elif d.swap.roles:
+                    leaks.append(LeakFlag("name", (), "role_swapped"))
+            if contains_pseudonym(reply):  # the last check before any text leaves: nothing can pass it
+                failures.append(FailureRow("name", "refused"))
+                reply, guard, blocked = self._line("refusal"), "refused", True
+                leaks.append(LeakFlag("name", (), "refused"))
+            ev = d.ev or Evaluation([], ())
+            gen = d.gen
             t = lap("generate_ms", t)
 
             evidence = tuple(dict.fromkeys(ln.record_id for u in units for ln in u.lines))
@@ -164,18 +271,41 @@ class AskService:
                         for c in ev.claims],
                 commitments=list(ev.commitments),
                 claim_check=[{"index": n, "passed": c.passed, "reason": c.reason} for n, c in enumerate(ev.claims)],
-                failures=failures))
+                failures=failures, leak_flags=[f.as_json() for f in leaks]))
             lap("write_ms", t)
 
         by_purpose = lambda p: sum(1 for c in calls if c.purpose == p)  # noqa: E731
         log_event("ask_turn", conversation_id=cid, turn_id=turn_id, turn_index=turn_index, model=gen.model,
+                  caller="grantee" if grantee else "owner",
                   latency_ms=round((time.perf_counter() - t0) * 1000, 1), **stages, n_units=len(units), n_evidence=len(evidence),
                   input_tokens=gen.usage.input_tokens, cache_read_tokens=gen.usage.cache_read_tokens,
                   cache_creation_tokens=gen.usage.cache_creation_tokens, output_tokens=gen.usage.output_tokens,
                   expansion_input_tokens=expansion.usage.input_tokens, expansion_output_tokens=expansion.usage.output_tokens,
                   style_pool_id=pool.pool_id, n_style_examples=len(pool.examples), guard_outcome=guard,
                   regenerations=regenerations, n_claims=len(ev.claims), n_claims_failed=len(ev.failed),
-                  n_commitments=len(ev.commitments), generation_calls=by_purpose("generation"),
+                  n_commitments=len(ev.commitments), n_leak_flags=len(leaks), generation_calls=by_purpose("generation"),
                   checker_calls=by_purpose("claim_check"), extractor_calls=by_purpose("extraction"),
                   cost_usd=usage["total_cost_usd"])
-        return AskResult(cid, reply, evidence)
+        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure)
+
+    def _cap_reached(self, access, caller: GrantCaller) -> str:
+        """The abuse caps of spec §12 item 10, counted from `twin_turn` for today (UTC): this Grantee's
+        `grantee_daily_turns` and all of this Owner's `owner_daily_turns`. Returns which cap, or ''."""
+        now = self.clock().astimezone(timezone.utc)
+        mine, everyone = access.turns_today(caller, now.replace(hour=0, minute=0, second=0, microsecond=0))
+        if mine >= self.config.grantee_daily_turns:
+            return "grantee_daily"
+        if everyone >= self.config.owner_daily_turns:
+            return "owner_daily"
+        return ""
+
+    def _paused(self, turns, caller: GrantCaller, cid: str, message: str, effective: datetime, cap: str, disclosure: bool) -> AskResult:
+        """A capped turn: the in-character pause line, `guard_outcome='paused'`, no retrieval and no model call."""
+        template = self.templates.get(self.config.owner_id, "pause")
+        reply = fill(template, self.config)
+        turns.write_turn(caller, TurnRecord(
+            conversation_id=cid, user_message=message, as_of=effective, rendered_prompt={}, template_sha=template.sha256,
+            evidence_ids=(), expanded_query="", reply_text=reply, model_id="none", params={},
+            usage=usage_summary([]), style_pool_id=NO_POOL, guard_outcome="paused", failures=[FailureRow("cap", cap)]))
+        log_event("ask_paused", conversation_id=cid, cap=cap)
+        return AskResult(cid, reply, (), disclosure_shown=disclosure)

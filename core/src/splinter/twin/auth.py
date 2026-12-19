@@ -17,11 +17,12 @@ caller may use. An Owner token has `app_metadata.owner_id` and no `grant_id`; a 
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import jwt
 
-from .caller import OwnerCaller
+from .caller import Caller, GrantCaller, OwnerCaller
 
 AUDIENCE = "authenticated"  # Supabase's audience for signed-in users
 ASYMMETRIC_ALGS = ("ES256", "RS256")  # what Supabase signing keys use
@@ -79,13 +80,20 @@ class TokenVerifier:
             raise Unauthenticated("invalid token") from None
 
 
-def owner_caller(claims: dict[str, Any], service_owner_id: str) -> OwnerCaller:
+def caller_from_claims(claims: dict[str, Any], service_owner_id: str) -> Caller:
+    """The Owner (no `grant_id`) or a Grantee (`grant_id`) of this service's Owner. Whether a Grantee's
+    Grant is still active is not decided here: the token only names it (`GrantInactive`, 403, later)."""
     if claims.get("role") != "authenticated":
         raise Forbidden("not a user token")
     meta = claims.get("app_metadata") or {}
-    if meta.get("grant_id"):
-        raise Forbidden("Grantee tokens may not use this endpoint")  # S4 opens it to GrantCaller
     owner = str(meta.get("owner_id") or "")
     if not owner or owner != service_owner_id:
         raise Forbidden("token is not this service's Owner")
+    grant = str(meta.get("grant_id") or "")
+    if grant:
+        try:
+            grant = str(uuid.UUID(grant))
+        except ValueError:
+            raise Forbidden("grant_id is not a UUID") from None
+        return GrantCaller(owner, grant, claims)
     return OwnerCaller(owner, claims)

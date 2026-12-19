@@ -25,7 +25,9 @@ class ConversationRow:
     id: str
     as_of: datetime
     notice_version: str
-    style_pool_id: str | None = None
+    style_pool_id: str | None = None  # None only for a Grantee's conversation not yet agreed to
+    agreed_at: datetime | None = None
+    language: str = "en"
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class TurnRecord:
     failures: Sequence[FailureRow] = ()
     sampling_probability: float = 1.0
     step_down: bool = False
+    leak_flags: Sequence[dict] = ()  # [{kind, record_ids (hex), outcome}]: never text
 
 
 class PostgresTwinStore:
@@ -80,20 +83,30 @@ class PostgresTwinStore:
         names the Owner as well), so both are the same 404."""
         with as_caller(self.conn, caller):
             row = self.conn.execute(
-                "select id, as_of, notice_version, style_pool_id from twin.conversation where id = %s and owner_id = %s",
-                [conversation_id, self.owner_id]).fetchone()
-        return ConversationRow(str(row[0]), row[1], row[2], row[3]) if row else None
+                "select id, as_of, notice_version, style_pool_id, agreed_at, language from twin.conversation "
+                "where id = %s and owner_id = %s", [conversation_id, self.owner_id]).fetchone()
+        return ConversationRow(str(row[0]), row[1], row[2], row[3], row[4], row[5]) if row else None
 
-    def create_conversation(self, caller: Caller, *, as_of: datetime, notice_version: str, style_pool_id: str,
+    def create_conversation(self, caller: Caller, *, as_of: datetime, notice_version: str, style_pool_id: str | None,
                             language: str = "en") -> str:
-        if not style_pool_id:
+        """An Owner's conversation carries its style pool from the start. A Grantee's is created when the
+        notice is shown, before anything is read, so its pool is None until the first reply sets it
+        (`set_style_pool`)."""
+        if not style_pool_id and (style_pool_id is not None or caller.grant_id is None):
             raise ValueError("a conversation records the id of its style pool")
         with as_caller(self.conn, caller):
             (cid,) = self.conn.execute(
                 "insert into twin.conversation (owner_id, grant_id, notice_version, language, as_of, style_pool_id) "
-                "values (%s, null, %s, %s, %s, %s) returning id",
-                [self.owner_id, notice_version, language, as_of, style_pool_id]).fetchone()
+                "values (%s, %s, %s, %s, %s, %s) returning id",
+                [self.owner_id, caller.grant_id, notice_version, language, as_of, style_pool_id]).fetchone()
         return str(cid)
+
+    def set_style_pool(self, caller: Caller, conversation_id: str, style_pool_id: str) -> None:
+        if not style_pool_id:
+            raise ValueError("a conversation records the id of its style pool")
+        with as_caller(self.conn, caller):
+            self.conn.execute("update twin.conversation set style_pool_id = %s where id = %s and owner_id = %s",
+                              [style_pool_id, conversation_id, self.owner_id])
 
     def prior_turns(self, caller: Caller, conversation_id: str, limit: int = 10) -> list[PriorTurn]:
         with as_caller(self.conn, caller):
@@ -111,13 +124,13 @@ class PostgresTwinStore:
                 """insert into twin.twin_turn
                      (conversation_id, owner_id, grant_id, turn_index, user_message, as_of, rendered_prompt, template_sha,
                       evidence_ids, expanded_query, claims, commitments, claim_check, regenerations, guard_outcome, reply_text, model_id, step_down, params,
-                      sampling_probability, usage, style_pool_id)
-                   select %(conv)s, %(owner)s, null, coalesce(max(turn_index) + 1, 0), %(msg)s, %(as_of)s, %(prompt)s, %(sha)s,
+                      sampling_probability, usage, style_pool_id, leak_flags)
+                   select %(conv)s, %(owner)s, %(grant)s, coalesce(max(turn_index) + 1, 0), %(msg)s, %(as_of)s, %(prompt)s, %(sha)s,
                           %(evidence)s, %(expanded)s, %(claims)s, %(commitments)s, %(check)s, %(regen)s, %(guard)s, %(reply)s, %(model)s, %(step)s, %(params)s,
-                          %(prob)s, %(usage)s, %(pool)s
+                          %(prob)s, %(usage)s, %(pool)s, %(leaks)s
                    from twin.twin_turn where conversation_id = %(conv)s and owner_id = %(owner)s
                    returning id, turn_index""",
-                {"conv": turn.conversation_id, "owner": self.owner_id, "msg": turn.user_message, "as_of": turn.as_of,
+                {"conv": turn.conversation_id, "owner": self.owner_id, "grant": caller.grant_id, "leaks": Jsonb(list(turn.leak_flags)), "msg": turn.user_message, "as_of": turn.as_of,
                  "prompt": Jsonb(turn.rendered_prompt), "sha": turn.template_sha,
                  "evidence": [bytes(i) for i in turn.evidence_ids], "expanded": turn.expanded_query,
                  "claims": Jsonb(list(turn.claims)), "commitments": Jsonb(list(turn.commitments)),

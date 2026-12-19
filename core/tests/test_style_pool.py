@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -19,7 +18,7 @@ from splinter.store.database import Database  # noqa: E402
 from splinter.store.postgres import PostgresRecordStore  # noqa: E402
 from splinter.store.twin_log import PostgresTwinStore, TurnRecord  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
-from splinter.twin.caller import OwnerCaller  # noqa: E402
+from splinter.twin.caller import GrantCaller, OwnerCaller  # noqa: E402
 from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
@@ -39,18 +38,6 @@ HARBOUR = "Person-aaaaaaaa"  # a relationship class member in Owner A's syntheti
 DAY0 = datetime(2024, 1, 1, tzinfo=timezone.utc)
 AS_OF = DAY0 + timedelta(days=100)
 CALLER = OwnerCaller(OWNER_A, jwt_claims(OWNER_A))
-
-
-@dataclass(frozen=True)
-class GrantCaller:
-    """What S4's `GrantCaller` will be: the same three members as `Caller`."""
-
-    owner_id: str
-    grant_id: str
-    claims: dict
-
-    def jwt_claims(self):
-        return self.claims
 
 
 GRANTEE = GrantCaller(OWNER_A, GRANT, jwt_claims(OWNER_A, GRANT))

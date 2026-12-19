@@ -11,8 +11,17 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    not migrated to signing keys or while old tokens are still in flight
                                    (at least one of the two must be set)
       ANTHROPIC_API_KEY            secret: read by the Anthropic SDK itself, not here
-      SPLINTER_FROZEN_MANIFEST     optional: path to the frozen test-set manifest; retrieval leaves
-                                   its exchanges out (required once friends can chat, S4)
+      SPLINTER_FROZEN_MANIFEST     path to the frozen test-set manifest; retrieval leaves its exchanges
+                                   out. Without it every Grantee turn is refused (friend chat fails closed;
+                                   Owner chat still works)
+      SPLINTER_VAULT_INDEX         optional: path to the keyed hash index of the Vault's wording
+                                   (`leak.VaultIndex.save`), with its key in SPLINTER_VAULT_INDEX_KEY
+                                   (secret, hex). Both or neither. A Grantee's draft that repeats Vault
+                                   wording is dodged.
+
+DATABASE_URL should name a login role that is a member of `authenticated` with NOINHERIT and no table
+privileges of its own (docs/ops/supabase-setup.md, "Connection role"): every statement runs after `set local role
+authenticated` with the caller's claims, never as the connection's own role.
 Nothing here is logged.
 """
 
@@ -30,6 +39,7 @@ from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
+from .leak import VaultIndex
 
 
 def build_app():
@@ -38,10 +48,14 @@ def build_app():
     config = OwnerConfig.load(os.environ["SPLINTER_OWNER_ID"])
     manifest = os.environ.get("SPLINTER_FROZEN_MANIFEST")
     frozen = FrozenTestSet.load(manifest) if manifest else None
+    vault_path, vault_key = os.environ.get("SPLINTER_VAULT_INDEX"), os.environ.get("SPLINTER_VAULT_INDEX_KEY")
+    if bool(vault_path) != bool(vault_key):
+        raise RuntimeError("set both SPLINTER_VAULT_INDEX and SPLINTER_VAULT_INDEX_KEY, or neither")
+    vault = VaultIndex.load(vault_path, bytes.fromhex(vault_key)) if vault_path else None
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
     service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
                          embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
-                         checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen)
+                         checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault)
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     return create_app(service, verifier=verifier)

@@ -179,11 +179,12 @@ def test_grantee_cannot_widen_its_own_grant_or_read_other_grants(two_owners):
                      " values (%s, 'x', 'p', 'n', array['work'])", [OWNER_A])
 
 
-def test_grantee_reads_none_of_the_twin_tables(two_owners):
+def test_grantee_reads_only_its_own_conversations_and_turns(two_owners):  # S4a: a Grantee's turn is written as the Grantee
     conn, *_ = two_owners
     as_session(conn, claims(OWNER_A, FRIEND_A))
-    for t in ("twin.conversation", "twin.twin_turn", "twin.feedback_event", "twin.failure_log", "records.embedding_stage"):
+    for t in ("twin.feedback_event", "twin.failure_log", "records.embedding_stage"):
         assert count(conn, t) == 0, t
+    assert count(conn, "twin.conversation") == 1 and count(conn, "twin.twin_turn") == 1  # its own, not Owner A's others
 
 
 @pytest.mark.parametrize("status", ["revoked", "invited"])
@@ -204,8 +205,15 @@ def test_a_grantee_jwt_naming_another_owners_grant_gets_nothing(two_owners):
 
 def test_owner_with_a_grant_claim_is_a_grantee_not_the_owner(two_owners):
     conn, ids_a, _ = two_owners
+    conv = conn.execute("insert into twin.conversation (owner_id, notice_version, language, as_of) values (%s, 'n1', 'en', now()) returning id",
+                        [OWNER_A]).fetchone()[0]  # an Owner chat
+    conn.execute("insert into twin.twin_turn (conversation_id, owner_id, turn_index, user_message, as_of, rendered_prompt, template_sha,"
+                 " guard_outcome, reply_text, model_id, params, usage) values (%s, %s, 0, 'hi', now(), '[]', 'sha', 'ok', 'hello', 'm', '{}', '{}')",
+                 [conv, OWNER_A])
+    as_session(conn, claims(OWNER_A))
+    assert count(conn, "twin.twin_turn") == 2  # the Owner sees both
     as_session(conn, claims(OWNER_A, FRIEND_A))
-    assert count(conn, "twin.twin_turn") == 0  # an Owner would see its turn
+    assert count(conn, "twin.twin_turn") == 1  # a Grantee sees only its own turn
 
 
 def test_consent_record_is_append_only_for_everyone(two_owners):
