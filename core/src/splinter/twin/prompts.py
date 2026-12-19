@@ -75,8 +75,23 @@ def fill(template: PromptTemplate, config: OwnerConfig, **values: str) -> str:
     return text.strip()
 
 
-def system_blocks(template: PromptTemplate, config: OwnerConfig) -> list[dict]:
-    return [{"type": "text", "text": fill(template, config), "cache_control": {"type": "ephemeral"}}]
+def render_style(choice, style: PromptTemplate, language: PromptTemplate, config: OwnerConfig) -> str:
+    """The style block: the pool's examples (text only, one per line, no labels) and, for a thin or
+    new friend, the one language-following line."""
+    examples = "\n".join("- " + " ".join(ln.text.split()) for ln in choice.examples) or "(none)"
+    text = fill(style, config, examples=examples)
+    return text + "\n\n" + fill(language, config) if choice.follow_language else text
+
+
+def system_blocks(template: PromptTemplate, config: OwnerConfig, style_text: str | None = None) -> list[dict]:
+    """The system prompt: the Owner's stable template, then the style block. Each carries its own
+    cache breakpoint: the first caches across every conversation of the Owner, the second across the
+    turns of one conversation (its pool is fixed by the conversation's As-of date)."""
+    cached = {"cache_control": {"type": "ephemeral"}}
+    blocks = [{"type": "text", "text": fill(template, config), **cached}]
+    if style_text:
+        blocks.append({"type": "text", "text": style_text, **cached})
+    return blocks
 
 
 def user_block(message: str, evidence: str, as_of: datetime) -> str:

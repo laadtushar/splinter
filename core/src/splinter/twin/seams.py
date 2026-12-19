@@ -19,7 +19,7 @@ from typing import Protocol, runtime_checkable
 
 from ..learners import Evidence, Grant, Guidance, Learner, OwnerId
 from ..privacy.process import RecordOut
-from ..store.retrieval import Line, RetrievedUnit
+from ..store.retrieval import Line, RetrievedUnit, StyleCandidate
 from .caller import Caller
 
 BehaviourGuidance = Learner
@@ -41,12 +41,6 @@ class GrantRecord:
     facet_ids: frozenset[str]
     status: str  # 'invited' | 'active' | 'revoked'
     label: GranteeLabel
-
-
-@dataclass(frozen=True)
-class StyleExample:
-    record_id: str
-    text: str
 
 
 @dataclass(frozen=True)
@@ -82,6 +76,13 @@ class RecordStore(Protocol):
         """The cited Records the caller may see, dated before `as_of` and not blocked by the frozen
         set (the claim checker's input, S2)."""
 
+    def style_threads(self, caller: Caller, as_of: datetime, pseudonyms: Sequence[str]) -> list[str]:
+        """The Owner's one-to-one threads with these people, as `caller` (S3)."""
+
+    def style_candidates(self, caller: Caller, as_of: datetime, *, kinds: Sequence[str], limit: int,
+                         threads: Sequence[str] | None = None, exclude_threads: Sequence[str] = ()) -> list[StyleCandidate]:
+        """The Owner's own messages nearest before `as_of`, as `caller`, frozen set excluded (S3)."""
+
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = ...) -> int:
         """Store Records, idempotent on `content_hash`. Returns how many were new."""
 
@@ -96,7 +97,11 @@ class GrantStore(Protocol):
 
 @runtime_checkable
 class StylePool(Protocol):
-    def choose(self, owner_id: OwnerId, grant: Grant | None, as_of: datetime) -> Sequence[StyleExample]: ...
+    def choose(self, caller: Caller, as_of: datetime, *, grantee: GranteeLabel | None = None,
+               relationship: str | None = None):
+        """A `stylepool.StyleChoice`: the examples, the pool id and whether the prompt carries the
+        language-following line. `grantee` is the Grantee's label from the Grant row (S4 supplies it);
+        `relationship` is an Owner's chosen relationship class."""
 
 
 @runtime_checkable

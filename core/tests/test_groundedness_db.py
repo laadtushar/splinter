@@ -24,10 +24,10 @@ pytestmark = pytest.mark.needs_pgvector_08
 def write(conn, owner, claims, erased=False, guard="ok"):
     caller = OwnerCaller(owner, jwt_claims(owner))
     turns = PostgresTwinStore(conn, owner)
-    cid = turns.create_conversation(caller, as_of=datetime(2024, 1, 1, tzinfo=timezone.utc), notice_version="n")
+    cid = turns.create_conversation(caller, as_of=datetime(2024, 1, 1, tzinfo=timezone.utc), notice_version="n", style_pool_id="casual_chat")
     tid, _ = turns.write_turn(caller, TurnRecord(conversation_id=cid, user_message="q", as_of=datetime(2024, 1, 1, tzinfo=timezone.utc),
                                                  rendered_prompt={}, template_sha="s" * 64, evidence_ids=[], expanded_query="",
-                                                 reply_text="r", model_id="m", params={}, usage={}, claims=claims,
+                                                 reply_text="r", model_id="m", params={}, usage={}, claims=claims, style_pool_id="casual_chat",
                                                  guard_outcome=guard))
     if erased:
         conn.execute("update twin.twin_turn set erased_at = now() where id = %s", [tid])

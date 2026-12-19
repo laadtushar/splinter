@@ -104,8 +104,8 @@ def test_each_reply_writes_exactly_one_turn_with_every_required_field(world):  #
     assert "{owner_name}" not in prompt["system"][0]["text"] and config().display_name in prompt["system"][0]["text"]
     assert "kal ka plan kya hai?" in prompt["messages"][-1]["content"] and "Evidence:" in prompt["messages"][-1]["content"]
     assert [r[0] for r in rows(db_url, "select turn_index from twin.twin_turn order by turn_index")] == [0, 1]
-    # S3 fills the style pool; the column is nullable, so S1 leaves it null
-    assert rows(db_url, "select style_pool_id from twin.twin_turn")[0][0] is None
+    # S3: an Owner chat with no relationship set uses the casual-chat pool
+    assert {r[0] for r in rows(db_url, "select style_pool_id from twin.twin_turn")} == {"casual_chat"}
     # what was sent to Anthropic: a Haiku expansion call, then an Opus call with the same system block
     models = [c["model"] for c in fake.calls]
     assert models[:2] == ["claude-haiku-5-5", "claude-opus-5-5"]

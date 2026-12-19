@@ -18,7 +18,7 @@ from ..eval.testset import FrozenTestSet
 from ..privacy.process import RecordOut
 from ..twin.caller import Caller
 from .embedding import _literal
-from .retrieval import Line, RetrievedUnit, is_empty_media, query_tokens, rank_candidates
+from .retrieval import Line, RetrievedUnit, StyleCandidate, is_empty_media, query_tokens, rank_candidates
 from .session import as_caller
 
 if TYPE_CHECKING:
@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 DEFAULT_FACET = "general"
 LEG_DEPTH = 50  # candidates each search leg (FTS, trigram, dense) contributes to the fusion
 TRGM_WORD_SIMILARITY = 0.3
+STYLE_PAGE = 200  # style candidates fetched per page; pages continue until enough survive the filters
+STYLE_MAX_CHARS = 280  # a longer message is not a chat-style example and would bloat the cached prompt
 SLACK = 3  # fetch k * SLACK fused candidates so dropping empty-media exchanges still leaves k
 
 # An exchange is eligible as of a date only when none of its members is dated on or after it, so
@@ -191,3 +193,63 @@ class PostgresRecordStore:
             if len(out) == k:
                 break
         return sorted(out, key=lambda u: (u.start_date, u.unit_id))
+
+    def style_threads(self, caller: Caller, as_of: datetime, pseudonyms: Sequence[str]) -> list[str]:
+        """Threads that are the Owner's conversation with these people (spec S3): every author seen
+        before `as_of` is the Owner or one of `pseudonyms`, and one of them is in it (or names it).
+        Read as `caller`, so a Grantee only finds threads in the Facets the Grant can see."""
+        self._check_caller(caller, as_of)
+        if not pseudonyms:
+            return []
+        with as_caller(self.conn, caller):
+            rows = self.conn.execute(
+                """select thread from records.record where owner_id = %(o)s and event_date < %(as_of)s
+                   group by thread
+                   having bool_and(author = 'owner' or author = any(%(ps)s))
+                      and (bool_or(author = any(%(ps)s)) or thread = any(%(ps)s))
+                   order by thread""", {"o": self.owner_id, "as_of": as_of, "ps": list(pseudonyms)}).fetchall()
+        return [t for (t,) in rows]
+
+    def style_candidates(self, caller: Caller, as_of: datetime, *, kinds: Sequence[str], limit: int,
+                         threads: Sequence[str] | None = None, exclude_threads: Sequence[str] = ()) -> list[StyleCandidate]:
+        """The Owner's own messages nearest before `as_of` (newest first, ties by id, so the answer is
+        the same every time), as `caller` (RLS applies). Quotable text only, of a source kind in
+        `kinds`, short enough to be an example, not empty media, and never a Record the frozen test
+        set blocks (a test item or its exchange neighbour). `threads` limits to those threads."""
+        self._check_caller(caller, as_of)
+        if limit < 1 or not kinds or (threads is not None and not threads):
+            return []
+        where = ("owner_id = %(o)s and author = 'owner' and event_date < %(as_of)s and quotable and source_kind = any(%(kinds)s) "
+                 "and char_length(text) between 1 and %(maxc)s")
+        params: dict = {"o": self.owner_id, "as_of": as_of, "kinds": list(kinds), "maxc": STYLE_MAX_CHARS, "n": STYLE_PAGE}
+        if threads is not None:
+            where += " and thread = any(%(threads)s)"
+            params["threads"] = list(threads)
+        if exclude_threads:
+            where += " and not (thread = any(%(excl)s))"
+            params["excl"] = list(exclude_threads)
+        out: list[StyleCandidate] = []
+        after: tuple | None = None
+        with as_caller(self.conn, caller):
+            while len(out) < limit:
+                page_where = where + (" and (event_date, id) < (%(ad)s, %(ai)s)" if after else "")
+                page = self.conn.execute(
+                    f"select id, event_date, author, text, source_kind, thread from records.record where {page_where} "
+                    "order by event_date desc, id desc limit %(n)s",
+                    params | ({"ad": after[0], "ai": after[1]} if after else {})).fetchall()
+                for i, d, a, t, kind, thread in page:
+                    if (self.frozen is not None and self.frozen.blocks(bytes(i))) or is_empty_media(t):
+                        continue
+                    out.append(StyleCandidate(Line(bytes(i), d, a, t), kind, thread))
+                    if len(out) == limit:
+                        break
+                if len(page) < STYLE_PAGE:
+                    break
+                after = (page[-1][1], bytes(page[-1][0]))
+        return out
+
+    def _check_caller(self, caller: Caller, as_of: datetime) -> None:
+        if caller.owner_id != self.owner_id:
+            raise PermissionError("caller belongs to a different Owner than this store")
+        if as_of.tzinfo is None:
+            raise ValueError("as_of must be timezone-aware")

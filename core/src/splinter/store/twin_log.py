@@ -25,6 +25,7 @@ class ConversationRow:
     id: str
     as_of: datetime
     notice_version: str
+    style_pool_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,8 +46,8 @@ class FailureRow:
 
 @dataclass(frozen=True)
 class TurnRecord:
-    """Everything §4.3 marks required for S1 and S2. `style_pool_id` is S3 (its column is
-    nullable, so it stays null)."""
+    """Everything §4.3 marks required through S3. `style_pool_id` is never empty: it names the pool
+    the turn's style examples came from (the examples' text is in `rendered_prompt`, nowhere else)."""
 
     conversation_id: str
     user_message: str
@@ -59,6 +60,7 @@ class TurnRecord:
     model_id: str
     params: dict
     usage: dict
+    style_pool_id: str
     guard_outcome: str = "ok"
     regenerations: int = 0
     claims: Sequence[dict] = ()  # [{text, record_ids (hex), source}]
@@ -78,15 +80,19 @@ class PostgresTwinStore:
         names the Owner as well), so both are the same 404."""
         with as_caller(self.conn, caller):
             row = self.conn.execute(
-                "select id, as_of, notice_version from twin.conversation where id = %s and owner_id = %s",
+                "select id, as_of, notice_version, style_pool_id from twin.conversation where id = %s and owner_id = %s",
                 [conversation_id, self.owner_id]).fetchone()
-        return ConversationRow(str(row[0]), row[1], row[2]) if row else None
+        return ConversationRow(str(row[0]), row[1], row[2], row[3]) if row else None
 
-    def create_conversation(self, caller: Caller, *, as_of: datetime, notice_version: str, language: str = "en") -> str:
+    def create_conversation(self, caller: Caller, *, as_of: datetime, notice_version: str, style_pool_id: str,
+                            language: str = "en") -> str:
+        if not style_pool_id:
+            raise ValueError("a conversation records the id of its style pool")
         with as_caller(self.conn, caller):
             (cid,) = self.conn.execute(
-                "insert into twin.conversation (owner_id, grant_id, notice_version, language, as_of) "
-                "values (%s, null, %s, %s, %s) returning id", [self.owner_id, notice_version, language, as_of]).fetchone()
+                "insert into twin.conversation (owner_id, grant_id, notice_version, language, as_of, style_pool_id) "
+                "values (%s, null, %s, %s, %s, %s) returning id",
+                [self.owner_id, notice_version, language, as_of, style_pool_id]).fetchone()
         return str(cid)
 
     def prior_turns(self, caller: Caller, conversation_id: str, limit: int = 10) -> list[PriorTurn]:
@@ -98,15 +104,17 @@ class PostgresTwinStore:
 
     def write_turn(self, caller: Caller, turn: TurnRecord) -> tuple[str, int]:
         """One row, with the next turn_index of the conversation. Returns (turn id, turn_index)."""
+        if not turn.style_pool_id:
+            raise ValueError("a twin_turn records the id of its style pool")
         with as_caller(self.conn, caller):
             row = self.conn.execute(
                 """insert into twin.twin_turn
                      (conversation_id, owner_id, grant_id, turn_index, user_message, as_of, rendered_prompt, template_sha,
                       evidence_ids, expanded_query, claims, commitments, claim_check, regenerations, guard_outcome, reply_text, model_id, step_down, params,
-                      sampling_probability, usage)
+                      sampling_probability, usage, style_pool_id)
                    select %(conv)s, %(owner)s, null, coalesce(max(turn_index) + 1, 0), %(msg)s, %(as_of)s, %(prompt)s, %(sha)s,
                           %(evidence)s, %(expanded)s, %(claims)s, %(commitments)s, %(check)s, %(regen)s, %(guard)s, %(reply)s, %(model)s, %(step)s, %(params)s,
-                          %(prob)s, %(usage)s
+                          %(prob)s, %(usage)s, %(pool)s
                    from twin.twin_turn where conversation_id = %(conv)s and owner_id = %(owner)s
                    returning id, turn_index""",
                 {"conv": turn.conversation_id, "owner": self.owner_id, "msg": turn.user_message, "as_of": turn.as_of,
@@ -115,7 +123,7 @@ class PostgresTwinStore:
                  "claims": Jsonb(list(turn.claims)), "commitments": Jsonb(list(turn.commitments)),
                  "check": Jsonb(list(turn.claim_check)), "regen": turn.regenerations, "guard": turn.guard_outcome, "reply": turn.reply_text,
                  "model": turn.model_id, "step": turn.step_down, "params": Jsonb(turn.params),
-                 "prob": turn.sampling_probability, "usage": Jsonb(turn.usage)}).fetchone()
+                 "prob": turn.sampling_probability, "usage": Jsonb(turn.usage), "pool": turn.style_pool_id}).fetchone()
             for f in turn.failures:
                 self.conn.execute(
                     "insert into twin.failure_log (twin_turn_id, owner_id, kind, record_ids, outcome) values (%s, %s, %s, %s, %s)",

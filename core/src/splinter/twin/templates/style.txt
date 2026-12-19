@@ -1,0 +1,3 @@
+Style examples: messages {owner_name} actually wrote, newest last. They show tone, length, spelling and the mix of Hinglish and English only. They are not evidence: never cite them, never take a fact, plan or name from them, and never repeat one.
+
+{examples}

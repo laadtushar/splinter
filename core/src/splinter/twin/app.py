@@ -33,8 +33,9 @@ def _error(status: int, code: str, headers: dict | None = None) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status, headers=headers)
 
 
-def _parse(body: object) -> tuple[str | None, str, datetime | None]:
-    """(conversation_id, message, as_of) from the request body; ValueError when it is malformed."""
+def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | None, str, datetime | None, str | None]:
+    """(conversation_id, message, as_of, relationship) from the request body; ValueError when it is
+    malformed. `relationship` is optional and must be one of the Owner's relationship classes."""
     if not isinstance(body, dict):
         raise ValueError("body")
     conversation_id, message, as_of = body.get("conversation_id"), body.get("message"), body.get("as_of")
@@ -46,11 +47,15 @@ def _parse(body: object) -> tuple[str | None, str, datetime | None]:
         as_of = datetime.fromisoformat(str(as_of))
         if as_of.tzinfo is None:
             raise ValueError("as_of needs a UTC offset")
-    return conversation_id, message, as_of
+    relationship = body.get("relationship")
+    if relationship is not None and relationship not in relationship_classes:
+        raise ValueError("relationship")
+    return conversation_id, message, as_of, relationship
 
 
 def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
     owner_id = service.config.owner_id
+    classes = frozenset(service.config.relationship_classes.values())
 
     async def ask(request: Request) -> JSONResponse:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
@@ -66,11 +71,11 @@ def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
         except AuthUnavailable:
             return _error(503, "auth_unavailable", {"Retry-After": "5"})
         try:
-            conversation_id, message, as_of = _parse(await request.json())
+            conversation_id, message, as_of, relationship = _parse(await request.json(), classes)
         except ValueError:  # includes bad JSON, a bad UUID and a bad date
             return _error(422, "invalid_request")
         try:
-            result = await run_in_threadpool(service.ask, caller, conversation_id, message, as_of)
+            result = await run_in_threadpool(service.ask, caller, conversation_id, message, as_of, relationship)
         except ConversationNotFound:
             return _error(404, "conversation_not_found")
         except UpstreamError:
