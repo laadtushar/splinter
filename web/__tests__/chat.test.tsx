@@ -97,6 +97,11 @@ describe("error statuses", () => {
     expect(screen.getByText("Your access to this chat has ended.")).toBeInTheDocument();
   });
 
+  it("a plain 403 (a token minted after revocation) also shows that access ended", async () => {
+    await failWith(json({ error: "forbidden" }, 403));
+    expect(await screen.findByRole("heading", { name: "Access ended" })).toBeInTheDocument();
+  });
+
   it("403 friend_chat_closed says the chat is not open yet and keeps the message", async () => {
     await failWith(json({ error: "friend_chat_closed" }, 403));
     expect(await screen.findByText(/not open yet/)).toBeInTheDocument();

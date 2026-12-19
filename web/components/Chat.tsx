@@ -44,13 +44,16 @@ export function Chat({
       void onSignOut("Your session has ended. Please sign in again.");
       return;
     }
-    if (e.code === "grant_inactive") {
+    // A token minted after the Grant was revoked carries no grant claim, so the API answers a plain 403
+    // `forbidden`, not `grant_inactive`. Either way this account's access has ended.
+    if (e.code === "grant_inactive" || e.code === "forbidden") {
       setEnded(true);
       setPending(null);
       return;
     }
     if (e.code === "rate_limited") {
       setCoolingDown(true);
+      if (timer.current) clearTimeout(timer.current); // a second 429 restarts the wait, it does not stack
       timer.current = setTimeout(() => setCoolingDown(false), e.retryAfterSeconds * 1000);
     }
     setError(messageFor(e));
@@ -122,7 +125,7 @@ export function Chat({
       await onWithdrawn();
       return;
     }
-    if (out.error.code === "grant_inactive") {
+    if (out.error.code === "grant_inactive" || out.error.code === "forbidden") {
       setConfirming(false);
       setEnded(true);
       return;
@@ -149,7 +152,7 @@ export function Chat({
       <h1>Chat with the Twin</h1>
       <p className="banner">
         {aiDisclosed || messages.length === 0
-          ? "You are chatting with an AI, a Twin trained on the Owner’s writing. It is not a person."
+          ? "You are chatting with an AI that imitates the Owner’s writing. It is not the Owner and not a person."
           : "You are chatting with an AI."}
       </p>
 

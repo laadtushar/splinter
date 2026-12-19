@@ -542,3 +542,12 @@ The paper's Method and Related Work sections are written from this file.
 - Also not in the contract [Certain]: how the Grant goes from `invited` to `active` (the hook S4a left to S4b), the custom access-token hook, ending sessions on withdrawal beyond the web app signing out (the Supabase refresh token is revoked by `signOut`, a user deletion or session kill from the service role is a core/ops step), the Owner Grant admin page, the breach runbook, the re-notice task and the per-IP limit. None is in `web/`. Withdrawal here is: `POST /v1/withdraw`, then local `signOut`.
 - Versions pinned from the registry on this date: next 16.5.3, react 19.3.1, @supabase/ssr 0.12.7, @supabase/supabase-js 2.120.1, vitest 5.1.2, typescript 7.1.2, jsdom 31.3.0. TypeScript 7 (the native compiler) is new; typecheck, build and tests pass on it. [Likely: Next's own type plugin is only exercised by its build]
 
+
+### 2026-12-19: S4b web review: CORS allowlist, disclosure wording
+
+- The web chat calls the Twin API from another origin, and the API had no CORS. Added `twin/cors.py`: only the origins named in `SPLINTER_WEB_ORIGINS` get CORS headers (POST, `Authorization` and `Content-Type`, `Retry-After` readable on a 429, no credentials). A wildcard, plain http off localhost, or an origin with a path is refused at start-up. No origin set means no CORS headers. `core/tests/test_cors.py` covers the parser and the preflight, allowed and refused.
+- Rejected: a Vercel rewrite that proxies the API through the site's own origin. It would put the bearer token and every chat message through Vercel, a processor the privacy notice does not name.
+- CORS is defence in depth here, not the access control. The token is a header, never a cookie, so a page without it gets 401 either way.
+- The banner said "a Twin trained on the Owner's writing". Nothing is fine-tuned at S4; the Twin retrieves the Owner's Records and imitates their style. Now: "an AI that imitates the Owner's writing. It is not the Owner and not a person."
+- A second 429 now restarts the cool-down rather than stacking a second timer.
+- A plain 403 (`forbidden`) now also shows "Access ended": S4b auth's hook mints a token with no grant claim after revocation, and the API answers that token 403 `forbidden`, not `grant_inactive`.

@@ -14,6 +14,8 @@ All three are public and are baked into the browser bundle at build time. Copy `
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the project's publishable key (`sb_publishable_…`, or the legacy `anon` key) |
 | `NEXT_PUBLIC_TWIN_API_URL` | the Twin API base URL, e.g. the Cloud Run service URL, no trailing path |
 
+The Twin API answers this site only if its origin is listed in the API's `SPLINTER_WEB_ORIGINS` (comma-separated, `https://` origins, `http://localhost:3000` for local work; `core/src/splinter/twin/cors.py`). Without it the browser blocks every call and the chat shows "Could not reach the chat".
+
 Never set a service-role or secret key anywhere in this app. `pnpm scan` fails the build if one reaches the output.
 
 ## Local development

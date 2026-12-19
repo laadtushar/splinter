@@ -10,7 +10,8 @@ from pathlib import Path
 from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B
 
 REPO = Path(__file__).resolve().parents[2]
-SCAN_ROOTS = [REPO / "core" / "src", REPO / "web"]  # web/ does not exist yet; scanned once it does
+SCAN_ROOTS = [REPO / "core" / "src", REPO / "web"]
+SKIP_PARTS = {"node_modules", ".next"}  # installed packages and build output, not source
 
 
 def owner_literals(owner_id: str) -> set[str]:
@@ -29,7 +30,7 @@ def owner_literals(owner_id: str) -> set[str]:
 def find_literals(roots, literals: set[str]) -> list[tuple[str, str]]:
     hits = []
     for root in roots:
-        for f in sorted(p for p in Path(root).rglob("*") if p.is_file() and "node_modules" not in p.parts):
+        for f in sorted(p for p in Path(root).rglob("*") if p.is_file() and not SKIP_PARTS & set(p.parts)):
             try:
                 text = f.read_text(encoding="utf-8").lower()
             except UnicodeDecodeError:
