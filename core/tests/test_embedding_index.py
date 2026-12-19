@@ -174,10 +174,11 @@ def test_the_job_takes_its_model_and_targets_from_the_owner_config(conn, tmp_pat
     from splinter.store.embedding import run_embedding_job
     from splinter.twin.config import OwnerConfig
 
-    from twin_fixtures import CONFIG_DIR
+    from twin_fixtures import CONFIG_DIR, SYNTHETIC_B
 
-    cfg = OwnerConfig.load(OWNER_B, config_dir=CONFIG_DIR)  # targets: unit and record
-    loaded(conn, OWNER_B)
+    owner_b = SYNTHETIC_B  # the synthetic file whose targets are unit and record, whichever Owner the suite runs for
+    cfg = OwnerConfig.load(owner_b, config_dir=CONFIG_DIR)
+    loaded(conn, owner_b)
     seen = []
     factory = lambda model: seen.append(model) or FakeEmbedder(model)  # noqa: E731
     run_embedding_job(conn, replace(cfg, embed_model="BAAI/bge-m3"), embedder_factory=factory)
@@ -185,7 +186,7 @@ def test_the_job_takes_its_model_and_targets_from_the_owner_config(conn, tmp_pat
     assert conn.execute("select distinct embed_model from records.record").fetchall() == [("BAAI/bge-m3",)]
 
     run_embedding_job(conn, replace(cfg, embed_model="other/model"), embedder_factory=factory)  # a config change only
-    assert swap_embeddings(conn, OWNER_B, "other/model", targets=cfg.embed_targets) > 0
+    assert swap_embeddings(conn, owner_b, "other/model", targets=cfg.embed_targets) > 0
     assert conn.execute("select distinct embed_model from records.unit").fetchall() == [("other/model",)]
 
     with pytest.raises(ValueError, match="config says"):

@@ -27,14 +27,14 @@ from splinter.twin.seams import GranteeLabel  # noqa: E402
 from splinter.twin.stylepool import CHANNEL_KINDS, POOL_SIZE, RecordStylePool, relationship_of  # noqa: E402
 
 from twin_ask_fixtures import FakeAnthropic, config  # noqa: E402
-from twin_fixtures import OWNER_A, OWNER_B, FakeEmbedder  # noqa: E402
+from twin_fixtures import CLASS_1, CLASS_2, OWNER_A, OWNER_B, PERSON_1, FakeEmbedder  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
 GRANT = "00000000-0000-4000-8000-0000000000c1"
 FRIEND = "Person-ffffffff"  # a synthetic Grantee's Pseudonym
 OTHER = "Person-oooooooo"
 WORK = "Person-wwwwwwww"
-HARBOUR = "Person-aaaaaaaa"  # a relationship class member in Owner A's synthetic config ("harbourmate")
+HARBOUR = PERSON_1  # a member of the Owner under test's first relationship class (CLASS_1, e.g. CLASS_1)
 DAY0 = datetime(2024, 1, 1, tzinfo=timezone.utc)
 AS_OF = DAY0 + timedelta(days=100)
 CALLER = OwnerCaller(OWNER_A, jwt_claims(OWNER_A))
@@ -173,7 +173,7 @@ def test_a_grantee_caller_needs_a_label_and_cannot_pick_a_relationship(conn):
     with pytest.raises(ValueError):
         pool_for(conn, GRANTEE)
     with pytest.raises(ValueError):
-        pool_for(conn, GRANTEE, grantee=LABEL, relationship="harbourmate")
+        pool_for(conn, GRANTEE, grantee=LABEL, relationship=CLASS_1)
     with pytest.raises(ValueError):
         pool_for(conn, relationship="not-a-class")
 
@@ -184,19 +184,19 @@ def test_an_owner_chat_uses_casual_chat_unless_a_relationship_is_set(conn):
     plain = pool_for(conn)
     assert plain.pool_id == "casual_chat" and not plain.follow_language
     assert {ln.text.split()[0] for ln in plain.examples} == {"harbour", "other"}
-    related = pool_for(conn, relationship="harbourmate")
-    assert related.pool_id == "class:harbourmate" and {ln.text.split()[0] for ln in related.examples} == {"harbour"}
-    assert relationship_of(related.pool_id) == "harbourmate" and relationship_of("casual_chat") is None
-    assert relationship_of("class:harbourmate+casual_chat") == "harbourmate"
+    related = pool_for(conn, relationship=CLASS_1)
+    assert related.pool_id == f"class:{CLASS_1}" and {ln.text.split()[0] for ln in related.examples} == {"harbour"}
+    assert relationship_of(related.pool_id) == CLASS_1 and relationship_of("casual_chat") is None
+    assert relationship_of(f"class:{CLASS_1}+casual_chat") == CLASS_1
     assert relationship_of("own_thread+professional") is None
 
 
 def test_a_thin_relationship_class_is_topped_up_and_a_missing_one_falls_back(conn):
     load(conn, thread_of("harbour", HARBOUR, range(1, 6)) + thread_of("other", OTHER, range(1, 80)))
-    topped = pool_for(conn, relationship="harbourmate")
-    assert topped.pool_id == "class:harbourmate+casual_chat" and topped.own_count == 5
-    assert relationship_of(topped.pool_id) == "harbourmate" and not topped.follow_language
-    assert pool_for(conn, relationship="ledgerpal").pool_id == "casual_chat"  # nobody of that class has a thread yet
+    topped = pool_for(conn, relationship=CLASS_1)
+    assert topped.pool_id == f"class:{CLASS_1}+casual_chat" and topped.own_count == 5
+    assert relationship_of(topped.pool_id) == CLASS_1 and not topped.follow_language
+    assert pool_for(conn, relationship=CLASS_2).pool_id == "casual_chat"  # nobody of that class has a thread yet
 
 
 def test_group_threads_and_documents_are_not_the_friends_thread(conn):
@@ -232,7 +232,7 @@ def test_frozen_records_and_their_exchange_neighbours_never_enter_any_pool(conn)
     blocked = {bytes.fromhex(i) for i in frozen.ids | frozen.context_ids}
     assert len(blocked) == 6  # each item and the two Owner messages of its exchange
     assert {mine[3].content_hash, mine[5].content_hash} <= blocked  # neighbours, not only the items
-    for caller, kw in ((GRANTEE, {"grantee": LABEL}), (CALLER, {"grantee": LABEL}), (CALLER, {}), (CALLER, {"relationship": "harbourmate"}),
+    for caller, kw in ((GRANTEE, {"grantee": LABEL}), (CALLER, {"grantee": LABEL}), (CALLER, {}), (CALLER, {"relationship": CLASS_1}),
                        (GRANTEE, {"grantee": GranteeLabel("Person-nnnnnnnn", "New")})):
         before = pool_for(conn, caller, **kw)
         after = pool_for(conn, caller, frozen=frozen, **kw)
@@ -268,16 +268,16 @@ def test_every_turn_and_its_conversation_record_a_non_null_pool_id(seeded):  # a
     svc = service(seeded, FakeAnthropic())
     first = svc.ask(CALLER, None, "kya chal raha hai?", AS_OF)
     svc.ask(CALLER, first.conversation_id, "aur batao", None)
-    other = svc.ask(CALLER, None, "kal milte hai?", AS_OF, relationship="harbourmate")
+    other = svc.ask(CALLER, None, "kal milte hai?", AS_OF, relationship=CLASS_1)
     svc.ask(CALLER, other.conversation_id, "theek hai", None)  # a continued chat keeps its relationship
     assert rows(seeded, "select count(*) from twin.twin_turn where style_pool_id is null")[0][0] == 0
     assert rows(seeded, "select count(*) from twin.conversation where style_pool_id is null")[0][0] == 0
     by_conv = {str(c): {p for _, p in ps} for c, ps in
                _group(rows(seeded, "select conversation_id, style_pool_id from twin.twin_turn"))}
     assert by_conv[first.conversation_id] == {"casual_chat"}
-    assert by_conv[other.conversation_id] == {"class:harbourmate+casual_chat"}
+    assert by_conv[other.conversation_id] == {f"class:{CLASS_1}+casual_chat"}
     assert dict(rows(seeded, "select id::text, style_pool_id from twin.conversation")) == {
-        first.conversation_id: "casual_chat", other.conversation_id: "class:harbourmate+casual_chat"}
+        first.conversation_id: "casual_chat", other.conversation_id: f"class:{CLASS_1}+casual_chat"}
 
 
 def _group(pairs):
@@ -341,8 +341,8 @@ def test_the_http_request_may_name_a_relationship_class(seeded):
     from twin_ask_fixtures import JWT_SECRET, bearer
 
     http = TestClient(create_app(service(seeded, FakeAnthropic()), verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
-    ok = http.post("/v1/ask", json={"message": "hi", "relationship": "harbourmate", "as_of": AS_OF.isoformat()}, headers=bearer())
+    ok = http.post("/v1/ask", json={"message": "hi", "relationship": CLASS_1, "as_of": AS_OF.isoformat()}, headers=bearer())
     assert ok.status_code == 200
     bad = http.post("/v1/ask", json={"message": "hi", "relationship": "nobody"}, headers=bearer())
     assert bad.status_code == 422
-    assert rows(seeded, "select style_pool_id from twin.conversation") == [("class:harbourmate+casual_chat",)]
+    assert rows(seeded, "select style_pool_id from twin.conversation") == [(f"class:{CLASS_1}+casual_chat",)]

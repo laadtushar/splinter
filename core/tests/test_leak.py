@@ -16,11 +16,11 @@ from splinter.twin.notice import current_notice, is_agreed
 from splinter.twin.seams import GranteeLabel
 
 from twin_ask_fixtures import config
-from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B
+from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B, PERSON_1, PERSON_2, ROLE_1
 
 FRIEND = "Person-ffffffff"
-MAPPED = "Person-aaaaaaaa"  # a relationship class member in Owner A's synthetic config
-MAPPED_ROLE = "a harbourmate"
+MAPPED = PERSON_1  # a relationship class member in the Owner under test's synthetic config
+MAPPED_ROLE = ROLE_1
 STRANGER = "Person-sssssssz"  # no class: cannot be swapped
 LABEL = GranteeLabel(FRIEND, "Pat")
 
@@ -77,7 +77,7 @@ def test_no_pseudonym_survives_the_swap_over_500_synthetic_replies_unless_it_is_
     """A reply whose Pseudonyms all have a place (the Grantee's own, or a class) comes out with none; one with any other is
     counted as a survivor, which the turn answers with the regeneration and then a refusal (tests in test_friend_gate.py)."""
     gen = Pseudonymiser(b"synthetic-key-for-swap-test")
-    known = [FRIEND, MAPPED, "Person-bbbbbbbb"]  # own, and the two classes of Owner A's config
+    known = [FRIEND, MAPPED, PERSON_2]  # own, and the two classes of the Owner under test's config
     others = [gen.for_identity(f"stranger-{n}") for n in range(20)]
     rng = random.Random(7)
     seen_clean = seen_survivor = 0

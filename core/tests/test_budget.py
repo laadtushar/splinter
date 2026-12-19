@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import threading
 import urllib.error
 import uuid
@@ -34,11 +35,16 @@ from splinter.twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd  # noqa: 
 
 from pg_harness import claims  # noqa: E402
 from twin_ask_fixtures import FakeAnthropic, config, contract  # noqa: E402
-from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B, FakeEmbedder  # noqa: E402
+from twin_fixtures import CLASS_1, CONFIG_DIR, OWNER_A, OWNER_B, OWNER_RAW, FakeEmbedder  # noqa: E402
 
 GRANT = "00000000-0000-4000-8000-0000000000c1"
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
-CEILING = 75.0
+CFG = config()  # the Owner under test: every number below comes from its file, so the same tests run for either Owner
+CEILING = CFG.monthly_ceiling_usd
+LO, HI = sorted(CFG.alert_levels)  # the two alert levels
+STEP = CFG.step_down_at
+GEN, STEPPED = CFG.generation_model, CFG.step_down_model
+PCT_LO, PCT_HI = str(round(LO * 100)), str(round(HI * 100))
 OWNER, GRANTEE = OwnerCaller(OWNER_A, claims(OWNER_A)), GrantCaller(OWNER_A, GRANT, claims(OWNER_A, GRANT))
 
 
@@ -118,7 +124,7 @@ def test_spend_is_the_sum_of_usage_cost_usd_of_the_owners_turns_in_the_month(db_
     client = FakeAnthropic()
     svc = service(db_url, client)
     for _ in range(3):
-        svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
+        svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
     with psycopg.connect(db_url, autocommit=True) as c:
         usages = [r[0] for r in c.execute("select usage from twin.twin_turn").fetchall()]
     # expansion (Haiku 100 in / 20 out) + generation (Opus 1000 in, 4000 cache read, 500 cache write, 200 out), recomputed by hand
@@ -154,12 +160,13 @@ def test_the_month_is_the_utc_calendar_month():
 
 # --- acceptance 1: step-down ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("fraction, model, step", [(0.79, "claude-opus-5-5", False), (0.80, "claude-sonnet-5-5", True), (0.95, "claude-sonnet-5-5", True)])
-def test_79_percent_uses_opus_80_percent_uses_sonnet(db_url, fraction, model, step):  # acceptance 1
+@pytest.mark.parametrize("fraction, stepped", [(STEP - 0.01, False), (STEP, True), (min(STEP + 0.05, 0.99), True)])
+def test_just_below_the_step_down_level_uses_the_generation_model_and_at_it_the_step_down_model(db_url, fraction, stepped):  # acceptance 1
+    model, step = (STEPPED if stepped else GEN), stepped
     ledger(db_url, fraction * CEILING)
     client = FakeAnthropic()
     svc = service(db_url, client)
-    svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
     assert [c["model"] for c in client.of("generation")] == [model]
     guard, model_id, step_down, _ = last_turn(db_url)
     assert (guard, model_id, step_down) == ("ok", model, step)
@@ -169,11 +176,11 @@ def test_79_percent_uses_opus_80_percent_uses_sonnet(db_url, fraction, model, st
 
 
 def test_the_retry_of_a_stepped_down_turn_uses_the_step_down_model_too(db_url):
-    ledger(db_url, 0.9 * CEILING)
+    ledger(db_url, (STEP + 0.02) * CEILING)
     gen = [contract("bold claim", claims=[("an unsupported claim", [])]), contract("synthetic reply")]
     client = FakeAnthropic(gen=gen)
-    service(db_url, client).ask(OWNER, None, "hi", None, relationship="harbourmate")
-    assert [c["model"] for c in client.of("generation")] == ["claude-sonnet-5-5"] * 2
+    service(db_url, client).ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    assert [c["model"] for c in client.of("generation")] == [STEPPED] * 2
 
 
 # --- acceptance 2: the pause at 100% -------------------------------------------------------------------------
@@ -190,8 +197,8 @@ def test_at_100_percent_a_grantee_is_paused_with_no_model_call_and_the_owner_sti
     assert (guard, model_id, reply) == ("paused", "none", r.reply)
     with psycopg.connect(db_url, autocommit=True) as c:
         assert ("cap", "monthly_budget") in c.execute("select kind, outcome from twin.failure_log").fetchall()
-    o = svc.ask(OWNER, None, "hi", None, relationship="harbourmate")  # the Owner is never paused by the monthly ceiling
-    assert o.reply == "synthetic reply" and [c["model"] for c in client.of("generation")] == ["claude-sonnet-5-5"]
+    o = svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)  # the Owner is never paused by the monthly ceiling
+    assert o.reply == "synthetic reply" and [c["model"] for c in client.of("generation")] == [STEPPED]
 
 
 def test_the_pause_lifts_when_the_month_rolls_over(db_url):
@@ -202,33 +209,33 @@ def test_the_pause_lifts_when_the_month_rolls_over(db_url):
     svc = service(db_url, client, clock=lambda: now["t"])
     assert "chat nahi kar sakta" in grantee_turn(svc).reply
     now["t"] = month_bounds(month_of(NOW))[1] + timedelta(seconds=1)  # 00:00:01 UTC on the 1st
-    assert grantee_turn(svc).reply == "synthetic reply" and client.of("generation")[0]["model"] == "claude-opus-5-5"
+    assert grantee_turn(svc).reply == "synthetic reply" and client.of("generation")[0]["model"] == GEN
 
 
 # --- acceptance 4: the ceiling is read on every turn --------------------------------------------------------
 
 def _owner_file(tmp_path, ceiling: float, **extra) -> None:
     text = (CONFIG_DIR / f"{OWNER_A}.toml").read_text()
-    text = text.replace("monthly_ceiling_usd = 75.0", f"monthly_ceiling_usd = {ceiling}" + "".join(f"\n{k} = {v}" for k, v in extra.items()))
+    text = re.sub(r"monthly_ceiling_usd = [0-9.]+", f"monthly_ceiling_usd = {ceiling}" + "".join(f"\n{k} = {v}" for k, v in extra.items()), text, count=1)
     (tmp_path / f"{OWNER_A}.toml").write_text(text)
 
 
 def test_raising_the_ceiling_in_config_lifts_the_pause_on_the_next_turn_without_a_deploy(db_url, tmp_path):  # acceptance 4
     seed_grant(db_url)
-    ledger(db_url, 80.0)
-    _owner_file(tmp_path, 75.0)
+    ledger(db_url, CEILING + 5)
+    _owner_file(tmp_path, CEILING)
     svc = service(db_url, budget_settings=lambda: OwnerConfig.load_budget(OWNER_A, config_dir=tmp_path))  # what serve.py passes
     assert "chat nahi kar sakta" in grantee_turn(svc).reply
-    _owner_file(tmp_path, 150.0)  # the Owner edits the mounted file; the service keeps running
+    _owner_file(tmp_path, CEILING * 2)  # the Owner edits the mounted file; the service keeps running
     assert grantee_turn(svc).reply == "synthetic reply"
-    _owner_file(tmp_path, 75.0)  # and lowering it pauses again
+    _owner_file(tmp_path, CEILING)  # and lowering it pauses again
     assert "chat nahi kar sakta" in grantee_turn(svc).reply
 
 
 def test_an_unreadable_config_keeps_the_last_good_budget_instead_of_failing_the_chat(db_url, tmp_path):
     seed_grant(db_url)
-    ledger(db_url, 80.0)
-    _owner_file(tmp_path, 75.0)
+    ledger(db_url, CEILING + 5)
+    _owner_file(tmp_path, CEILING)
     svc = service(db_url, budget_settings=lambda: OwnerConfig.load_budget(OWNER_A, config_dir=tmp_path))
     assert "chat nahi kar sakta" in grantee_turn(svc).reply
     (tmp_path / f"{OWNER_A}.toml").write_text("this is [not toml")
@@ -241,7 +248,9 @@ def test_the_budget_settings_are_validated():
                 dict(alert_levels=(0.505,)), dict(conversation_ceiling_usd=0), dict(alert_email="nobody")):
         with pytest.raises(OwnerConfigError):
             dataclasses.replace(cfg, **bad).validate()
-    assert (cfg.monthly_ceiling_usd, cfg.alert_levels, cfg.step_down_at, cfg.step_down_model) == (75.0, (0.5, 0.8), 0.8, "claude-sonnet-5-5")
+    b = OWNER_RAW["budget"]
+    assert (cfg.monthly_ceiling_usd, cfg.alert_levels, cfg.step_down_at, cfg.step_down_model) == (
+        b["monthly_ceiling_usd"], tuple(b["alert_levels"]), b["step_down_at"], b["step_down_model"])
     assert cfg.budget.alert_email == cfg.contact_email  # no alert_email in the file: the notice contact
 
 
@@ -250,40 +259,40 @@ def test_the_budget_settings_are_validated():
 def test_each_alert_level_sends_exactly_one_mail_per_month(db_url):  # acceptance 3
     mailer = FakeMailer()
     svc = service(db_url, mailer=mailer)
-    ledger(db_url, 0.40 * CEILING)
-    svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
-    assert mailer.sent == []  # 40%: nothing yet
-    ledger(db_url, 0.12 * CEILING)  # 52%
+    ledger(db_url, 0.8 * LO * CEILING)
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    assert mailer.sent == []  # below the first level: nothing yet
+    ledger(db_url, (0.2 * LO + 0.02) * CEILING)  # just past the first level
     for _ in range(3):
-        svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
-    assert [m["key"].rsplit("-", 1)[1] for m in mailer.sent] == ["50"]
-    ledger(db_url, 0.30 * CEILING)  # 82%
+        svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    assert [m["key"].rsplit("-", 1)[1] for m in mailer.sent] == [PCT_LO]
+    ledger(db_url, (HI - LO) * CEILING)  # just past the second level
     for _ in range(3):
-        svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
-    assert [m["key"].rsplit("-", 1)[1] for m in mailer.sent] == ["50", "80"]
-    ledger(db_url, 0.30 * CEILING)  # past 100%: no third alert level exists
-    svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
+        svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    assert [m["key"].rsplit("-", 1)[1] for m in mailer.sent] == [PCT_LO, PCT_HI]
+    ledger(db_url, (1.05 - HI) * CEILING)  # past 100%: no third alert level exists
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
     assert len(mailer.sent) == 2
     first = mailer.sent[0]
-    assert first["to"] == config().contact_email and f"{month_of(NOW):%Y-%m}" in first["subject"] and "50%" in first["subject"]
+    assert first["to"] == config().contact_email and f"{month_of(NOW):%Y-%m}" in first["subject"] and f"{PCT_LO}%" in first["subject"]
 
 
 def test_one_turn_that_jumps_past_both_levels_sends_both_and_a_new_month_sends_again(db_url):
     mailer = FakeMailer()
     now = {"t": NOW}
     svc = service(db_url, mailer=mailer, clock=lambda: now["t"])
-    ledger(db_url, 0.85 * CEILING)
-    svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
-    assert sorted(m["key"].rsplit("-", 1)[1] for m in mailer.sent) == ["50", "80"]
+    ledger(db_url, (HI + 0.05) * CEILING)
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    assert sorted(m["key"].rsplit("-", 1)[1] for m in mailer.sent) == sorted([PCT_LO, PCT_HI])
     nxt = month_bounds(month_of(NOW))[1] + timedelta(days=1)
     now["t"] = nxt
-    ledger(db_url, 0.85 * CEILING, when=nxt)
-    svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
+    ledger(db_url, (HI + 0.05) * CEILING, when=nxt)
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
     assert len(mailer.sent) == 4 and mailer.sent[2]["key"].split("-")[-2] == f"{nxt:%m}"
 
 
 def test_concurrent_turns_send_one_mail_per_level(db_url):  # acceptance 3, idempotent under concurrent turns
-    ledger(db_url, 0.85 * CEILING)
+    ledger(db_url, (HI + 0.05) * CEILING)
     mailer = FakeMailer()
     barrier = threading.Barrier(8)
     errors = []
@@ -300,39 +309,40 @@ def test_concurrent_turns_send_one_mail_per_level(db_url):  # acceptance 3, idem
     threads = [threading.Thread(target=run) for _ in range(8)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert errors == [] and sorted(m["key"].rsplit("-", 1)[1] for m in mailer.sent) == ["50", "80"]
+    assert errors == [] and sorted(m["key"].rsplit("-", 1)[1] for m in mailer.sent) == sorted([PCT_LO, PCT_HI])
 
 
 def test_a_failed_send_gives_the_claim_back_so_the_next_turn_retries_and_never_fails_the_turn(db_url):
-    ledger(db_url, 0.55 * CEILING)
+    ledger(db_url, (LO + 0.05) * CEILING)
     mailer = FakeMailer(fail=1)
     svc = service(db_url, mailer=mailer)
-    assert svc.ask(OWNER, None, "hi", None, relationship="harbourmate").reply == "synthetic reply"
+    assert svc.ask(OWNER, None, "hi", None, relationship=CLASS_1).reply == "synthetic reply"
     assert mailer.sent == []
-    svc.ask(OWNER, None, "hi", None, relationship="harbourmate")
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
     assert len(mailer.sent) == 1
 
 
 def test_the_alert_says_the_level_month_and_spend_and_no_conversation_text(db_url):
     secret = "zebra-quokka-private-words"
-    ledger(db_url, 0.6 * CEILING)
+    spent = (LO + 0.1) * CEILING
+    ledger(db_url, spent)
     mailer = FakeMailer()
-    service(db_url, FakeAnthropic(reply=f"reply about {secret}"), mailer=mailer).ask(OWNER, None, f"message {secret}", None, relationship="harbourmate")
+    service(db_url, FakeAnthropic(reply=f"reply about {secret}"), mailer=mailer).ask(OWNER, None, f"message {secret}", None, relationship=CLASS_1)
     (m,) = mailer.sent
-    assert secret not in json.dumps(m) and "$45" in m["text"] and "$75.00" in m["text"] and f"{month_of(NOW):%Y-%m}" in m["text"]
+    assert secret not in json.dumps(m) and f"${spent:.0f}" in m["text"] and f"${CEILING:.2f}" in m["text"] and f"{month_of(NOW):%Y-%m}" in m["text"]
 
 
 def test_a_grantee_turn_that_crosses_a_level_sends_the_alert_too(db_url):
     seed_grant(db_url)
-    ledger(db_url, 0.55 * CEILING)
+    ledger(db_url, (LO + 0.05) * CEILING)
     mailer = FakeMailer()
     grantee_turn(service(db_url, mailer=mailer))
     assert len(mailer.sent) == 1
 
 
 def test_no_mailer_means_no_alerts_and_no_claim(db_url):
-    ledger(db_url, 0.85 * CEILING)
-    service(db_url).ask(OWNER, None, "hi", None, relationship="harbourmate")
+    ledger(db_url, (HI + 0.05) * CEILING)
+    service(db_url).ask(OWNER, None, "hi", None, relationship=CLASS_1)
     with psycopg.connect(db_url, autocommit=True) as c:
         assert c.execute("select count(*) from twin.budget_alert").fetchone()[0] == 0
 
@@ -406,7 +416,7 @@ def test_a_runaway_conversation_is_stopped_for_any_caller_and_a_fresh_one_is_not
     cfg = dataclasses.replace(config(), conversation_ceiling_usd=0.05)
     client = FakeAnthropic()
     svc = service(db_url, client, cfg=cfg)
-    first = svc.ask(OWNER, None, "hi", None, relationship="harbourmate")  # a turn costs about $0.0113 + $0.0002
+    first = svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)  # a turn costs about $0.0113 + $0.0002
     for _ in range(3):
         assert svc.ask(OWNER, first.conversation_id, "again", None).reply == "synthetic reply"
     assert svc.ask(OWNER, first.conversation_id, "again", None).reply == "synthetic reply"  # about $0.046 spent: one more fits
@@ -417,7 +427,7 @@ def test_a_runaway_conversation_is_stopped_for_any_caller_and_a_fresh_one_is_not
     assert (guard, model_id) == ("paused", "none")
     with psycopg.connect(db_url, autocommit=True) as c:
         assert ("cap", "conversation_budget") in c.execute("select kind, outcome from twin.failure_log").fetchall()
-    assert svc.ask(OWNER, None, "new", None, relationship="harbourmate").reply == "synthetic reply"  # another conversation is unaffected
+    assert svc.ask(OWNER, None, "new", None, relationship=CLASS_1).reply == "synthetic reply"  # another conversation is unaffected
     g = grantee_turn(svc)
     assert g.reply == "synthetic reply"
     with_big = ledger(db_url, 1.0, conversation=g.conversation_id, grant=GRANT)

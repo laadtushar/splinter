@@ -47,6 +47,55 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev,db,serve]'
       - run: uv run --no-sync pytest -q -rs
+  # S10: the same database suite for a second, synthetic Owner (Owner B: a different ceiling, alert levels, step-down
+  # model, relationship classes and notice). Only SPLINTER_TEST_OWNER changes; nothing else about the run does. It
+  # proves no code path assumes the first Owner's config. Costs one more core-db run per push (about 6 minutes of
+  # runner time: ~1.5 for setup and ~4 for the suite); it runs in parallel with core-db, so wall time does not grow.
+  core-db-owner-b:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust  # a throwaway service container: no password to commit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SPLINTER_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+      SPLINTER_REQUIRE_DB: "1"
+      SPLINTER_TEST_OWNER: "B"
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pg_dump and pg_restore of the server's major (the runner ships a newer one)
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 >/dev/null
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv && uv pip install -e '.[dev,db,serve]'
+      - run: uv run --no-sync pytest -q -rs
+  # S10: the one image that serves every Owner builds, runs as a non-root user, and holds no Owner config or secret.
+  # Build only: nothing is pushed. The first build downloads the CPU torch wheel (several minutes; layers are not cached
+  # between runs), about 6 to 10 minutes of runner time. This proves the image builds; it is not a deployment.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t twin-core:ci core/
+      - name: The service imports and runs as a non-root user
+        run: |
+          docker run --rm --entrypoint python twin-core:ci -c "import splinter.twin.serve"
+          test "$(docker run --rm --entrypoint id twin-core:ci -u)" != "0"
+      - name: No Owner config, test or secret file in the image
+        run: |
+          docker run --rm --entrypoint sh twin-core:ci -c 'test -z "$(ls /etc/splinter/owners 2>/dev/null)" && ! find / -xdev \( -name "*.toml" -path "*owners*" -o -name ".env*" -o -name "*.dump*" \) 2>/dev/null | grep -q .'
   # The web chat (web/). Runs only when the web app or this workflow changes. NEXT_TELEMETRY_DISABLED
   # keeps the build from phoning home; the bundle scan builds the app and fails on service-role key material.
   web:
