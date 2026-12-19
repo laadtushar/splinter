@@ -1,0 +1,31 @@
+== A. IMPersona Table 1 (pass rate = judged human; Human 70.53%, n=285) ==
+Claude+ICL+MM (best prompted)      n= 96 pass=25.00%  d'=1.21  implied 2AFC acc=0.805
+Llama-BFull+MM (best fine-tuned)   n=108 pass=44.44%  d'=0.68  implied 2AFC acc=0.685
+GPT-4o+ICL+MM                      n= 93 pass= 5.41%  d'=2.15  implied 2AFC acc=0.935
+o1+ICL+MM                          n= 90 pass=12.50%  d'=1.69  implied 2AFC acc=0.884
+
+== B. ITT Figure 1b (acquaintances, N=7; selection rates as extracted) ==
+daily: values sum to 45 (not 100). GT share of the six = 0.31 (chance 0.167)
+   pairwise proxy GT/(GT+A-Mem+LoRA) = 0.64
+   pairwise proxy GT/(GT+RAG+LoRA) = 0.61
+   pairwise proxy GT/(GT+RAG+Base) = 0.82
+   pairwise proxy GT/(GT+A-Mem+Base) = 0.88
+opinion: values sum to 49 (not 100). GT share of the six = 0.37 (chance 0.167)
+   pairwise proxy GT/(GT+A-Mem+LoRA) = 0.64
+   pairwise proxy GT/(GT+RAG+LoRA) = 0.69
+   pairwise proxy GT/(GT+RAG+Base) = 0.78
+   pairwise proxy GT/(GT+A-Mem+Base) = 0.75
+
+== C. Power for the converted contrasts (H1 arm contrast, paired by rater, one-sided .05) ==
+(power.py inputs: rater logit SD .35, item SD .50; 1500 sims; grid as in power.py)
+registered planning: A0 .75 vs Twin .60              k= 9: trials/rater/arm = 30
+registered planning: A0 .75 vs Twin .60              k=15: trials/rater/arm = 20
+IMPersona-implied: prompted .80 vs fine-tuned .68    k= 9: trials/rater/arm = 50
+IMPersona-implied: prompted .80 vs fine-tuned .68    k=15: trials/rater/arm = 20
+ITT-proxy upper: A0 .80 vs Twin .65                  k= 9: trials/rater/arm = 30
+ITT-proxy upper: A0 .80 vs Twin .65                  k=15: trials/rater/arm = 10
+plan allocates 40 per rater for each of A0 and A3 (D5).
+
+power at the planned 40 trials/rater/arm, k=9:
+  registered planning .75 vs .60: 0.90
+  IMPersona-implied .80 vs .68: 0.81
