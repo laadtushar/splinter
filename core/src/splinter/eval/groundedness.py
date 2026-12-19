@@ -1,4 +1,9 @@
-"""Grounding grader (spec S2 acceptance 7): the untagged-fact rate (H2a) and claim-check precision (H2b).
+"""S2's grounding grader: the self-tagged untagged-claim rate and claim-check precision.
+
+AMENDMENT 1c (2026-12-19): this module is NOT the H2a grader any more. H2a is the ungrounded-fact rate
+found by a blinded extractor (`splinter.eval.h2a`). What this module counts, claims with no cited Record
+among the generator's own tags, is an engineering metric of the live pipeline, and its report key is
+`engineering_metric_self_tagged`. The text below is the S2 original.
 
 Registered in `docs/research/preregistration-draft.md`, §1 "Research questions or hypotheses":
 
@@ -40,6 +45,7 @@ from pathlib import Path
 CONFIDENCE = 0.95  # one-sided
 H2A_THRESHOLD = 0.05  # H2a, decision D1: the upper bound must be at most this
 H2B_THRESHOLD = 0.90  # H2b: the lower bound must be at least this
+SELF_TAGGED_KEY = "engineering_metric_self_tagged"  # Amendment 1c: the generator's own tags are not H2a
 
 
 # --- exact binomial bounds -----------------------------------------------------------------------
@@ -162,7 +168,7 @@ def load_labelled(lines: Iterable[str]) -> list[dict]:
 def grade_labelled(rows: Sequence[Mapping]) -> dict:
     n, untagged = count_untagged([rows])
     flagged = [r for r in rows if r.get("checker_flagged") is True and r.get("human_ungrounded") is not None]
-    report: dict = {"h2a": asdict(untagged_report(n, untagged))}
+    report: dict = {SELF_TAGGED_KEY: asdict(untagged_report(n, untagged))}
     if flagged:
         report["h2b"] = asdict(precision_report(len(flagged), sum(r["human_ungrounded"] is True for r in flagged)))
     else:
@@ -175,7 +181,7 @@ def grade_labelled(rows: Sequence[Mapping]) -> dict:
 
 def grade_turns(claim_lists: Iterable[Iterable[Mapping]]) -> dict:
     n, untagged = count_untagged(claim_lists)
-    return {"h2a": asdict(untagged_report(n, untagged)),
+    return {SELF_TAGGED_KEY: asdict(untagged_report(n, untagged)),
             "h2b": None, "h2b_todo": "H2b needs human labels; they are not stored on twin_turn rows"}
 
 
@@ -209,7 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ap.error("--from-db needs --owner-id and --claims-json")
         report = grade_turns(_turns_from_db(url, a.owner_id, a.claims_json))
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0 if report["h2a"]["passed"] else 1
+    return 0 if report[SELF_TAGGED_KEY]["passed"] else 1
 
 
 if __name__ == "__main__":

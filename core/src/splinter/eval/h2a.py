@@ -1,0 +1,153 @@
+"""H2a / H2b scoring and instrument validation (pre-registration Amendment 1c).
+
+  python -m splinter.eval.h2a score --hypothesis h2a --jsonl replies.jsonl [--holm-alpha 0.0125]
+  python -m splinter.eval.h2a score --hypothesis h2b --jsonl replies.jsonl
+  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl [--holm-alpha 0.0125]
+  python -m splinter.eval.h2a validate --jsonl annotations.jsonl
+  python -m splinter.eval.h2a extract --items items.jsonl --out extractions.jsonl      (needs ANTHROPIC_API_KEY; see h2a_runner)
+  python -m splinter.eval.h2a annotation-sheets --items items.jsonl --human-out a.jsonl --adjudication-out b.jsonl [--extractions e.jsonl]
+  python -m splinter.eval.h2a self-tagged --from-db --owner-id <uuid> --claims-json claims.json   (or --jsonl)
+
+`score` input, one reply per line (replies are the clusters; one line per reply_id):
+  H2a: {"reply_id": "r1", "claims": [{"ungrounded": false}, {"ungrounded": true}]}
+  H2b: {"reply_id": "r1", "claims": [{"confirmed": true}]}    (flagged claims; confirmed = a human agrees it is ungrounded)
+`claims` may carry other keys (text included); they are never read into the output. Output is JSON
+counts and bounds only. Exit status 0 when the hypothesis passes (H2a: the 95% upper bound is at most
+5%; H2b: the 95% lower bound is at least .90), 1 when it fails, 2 on bad input.
+
+`self-tagged` is S2's count of the generator's own claim tags: an engineering metric, labelled
+`engineering_metric_self_tagged` in its output, and not H2a (Amendment 1c, item 1).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+from . import groundedness
+from . import h2a_runner
+from .h2a_validation import AnnotationError, load_annotations, validation_report
+from .intervals import CONFIDENCE, KornGraubardBounds, cluster_bootstrap_upper, korn_graubard
+
+H2A_THRESHOLD = 0.05
+H2B_THRESHOLD = 0.90
+KEYS = {"h2a": "ungrounded", "h2b": "confirmed"}
+
+
+class ScoredSetError(ValueError):
+    """A malformed line; names the line number only, never its content."""
+
+
+def load_scored(lines: Iterable[str], hypothesis: str) -> list[tuple[int, int]]:
+    """Per reply, (claims, events), events being the claims with the hypothesis's flag true."""
+    key, clusters, seen = KEYS[hypothesis], [], set()
+    for no, raw in enumerate(lines, start=1):
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            raise ScoredSetError(f"line {no}: not JSON") from None
+        claims = row.get("claims") if isinstance(row, dict) else None
+        if not isinstance(row, dict) or not isinstance(row.get("reply_id"), str) or not isinstance(claims, list):
+            raise ScoredSetError(f"line {no}: need reply_id (string) and claims (list)")
+        if row["reply_id"] in seen:
+            raise ScoredSetError(f"line {no}: duplicate reply_id")
+        seen.add(row["reply_id"])
+        if not all(isinstance(c, dict) and isinstance(c.get(key), bool) for c in claims):
+            raise ScoredSetError(f"line {no}: every claim needs a boolean {key}")
+        clusters.append((len(claims), sum(c[key] for c in claims)))
+    return clusters
+
+
+def _sample(b: KornGraubardBounds) -> dict:
+    s = b.sample
+    return {"replies_with_claims": s.clusters, "claims": s.n, "events": s.events, "rate": s.rate, "variance": s.variance,
+            "n_effective": s.n_eff, "x_effective": s.x_eff, "design_effect": s.design_effect}
+
+
+def score_h2a(clusters: Sequence[tuple[int, int]], *, holm_alpha: float | None = None) -> dict:
+    """H2a: 95% upper bound on the ungrounded-fact rate, the one-sided p-value for H0: rate >= .05, and,
+    given Holm's level for H2a's step, the bound at 1 - that level and the Holm decision."""
+    b = korn_graubard(clusters, confidence=CONFIDENCE, p0=H2A_THRESHOLD)
+    out = {"hypothesis": "h2a", "interval": "korn_graubard_clopper_pearson", "sample": _sample(b), "confidence": CONFIDENCE,
+           "upper_bound": b.upper, "threshold": H2A_THRESHOLD, "p_value": b.p_value_ge,
+           "passed_unadjusted": b.sample.n > 0 and b.upper <= H2A_THRESHOLD}
+    passed = out["passed_unadjusted"]
+    if holm_alpha is not None:
+        h = korn_graubard(clusters, confidence=1 - holm_alpha, p0=H2A_THRESHOLD)
+        out["holm"] = {"alpha": holm_alpha, "confidence": 1 - holm_alpha, "upper_bound": h.upper,
+                       "p_value": h.p_value_ge, "passed": h.sample.n > 0 and h.p_value_ge <= holm_alpha}
+        passed = out["holm"]["passed"]
+    boot = cluster_bootstrap_upper(clusters, confidence=CONFIDENCE if holm_alpha is None else 1 - holm_alpha)
+    out["sensitivity_cluster_bootstrap"] = {"reported": boot.reported, "events": boot.events, "upper_bound": boot.upper,
+                                            "confidence": boot.confidence, "reps": boot.reps, "seed": boot.seed,
+                                            "note": "sensitivity only; the decision uses Korn-Graubard (Amendment 1c, item 4)"}
+    out["passed"] = passed
+    return out
+
+
+def score_h2b(clusters: Sequence[tuple[int, int]]) -> dict:
+    """H2b: precision of flagged claims (events = confirmed), 95% lower bound."""
+    b = korn_graubard(clusters, confidence=CONFIDENCE)
+    return {"hypothesis": "h2b", "interval": "korn_graubard_clopper_pearson", "sample": _sample(b), "confidence": CONFIDENCE,
+            "lower_bound": b.lower, "threshold": H2B_THRESHOLD, "passed": b.sample.n > 0 and b.lower >= H2B_THRESHOLD}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="splinter.eval.h2a", description="H2a / H2b scoring and validation (Amendment 1c)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sc = sub.add_parser("score", help="H2a or H2b from scored replies")
+    sc.add_argument("--hypothesis", choices=sorted(KEYS), required=True)
+    src = sc.add_mutually_exclusive_group(required=True)
+    src.add_argument("--jsonl")
+    src.add_argument("--from-extractions", help="h2a only: an extraction file; a claim that is not supported is ungrounded")
+    sc.add_argument("--holm-alpha", type=float, help="H2a only: Holm's level for H2a's step, e.g. 0.0125")
+    va = sub.add_parser("validate", help="the validation report and gate")
+    va.add_argument("--jsonl", required=True)
+    ex = sub.add_parser("extract", help="run the instrument once per reply, appending to --out (resumable)")
+    ex.add_argument("--items", required=True)
+    ex.add_argument("--out", required=True, help="no default: real data lives in a private repository")
+    sh = sub.add_parser("annotation-sheets", help="the blind human sheet and the adjudication file")
+    sh.add_argument("--items", required=True)
+    sh.add_argument("--extractions")
+    sh.add_argument("--human-out", required=True)
+    sh.add_argument("--adjudication-out", required=True)
+    sub.add_parser("self-tagged", help="S2's self-tagged count (engineering metric, not H2a); takes groundedness's arguments", add_help=False)
+    args, rest = ap.parse_known_args(argv)
+    if args.cmd == "self-tagged":
+        return groundedness.main(rest)
+    if rest:
+        ap.error("unrecognised arguments")
+    if args.cmd == "extract":
+        return h2a_runner.cli_extract(args.items, args.out)
+    if args.cmd == "annotation-sheets":
+        return h2a_runner.cli_annotation_sheets(args.items, args.extractions, args.human_out, args.adjudication_out)
+    if args.cmd == "score" and args.from_extractions and args.hypothesis != "h2a":
+        ap.error("--from-extractions is for h2a only")
+    try:
+        text = Path(args.jsonl or getattr(args, "from_extractions", None)).read_text(encoding="utf-8").splitlines()
+        if args.cmd == "validate":
+            report = validation_report(load_annotations(text))
+            ok = report["gate"]["passed"]
+        else:
+            if args.holm_alpha is not None and (args.hypothesis != "h2a" or not 0 < args.holm_alpha < 1):
+                ap.error("--holm-alpha is for h2a and must be in (0, 1)")
+            if args.from_extractions:
+                clusters = h2a_runner.extraction_clusters(h2a_runner.load_extractions(text))
+            else:
+                clusters = load_scored(text, args.hypothesis)
+            report = score_h2a(clusters, holm_alpha=args.holm_alpha) if args.hypothesis == "h2a" else score_h2b(clusters)
+            ok = report["passed"]
+    except (ScoredSetError, AnnotationError, h2a_runner.ItemsError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
