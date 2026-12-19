@@ -1,0 +1,161 @@
+# Breach runbook
+
+Follow this when you think personal data held by the Twin has been exposed, or a vendor tells you it was. Work top to bottom. Each step ends with a "done when" you can check. Do not wait to be sure before step 1.
+
+This is an operations checklist, not legal advice. Where it says what a law requires, it quotes the source in the Sources section. Check any decision to notify (or not) with the ethics reviewer.
+
+Terms (Owner, Grantee, Grant, Record, Vault, Transcript) are in `CONTEXT.md`. Re-notice of Grantees before the Indian duties start is a separate task: `docs/ethics/re-notice-plan.md`.
+
+## 0. What counts as a breach here
+
+A breach is any unauthorised access, disclosure, alteration, loss or destruction of personal data that the Twin holds, or a loss of access to it. The Indian Act's wording is "any unauthorised processing of personal data or accidental disclosure, acquisition, sharing, use, alteration, destruction or loss of access to personal data, that compromises the confidentiality, integrity or availability of personal data" (DPDP Act s.2(u), source S4). Treat the UK and Indian meanings as the same for this runbook.
+
+The data stores in scope:
+
+| Store | What it holds | Where the notice comes from |
+|---|---|---|
+| Supabase Postgres (one project per Owner) | pseudonymised Records, Grants, consent records, Transcripts, feedback | Supabase email (step 3) |
+| Cloud Run service and its secrets | the Supabase service key and the Anthropic key (the pseudonym key is never mounted: it lives only in the private data repo, and the Twin needs no key at reply time) | Google Cloud email (step 3) |
+| Private data repo | real Records, labels, consent records, the pseudonym key | GitHub, or you notice it |
+| GitHub Actions artifact `splinter-db-dump` | encrypted weekly dump of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
+| Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
+| Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
+
+Also a breach: a reply that quotes another person's words or a Vault detail to a Grantee. Log it as in `docs/incidents.md` and handle it with step 6; it only becomes a notifiable breach if you decide so in step 4.
+
+Not a breach: a failed sign-in, a rejected request, an outage with no loss of data.
+
+## 1. First hour: contain
+
+Write down the time you became aware (UTC) before anything else. The clocks in steps 5 and 6 start there.
+
+1. **Note the time.** Done when you have a line "aware at <UTC time>" in a private note (not in this repo).
+2. **Pause the service.** Set the Cloud Run service to zero traffic or delete its public access. Done when a request to the Twin URL from outside returns an error, not a reply.
+3. **Revoke keys.** Rotate, in this order: the Supabase service role key and JWT signing keys, the Cloud Run secrets, the Anthropic API key, the Resend API key, the `DUMP_PASSPHRASE` and `SUPABASE_DB_URL` GitHub secrets. Revoke any Grantee session you suspect. Done when each old key fails a test call and the new keys are stored only in the secret manager.
+4. **Preserve logs.** Export Supabase, Cloud Run and GitHub Actions logs for the 30 days before the time of awareness. Store them in the private data repo, never in this repo. Done when the export exists and its file hashes are noted.
+5. **Do not delete evidence.** Do not drop tables, rewrite history or delete the artifact until the review in step 7. Done when nothing in the affected stores has been deleted since you noted the time.
+
+## 2. Find out what happened
+
+1. List which stores in section 0 are affected, and which Grantees' Transcripts, feedback or sign-in emails are in them. Use Grant ids and display names from the private data, never from this repo. Done when you have a private list of affected Grantees, possibly "unknown yet".
+2. Write down: what happened, when it began, when it ended (or "ongoing"), what kinds of data. Done when each of the four has an answer or the word "unknown".
+3. Decide the risk level with the ethics reviewer (see step 4 for the tests). Done when the decision and its reason are in the private note.
+
+## 3. Incoming notices (a vendor tells you)
+
+| Vendor | What it commits to | How it arrives |
+|---|---|---|
+| Supabase | Written notice "without undue delay, and where feasible, within forty-eight (48) hours" after it becomes aware of a Security Incident (source S1) | Written, "to the contact details for Customer associated with its Supabase account". The DPA does not name the address: check which email the Supabase account uses and that you read it. |
+| Anthropic | Written notice "without undue delay, but in any event within 48 hours" (source S7) | To the account's contact. Applies under Anthropic's commercial DPA; whether this account is covered is not verified. |
+| Google Cloud (Cloud Run) | Notice "promptly and without undue delay" of a Data Incident, no fixed hours (source S2) | To the "Notification Email Address" set in the Google Cloud Admin Console. |
+| Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | The DPA does not say how. Check the account email. |
+| GitHub | Not checked. | Account email. |
+
+When a notice arrives:
+
+1. **Treat the arrival time as the time you became aware**, even if the vendor says the event was earlier. Done when "aware at" is noted (step 1.1).
+2. **Ask the vendor** for the facts in step 2.2 and for its own incident reference. Done when you have sent the questions, and logged the date.
+3. **Run step 1** for every store the notice touches. Done when step 1 is complete.
+4. **A suspected event is not yet a vendor incident**: the Supabase DPA says an event you suspect is not a Security Incident until Supabase determines it is (source S1). Still contain it yourself. Done when you have not waited for the vendor to confirm.
+
+Keep the vendor's notice in the private data repo. Never paste it into this repo.
+
+## 4. Do we have to notify?
+
+Two sets of rules might apply. Neither applies automatically to a small personal research project. That is a legal question: not legal advice, check with the ethics reviewer, and decide on the facts of the incident.
+
+**UK (the Owner lives in London; some Grantees may be in the UK)**
+- UK GDPR Art 33(1): the controller must notify the ICO "without undue delay and, where feasible, not later than 72 hours after having become aware of it, unless the personal data breach is unlikely to result in a risk to the rights and freedoms of natural persons." A late notice needs "reasons for the delay" (S5).
+- Art 34(1): tell the affected people "without undue delay" when the breach "is likely to result in a high risk" to them (S5).
+- Art 2(2)(a): the Regulation "does not apply to the processing of personal data by an individual in the course of a purely personal or household activity" (S6). Whether this covers a Twin that friends chat with and that is studied for a paper is not settled by the text. Earlier project notes treat the exemption as arguable for v1 only (`docs/research/legal-pii.md`).
+- ICO guidance: report within 72 hours "even if we do not have all the details yet" (S8).
+
+**India (Digital Personal Data Protection Act 2023 and Rules 2025)**
+- The breach duty (Act s.8(6) and Rule 7) is not in force yet. It starts 18 months after 13 Nov 2025, which is 13 May 2027 (S9, S10). Before that date, step 6 is not required by this law; step 5 may still be.
+- Act s.3(c)(i): the Act does not apply to "personal data processed by an individual for any personal or domestic purpose" (S4). Act s.17(2)(b) and Rule 16 exempt research that is "not to be used to take any decision specific to a Data Principal" and meets the Second Schedule standards (S4, S10). Whether either fits this project is a legal question. Project notes call the research exemption "doubtful for a per-friend Twin" (`docs/research/paper-method.md`).
+- Act s.3(b): the Act reaches processing outside India connected with offering goods or services to people in India (S4). Whether Grantees in India bring the project in is open.
+
+Proposed default, not yet approved by the ethics reviewer: **notify affected Grantees whenever their Transcripts, feedback, sign-in emails or Records about them were or may have been exposed, whatever the law says.** They agreed to chat on trust. Report to the ICO if the breach is likely to result in any risk to people; when unsure, report.
+
+Done when: the decision "notify ICO: yes/no, notify Grantees: yes/no, notify Board: yes/no/not yet in force" and its reason are in the private note, with the ethics reviewer's name and the date.
+
+## 5. Outgoing notice to the ICO
+
+Deadline: 72 hours after you became aware, where feasible (S5).
+
+1. Open the ICO's report-a-breach service from the page in S8. Done when you have the form open.
+2. Give what Art 33(3) asks for: what happened, with the kinds and approximate number of people and records; the contact point; the likely consequences; what you have done and will do (S5). You may send it in phases (Art 33(4)). Done when the ICO shows a reference number. Write the reference in the private note.
+3. If you are past 72 hours, say why (S5). Done when the reason is in the report.
+4. Document the breach whether or not you report it: facts, effects, remedial action (Art 33(5), S5). Done when step 8 is complete.
+
+## 6. Outgoing notice to affected Grantees
+
+Send it as soon as you know enough to be useful. Do not wait for the full picture; send a second message later. Send it from the Owner's own account to the address the Grantee signed in with, in the language the Grantee chose when they agreed to the notice.
+
+Template (placeholders only; fill them in the private note, never in this repo):
+
+> Subject: A data incident in the Twin study
+>
+> Hi <Grantee display name>,
+>
+> I am telling you about a data incident that may involve your messages in the Twin study.
+>
+> **What happened.** <one or two plain sentences: what, when it began, when it ended or "it is still being checked">.
+> **What it involves.** <which of: your chats with the Twin, your feedback, your sign-in email address, messages you sent me that are in my Records>. It does not involve <what is not affected>.
+> **What this could mean for you.** <likely consequences, plainly, or "I do not know yet">.
+> **What I have done.** <contained it, changed keys, paused the Twin, told the regulator if relevant>.
+> **What you can do.** <for example: be careful with emails that look like sign-in links; tell me if you get anything odd; you can withdraw with the withdraw button in the chat or by writing to me>.
+> **Who to ask.** <Owner contact, the same one as in the study notice>. I will send another update by <date>.
+
+Checks against the sources:
+- It must describe the breach, its likely consequences, what you have done, what the person can do, and a contact. Those are the five items in DPDP Rule 7(1), and they cover UK GDPR Art 34(2) (S10, S5).
+- Send it by the person's account or the contact they registered (Rule 7(1)): for Grantees that is the email they sign in with (S10).
+- Use clear and plain language (Art 34(2), Rule 7(1)).
+
+Done when each affected Grantee has the message (or you have recorded why one could not be sent) and you have logged the send time for each in the private note.
+
+## 7. Outgoing notice to the Data Protection Board of India (from 13 May 2027 only)
+
+Applies only on or after 13 May 2027, and only if step 4 says the Indian rules reach the project.
+
+1. **Without delay** after you become aware: tell the Board "a description of the breach, including its nature, extent, timing and location of occurrence and the likely impact" (Rule 7(2)(a), S10).
+2. **Within 72 hours** of becoming aware, or a longer period the Board allows on a written request: updated and detailed information; the broad facts and reasons; measures taken or proposed; any findings about the person who caused it; steps to stop it happening again; and "a report regarding the intimations given to affected Data Principals" (Rule 7(2)(b), S10). Keep the step 6 send log; it is that report.
+3. How to send it: not found. The Rules do not name a channel in the text read. Look up the Board's current channel before May 2027 and add it here. Done when this line names the channel and the date it was checked.
+
+Done when the Board has both parts and you have the acknowledgement in the private note, or step 4 recorded that the duty does not apply.
+
+## 8. Record it without personal data
+
+Add an entry to `docs/incidents.md`: date, which store, what kind of data (categories, not values), number of people as a count, what was done, whether the ICO or Board was told (yes/no and date), what changed. No names, no emails, no Grantee ids, no Transcript text. Done when `python3 scripts/leak_guard.py` passes on the entry and the entry has none of those.
+
+Put the real details (who, what, when, vendor notice, ICO reference, send log) in the private data repo, in a file named for the incident date.
+
+## 9. Review
+
+Within 14 days of containment:
+
+1. Meet with the ethics reviewer. Cover: cause, what worked, what did not, whether Grantees need a new notice or a new consent version, whether the paper's limitations section must change. Done when the review date and who attended are in the private note.
+2. Fix the cause and add a test or a checklist item where one is missing. Done when a PR or issue exists for each fix.
+3. Update this runbook if a step was wrong. Done when the PR is merged or there is nothing to change.
+4. If a Grantee withdrew because of the incident, apply the withdrawal rules (erase their Transcripts and feedback). Done when the erasure is logged.
+
+## Open items
+
+- The address Supabase, Google, Anthropic and Resend send breach notices to is the account email. Check each account's email today and that someone reads it. Done when the list is in the private note.
+- The Board's channel is not yet known (step 7.3).
+- The ICO reporting phone line and form were not read this session; use the page in S8.
+
+## Sources
+
+Read on 2026-12-19. [Certain] = the primary text was read this session.
+
+- **S1** Supabase DPA, https://supabase.com/legal/dpa. Section 10.1: "Supabase shall notify Customer in writing without undue delay, and where feasible, within forty-eight (48) hours, after becoming aware of any Security Incident to the contact details for Customer associated with its Supabase account." Section 10.2 on suspected events. [Certain]
+- **S2** Google Cloud Data Processing Addendum, https://cloud.google.com/terms/data-processing-addendum. 7.2.1: "Google will notify Customer promptly and without undue delay after becoming aware of a Data Incident". Section 13: "Notices under this Addendum (including notifications of any Data Incidents) will be delivered to the Notification Email Address." [Certain for the text; Likely that Cloud Run is a covered service: the page lists it in its products, and Appendix 4 was not read in full.]
+- **S3** Resend DPA, https://resend.com/legal/dpa. 8.6: "In the event of a Personal Data Breach, Company shall, without undue delay, inform Customer of the Personal Data Breach". No channel named. [Certain]
+- **S4** Digital Personal Data Protection Act 2023, MeitY copy, https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf. s.2(u) breach definition; s.3(c)(i) "personal data processed by an individual for any personal or domestic purpose"; s.8(6) "the Data Fiduciary shall give the Board and each affected Data Principal, intimation of such breach in such form and manner as may be prescribed"; s.17(2)(b) research exemption. [Certain]
+- **S5** UK GDPR Arts 33 and 34, https://www.legislation.gov.uk/eur/2016/679/article/33 and https://www.legislation.gov.uk/eur/2016/679/article/34. Quotes as in section 4. [Certain]
+- **S6** UK GDPR Art 2(2)(a), https://www.legislation.gov.uk/eur/2016/679/article/2. [Certain]
+- **S7** Anthropic DPA, https://www.anthropic.com/legal/data-processing-addendum, section G.1: "Anthropic will notify Customer in writing without undue delay, but in any event within 48 hours, after becoming aware of any Security Breach". [Certain for the text; whether this Owner's account is under it is not verified.]
+- **S8** ICO, Personal data breaches: a guide, https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/personal-data-breaches-a-guide. "You must do this within 72 hours of becoming aware of the breach, where feasible." [Certain]
+- **S9** G.S.R. 843(E), 13 Nov 2025, https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf. "eighteen months from the date of publication of this gazette, on which the provision of sections 3 to 5, sub-sections (1) to (8) and (10) of section 6, sections 7 to 10 ... shall come into force". 13 Nov 2025 plus 18 months is 13 May 2027. [Certain]
+- **S10** Digital Personal Data Protection Rules 2025 (G.S.R. 846(E)), https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf. Rule 1(4): rules 3, 5 to 16, 22 and 23 "eighteen months after the date of publication". Rule 7(1) and 7(2) as quoted above. Rule 16 and the Second Schedule for research. [Certain]
