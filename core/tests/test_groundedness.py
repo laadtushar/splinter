@@ -61,7 +61,7 @@ def test_count_untagged_over_twin_turn_claim_lists():
              [], [{"text": "c", "record_ids": ["R9"], "source": "model"}, {"text": "d", "record_ids": [], "source": "extractor"}]]
     assert g.count_untagged(turns) == (4, 2)
     report = g.grade_turns(turns)
-    assert report["h2a"]["n"] == 4 and report["h2a"]["untagged"] == 2 and report["h2b"] is None and "human labels" in report["h2b_todo"]
+    assert report["engineering_metric_self_tagged"]["n"] == 4 and report["engineering_metric_self_tagged"]["untagged"] == 2 and report["h2b"] is None and "human labels" in report["h2b_todo"]
 
 
 def labelled(n_tagged, n_untagged, flagged=()):
@@ -72,7 +72,7 @@ def labelled(n_tagged, n_untagged, flagged=()):
 
 def test_grade_labelled_reports_h2a_and_leaves_h2b_as_a_todo_without_labels():  # S2 acceptance 7
     report = g.grade_labelled(labelled(97, 3))
-    assert report["h2a"]["n"] == 100 and report["h2a"]["untagged"] == 3 and report["h2a"]["passed"] is False
+    assert report["engineering_metric_self_tagged"]["n"] == 100 and report["engineering_metric_self_tagged"]["untagged"] == 3 and report["engineering_metric_self_tagged"]["passed"] is False
     assert report["h2b"] is None and "TODO" not in json.dumps(report) and report["h2b_todo"]
 
 
@@ -103,7 +103,7 @@ def test_cli_prints_the_report_and_exits_nonzero_when_h2a_fails(tmp_path, capsys
     failing.write_text("\n".join(json.dumps(r) for r in labelled(50, 10)), encoding="utf-8")
     assert g.main(["--jsonl", str(passing)]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["h2a"]["passed"] is True and out["h2a"]["upper_bound"] <= 0.05
+    assert out["engineering_metric_self_tagged"]["passed"] is True and out["engineering_metric_self_tagged"]["upper_bound"] <= 0.05
     assert g.main(["--jsonl", str(failing)]) == 1
     printed = capsys.readouterr().out
-    assert json.loads(printed)["h2a"]["untagged"] == 10 and "loose 0" not in printed  # counts only, never claim text
+    assert json.loads(printed)["engineering_metric_self_tagged"]["untagged"] == 10 and "loose 0" not in printed  # counts only, never claim text

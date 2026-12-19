@@ -52,4 +52,4 @@ def test_the_untagged_rate_is_computed_from_twin_turn_rows(db_url, tmp_path, mon
     monkeypatch.setenv("DATABASE_URL", db_url)
     assert g.main(["--from-db", "--owner-id", OWNER_A, "--claims-json", str(claims_file)]) == 1  # 4 claims cannot bound 5%
     report = json.loads(capsys.readouterr().out)
-    assert (report["h2a"]["n"], report["h2a"]["untagged"]) == (4, 1)
+    assert (report["engineering_metric_self_tagged"]["n"], report["engineering_metric_self_tagged"]["untagged"]) == (4, 1)
