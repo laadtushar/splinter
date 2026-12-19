@@ -89,7 +89,7 @@ Source: https://the-sra.org.uk/SRA/Ethics/Ethics-appraisal-service.aspx, read 20
 - **Independent committees.** ICMR 4.2.5 says "Independent ECs (Ind EC) that function outside institutions can be used by researchers who have no institutional attachments." Conditions: a registered legal entity, its own SOPs, and no acceptance of proposals from researchers whose institution has its own EC unless there is an MoU [V]. That fits an unaffiliated researcher on paper. I found no named independent committee, fee or turnaround [U].
 - **Foreign applicant.** Whether an Indian committee would review a study sponsored and run from the UK is untested [Guessing].
 
-**Other Indian routes not checked.** A university or social-science institute collaborator in India, which would also help the DPDP re-notice (`supabase-terms-dpdp.md`) [U]. Indian social-science councils' rules not read [U].
+**Other Indian routes not checked.** A university or social-science institute collaborator in India, which would also help the DPDP re-notice [U]. Indian social-science councils' rules not read [U].
 
 **Practical reading [Likely].** For nine Grantees in India, the UK opinion (A or B) should cover participants abroad, with the pack showing how Indian participants are protected: Indian-law data protection, English-only notice risk and withdrawal. An Indian committee is a bonus, not a requirement.
 
@@ -120,7 +120,7 @@ Use for any of routes A to E. Write in the Owner's voice. Public copy has no per
    - Results are reported as groups, not as individual words (adopted 2026-12-18): no Grantee's wording is quoted in the paper.
    - Attach: participant information, the notice text, the consent record fields.
 5. **Data handling.**
-   - Data types, storage region and processor terms (see `supabase-terms-dpdp.md`), pseudonymisation (Counterparts become Pseudonyms), retention, backups and erasure.
+   - Data types, storage region and processor terms, pseudonymisation (Counterparts become Pseudonyms), retention, backups and erasure.
    - Legal bases and frameworks: UK GDPR (DPIA, Article 89 safeguards [U]), India's DPDP Act (substantive duties from about 13 May 2027, re-notice before then) [Likely], with the research exemption not relied on alone.
    - Third parties: non-consenting Counterparts are kept out of anything the Twin can quote.
    - Release: aggregates and synthetic data only. No rows released.
