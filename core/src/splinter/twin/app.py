@@ -24,6 +24,9 @@ POST /v1/withdraw   (Grantee bearer token, no body)
   The one withdrawal action: Grant revoked, a `withdrawn` consent record, the Grantee's turn text erased
   and feedback deleted (a tombstone keeps counts and time). 200 {"withdrawn": true}; 403 `grant_inactive`
   if the Grant was not active (the Owner's token is 403 too). Records stay.
+
+CORS: only the origins in SPLINTER_WEB_ORIGINS (`cors.py`) get CORS headers: POST, the `Authorization` and
+`Content-Type` request headers, and `Retry-After` readable on a 429. None set means no CORS headers.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from datetime import datetime
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -42,6 +46,7 @@ from starlette.routing import Route
 from .ask import AskService
 from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, caller_from_claims
 from .caller import GrantCaller
+from .cors import middleware_options
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, UpstreamError
 from .telemetry import log_event
 
@@ -75,7 +80,7 @@ def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | No
     return conversation_id, message, as_of, relationship, agree
 
 
-def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
+def create_app(service: AskService, *, verifier: TokenVerifier, web_origins: tuple[str, ...] = ()) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
@@ -149,4 +154,6 @@ def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
                       latency_ms=round((time.perf_counter() - t0) * 1000, 1))
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=log_latency)
+    if web_origins:  # added last, so outermost: a preflight is answered before anything else runs
+        app.add_middleware(CORSMiddleware, **middleware_options(web_origins))
     return app

@@ -36,6 +36,7 @@ from ..eval.testset import FrozenTestSet
 from ..store.database import Database
 from ..store.embedding import default_embedder
 from .app import create_app
+from .cors import web_origins_from_env
 from .ask import AskService
 from .auth import TokenVerifier
 from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
@@ -58,4 +59,4 @@ def build_app():
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault)
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
-    return create_app(service, verifier=verifier)
+    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ))
