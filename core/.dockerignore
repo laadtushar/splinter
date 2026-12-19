@@ -1,8 +1,32 @@
-.venv/
-**/__pycache__/
-*.egg-info/
-.pytest_cache/
-tests/
+# The build context is core/ (docker build -t twin-core core/), so web/, docs/ and .git are already outside it.
+# They are listed anyway so that building from the repository root cannot pull them in, and so a reader sees
+# the rule: the image holds the service's code and nothing else. No Owner config, no data, no tests, no secrets.
+**/.git
+.git
+.gitignore
+.github
+web
+docs
+deploy
+data
+scripts
+supabase
+tests
+**/tests
+**/__pycache__
+*.py[cod]
+.venv
+.pytest_cache
+.mypy_cache
+*.egg-info
 .env
+.env.*
 *.toml.local
-config/owners/
+config/owners
+**/config/owners
+*.dump
+*.dump.gpg
+vignette-bank*.json
+*.vignettes.private.json
+*.pem
+*.key

@@ -19,6 +19,17 @@
 # Optional: SUPABASE_JWT_SECRET_SECRET (secret holding the legacy HS256 JWT secret; set it only while the
 #           project still issues legacy-signed tokens), MIN_INSTANCES (default 0: scales to zero),
 #           MAX_INSTANCES (default 2), DRY_RUN=1 (print only).
+# Optional, the friend-chat and web settings (each is the same name the service reads; see deploy/README.md):
+#   WEB_ORIGINS                 comma-separated https origins of the Owner's web app -> SPLINTER_WEB_ORIGINS (the
+#                               browser is refused without it)
+#   ALERT_FROM                  the budget-alert sender, or the literal `none` -> SPLINTER_ALERT_FROM
+#   RESEND_API_KEY_SECRET       secret holding the Resend key -> RESEND_API_KEY (give it with ALERT_FROM, not with `none`)
+#   FROZEN_MANIFEST_SECRET      secret holding the frozen test-set manifest; mounted as a file -> SPLINTER_FROZEN_MANIFEST.
+#                               Setting it turns friend chat on; the service then also needs the Vault index and the alert settings
+#   VAULT_INDEX_SECRET          secret holding the Vault wording index file -> SPLINTER_VAULT_INDEX (mounted as a file)
+#   VAULT_INDEX_KEY_SECRET      secret holding that index's hex key -> SPLINTER_VAULT_INDEX_KEY
+#   VAULT_INDEX=none            run without the Vault flag on purpose (instead of the two secrets above)
+#   VIGNETTE_BANK_SECRET        secret holding the Owner's private vignette bank file -> SPLINTER_VIGNETTE_BANK
 set -euo pipefail
 
 required=(GCP_PROJECT GCP_REGION OWNER_ID SERVICE_NAME IMAGE SERVICE_ACCOUNT
@@ -40,12 +51,39 @@ if [[ ! "$SUPABASE_URL" =~ ^https://[a-z0-9-]+\.supabase\.co/?$ ]]; then
   echo "deploy_owner.sh: SUPABASE_URL must look like https://<ref>.supabase.co" >&2
   exit 2
 fi
-legacy_jwt=""
-if [[ -n "${SUPABASE_JWT_SECRET_SECRET:-}" ]]; then
-  legacy_jwt="SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET_SECRET}:latest,"
-fi
 
 config_dir=/etc/splinter/owners
+# Env values may hold commas (a list of origins), so gcloud is told to split on "|" instead (`gcloud topic escaping`).
+env_pairs=("SPLINTER_OWNER_ID=$OWNER_ID" "SPLINTER_OWNER_CONFIG_DIR=$config_dir" "SUPABASE_URL=$SUPABASE_URL")
+secret_pairs=("DATABASE_URL=${DATABASE_URL_SECRET}:latest" "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY_SECRET}:latest"
+              "${config_dir}/${OWNER_ID}.toml=${OWNER_CONFIG_SECRET}:latest")
+[[ -z "${SUPABASE_JWT_SECRET_SECRET:-}" ]] || secret_pairs+=("SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET_SECRET}:latest")
+[[ -z "${WEB_ORIGINS:-}" ]] || env_pairs+=("SPLINTER_WEB_ORIGINS=$WEB_ORIGINS")
+if [[ -n "${ALERT_FROM:-}" ]]; then
+  env_pairs+=("SPLINTER_ALERT_FROM=$ALERT_FROM")
+  if [[ "$ALERT_FROM" == "none" && -n "${RESEND_API_KEY_SECRET:-}" ]]; then
+    echo "deploy_owner.sh: ALERT_FROM=none runs without alerts; do not also pass RESEND_API_KEY_SECRET" >&2
+    exit 2
+  fi
+fi
+[[ -z "${RESEND_API_KEY_SECRET:-}" ]] || secret_pairs+=("RESEND_API_KEY=${RESEND_API_KEY_SECRET}:latest")
+if [[ -n "${FROZEN_MANIFEST_SECRET:-}" ]]; then
+  env_pairs+=("SPLINTER_FROZEN_MANIFEST=/etc/splinter/frozen/manifest.json")
+  secret_pairs+=("/etc/splinter/frozen/manifest.json=${FROZEN_MANIFEST_SECRET}:latest")
+fi
+if [[ -n "${VAULT_INDEX_SECRET:-}" ]]; then
+  [[ -n "${VAULT_INDEX_KEY_SECRET:-}" ]] || { echo "deploy_owner.sh: VAULT_INDEX_SECRET needs VAULT_INDEX_KEY_SECRET" >&2; exit 2; }
+  env_pairs+=("SPLINTER_VAULT_INDEX=/etc/splinter/vault/index.json")
+  secret_pairs+=("/etc/splinter/vault/index.json=${VAULT_INDEX_SECRET}:latest" "SPLINTER_VAULT_INDEX_KEY=${VAULT_INDEX_KEY_SECRET}:latest")
+elif [[ "${VAULT_INDEX:-}" == "none" ]]; then
+  env_pairs+=("SPLINTER_VAULT_INDEX=none")
+fi
+if [[ -n "${VIGNETTE_BANK_SECRET:-}" ]]; then
+  env_pairs+=("SPLINTER_VIGNETTE_BANK=/etc/splinter/vignettes/bank.json")
+  secret_pairs+=("/etc/splinter/vignettes/bank.json=${VIGNETTE_BANK_SECRET}:latest")
+fi
+join() { local IFS="$1"; shift; echo "$*"; }
+
 cmd=(gcloud run deploy "$SERVICE_NAME"
   --project "$GCP_PROJECT" --region "$GCP_REGION" --image "$IMAGE"
   --service-account "$SERVICE_ACCOUNT"
@@ -53,8 +91,8 @@ cmd=(gcloud run deploy "$SERVICE_NAME"
   --min-instances "${MIN_INSTANCES:-0}" --max-instances "${MAX_INSTANCES:-2}"
   # The service verifies each caller's Supabase JWT itself; Cloud Run IAM is not the gate.
   --allow-unauthenticated
-  --set-env-vars "SPLINTER_OWNER_ID=$OWNER_ID,SPLINTER_OWNER_CONFIG_DIR=$config_dir,SUPABASE_URL=$SUPABASE_URL"
-  --set-secrets "DATABASE_URL=${DATABASE_URL_SECRET}:latest,${legacy_jwt}ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY_SECRET}:latest,${config_dir}/${OWNER_ID}.toml=${OWNER_CONFIG_SECRET}:latest")
+  --set-env-vars "^|^$(join '|' "${env_pairs[@]}")"
+  --set-secrets "$(join ',' "${secret_pairs[@]}")")
 
 if [[ "${DRY_RUN:-}" == "1" ]]; then
   printf '%q ' "${cmd[@]}"; echo
