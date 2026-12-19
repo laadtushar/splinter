@@ -2,8 +2,9 @@
 
 Code names no Owner. Whatever differs between Owners comes through one of these, keyed by
 `owner_id`. S0 implements `OwnerConfig` (config.py) and the write side of `RecordStore`
-(store/postgres.py). The rest are interfaces for the slices that need them: S1 adds
-`RecordStore.retrieve`, S5 the `StylePool`, S4 the notice in `PromptTemplates`, S8 `Budget`.
+(store/postgres.py); S1 adds `RecordStore.retrieve` and a bundled `PromptTemplates`
+(prompts.py). The rest are interfaces for the slices that need them: S3 the `StylePool`, S4 the
+notice in `PromptTemplates`, S5 `Budget`.
 
 Behaviour guidance is not redefined here: it is the learner seam of ADR 0006
 (`splinter.learners.Learner`), re-exported as `BehaviourGuidance`, with a no-op adapter.
@@ -18,6 +19,8 @@ from typing import Protocol, runtime_checkable
 
 from ..learners import Evidence, Grant, Guidance, Learner, OwnerId
 from ..privacy.process import RecordOut
+from ..store.retrieval import RetrievedUnit
+from .caller import Caller
 
 BehaviourGuidance = Learner
 
@@ -69,7 +72,11 @@ class PseudonymSource(Protocol):
 
 @runtime_checkable
 class RecordStore(Protocol):
-    """One Owner's Records in Postgres. S1 adds `retrieve(caller, query, as_of, k)`."""
+    """One Owner's Records in Postgres."""
+
+    def retrieve(self, caller: Caller, query: str, as_of: datetime, k: int) -> list[RetrievedUnit]:
+        """Hybrid search as `caller` (an `OwnerCaller` now; a Grantee later) over exchanges dated
+        before `as_of`, returned in time order with the speaker named."""
 
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = ...) -> int:
         """Store Records, idempotent on `content_hash`. Returns how many were new."""

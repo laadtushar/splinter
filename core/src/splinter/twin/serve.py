@@ -1,0 +1,40 @@
+"""Build the service from environment variables and secrets (one Owner per service, ADR 0004).
+
+    uvicorn --factory splinter.twin.serve:build_app --host 0.0.0.0 --port $PORT
+
+Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
+      SPLINTER_OWNER_CONFIG_DIR    directory holding <owner_id>.toml (the private config, mounted)
+      DATABASE_URL                 secret: Supabase Postgres connection string
+      SUPABASE_JWT_SECRET          secret: the project's JWT signing secret
+      ANTHROPIC_API_KEY            secret: read by the Anthropic SDK itself, not here
+      SPLINTER_FROZEN_MANIFEST     optional: path to the frozen test-set manifest; retrieval leaves
+                                   its exchanges out (required once friends can chat, S4)
+Nothing here is logged.
+"""
+
+from __future__ import annotations
+
+import os
+
+from ..eval.testset import FrozenTestSet
+from ..store.database import Database
+from ..store.embedding import default_embedder
+from .app import create_app
+from .ask import AskService
+from .config import OwnerConfig
+from .expand import HaikuQueryExpander
+from .generate import ClaudeGenerator
+
+
+def build_app():
+    import anthropic  # the `serve` extra; imported here so tests and the rest of the package do not need it
+
+    config = OwnerConfig.load(os.environ["SPLINTER_OWNER_ID"])
+    manifest = os.environ.get("SPLINTER_FROZEN_MANIFEST")
+    frozen = FrozenTestSet.load(manifest) if manifest else None
+    client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
+    service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
+                         embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
+                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
+                           frozen=frozen)
+    return create_app(service, jwt_secret=os.environ["SUPABASE_JWT_SECRET"])

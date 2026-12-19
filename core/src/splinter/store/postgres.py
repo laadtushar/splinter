@@ -9,16 +9,31 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ..eval.retrieval_bench import Record as _ThreadRecord
 from ..eval.retrieval_bench import build_units
+from ..eval.testset import FrozenTestSet
 from ..privacy.process import RecordOut
+from ..twin.caller import Caller
+from .embedding import _literal
+from .retrieval import Line, RetrievedUnit, is_empty_media, query_tokens, rank_candidates
+from .session import as_caller
 
 if TYPE_CHECKING:
     from psycopg import Connection
 
 DEFAULT_FACET = "general"
+LEG_DEPTH = 50  # candidates each search leg (FTS, trigram, dense) contributes to the fusion
+TRGM_WORD_SIMILARITY = 0.3
+SLACK = 3  # fetch k * SLACK fused candidates so dropping empty-media exchanges still leaves k
+
+# An exchange is eligible as of a date only when none of its members is dated on or after it, so
+# the text that was embedded and searched never carries something said later than As-of.
+_BEFORE_AS_OF = """u.owner_id = %(owner)s and u.start_date < %(as_of)s and not exists (
+    select 1 from records.record r where r.owner_id = u.owner_id and r.id = any (u.record_ids)
+      and r.event_date >= %(as_of)s)"""
 
 
 def unit_id(record_ids: Sequence[bytes]) -> bytes:
@@ -28,8 +43,12 @@ def unit_id(record_ids: Sequence[bytes]) -> bytes:
 
 
 class PostgresRecordStore:
-    def __init__(self, conn: Connection, owner_id: str):
-        self.conn, self.owner_id = conn, owner_id
+    def __init__(self, conn: Connection, owner_id: str, *, embedder=None, frozen: FrozenTestSet | None = None):
+        """`embedder` (a `retrieval_bench.Embedder`) embeds the live query in `retrieve`; its
+        `name` selects which stored vectors are searched (rows embedded under another id are not).
+        `frozen`, when given, is the frozen test set: `retrieve` never returns an exchange holding a
+        Record it blocks, whichever search leg found it (the index build only clears its vector)."""
+        self.conn, self.owner_id, self.embedder, self.frozen = conn, owner_id, embedder, frozen
 
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = DEFAULT_FACET) -> int:
         """Load Records; the id is `content_hash`, so loading twice changes nothing. Returns how
@@ -82,3 +101,73 @@ class PostgresRecordStore:
 
         return embed_pending(self.conn, self.owner_id, embedder, frozen=frozen, mode=mode, targets=targets,
                              batch_size=batch_size)
+
+    def retrieve(self, caller: Caller, query: str, as_of: datetime, k: int) -> list[RetrievedUnit]:
+        """Hybrid search over exchange units as `caller` (RLS applies), strictly before `as_of`.
+
+        Three legs, each ranked in SQL: FTS (`simple` config, OR of the query's words), `pg_trgm`
+        word similarity, and halfvec(1024) cosine on the HNSW index. They are fused with the
+        benchmark's `rrf` (k=60) and weighted by recency (`retrieval.recency_weight`). The top `k`
+        exchanges with any non-empty message come back in time order, each line naming its speaker.
+        """
+        if caller.owner_id != self.owner_id:
+            raise PermissionError("caller belongs to a different Owner than this store")
+        if as_of.tzinfo is None:
+            raise ValueError("as_of must be timezone-aware")
+        if k < 1:
+            return []
+        params = {"owner": self.owner_id, "as_of": as_of, "n": LEG_DEPTH, "q": query}
+        tokens = query_tokens(query)
+        qvec = None
+        if self.embedder is not None:
+            qvec = _literal(self.embedder.embed([query], query=True)[0])
+        legs: list[list[bytes]] = []
+        with as_caller(self.conn, caller):
+            if tokens:
+                legs.append([bytes(i) for (i,) in self.conn.execute(
+                    f"""select u.id from records.unit u, to_tsquery('simple', %(tsq)s) tsq
+                        where {_BEFORE_AS_OF} and u.fts @@ tsq
+                        order by ts_rank_cd(u.fts, tsq) desc, u.id limit %(n)s""",
+                    params | {"tsq": " | ".join(tokens)})])
+                self.conn.execute("select set_config('pg_trgm.word_similarity_threshold', %s, true)", [str(TRGM_WORD_SIMILARITY)])
+                legs.append([bytes(i) for (i,) in self.conn.execute(
+                    f"""select u.id from records.unit u
+                        where {_BEFORE_AS_OF} and %(q)s <%% u.text
+                        order by word_similarity(%(q)s, u.text) desc, u.id limit %(n)s""", params)])
+            if qvec is not None:
+                legs.append([bytes(i) for (i,) in self.conn.execute(
+                    f"""select u.id from records.unit u
+                        where {_BEFORE_AS_OF} and u.embedding is not null and u.embed_model = %(model)s
+                        order by u.embedding <=> %(vec)s::extensions.halfvec limit %(n)s""",
+                    params | {"model": self.embedder.name, "vec": qvec})])
+            found = sorted({i for leg in legs for i in leg})
+            if not found:
+                return []
+            rows = {bytes(i): (ids, start, thread) for i, ids, start, thread in self.conn.execute(
+                "select id, record_ids, start_date, thread from records.unit where owner_id = %s and id = any(%s)",
+                [self.owner_id, found])}
+            # The test set stays out of every leg, not only the dense one: FTS and trigram search
+            # read text, which the index build leaves in place for blocked exchanges.
+            if self.frozen is not None:
+                blocked = {u for u, (ids, _, _) in rows.items() if any(self.frozen.blocks(bytes(r)) for r in ids)}
+                legs = [[i for i in leg if i not in blocked] for leg in legs]
+            candidates = sorted({i for leg in legs for i in leg})
+            if not candidates:
+                return []
+            index = {uid: n for n, uid in enumerate(candidates)}
+            ranked = rank_candidates([[index[i] for i in leg] for leg in legs], [rows[u][1] for u in candidates], as_of,
+                                     depth=LEG_DEPTH)
+            wanted = [(candidates[n], score) for n, score in ranked[: k * SLACK]]
+            members = {bytes(i): (d, a, t) for i, d, a, t in self.conn.execute(
+                "select id, event_date, author, text from records.record where owner_id = %s and id = any(%s)",
+                [self.owner_id, [bytes(r) for uid, _ in wanted for r in rows[uid][0]]])}
+        out: list[RetrievedUnit] = []
+        for uid, score in wanted:
+            ids, start, thread = rows[uid]
+            lines = tuple(Line(bytes(r), members[bytes(r)][0], members[bytes(r)][1], members[bytes(r)][2])
+                          for r in ids if bytes(r) in members and not is_empty_media(members[bytes(r)][2]))
+            if lines:
+                out.append(RetrievedUnit(uid, start, thread, score, lines))
+            if len(out) == k:
+                break
+        return sorted(out, key=lambda u: (u.start_date, u.unit_id))

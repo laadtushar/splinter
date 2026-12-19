@@ -1,0 +1,39 @@
+"""The one place the core opens a database connection (S1 acceptance 5).
+
+`Database.session()` yields a connection for one request; `owner_stores` builds the two stores on
+it. Per-request connections suit a service that scales to zero (spec §10); a pool is a later
+change behind this class. The URL is a secret and is never logged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
+import psycopg
+
+from .postgres import PostgresRecordStore
+from .twin_log import PostgresTwinStore
+
+if TYPE_CHECKING:
+    from psycopg import Connection
+
+
+class Database:
+    def __init__(self, dsn: str | None = None, *, connect: Callable[[], Connection] | None = None):
+        if (dsn is None) == (connect is None):
+            raise ValueError("pass exactly one of dsn or connect")
+        self._connect = connect or (lambda: psycopg.connect(dsn, autocommit=True))
+
+    @contextmanager
+    def session(self) -> Iterator[Connection]:
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def owner_stores(conn: Connection, owner_id: str, embedder, frozen=None) -> tuple[PostgresRecordStore, PostgresTwinStore]:
+        return PostgresRecordStore(conn, owner_id, embedder=embedder, frozen=frozen), PostgresTwinStore(conn, owner_id)
