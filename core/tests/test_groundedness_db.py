@@ -21,13 +21,14 @@ from twin_fixtures import OWNER_A, OWNER_B  # noqa: E402
 pytestmark = pytest.mark.needs_pgvector_08
 
 
-def write(conn, owner, claims, erased=False):
+def write(conn, owner, claims, erased=False, guard="ok"):
     caller = OwnerCaller(owner, jwt_claims(owner))
     turns = PostgresTwinStore(conn, owner)
     cid = turns.create_conversation(caller, as_of=datetime(2024, 1, 1, tzinfo=timezone.utc), notice_version="n")
     tid, _ = turns.write_turn(caller, TurnRecord(conversation_id=cid, user_message="q", as_of=datetime(2024, 1, 1, tzinfo=timezone.utc),
                                                  rendered_prompt={}, template_sha="s" * 64, evidence_ids=[], expanded_query="",
-                                                 reply_text="r", model_id="m", params={}, usage={}, claims=claims))
+                                                 reply_text="r", model_id="m", params={}, usage={}, claims=claims,
+                                                 guard_outcome=guard))
     if erased:
         conn.execute("update twin.twin_turn set erased_at = now() where id = %s", [tid])
 
@@ -39,13 +40,16 @@ def test_the_untagged_rate_is_computed_from_twin_turn_rows(db_url, tmp_path, mon
         write(c, OWNER_A, [cited, cited, loose])
         write(c, OWNER_A, [])
         write(c, OWNER_A, [cited], erased=True)  # an erased turn is not graded
+        write(c, OWNER_A, [loose, loose], guard="dodged")  # the user saw the dodge line, not these claims
+        write(c, OWNER_A, [loose], guard="deferred")  # likewise the deferral line
+        write(c, OWNER_A, [cited], guard="regenerated")  # a regenerated reply was shown: graded
         write(c, OWNER_B, [loose] * 9)  # another Owner's rows are not visible
         got = PostgresTwinStore(c, OWNER_A).claims_for_grading(OwnerCaller(OWNER_A, jwt_claims(OWNER_A)))
-    assert g.count_untagged(got) == (3, 1)
+    assert g.count_untagged(got) == (4, 1)
     # the CLI path, as the Owner
     claims_file = tmp_path / "claims.json"
     claims_file.write_text(json.dumps(jwt_claims(OWNER_A)), encoding="utf-8")
     monkeypatch.setenv("DATABASE_URL", db_url)
-    assert g.main(["--from-db", "--owner-id", OWNER_A, "--claims-json", str(claims_file)]) == 1  # 3 claims cannot bound 5%
+    assert g.main(["--from-db", "--owner-id", OWNER_A, "--claims-json", str(claims_file)]) == 1  # 4 claims cannot bound 5%
     report = json.loads(capsys.readouterr().out)
-    assert (report["h2a"]["n"], report["h2a"]["untagged"]) == (3, 1)
+    assert (report["h2a"]["n"], report["h2a"]["untagged"]) == (4, 1)

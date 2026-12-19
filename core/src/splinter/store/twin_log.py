@@ -123,10 +123,13 @@ class PostgresTwinStore:
         return str(row[0]), row[1]
 
     def claims_for_grading(self, caller: Caller) -> list[list[dict]]:
-        """The stored claim list of every un-erased turn of this Owner, one list per turn (the
-        untagged-fact grader's input, S2). Claim text comes back with it; the grader only counts."""
+        """The claim list of every un-erased turn of this Owner whose generated reply was shown, one
+        list per turn (the untagged-fact grader's input, S2). A dodged or deferred turn showed a
+        fixed line with no claims, so its stored (failed) claims are not claims the user saw. Claim
+        text comes back with it; the grader only counts."""
         with as_caller(self.conn, caller):
             rows = self.conn.execute(
                 "select claims from twin.twin_turn where owner_id = %s and erased_at is null and claims is not null "
+                "and guard_outcome in ('ok', 'regenerated') "
                 "order by created_at, id", [self.owner_id]).fetchall()
         return [list(r[0]) for r in rows]

@@ -20,8 +20,10 @@ OPUS_MODEL = "claude-opus-5-5"
 # Only what is sent is recorded. No sampling parameters: the API's migration guide removes
 # `temperature`, `top_p` and `top_k` on Opus 4.7 and later and on every model from API version
 # 2026-10-21 [Likely: Claude API skill, shared/model-migration.md], so the model default applies.
-# `max_tokens` leaves room for the JSON envelope around the reply and its claims.
-GENERATION_PARAMS = {"max_tokens": 1000, "output_config": json_format(REPLY_SCHEMA)}
+# `max_tokens` is headroom, not a length limit (the prompt sets reply length): Opus 5.5 thinks
+# adaptively and cannot turn it off, thinking counts toward the cap, and a cap reached before the
+# JSON closes is a failed turn. Only tokens actually produced are billed.
+GENERATION_PARAMS = {"max_tokens": 4096, "output_config": json_format(REPLY_SCHEMA)}
 
 
 @dataclass(frozen=True)

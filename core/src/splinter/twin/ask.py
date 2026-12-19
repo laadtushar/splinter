@@ -7,7 +7,7 @@ Claim policy (S2; one regeneration in total per turn, spec §12 item 11):
   * a failed claim -> regenerate once, naming the failed claims; still failing -> the in-character
     dodge line replaces the reply (`guard_outcome` 'dodged');
   * a Commitment (in the reply that would be shown) -> the per-Owner deferral line replaces the
-    reply and no regeneration is spent on it; recorded as 'dodged' too (RESEARCH_LOG, S2);
+    reply and no regeneration is spent on it (`guard_outcome` 'deferred');
   * otherwise the reply is shown as generated: 'ok', or 'regenerated' if the retry produced it.
 """
 
@@ -136,7 +136,7 @@ class AskService:
                 reply, guard = fill(self.templates.get(self.config.owner_id, "dodge"), self.config), "dodged"
             elif ev.commitments:
                 failures += [FailureRow("commitment", "deferred") for _ in ev.commitments]
-                reply, guard = fill(self.templates.get(self.config.owner_id, "deferral"), self.config), "dodged"
+                reply, guard = fill(self.templates.get(self.config.owner_id, "deferral"), self.config), "deferred"
             else:
                 reply, guard = gen.reply, "regenerated" if regenerations else "ok"
             t = lap("generate_ms", t)

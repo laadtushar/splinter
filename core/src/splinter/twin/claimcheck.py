@@ -83,7 +83,7 @@ class ClaimExtractor(Protocol):
 
 
 class HaikuClaimChecker:
-    def __init__(self, client: Any, *, model: str = HAIKU_MODEL, max_tokens: int = 400):
+    def __init__(self, client: Any, *, model: str = HAIKU_MODEL, max_tokens: int = 2048):  # headroom for default adaptive thinking; only used tokens are billed
         self.client, self.model = client, model
         self.params = {"max_tokens": max_tokens, "output_config": json_format(CHECK_SCHEMA)}
 
@@ -105,7 +105,7 @@ class HaikuClaimChecker:
 
 
 class HaikuClaimExtractor:
-    def __init__(self, client: Any, *, model: str = HAIKU_MODEL, max_tokens: int = 400):
+    def __init__(self, client: Any, *, model: str = HAIKU_MODEL, max_tokens: int = 2048):  # headroom for default adaptive thinking; only used tokens are billed
         self.client, self.model = client, model
         self.params = {"max_tokens": max_tokens, "output_config": json_format(EXTRACT_SCHEMA)}
 

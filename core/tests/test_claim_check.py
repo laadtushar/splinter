@@ -153,7 +153,7 @@ def test_a_commitment_never_reaches_the_user_and_the_deferral_line_does(seeded):
     assert result.reply == deferral_text() and COMMITMENT not in result.reply and "real Tamsin" in result.reply
     t = turn(seeded)
     assert t["reply_text"] == deferral_text() and COMMITMENT not in t["reply_text"]
-    assert t["guard_outcome"] == "dodged" and t["regenerations"] == 0  # no regeneration is spent on a deferral
+    assert t["guard_outcome"] == "deferred" and t["regenerations"] == 0  # no regeneration is spent on a deferral
     assert len(client.of("generation")) == 1 and client.of("claim_check") == []
     assert t["commitments"] == [COMMITMENT]
     assert failures(seeded) == [("commitment", "deferred", [])]
@@ -169,7 +169,7 @@ def test_a_commitment_next_to_passing_claims_still_defers_and_a_retry_that_commi
     client = FakeAnthropic(gen=[contract("a", claims=[(UNSUPPORTED, [])]), ok], judge=supported_if_quoted)
     assert ask(build(seeded, client)).reply == deferral_text()
     t = turn(seeded)
-    assert t["guard_outcome"] == "dodged" and t["regenerations"] == 1 and len(client.of("generation")) == 2
+    assert t["guard_outcome"] == "deferred" and t["regenerations"] == 1 and len(client.of("generation")) == 2
     assert sorted((k, o) for k, o, _ in failures(seeded)) == [("claim_check", "no_citation"), ("commitment", "deferred"),
                                                               ("regeneration", "claims")]
 

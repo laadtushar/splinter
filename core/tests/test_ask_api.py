@@ -86,7 +86,7 @@ def test_each_reply_writes_exactly_one_turn_with_every_required_field(world):  #
     (turn,) = [dict(zip(cols, r)) for r in rows(db_url, f"select {', '.join(cols)} from twin.twin_turn where turn_index = 0")]
     assert all(v is not None for v in turn.values()), [k for k, v in turn.items() if v is None]
     assert turn["guard_outcome"] == "ok" and turn["regenerations"] == 0 and turn["sampling_probability"] == 1.0
-    assert turn["model_id"] == "claude-opus-5-5" and turn["params"]["max_tokens"] == 1000
+    assert turn["model_id"] == "claude-opus-5-5" and turn["params"]["max_tokens"] == 4096
     assert turn["params"]["output_config"]["format"]["type"] == "json_schema"
     assert len(turn["template_sha"]) == 64 and len(turn["evidence_ids"]) > 0
     assert turn["expanded_query"] == "dentist appointment thursday"
@@ -110,7 +110,7 @@ def test_each_reply_writes_exactly_one_turn_with_every_required_field(world):  #
     models = [c["model"] for c in fake.calls]
     assert models[:2] == ["claude-haiku-5-5", "claude-opus-5-5"]
     opus = fake.calls[1]
-    assert opus["system"][0]["cache_control"] == {"type": "ephemeral"} and opus["max_tokens"] == 1000
+    assert opus["system"][0]["cache_control"] == {"type": "ephemeral"} and opus["max_tokens"] == 4096
     second = fake.calls[3]["messages"]  # turn 2 carries turn 1 as history before the new evidence block
     assert [m["role"] for m in second] == ["user", "assistant", "user"] and second[1]["content"] == SECRET_REPLY
 
