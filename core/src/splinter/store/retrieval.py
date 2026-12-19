@@ -87,3 +87,13 @@ class RetrievedUnit:
     thread: str
     score: float
     lines: tuple[Line, ...]
+
+
+@dataclass(frozen=True)
+class StyleCandidate:
+    """One of the Owner's own messages offered to a style pool, with the source it came from (the
+    pool classifies the channel type from `source_kind`)."""
+
+    line: Line
+    source_kind: str
+    thread: str
