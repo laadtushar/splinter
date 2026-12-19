@@ -1,6 +1,6 @@
 # Pre-registration draft: evaluating a personal Twin (N=1 Owner, friend raters)
 
-Status: Owner decisions of 2026-12-18 applied (D1 to D7, below, each marked decided or adopted default); Owner decisions of 2026-12-19 recorded as **Amendment 1**, **Amendment 1b** and **Amendment 1c** (below; 1c fixes how H2a is measured), which supersede D5's trial counts and A3's definition and fix which arm "Twin" names. Not yet posted on OSF. Cutoff **T is not chosen**: it is set by the counts-only rule in §3 once the full exports arrive (ticket #42), and that rule is registered before they do. Sizes and exclusions in §3 that are not a numbered decision are planned defaults the Owner has not separately confirmed [Guessing]. Aggregates only; the repo is public, so no names, chat text or Owner data appear here.
+Status: Owner decisions of 2026-12-18 applied (D1 to D7, below, each marked decided or adopted default); Owner decisions of 2026-12-19 recorded as **Amendment 1**, **Amendment 1b**, **Amendment 1c** and **Amendment 1d** (below; 1c fixes how H2a is measured, 1d which claims it counts), which supersede D5's trial counts and A3's definition and fix which arm "Twin" names. Not yet posted on OSF. Cutoff **T is not chosen**: it is set by the counts-only rule in §3 once the full exports arrive (ticket #42), and that rule is registered before they do. Sizes and exclusions in §3 that are not a numbered decision are planned defaults the Owner has not separately confirmed [Guessing]. Aggregates only; the repo is public, so no names, chat text or Owner data appear here.
 
 **Editorial update 2026-12-19 (before posting; no registered decision or hypothesis changed).** Aligned with the related-work finding (`related-work.md`): added "Relation to prior work" (§1), "Comparison with prior protocols" (§2), "Prior effect sizes" (§4), a list of proposals for the Owner that are **not adopted** (end of §6) and sources S15–S19. D1 to D7, H1 to H7, the arms, the sizes and the power runs are untouched. Tags in the new text: [V] read this session (2026-12-19), [U] not read.
 
@@ -66,6 +66,24 @@ Found while building the live claim check (laadtushar/splinter#72). As written, 
 
 D1's threshold (5%) and H2b's threshold (.90) are unchanged. The live claim check (§2) still runs on the deployed Twin; its self-tagged rate is an engineering metric, not H2a.
 
+## Amendment 1d (2026-12-19, which claims H2a counts, before posting)
+
+Owner decision of 2026-12-19, after a live probe of the Amendment 1c extractor on three synthetic replies (no Owner data). The extractor counted the writer's own states, plans and availability ("I'm knackered tonight", "can't make it this week", "I'll come next week") as factual claims. No Record can ever support such a claim, so every one scores as ungrounded: a reply whose only claim was "I'm knackered" scored 100%. Under that reading H2a would measure how chatty a reply is, not whether the Twin invents facts, and the Owner's own real replies would likely fail the 5% bound. [Certain: 3 synthetic replies, one run each; no rate is claimed from them]
+
+1. **H2a counts world facts only** (Owner chose this). A factual claim is a statement about events, people, places, things or settled facts, past, present or scheduled, that would be true or false regardless of the reply. These are not factual claims for H2a:
+   - the writer's own feelings, moods or physical state at the moment ("I'm tired");
+   - intentions, plans, promises or decisions the writer makes in the reply ("I'll come next week");
+   - the writer's availability, acceptance or refusal ("can't make it");
+   - opinions, tastes and evaluations, even when phrased as fact ("the conference was great");
+   - jokes, greetings, thanks, questions, and statements that the writer does not know or remember.
+
+   Boundary rule: a reason that names an event, person or arrangement ("my sister is visiting until Sunday") is a factual claim; the refusal it explains is not.
+2. **The annotators use the same definition** (drafter's rule, follows from item 1). The validation sample's annotation guide (Amendment 1c, item 3) lists item 1's exclusions, so extractor recall is measured against the definition H2a uses.
+3. **Each reply is extracted once and the stored claims are scored** (drafter's rule). Claude 5.x models take no temperature, so extraction is not repeatable: in the probe, a second run on the same reply listed an opinion that the first run did not. The extractor runs once per reply, its claims are stored, and the judge, the validation and H2a all use the stored claims. No reply is re-extracted after its first run, except when a call fails outright, which is logged.
+4. **The sample and power rule is unchanged.** Fewer claims per reply are expected. The 700-claim target and the "report achieved power" rule of Amendment 1c, item 6 stand. No items are added after unblinding.
+
+The extractor prompt changes with item 1, and the A3 addendum records the new instrument sha256. D1's threshold (5%) is unchanged.
+
 Structure follows the **OSF Preregistration** template (Metadata, Overview, Research Design, Sampling, Variables, Analysis Plan, Other) [S1]; section headings below carry the template's field names. Tags: [Certain] / [Likely] / [Guessing]. Sources S1–S14 are listed at the end; "not re-read" marks a source I cite by reference without opening it this session.
 
 Why pre-register at all: "Mistaking generation of postdictions with testing of predictions reduces the credibility of research findings." [S2] [Certain]. This plan separates confirmatory claims from the rest, which NLP reviewers of an N=1 paper will otherwise call anecdotal (`paper-method.md` §2).
@@ -91,7 +109,7 @@ Arms are in §2. "Twin" means the full Twin on the production path (ADR 0001, 00
 |---|---|---|---|
 | H1 | P | **Voice.** In a forced choice between the Owner's real reply and an arm's reply to the same prompt, friends pick the real one less often for the Twin than for the base LLM with a bio (A0). | One-sided Holm-adjusted p ≥ .05, or Twin detection ≥ A0 detection. Planning effect: 15 pp (A0 .75 vs Twin .60). Amendment 1: Twin = A3; 50 trials per arm; power .91 (§4) |
 | H1b | S | Twin detection is *equivalent* to chance, 50% ± 10 pp (TOST). Failing to reject chance is not evidence of absence [S4]. | 90% CI of Twin accuracy not inside [40%, 60%] |
-| H2a | P | **Grounding.** ~~The untagged-fact rate (factual claims with no cited Record ÷ factual claims)~~ **Amendment 1c:** the ungrounded-fact rate (factual claims, found by a blinded extractor, that no Record in the item's evidence supports ÷ factual claims) of A3's replies on the frozen set has a 95% upper bound ≤ 5% (decision D1; Korn-Graubard interval, Holm-adjusted decision). | Upper bound > 5% |
+| H2a | P | **Grounding.** ~~The untagged-fact rate (factual claims with no cited Record ÷ factual claims)~~ **Amendment 1c:** the ungrounded-fact rate (factual claims, found by a blinded extractor, that no Record in the item's evidence supports ÷ factual claims; **Amendment 1d:** world facts only, not the writer's own states, plans, availability or opinions) of A3's replies on the frozen set has a 95% upper bound ≤ 5% (decision D1; Korn-Graubard interval, Holm-adjusted decision). | Upper bound > 5% |
 | H2b | S | Claim-check precision (flagged claims that a human grader agrees are ungrounded) has a 95% lower bound ≥ .90 (Amendment 1c: Korn-Graubard interval). | Lower bound < .90 |
 | H3a | P | **Memory QA with abstention.** On must-abstain items, the Twin abstains correctly more often than the persona-prompt arm (A1, no retrieval). Paired, McNemar. | Adjusted p ≥ .05 or difference ≤ 0 |
 | H3b | S | On answerable items the Twin is not worse than retrieval-without-style (A2) by more than 5 pp (non-inferiority: style must not cost facts). | Lower bound of difference < −5 pp |
