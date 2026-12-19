@@ -45,7 +45,7 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
           sudo apt-get install -y --no-install-recommends postgresql-client-16 >/dev/null
       - uses: astral-sh/setup-uv@v6
-      - run: uv venv && uv pip install -e '.[dev,db]'
+      - run: uv venv && uv pip install -e '.[dev,db,serve]'
       - run: uv run --no-sync pytest -q -rs
   leak-guard:
     runs-on: ubuntu-latest

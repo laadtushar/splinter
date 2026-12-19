@@ -11,8 +11,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "hypothesis>=6", "httpx>=0.27"]  # pytest MIT; hypothesis MPL-2.0 and httpx BSD-3 (starlette's TestClient): tests only
 db = ["psycopg[binary]>=3.2,<4", "numpy"]  # LGPL-3.0 (psycopg): the Postgres Record store and its tests
+serve = ["starlette>=0.40", "uvicorn>=0.30", "PyJWT>=2.8", "anthropic>=0.50"]  # BSD-3 (starlette, uvicorn), MIT (PyJWT, anthropic): the Twin core HTTP service (splinter.twin.serve); install with db and bench
 names = ["gliner>=0.2.30,<0.3", "sentencepiece", "protobuf"]  # Apache-2.0: names outside the contact list
 bench = ["sentence-transformers>=3,<6", "numpy", "optimum[onnxruntime]"]  # Apache-2.0: embedding-model retrieval benchmark (splinter.eval.retrieval_bench); torch CPU wheel installed separately
 ner = [

@@ -1,0 +1,104 @@
+"""Conversations and `twin_turn` rows (spec §4.3), written as the caller so RLS applies.
+
+This is the only place the core touches `twin.*`; like Records, nothing outside `splinter/store`
+opens a database connection (S1 acceptance 5).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from psycopg.types.json import Jsonb
+
+from ..twin.caller import Caller
+from .session import as_caller
+
+if TYPE_CHECKING:
+    from psycopg import Connection
+
+
+@dataclass(frozen=True)
+class ConversationRow:
+    id: str
+    as_of: datetime
+    notice_version: str
+
+
+@dataclass(frozen=True)
+class PriorTurn:
+    user_message: str
+    reply_text: str
+
+
+@dataclass(frozen=True)
+class TurnRecord:
+    """Everything §4.3 marks required for S1. Claims, commitments and the claim check are S2;
+    `style_pool_id` is S3 (its column is nullable, so it stays null)."""
+
+    conversation_id: str
+    user_message: str
+    as_of: datetime
+    rendered_prompt: Any  # JSON-able: the system blocks and messages as sent
+    template_sha: str
+    evidence_ids: Sequence[bytes]
+    expanded_query: str
+    reply_text: str
+    model_id: str
+    params: dict
+    usage: dict
+    guard_outcome: str = "ok"
+    regenerations: int = 0
+    sampling_probability: float = 1.0
+    step_down: bool = False
+
+
+class PostgresTwinStore:
+    def __init__(self, conn: Connection, owner_id: str):
+        self.conn, self.owner_id = conn, owner_id
+
+    def get_conversation(self, caller: Caller, conversation_id: str) -> ConversationRow | None:
+        """None when the id is unknown or belongs to another Owner (RLS hides it, and the query
+        names the Owner as well), so both are the same 404."""
+        with as_caller(self.conn, caller):
+            row = self.conn.execute(
+                "select id, as_of, notice_version from twin.conversation where id = %s and owner_id = %s",
+                [conversation_id, self.owner_id]).fetchone()
+        return ConversationRow(str(row[0]), row[1], row[2]) if row else None
+
+    def create_conversation(self, caller: Caller, *, as_of: datetime, notice_version: str, language: str = "en") -> str:
+        with as_caller(self.conn, caller):
+            (cid,) = self.conn.execute(
+                "insert into twin.conversation (owner_id, grant_id, notice_version, language, as_of) "
+                "values (%s, null, %s, %s, %s) returning id", [self.owner_id, notice_version, language, as_of]).fetchone()
+        return str(cid)
+
+    def prior_turns(self, caller: Caller, conversation_id: str, limit: int = 10) -> list[PriorTurn]:
+        with as_caller(self.conn, caller):
+            rows = self.conn.execute(
+                "select user_message, reply_text from twin.twin_turn where conversation_id = %s and owner_id = %s "
+                "and erased_at is null order by turn_index desc limit %s", [conversation_id, self.owner_id, limit]).fetchall()
+        return [PriorTurn(u, r) for u, r in reversed(rows)]
+
+    def write_turn(self, caller: Caller, turn: TurnRecord) -> tuple[str, int]:
+        """One row, with the next turn_index of the conversation. Returns (turn id, turn_index)."""
+        with as_caller(self.conn, caller):
+            row = self.conn.execute(
+                """insert into twin.twin_turn
+                     (conversation_id, owner_id, grant_id, turn_index, user_message, as_of, rendered_prompt, template_sha,
+                      evidence_ids, expanded_query, regenerations, guard_outcome, reply_text, model_id, step_down, params,
+                      sampling_probability, usage)
+                   select %(conv)s, %(owner)s, null, coalesce(max(turn_index) + 1, 0), %(msg)s, %(as_of)s, %(prompt)s, %(sha)s,
+                          %(evidence)s, %(expanded)s, %(regen)s, %(guard)s, %(reply)s, %(model)s, %(step)s, %(params)s,
+                          %(prob)s, %(usage)s
+                   from twin.twin_turn where conversation_id = %(conv)s and owner_id = %(owner)s
+                   returning id, turn_index""",
+                {"conv": turn.conversation_id, "owner": self.owner_id, "msg": turn.user_message, "as_of": turn.as_of,
+                 "prompt": Jsonb(turn.rendered_prompt), "sha": turn.template_sha,
+                 "evidence": [bytes(i) for i in turn.evidence_ids], "expanded": turn.expanded_query,
+                 "regen": turn.regenerations, "guard": turn.guard_outcome, "reply": turn.reply_text,
+                 "model": turn.model_id, "step": turn.step_down, "params": Jsonb(turn.params),
+                 "prob": turn.sampling_probability, "usage": Jsonb(turn.usage)}).fetchone()
+        return str(row[0]), row[1]
