@@ -161,3 +161,31 @@ def test_a_notice_template_without_a_contact_placeholder_is_refused(tmp_path):
     raw["notice"]["template"] = "You are talking to an AI."
     with pytest.raises(OwnerConfigError, match="contact"):
         OwnerConfig._from_dict(OWNER_A, raw, "x.toml")
+
+
+def test_vault_index_fails_closed_once_friend_chat_is_on():
+    import pytest
+
+    from splinter.twin.serve import vault_from_env
+
+    assert vault_from_env({}, friend_chat=False) is None  # Owner-only service: nothing to protect from Grantees
+    with pytest.raises(RuntimeError, match="friend chat is on"):
+        vault_from_env({}, friend_chat=True)  # never silently off with friends enabled
+    assert vault_from_env({"SPLINTER_VAULT_INDEX": "none"}, friend_chat=True) is None  # deliberate opt-out
+    with pytest.raises(RuntimeError):
+        vault_from_env({"SPLINTER_VAULT_INDEX": "none", "SPLINTER_VAULT_INDEX_KEY": "00"}, friend_chat=True)
+    with pytest.raises(RuntimeError):
+        vault_from_env({"SPLINTER_VAULT_INDEX": "/x"}, friend_chat=True)  # path without key
+    with pytest.raises(RuntimeError):
+        vault_from_env({"SPLINTER_VAULT_INDEX_KEY": "00"}, friend_chat=False)  # key without path
+
+
+def test_vault_index_loads_from_env(tmp_path):
+    from splinter.twin.leak import VaultIndex
+    from splinter.twin.serve import vault_from_env
+
+    key = bytes(32)
+    path = tmp_path / "vault.idx"
+    VaultIndex.from_items(key, [(b"v1", "the quick brown fox jumps over the lazy dog")]).save(path)
+    got = vault_from_env({"SPLINTER_VAULT_INDEX": str(path), "SPLINTER_VAULT_INDEX_KEY": key.hex()}, friend_chat=True)
+    assert isinstance(got, VaultIndex)

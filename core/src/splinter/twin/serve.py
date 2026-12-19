@@ -14,10 +14,13 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
       SPLINTER_FROZEN_MANIFEST     path to the frozen test-set manifest; retrieval leaves its exchanges
                                    out. Without it every Grantee turn is refused (friend chat fails closed;
                                    Owner chat still works)
-      SPLINTER_VAULT_INDEX         optional: path to the keyed hash index of the Vault's wording
+      SPLINTER_VAULT_INDEX         path to the keyed hash index of the Vault's wording
                                    (`leak.VaultIndex.save`), with its key in SPLINTER_VAULT_INDEX_KEY
-                                   (secret, hex). Both or neither. A Grantee's draft that repeats Vault
-                                   wording is dodged.
+                                   (secret, hex). A Grantee's draft that repeats Vault wording is dodged.
+                                   Required once friend chat is on (SPLINTER_FROZEN_MANIFEST set): give the
+                                   path, or the literal `none` to run without the Vault flag on purpose.
+                                   A missing value then stops the service rather than silently turning the
+                                   flag off. Owner-only services may leave it unset.
 
 DATABASE_URL should name a login role that is a member of `authenticated` with NOINHERIT and no table
 privileges of its own (docs/ops/supabase-setup.md, "Connection role"): every statement runs after `set local role
@@ -28,6 +31,7 @@ Nothing here is logged.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
@@ -42,16 +46,31 @@ from .generate import ClaudeGenerator
 from .leak import VaultIndex
 
 
+def vault_from_env(env: Mapping[str, str], *, friend_chat: bool) -> VaultIndex | None:
+    """The Vault flag's index, failing closed: with friend chat on, an unset SPLINTER_VAULT_INDEX stops the
+    service. `none` is the deliberate opt-out; it takes no key."""
+    path, key = env.get("SPLINTER_VAULT_INDEX"), env.get("SPLINTER_VAULT_INDEX_KEY")
+    if path == "none":
+        if key:
+            raise RuntimeError("SPLINTER_VAULT_INDEX is 'none': unset SPLINTER_VAULT_INDEX_KEY")
+        return None
+    if bool(path) != bool(key):
+        raise RuntimeError("set both SPLINTER_VAULT_INDEX and SPLINTER_VAULT_INDEX_KEY")
+    if not path:
+        if friend_chat:
+            raise RuntimeError("friend chat is on (SPLINTER_FROZEN_MANIFEST is set): set SPLINTER_VAULT_INDEX to the "
+                               "index path, or to 'none' to run without the Vault flag on purpose")
+        return None
+    return VaultIndex.load(path, bytes.fromhex(key))
+
+
 def build_app():
     import anthropic  # the `serve` extra; imported here so tests and the rest of the package do not need it
 
     config = OwnerConfig.load(os.environ["SPLINTER_OWNER_ID"])
     manifest = os.environ.get("SPLINTER_FROZEN_MANIFEST")
     frozen = FrozenTestSet.load(manifest) if manifest else None
-    vault_path, vault_key = os.environ.get("SPLINTER_VAULT_INDEX"), os.environ.get("SPLINTER_VAULT_INDEX_KEY")
-    if bool(vault_path) != bool(vault_key):
-        raise RuntimeError("set both SPLINTER_VAULT_INDEX and SPLINTER_VAULT_INDEX_KEY, or neither")
-    vault = VaultIndex.load(vault_path, bytes.fromhex(vault_key)) if vault_path else None
+    vault = vault_from_env(os.environ, friend_chat=frozen is not None)
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
     service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
                          embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
