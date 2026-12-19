@@ -69,6 +69,9 @@ locked (403 `review_closed`) until a frozen test set is loaded. A turn whose evi
   POST /v1/review/decision  {"vignette_id", "choice": "a"|"b", "reason": str (optional)}   200 {"answered_at"}; stored as
       kind `decision`, dated; 422 `unknown_vignette`; 409 `already_reviewed`; 404 `vignettes_unavailable`.
 
+A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is
+read, or as it streams in when no length is given; it never reaches a route.
+
 Every route but /healthz is limited per client IP (`ratelimit.py`): past the bucket, 429 {"error": "rate_limited"}
 with `Retry-After` in seconds, before authentication.
 
@@ -92,6 +95,7 @@ from starlette.routing import Route
 
 from .ask import AskService
 from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, caller_from_claims
+from .bodylimit import BodyLimitMiddleware
 from .caller import GrantCaller, OwnerCaller
 from .cors import middleware_options
 from .errors import (ConversationNotFound, FriendChatClosed, GrantInactive, OwnerOnly, ReviewClosed, ReviewConflict, ReviewInvalid,
@@ -323,6 +327,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
                    (("queue", queue_call), ("pair", pair_call), ("pick", pick_call), ("rewrite", rewrite_call),
                     ("vignette", vignette_call), ("decision", decision_call))]
     app = Starlette(routes=routes)
+    app.add_middleware(BodyLimitMiddleware)  # innermost: it counts what the routes would read, and a 413 still passes the limiter and CORS
 
     async def log_latency(request: Request, call_next):
         t0 = time.perf_counter()

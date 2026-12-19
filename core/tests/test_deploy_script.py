@@ -74,3 +74,50 @@ def test_refuses_an_empty_value_and_a_non_uuid_owner(run):
 def test_dry_run_prints_without_calling_gcloud(run):
     p, args = run(ENV | {"DRY_RUN": "1"})
     assert p.returncode == 0 and "twin-core-test" in p.stdout and args is None
+
+
+# --- S10: the friend-chat and web settings a fresh Owner's stack needs ---------------------------------------------
+
+FRIEND = ENV | {"WEB_ORIGINS": "https://chat.example.org,https://chat-preview.example.org", "ALERT_FROM": "Twin <alerts@example.org>",
+                "RESEND_API_KEY_SECRET": "twin-resend-key", "FROZEN_MANIFEST_SECRET": "twin-frozen", "VAULT_INDEX_SECRET": "twin-vault-index",
+                "VAULT_INDEX_KEY_SECRET": "twin-vault-key", "VIGNETTE_BANK_SECRET": "twin-vignettes"}
+
+
+def _flag(args, name):
+    return args[args.index(name) + 1]
+
+
+def test_without_the_optional_settings_the_service_gets_only_the_required_ones(run):
+    p, args = run(ENV)
+    assert p.returncode == 0, p.stderr
+    env = _flag(args, "--set-env-vars")
+    assert env.startswith("^|^") and "SPLINTER_WEB_ORIGINS" not in env and "SPLINTER_FROZEN_MANIFEST" not in env
+    assert "RESEND_API_KEY" not in _flag(args, "--set-secrets")
+
+
+def test_the_friend_chat_settings_are_passed_by_reference_and_origins_survive_their_commas(run):
+    p, args = run(FRIEND)
+    assert p.returncode == 0, p.stderr
+    env = dict(kv.split("=", 1) for kv in _flag(args, "--set-env-vars")[3:].split("|"))  # "^|^" tells gcloud to split on "|"
+    assert env["SPLINTER_WEB_ORIGINS"] == "https://chat.example.org,https://chat-preview.example.org"
+    assert env["SPLINTER_ALERT_FROM"] == "Twin <alerts@example.org>"
+    assert env["SPLINTER_FROZEN_MANIFEST"] == "/etc/splinter/frozen/manifest.json"
+    assert env["SPLINTER_VAULT_INDEX"] == "/etc/splinter/vault/index.json" and env["SPLINTER_VIGNETTE_BANK"] == "/etc/splinter/vignettes/bank.json"
+    secrets = dict(kv.split("=", 1) for kv in _flag(args, "--set-secrets").split(","))
+    assert secrets["RESEND_API_KEY"] == "twin-resend-key:latest" and secrets["SPLINTER_VAULT_INDEX_KEY"] == "twin-vault-key:latest"
+    assert secrets["/etc/splinter/frozen/manifest.json"] == "twin-frozen:latest"
+    assert secrets["/etc/splinter/vault/index.json"] == "twin-vault-index:latest" and secrets["/etc/splinter/vignettes/bank.json"] == "twin-vignettes:latest"
+    assert not any(v in " ".join(args) for v in ("sk-", "re_", "eyJ"))  # names of secrets only, never a value
+
+
+def test_a_vault_index_without_its_key_and_alerts_off_with_a_key_are_refused(run):
+    p, args = run(ENV | {"VAULT_INDEX_SECRET": "twin-vault-index"})
+    assert p.returncode != 0 and "VAULT_INDEX_KEY_SECRET" in p.stderr and args is None
+    p, args = run(ENV | {"ALERT_FROM": "none", "RESEND_API_KEY_SECRET": "twin-resend-key"})
+    assert p.returncode != 0 and "ALERT_FROM=none" in p.stderr and args is None
+
+
+def test_vault_index_none_is_the_deliberate_opt_out(run):
+    p, args = run(ENV | {"VAULT_INDEX": "none", "ALERT_FROM": "none", "FROZEN_MANIFEST_SECRET": "twin-frozen"})
+    assert p.returncode == 0, p.stderr
+    assert "SPLINTER_VAULT_INDEX=none" in _flag(args, "--set-env-vars") and "SPLINTER_ALERT_FROM=none" in _flag(args, "--set-env-vars")

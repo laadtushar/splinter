@@ -32,16 +32,20 @@ from splinter.twin.vignettes import VignetteBank, VignetteError  # noqa: E402
 from pg_harness import as_session, claims  # noqa: E402
 from test_friend_gate import (FROZEN, GRANT, GRANT_2, MAPPED, NOW, STRANGER, chat, post, rows, seed, service)  # noqa: E402,F401
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, config, contract  # noqa: E402
-from twin_fixtures import OWNER_A, OWNER_B, FakeEmbedder  # noqa: E402
+from twin_fixtures import OWNER_A, OWNER_B, CLASS_1, ROLE_1, FakeEmbedder  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
 BANK = VignetteBank.load(__import__("pathlib").Path(__file__).parent / "fixtures" / "vignettes.json")
 Q = "/v1/review/queue"
 
 
+GEN, STEPPED = config().generation_model, config().step_down_model  # the Owner under test's two model arms
+
+
 def by_model(opus="opus first reply", sonnet="sonnet alternative reply"):
-    """Generation answers that tell the two model arms apart."""
-    return lambda kw: contract(sonnet if "sonnet" in kw["model"] else opus)
+    """Generation answers that tell the two model arms apart (the names are history: `opus` is the generation model's
+    answer and `sonnet` the step-down model's, whichever models the Owner's config names)."""
+    return lambda kw: contract(sonnet if kw["model"] == STEPPED else opus)
 
 
 def api(db_url, client, *, rate=1.0, frozen=FROZEN, bank=BANK, cfg=None, vault=None):
@@ -116,10 +120,12 @@ def test_a_fact_rewrite_writes_one_dated_embedded_correction_that_retrieval_retu
     r = owner_post(c, "/v1/review/rewrite", {"turn_id": turn, "text": text, "tag": "fact", "event_date": when.isoformat()})
     assert r.status_code == 200 and r.json()["edit_class"] in {"heavy", "replace"} and len(r.json()["record_id"]) == 64
     rid = bytes.fromhex(r.json()["record_id"])
+    record_embedded = "record" in config().embed_targets
 
     assert rows(world, "select source_kind, author, text, event_date, owner_correction, quotable, trainable, facet_id, embedding is null, embed_model"
                        " from records.record where owner_correction") == [
-        ("owner_correction", "owner", text, when, True, False, False, "general", True, None)]  # embedded at the exchange unit, which retrieval reads
+        ("owner_correction", "owner", text, when, True, False, False, "general", not record_embedded, FakeEmbedder().name if record_embedded else None)]
+    # embedded at the exchange unit, which retrieval reads; the Record row itself only when the Owner's config says `record` is a target
     assert rows(world, "select record_ids = array[%s::bytea], start_date, embedding is not null, embed_model from records.unit where record_ids = array[%s::bytea]",
                 [rid, rid]) == [(True, when, True, FakeEmbedder().name)]
     assert rows(world, "select correction_record_id from twin.feedback_event") == [(rid,)]
@@ -234,7 +240,7 @@ def test_a_sampled_pair_stores_both_candidates_the_pick_and_the_sampling_probabi
     client = FakeAnthropic(gen=by_model())
     c = api(world, client, rate=0.25)
     turn = sampled_owner_turn(c, 0.25)
-    assert [call["model"] for call in client.of("generation")].count("claude-sonnet-5-5") == 0  # the chat made no second call
+    assert [call["model"] for call in client.of("generation")].count(STEPPED) == 0  # the chat made no second call
     r = owner_post(c, "/v1/review/pair", {"turn_id": turn})
     assert r.status_code == 200
     pair = r.json()
@@ -248,9 +254,9 @@ def test_a_sampled_pair_stores_both_candidates_the_pick_and_the_sampling_probabi
     assert len(ids) == 2 and prob == pytest.approx(0.25)
     assert ids == [x["id"] for x in pair["candidates"]]
     assert rows(world, "select source, status, text, model_id from twin.candidate where twin_turn_id = %s order by source", [turn]) == [
-        ("alternative", "ready", "sonnet alternative reply", "claude-sonnet-5-5"), ("shown", "ready", "opus first reply", "claude-opus-5-5")]
+        ("alternative", "ready", "sonnet alternative reply", STEPPED), ("shown", "ready", "opus first reply", GEN)]
     models = [call["model"] for call in client.of("generation")]
-    assert models[-1] == "claude-sonnet-5-5" and models.count("claude-sonnet-5-5") == 1  # one alternative, however many chat turns it took
+    assert models[-1] == STEPPED and models.count(STEPPED) == 1  # one alternative, however many chat turns it took
     n_generations = len(models)
 
     pick = owner_post(c, "/v1/review/pick", {"turn_id": turn, "position": 1})
@@ -325,7 +331,7 @@ def test_the_second_candidates_cost_is_in_the_monthly_spend(world):
     ((cost,),) = rows(world, "select (usage ->> 'cost_usd')::numeric from twin.candidate where source = 'alternative'")
     assert float(cost) > 0 and month_spend(world) == pytest.approx(spent + float(cost))
     assert rows(world, "select usage -> 'calls' -> 0 ->> 'purpose', usage -> 'calls' -> 0 ->> 'model' from twin.candidate where source = 'alternative'") == [
-        ("pair_alternative", "claude-sonnet-5-5")]
+        ("pair_alternative", STEPPED)]
 
 
 def test_a_pair_at_the_ceiling_is_not_generated(world):
@@ -351,12 +357,12 @@ def test_a_pair_at_the_step_down_level_uses_the_cheaper_model_for_a_cheaper_turn
     first = FakeAnthropic(gen=by_model())
     turn = owner_turn(api(world, first))["turn_id"]
     spend = month_spend(world)
-    cfg = dataclasses.replace(config(), monthly_ceiling_usd=spend / 0.9)  # 90%: stepped down, not paused
+    cfg = dataclasses.replace(config(), monthly_ceiling_usd=spend / (config().step_down_at + 0.02))  # just past the step-down level: stepped down, not paused
     with psycopg.connect(world, autocommit=True) as conn:
-        conn.execute("update twin.twin_turn set model_id = 'claude-sonnet-5-5'")  # a turn that was itself generated by the cheaper arm
+        conn.execute("update twin.twin_turn set model_id = %s", [STEPPED])  # a turn that was itself generated by the cheaper arm
     second = FakeAnthropic(gen=by_model())
     assert owner_post(api(world, second, cfg=cfg), "/v1/review/pair", {"turn_id": turn}).status_code == 200
-    assert [call["model"] for call in second.of("generation")] == ["claude-sonnet-5-5"]  # not Opus, which the arm rule alone would pick
+    assert [call["model"] for call in second.of("generation")] == [STEPPED]  # not Opus, which the arm rule alone would pick
 
 
 def test_a_failed_second_generation_keeps_nothing_and_a_retry_is_clean(world):
@@ -388,7 +394,7 @@ def test_a_role_swap_is_applied_to_the_alternative_like_to_the_reply(world):
     c = api(world, client)
     turn = owner_turn(c)["turn_id"]
     texts = [x["text"] for x in owner_post(c, "/v1/review/pair", {"turn_id": turn}).json()["candidates"]]
-    assert "a harbourmate said the plan is fine" in texts and not any("Person-" in t for t in texts)
+    assert f"{ROLE_1} said the plan is fine" in texts and not any("Person-" in t for t in texts)
 
 
 def test_a_live_claim_blocks_a_second_generation_and_a_stale_one_is_taken_over(world):
@@ -409,10 +415,10 @@ def test_two_simultaneous_requests_pay_for_one_generation(world):
     gate, started = threading.Event(), threading.Event()
 
     def slow(kw):
-        if "sonnet" in kw["model"]:
+        if kw["model"] == STEPPED:
             started.set()
             gate.wait(5)
-        return contract("alt" if "sonnet" in kw["model"] else "first")
+        return contract("alt" if kw["model"] == STEPPED else "first")
 
     client = FakeAnthropic(gen=slow)
     c = api(world, client)
@@ -460,7 +466,7 @@ def test_every_leak_flag_is_one_queue_entry_with_kind_ids_and_outcome_and_no_tex
                                                                             ("verbatim_other_friend", [rid, "cd" * 32], "allowed")]
     assert all(set(f) == {"turn_id", "index", "kind", "record_ids", "outcome", "created_at"} for f in flags)
     flat = json.dumps(queue["leak_flags"])
-    assert "surprise" not in flat and "harbourmate" not in flat and MAPPED not in flat  # no text of the reply or the Records
+    assert "surprise" not in flat and CLASS_1 not in flat and MAPPED not in flat  # no text of the reply or the Records
 
 
 def test_a_clean_turn_has_no_leak_entry(world):

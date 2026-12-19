@@ -1,0 +1,215 @@
+# Deploying one Owner's Twin stack
+
+From nothing to a running stack for one Owner: a Supabase project, a Cloud Run service from the one image, a Vercel web app, Resend for email. The same steps serve every Owner. **Nothing in the image, the migrations or the web app names an Owner** (`core/tests/test_owner_literals.py` fails the build if it does); what makes a stack one Owner's is its Owner id, its private config file, and its secrets.
+
+Each step ends with **Done when:**, a check you can run. Do not start the next step until it holds. Where a step is already written up in `docs/ops/supabase-setup.md` (the dashboard settings), this page links to it instead of copying it, so the two cannot drift.
+
+**What has been verified, and what has not.** Verified in CI and here: the migration files apply in order to an empty Postgres with Supabase's roles (the test harness), the service starts from these variables, `scripts/deploy_owner.sh` builds the right `gcloud` command (a stub records it), the Dockerfile follows its rules (`core/tests/test_image.py`), and CI builds the image on every pull request (job `image`). **Not verified: any step against a live Supabase, Google Cloud, Vercel or Resend account.** The first real deploy is the first run of steps 3 and 5 to 12 against real services; treat a failed check there as a bug in this page and fix the page.
+
+## Before you start
+
+- Tools: `gcloud` (logged in, with a project that has billing, Cloud Run, Secret Manager and Artifact Registry enabled), `docker`, `psql` 17 or newer, Python 3.12, Node 22 with `pnpm` 10, the Vercel dashboard, and this repository checked out.
+- Accounts: Supabase, Google Cloud, Vercel, Resend (sending domain you control), Anthropic (an API key for this Owner's chats).
+- Pick **one region** for Supabase and Cloud Run (spec §10: same region).
+- Make an Owner id: `python3 -c "import uuid; print(uuid.uuid4())"`. It names the Owner everywhere below as `OWNER_ID`.
+- Keep real values out of this repository: the Owner's config, keys and connection strings live in Secret Manager, Vercel and the Owner's private notes.
+
+### Variables the service reads
+
+Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.sh` takes the *name* of each secret, never a value). A path variable names a file mounted from a secret; the file is the secret.
+
+| Variable | Needed | Secret? | What it is |
+|---|---|---|---|
+| `SPLINTER_OWNER_ID` | always | not a secret | The Owner's UUID. One service serves one Owner. |
+| `SPLINTER_OWNER_CONFIG_DIR` | always | not a secret | Directory holding `<OWNER_ID>.toml`, the private config (default in the image: `/etc/splinter/owners`). The file itself is mounted from a secret. |
+| `DATABASE_URL` | always | secret | Connection string of the `twin_core` login role (step 4), never the `postgres` role or a service-role key. |
+| `SUPABASE_URL` | always | not a secret (public) | `https://<ref>.supabase.co`. Tokens are checked against its signing keys and issuer. |
+| `SUPABASE_JWT_SECRET` | only while the project still signs with the legacy secret | secret | The legacy HS256 secret. Leave unset on a project that uses signing keys. |
+| `ANTHROPIC_API_KEY` | always | secret | Read by the Anthropic SDK itself. |
+| `SPLINTER_WEB_ORIGINS` | for the web chat | not a secret (public) | Comma-separated `https://` origins of the Owner's web app. Without it the browser is refused. |
+| `RESEND_API_KEY` | with friend chat | secret | Resend key for the budget-alert email. |
+| `SPLINTER_ALERT_FROM` | with friend chat | not a secret | Sender of the alert mail, for example `Twin <alerts@your-domain>`, or the literal `none` to run without alerts on purpose (then no `RESEND_API_KEY`). |
+| `SPLINTER_FROZEN_MANIFEST` | to open friend chat | not a secret (a path; the file is private) | Path of the frozen test-set manifest. Setting it turns friend chat on; unset, every Grantee turn is refused and the Owner chats as before. |
+| `SPLINTER_VAULT_INDEX` | with friend chat | not a secret (a path; the file is private) | Path of the keyed hash index of the Vault's wording, or the literal `none` to run without the Vault flag on purpose. |
+| `SPLINTER_VAULT_INDEX_KEY` | with the index | secret | The index's key, hex. |
+| `SPLINTER_VIGNETTE_BANK` | optional | not a secret (a path; the file is private) | Path of the Owner's private "what would you do" vignettes. Unset, the decision routes answer 404. |
+| `PORT` | set by Cloud Run | not a secret | The port to listen on (default 8080). |
+
+With friend chat on (`SPLINTER_FROZEN_MANIFEST` set) the service **refuses to start** unless the Vault index and the alert sender are each set or explicitly `none`. That is on purpose: a missing setting must not silently turn a protection off.
+
+## Step 1. Write the Owner's private config
+
+Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the notice version and template (it must contain `{contact}` and say that this is an AI, the study purpose, what is stored, how to complain and withdraw), the prompt version and its sha256, the embedding model. Do not commit it.
+
+**Done when:** `SPLINTER_OWNER_CONFIG_DIR=<private dir> python -c "from splinter.twin.config import OwnerConfig as C; c = C.load('<OWNER_ID>'); print(c.owner_id, c.notice_version, c.monthly_ceiling_usd)"` (run from `core/` with `pip install -e .`) prints the id, the notice version and the ceiling, and no `OwnerConfigError`.
+
+## Step 2. Create the Supabase project and keep the Twin schemas off the Data API
+
+Free plan, the region from "Before you start", one project per Owner (`docs/ops/supabase-setup.md` steps 1 and 2). Note the project ref and the **direct** database connection string (Settings, Database).
+
+**Done when:** Settings, API, Exposed schemas lists none of `records`, `access`, `twin`; and `psql "$DIRECT_DB_URL" -c "show server_version_num"` answers with a number of 170000 or more.
+
+## Step 3. Apply the migrations, in order
+
+The migration set is `supabase/migrations/`, one file per slice, named so that a plain sort is the order. It creates the `extensions`, `records`, `access` and `twin` schemas, every table with row-level security, the access-token hook function, and the database default `hnsw.iterative_scan = relaxed_order`. Use the direct connection, not the SQL editor (the hook function uses the `?` operator, which the editor mishandles):
+
+```
+for f in supabase/migrations/*.sql; do
+  echo "== $f"
+  psql "$DIRECT_DB_URL" -v ON_ERROR_STOP=1 -q -f "$f" || break
+done
+```
+
+**Done when:** every file printed with no error, and
+
+```
+psql "$DIRECT_DB_URL" -At -c "select count(*) from information_schema.tables where table_schema in ('records','access','twin') and table_type = 'BASE TABLE'"          # 12
+psql "$DIRECT_DB_URL" -At -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('records','access','twin') and c.relkind = 'r' and not c.relrowsecurity"   # 0
+psql "$DIRECT_DB_URL" -At -c "show hnsw.iterative_scan"          # relaxed_order  (in a new session)
+```
+
+print 12, 0 and `relaxed_order` (the count is 12 for the migrations at the time of writing; a later migration that adds a table changes it, and then this line is the one to update).
+
+## Step 4. Create the core's connection role
+
+Per `docs/ops/supabase-setup.md` step 7: a login role with no privileges of its own, member of `authenticated` with `NOINHERIT`, so a statement that escapes the caller's identity is refused by Postgres:
+
+```
+psql "$DIRECT_DB_URL" -c "create role twin_core login noinherit password '<generate one>'; grant authenticated to twin_core;"
+```
+
+Build `DATABASE_URL` from that role and the direct host, or, if the direct host is IPv6 only and your Cloud Run egress is IPv4, the **session** pooler (port 5432, not the transaction pooler), whose user name is `twin_core.<project ref>`. [Likely: read from Supabase's connection docs, not tried against a live project.]
+
+**Done when:** `psql "$DATABASE_URL" -At -c "select pg_has_role(current_user, 'authenticated', 'member'), (select rolinherit from pg_roles where rolname = current_user)"` prints `t|f`, and `psql "$DATABASE_URL" -c "select count(*) from records.record"` is refused with `permission denied`.
+
+## Step 5. Resend: a sending domain and two keys
+
+In Resend, verify a sending domain, then make (a) SMTP credentials for Supabase sign-in mail and (b) an API key for the budget alerts. Do the Supabase side of (a) in step 6.
+
+**Done when:** the domain shows as verified in Resend, and `curl -s -o /dev/null -w "%{http_code}" https://api.resend.com/domains -H "Authorization: Bearer $RESEND_API_KEY"` prints `200`.
+
+## Step 6. Configure Supabase Auth
+
+Do `docs/ops/supabase-setup.md` steps 4 and 8 to 12: signing keys, the access-token hook, invite-only sign-in, six-digit codes with `{{ .Token }}` in the templates, Resend as custom SMTP, access-token lifetime 600 seconds. Step 14 (site URL) waits for step 10 below. That page gives the check for each setting.
+
+**Done when:** each of those steps' own "Done when" holds, and in particular a code requested for an address that is not a user returns an error and creates no user.
+
+## Step 7. Put the secrets in Secret Manager
+
+One secret per value, read from a file so it never lands in shell history:
+
+```
+gcloud secrets create twin-<short>-db-url --data-file=db-url.txt            # the DATABASE_URL of step 4
+gcloud secrets create twin-<short>-anthropic --data-file=anthropic-key.txt
+gcloud secrets create twin-<short>-owner-config --data-file=<OWNER_ID>.toml
+gcloud secrets create twin-<short>-resend --data-file=resend-key.txt       # when friend chat is on
+```
+
+Create a runtime service account (`gcloud iam service-accounts create twin-core-<short>`) and give it `roles/secretmanager.secretAccessor` on those secrets only. Delete the local files.
+
+**Done when:** `gcloud secrets list --filter="name~twin-<short>"` lists them, `gcloud secrets get-iam-policy twin-<short>-db-url` names the runtime service account, and no value file is left on disk.
+
+## Step 8. Build and push the one image
+
+The image is the same for every Owner (`core/Dockerfile`: pinned base image, non-root user, no secret and no Owner config inside). Build context is `core/`:
+
+```
+gcloud artifacts repositories create twin --repository-format=docker --location=$GCP_REGION    # once per project
+IMAGE=$GCP_REGION-docker.pkg.dev/$GCP_PROJECT/twin/twin-core:$(git rev-parse --short HEAD)
+docker build -t "$IMAGE" core/ && docker push "$IMAGE"
+# no local Docker: gcloud builds submit core/ --tag "$IMAGE"
+```
+
+**Done when:** `docker run --rm --entrypoint python "$IMAGE" -c "import splinter.twin.serve"` exits 0, `docker run --rm --entrypoint id "$IMAGE" -u` prints `10001`, and `gcloud artifacts docker images list $GCP_REGION-docker.pkg.dev/$GCP_PROJECT/twin` shows the tag. (CI runs the first two on every pull request.)
+
+## Step 9. Deploy the service
+
+`scripts/deploy_owner.sh` runs `gcloud run deploy` for this Owner from environment variables; read its header for the full list. Start with Owner chat only (no friend-chat settings):
+
+```
+export GCP_PROJECT GCP_REGION IMAGE OWNER_ID SUPABASE_URL SERVICE_NAME=twin-core-<short> \
+       SERVICE_ACCOUNT=twin-core-<short>@$GCP_PROJECT.iam.gserviceaccount.com \
+       DATABASE_URL_SECRET=twin-<short>-db-url ANTHROPIC_API_KEY_SECRET=twin-<short>-anthropic OWNER_CONFIG_SECRET=twin-<short>-owner-config
+DRY_RUN=1 scripts/deploy_owner.sh     # prints the command; read it
+scripts/deploy_owner.sh
+```
+
+The service allows unauthenticated invocation on purpose: it verifies each caller's Supabase token itself.
+
+**Done when:** with `API=$(gcloud run services describe $SERVICE_NAME --region $GCP_REGION --format='value(status.url)')`, `curl -s $API/healthz` prints `{"status":"ok"}` (the first call after idle takes 10 to 30 seconds), and `curl -s -o /dev/null -w "%{http_code}" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'` prints `401`.
+
+## Step 10. Deploy the web app
+
+On Vercel import this repository with **Root Directory** `web`, set the three public variables from `web/README.md` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TWIN_API_URL` = the `$API` above), deploy. Never set a service-role or secret key there (`pnpm scan` in CI fails the build if one reaches the bundle). Vercel Hobby fits the closed study only; see `web/README.md`.
+
+**Done when:** the production URL loads the sign-in page. (The chat cannot call the API yet; that is step 11.)
+
+## Step 11. Let the web origin call the API, then finish the Auth URLs
+
+Redeploy the service with the web app's origin, and set the Supabase URLs (`docs/ops/supabase-setup.md` step 14):
+
+```
+WEB_ORIGINS=https://<your-web-origin> scripts/deploy_owner.sh
+```
+
+**Done when:** the preflight is answered for your origin and for no other:
+
+```
+curl -si -X OPTIONS $API/v1/ask -H "Origin: https://<your-web-origin>" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: authorization,content-type" | grep -i "access-control-allow-origin"      # echoes your origin
+curl -si -X OPTIONS $API/v1/ask -H "Origin: https://other.example.net" -H "Access-Control-Request-Method: POST" | grep -ci "access-control-allow-origin"       # 0
+```
+
+## Step 12. Load the Owner's Records and embed them
+
+The Owner's Records come from the private pipeline (ingestion, privacy), which runs on the Owner's machine and calls `PostgresRecordStore(conn, OWNER_ID).write_records(records, facet_id=...)` with the **admin** connection (`SPLINTER_ADMIN_DATABASE_URL`, the Owner's own, never the service's). Then the embedding job (`pip install -e 'core[db,bench]'`):
+
+```
+SPLINTER_OWNER_CONFIG_DIR=<private dir> python - <<'PY'
+import os, psycopg
+from splinter.twin.config import OwnerConfig
+from splinter.store.embedding import run_embedding_job
+cfg = OwnerConfig.load(os.environ["SPLINTER_OWNER_ID"])
+with psycopg.connect(os.environ["SPLINTER_ADMIN_DATABASE_URL"], autocommit=True) as conn:
+    print(run_embedding_job(conn, cfg))   # the model id and the targets come from the config
+PY
+```
+
+Friend chat stays off until the test set is frozen (spec §12 item 3); until then embed in Owner mode as above.
+
+**Done when:** `select count(*), count(embedding) from records.unit where owner_id = '<OWNER_ID>'` shows the units and the embedded ones equal, `select distinct embed_model from records.record` is the config's model id, and an Owner chat (sign in as the Owner on the web app, ask a question) returns a reply with evidence.
+
+## Step 13. Turn on the weekly off-platform dump
+
+Supabase Free keeps no backups. Add the GitHub Actions secrets `SUPABASE_DB_URL` (direct or session-pooler string) and `DUMP_PASSPHRASE`, then run the workflow once by hand (`docs/ops/supabase-setup.md` step 5, `docs/runbooks/restore.md`).
+
+**Done when:** the "DB dump" workflow run is green and its `splinter-db-dump` artifact holds one `.gpg` file; do the restore drill in `docs/runbooks/restore.md` once.
+
+## Step 14. Open friend chat and invite the first Grantee
+
+Only after the test set is frozen (its manifest is committed in the private data repo). Add the secrets for the manifest, the Vault index and its key, and redeploy with the friend-chat settings:
+
+```
+FROZEN_MANIFEST_SECRET=twin-<short>-frozen VAULT_INDEX_SECRET=twin-<short>-vault VAULT_INDEX_KEY_SECRET=twin-<short>-vault-key \
+ALERT_FROM='Twin <alerts@your-domain>' RESEND_API_KEY_SECRET=twin-<short>-resend WEB_ORIGINS=https://<your-web-origin> scripts/deploy_owner.sh
+```
+
+Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create ...`). The Grantee asks for a code on the web app.
+
+**Done when:** the service starts (a missing friend-chat setting makes it exit with a message naming the variable), `python -m splinter.twin.grants list` shows the Grant `invited` and then `active` after the friend's first sign-in, and the friend sees the notice, agrees, and gets a reply. The runbooks for what can go wrong from here are in `docs/runbooks/`: `breach.md`, `withdrawal.md`, `restore.md`, `cost-pause.md`, `re-notice.md`.
+
+## Step 15. Smoke the edge
+
+From any machine:
+
+```
+curl -s -o /dev/null -w "%{http_code}\n" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'                                  # 401: no token
+head -c 70000 /dev/zero | tr '\0' 'a' | curl -s -o /dev/null -w "%{http_code}\n" -X POST $API/v1/ask --data-binary @- -H "Content-Type: application/json"   # 413: body over 64 KiB
+for i in $(seq 1 40); do curl -s -o /dev/null -w "%{http_code} " -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'; done; echo   # 401s, then 429s past the burst
+curl -s $API/healthz                                                                                                                # still ok while limited
+```
+
+**Done when:** the four commands print `401`, `413`, a run of `401` followed by `429`, and `{"status":"ok"}`.
+
+## Replicating for another Owner
+
+Repeat steps 1 to 15 with a new Owner id, a new Supabase project, a new service name and new secrets. What does not change: the image tag, the migration files, the web app's code (only its three public variables). If a step needs a code change to name the new Owner, that is a bug; the literal-scan test and the second synthetic Owner (`core/config/owners/`, `core/tests/test_two_owners.py`, CI job `core-db-owner-b`) are there to find it.
