@@ -43,25 +43,7 @@ from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
-from .leak import VaultIndex
-
-
-def vault_from_env(env: Mapping[str, str], *, friend_chat: bool) -> VaultIndex | None:
-    """The Vault flag's index, failing closed: with friend chat on, an unset SPLINTER_VAULT_INDEX stops the
-    service. `none` is the deliberate opt-out; it takes no key."""
-    path, key = env.get("SPLINTER_VAULT_INDEX"), env.get("SPLINTER_VAULT_INDEX_KEY")
-    if path == "none":
-        if key:
-            raise RuntimeError("SPLINTER_VAULT_INDEX is 'none': unset SPLINTER_VAULT_INDEX_KEY")
-        return None
-    if bool(path) != bool(key):
-        raise RuntimeError("set both SPLINTER_VAULT_INDEX and SPLINTER_VAULT_INDEX_KEY")
-    if not path:
-        if friend_chat:
-            raise RuntimeError("friend chat is on (SPLINTER_FROZEN_MANIFEST is set): set SPLINTER_VAULT_INDEX to the "
-                               "index path, or to 'none' to run without the Vault flag on purpose")
-        return None
-    return VaultIndex.load(path, bytes.fromhex(key))
+from .leak import vault_from_env
 
 
 def build_app():
