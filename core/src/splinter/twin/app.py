@@ -40,6 +40,35 @@ POST /v1/withdraw   (Grantee bearer token, no body)
   and feedback deleted (a tombstone keeps counts and time). 200 {"withdrawn": true}; 403 `grant_inactive`
   if the Grant was not active (the Owner's token is 403 too). Records stay.
 
+The Owner's review queue (S7, `review.py`; only when the service is built with a `ReviewService`). All POST with a JSON
+body, Owner bearer token only: a Grantee's token is 403 `forbidden`, before anything is read. The whole queue is
+locked (403 `review_closed`) until a frozen test set is loaded. A turn whose evidence touches the frozen set is 404.
+  POST /v1/review/queue     {"limit": 1..100 (optional, default 50)}
+      200 {"turns": [{turn_id, conversation_id, created_at, caller ("owner"|"grantee"), user_message, reply, guard_outcome,
+                      pair (null|"pending"|"generating"|"ready"|"unavailable"), done, rewrite_tag, picked}],
+           "leak_flags": [{turn_id, index, kind, record_ids [hex], outcome, created_at}],   (one per flag, never text)
+           "pairs": [{turn_id, status, sampling_probability, picked, candidates: [{id, position, text}]}]}
+      Candidates are listed (with text) only for a ready pair, in the order the Owner reviews them; nothing says which
+      one a Grantee saw. A Grantee-facing response never carries a second candidate.
+  POST /v1/review/pair      {"turn_id"}  the pair of a sampled turn; generates the second candidate on the first call
+      (the other model arm, from the turn's stored prompt; its cost counts toward the monthly ceiling).
+      200 one `pairs` entry; 404 unknown, erased or frozen turn; 422 `turn_not_ratable` (the pause line) or `not_sampled`;
+      409 `budget_paused` (spend at the ceiling), `pair_pending` (another request is generating it) or `pair_unavailable`
+      (the alternative had to be discarded); 502 the model call failed.
+  POST /v1/review/pick      {"turn_id", "position": 0|1}   records pick_position and chosen_candidate_id.
+      200 {"recorded": true}; 409 `pair_not_ready`, `already_reviewed`.
+  POST /v1/review/rewrite   {"turn_id", "text", "tag": "style"|"fact"|"judgement", "event_date" (ISO with offset, optional,
+                             `fact` only: the date the correction applies from, default now), "facet_id" (optional, `fact` only)}
+      200 {"edit_distance", "edit_class", "record_id": hex|null}. The distance and class are computed on the server. A `fact`
+      rewrite writes one Owner-correction Record, embedded and indexed (retrieval returns it for an As-of date after
+      `event_date`); a `style` or `judgement` rewrite writes none. The turn's reply_text, the Transcript a Grantee sees, is
+      never changed. 422 `no_change`, `contains_name` (a `fact` text with a name from the Owner's name list) or
+      `invalid_request`; 409 `already_reviewed` (one rewrite per turn).
+  POST /v1/review/vignette  {}   200 {"vignette": {id, scenario, options: {a, b}} | null, "remaining": n}; 404
+      `vignettes_unavailable` when SPLINTER_VIGNETTE_BANK is not set.
+  POST /v1/review/decision  {"vignette_id", "choice": "a"|"b", "reason": str (optional)}   200 {"answered_at"}; stored as
+      kind `decision`, dated; 422 `unknown_vignette`; 409 `already_reviewed`; 404 `vignettes_unavailable`.
+
 Every route but /healthz is limited per client IP (`ratelimit.py`): past the bucket, 429 {"error": "rate_limited"}
 with `Retry-After` in seconds, before authentication.
 
@@ -63,10 +92,12 @@ from starlette.routing import Route
 
 from .ask import AskService
 from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, caller_from_claims
-from .caller import GrantCaller
+from .caller import GrantCaller, OwnerCaller
 from .cors import middleware_options
-from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, TurnNotFound, TurnNotRatable, UpstreamError
+from .errors import (ConversationNotFound, FriendChatClosed, GrantInactive, OwnerOnly, ReviewClosed, ReviewConflict, ReviewInvalid,
+                     TurnNotFound, TurnNotRatable, UpstreamError, VignettesUnavailable)
 from .ratelimit import IpRateLimiter
+from .review import DEFAULT_LIMIT, ReviewService
 from .telemetry import log_event
 
 MAX_MESSAGE_CHARS = 4000
@@ -116,8 +147,21 @@ def _parse_feedback(body: object) -> tuple[str, str, str | None]:
     return turn_id, thumb, reason
 
 
+def _uuid(body: dict, key: str) -> str:
+    value = body.get(key)
+    if not isinstance(value, str):
+        raise ValueError(key)
+    return str(uuid.UUID(value))
+
+
+def _review_body(body: object) -> dict:
+    if not isinstance(body, dict):
+        raise ValueError("body")
+    return body
+
+
 def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: IpRateLimiter | None = None,
-               web_origins: tuple[str, ...] = ()) -> Starlette:
+               web_origins: tuple[str, ...] = (), review: ReviewService | None = None) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
@@ -194,9 +238,91 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
 
-    app = Starlette(routes=[Route("/v1/ask", ask, methods=["POST"]), Route("/v1/feedback", feedback, methods=["POST"]),
-                            Route("/v1/withdraw", withdraw, methods=["POST"]),
-                            Route("/healthz", health, methods=["GET"])])
+    def review_route(handler):
+        """An Owner-only review route: authenticate, parse, call the service in a worker thread, map its errors."""
+
+        async def route(request: Request) -> JSONResponse:
+            caller, failure = await authenticate(request)
+            if failure:
+                return failure
+            if not isinstance(caller, OwnerCaller):
+                return _error(403, "forbidden")  # a Grantee's token: nothing is read
+            try:
+                body = _review_body(await request.json())
+                call = handler(caller, body)
+            except (ValueError, TypeError, KeyError):  # includes bad JSON, a bad UUID, a bad date
+                return _error(422, "invalid_request")
+            try:
+                return JSONResponse(await run_in_threadpool(call))
+            except OwnerOnly:
+                return _error(403, "forbidden")
+            except ReviewClosed:
+                return _error(403, "review_closed")
+            except (TurnNotFound,):
+                return _error(404, "turn_not_found")
+            except VignettesUnavailable:
+                return _error(404, "vignettes_unavailable")
+            except TurnNotRatable:
+                return _error(422, "turn_not_ratable")
+            except ReviewInvalid as e:
+                return _error(422, e.code if e.code != "invalid" else "invalid_request")
+            except ReviewConflict as e:
+                return _error(409, e.code)
+            except UpstreamError:
+                return _error(502, "upstream_unavailable")
+
+        return route
+
+    def as_of_parse(value) -> datetime | None:
+        if value is None:
+            return None
+        parsed = datetime.fromisoformat(str(value))
+        if parsed.tzinfo is None:
+            raise ValueError("event_date needs a UTC offset")
+        return parsed
+
+    def queue_call(caller, body):
+        limit = body.get("limit", DEFAULT_LIMIT)
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1 or limit > 100:
+            raise ValueError("limit")
+        return lambda: review.queue(caller, limit)
+
+    def pair_call(caller, body):
+        turn_id = _uuid(body, "turn_id")
+        return lambda: review.pair(caller, turn_id)
+
+    def pick_call(caller, body):
+        turn_id, position = _uuid(body, "turn_id"), body.get("position")
+        if position not in (0, 1) or isinstance(position, bool):
+            raise ValueError("position")
+        return lambda: review.pick(caller, turn_id, position) or {"recorded": True}
+
+    def rewrite_call(caller, body):
+        turn_id, text, tag = _uuid(body, "turn_id"), body.get("text"), body.get("tag")
+        facet = body.get("facet_id")
+        if not isinstance(text, str) or not isinstance(tag, str) or not (facet is None or isinstance(facet, str)):
+            raise ValueError("rewrite")
+        when = as_of_parse(body.get("event_date"))
+        if tag != "fact" and (when is not None or facet is not None):
+            raise ValueError("event_date and facet_id belong to a fact rewrite")
+        return lambda: review.rewrite(caller, turn_id, text, tag, event_date=when, facet_id=facet)
+
+    def vignette_call(caller, body):
+        return lambda: review.next_vignette(caller)
+
+    def decision_call(caller, body):
+        vignette_id, choice, reason = body.get("vignette_id"), body.get("choice"), body.get("reason")
+        if not isinstance(vignette_id, str) or not isinstance(choice, str) or not (reason is None or isinstance(reason, str)):
+            raise ValueError("decision")
+        return lambda: review.decide(caller, vignette_id, choice, reason)
+
+    routes = [Route("/v1/ask", ask, methods=["POST"]), Route("/v1/feedback", feedback, methods=["POST"]),
+              Route("/v1/withdraw", withdraw, methods=["POST"]), Route("/healthz", health, methods=["GET"])]
+    if review is not None:
+        routes += [Route(f"/v1/review/{name}", review_route(call), methods=["POST"]) for name, call in
+                   (("queue", queue_call), ("pair", pair_call), ("pick", pick_call), ("rewrite", rewrite_call),
+                    ("vignette", vignette_call), ("decision", decision_call))]
+    app = Starlette(routes=routes)
 
     async def log_latency(request: Request, call_next):
         t0 = time.perf_counter()

@@ -26,6 +26,13 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    A missing value then stops the service rather than silently turning the
                                    flag off. Owner-only services may leave it unset.
 
+      SPLINTER_VIGNETTE_BANK       path to the Owner's PRIVATE "what would you do" vignette bank (JSON, `vignettes.py`;
+                                   never in the repository, never published). Optional: unset, the decision routes
+                                   of the review queue answer 404 `vignettes_unavailable`. Set but unreadable, malformed
+                                   or sharing an id with the frozen test set, the service does not start.
+      (the review queue itself, S7, is always built; it answers 403 `review_closed` until SPLINTER_FROZEN_MANIFEST is set.
+       The share of turns that get a second candidate is `[review] pair_sampling_rate` in the Owner's file, default 0.2.)
+
 DATABASE_URL should name a login role that is a member of `authenticated` with NOINHERIT and no table
 privileges of its own (docs/ops/supabase-setup.md, "Connection role"): every statement runs after `set local role
 authenticated` with the caller's claims, never as the connection's own role.
@@ -50,6 +57,8 @@ from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
 from .leak import vault_from_env
 from .mail import mailer_from_env
+from .review import ReviewService
+from .vignettes import bank_from_env
 
 
 def build_app():
@@ -67,4 +76,5 @@ def build_app():
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
                          mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id))  # re-read every turn
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
-    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ))
+    review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
+    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review)

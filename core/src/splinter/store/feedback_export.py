@@ -57,8 +57,8 @@ class PostgresFeedbackExportReader:
             agreed = frozenset(str(r[1]) for r in consent if r[2] == "agreed" and r[1] is not None)
             frozen_texts = self._record_texts(frozen.ids | frozen.context_ids)
             cand_ids = sorted({c for t in turns for c in t.candidate_ids})
-            cands = {str(r[0]): r[1] for r in ex("select id, reply_text from twin.twin_turn where owner_id = %s and id = any(%s::uuid[]) "
-                                                 "and erased_at is null", [o, cand_ids]).fetchall()} if cand_ids else {}
+            cands = {str(r[0]): r[1] for r in ex("select id, text from twin.candidate where owner_id = %s and id = any(%s::uuid[]) "
+                                                 "and status = 'ready' and erased_at is null", [o, cand_ids]).fetchall()} if cand_ids else {}
         return ExportSource(o, turns, events, grants, withdrawn, agreed, frozen_texts, cands)
 
     def _record_texts(self, hex_ids: Iterable[str]) -> list[str]:

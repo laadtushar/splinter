@@ -22,6 +22,9 @@ step_down_model = "claude-haiku-5-5"
 grantee_daily_turns = 25
 owner_daily_turns = 120
 
+[review]
+pair_sampling_rate = 0.2  # share of reviewable turns that get a second candidate for the Owner's pick (S7)
+
 [notice]
 version = "orlowe-notice-v3"
 consent_scope_version = "orlowe-scope-v2"

@@ -36,3 +36,5 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .chip { font-size: 0.85rem; }
 .saved { font-size: 0.8rem; color: var(--muted); }
 .feedback .error { font-size: 0.85rem; }
+.item { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.75rem; }
+select { font: inherit; padding: 0.4rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; }

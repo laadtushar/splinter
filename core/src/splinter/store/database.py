@@ -17,6 +17,7 @@ from .access import PostgresAccessStore
 from .budget import PostgresBudgetStore
 from .feedback_export import PostgresFeedbackExportReader
 from .postgres import PostgresRecordStore
+from .review import PostgresReviewStore
 from .twin_log import PostgresTwinStore
 
 if TYPE_CHECKING:
@@ -55,6 +56,10 @@ class Database:
         return PostgresBudgetStore(conn, owner_id)
 
     @staticmethod
+    def review_store(conn: Connection, owner_id: str) -> PostgresReviewStore:
+        """The Owner's review queue (S7): candidates, pick, rewrite and decision events."""
+        return PostgresReviewStore(conn, owner_id)
+
     def feedback_export_reader(conn: Connection, owner_id: str) -> PostgresFeedbackExportReader:
         """The preference export's read-only source (`splinter.feedback.export`)."""
         return PostgresFeedbackExportReader(conn, owner_id)

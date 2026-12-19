@@ -20,6 +20,7 @@ from splinter.feedback.build import FrozenSetNotLoaded, build_export  # noqa: E4
 from splinter.store.database import Database  # noqa: E402
 from splinter.store.postgres import PostgresRecordStore  # noqa: E402
 from splinter.twin.caller import GrantCaller, OwnerCaller  # noqa: E402
+from splinter.twin.editstats import edit_stats  # noqa: E402
 from twin_fixtures import OWNER_A, OWNER_B, make_record  # noqa: E402
 
 G_OK, G_WD, G_REV = (str(uuid.UUID(int=0x200 + i)) for i in range(3))
@@ -69,8 +70,20 @@ class World:
             [tid, conv, owner, grant, idx, user, when, [bytes(e) for e in evidence], Jsonb(list(claim_check)), guard, reply, candidates, prob, when])
         return tid
 
+    def pair(self, turn, shown_text, alt_text, *, owner=OWNER_A, prob=0.2) -> list[str]:
+        """S7's storage: two `twin.candidate` rows (the shown reply first) and the turn's `candidate_ids`."""
+        ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        for cid, source, text in zip(ids, ("shown", "alternative"), (shown_text, alt_text)):
+            self.c.execute("insert into twin.candidate (id, twin_turn_id, owner_id, source, status, text) values (%s, %s, %s, %s, 'ready', %s)",
+                           [cid, turn, owner, source, text])
+        self.c.execute("update twin.twin_turn set candidate_ids = %s::uuid[], sampling_probability = %s where id = %s", [ids, prob, turn])
+        return ids
+
     def event(self, turn, kind="thumb", *, owner=OWNER_A, role="owner", rater_grant=None, **cols) -> str:
         eid = str(uuid.uuid4())
+        if kind == "rewrite" and "edit_distance" not in cols:  # S7 requires edit stats on every rewrite
+            (shown,) = self.c.execute("select reply_text from twin.twin_turn where id = %s", [turn]).fetchone()
+            cols["edit_distance"], cols["edit_class"] = edit_stats(shown, cols["rewrite_text"])
         names = ["id", "twin_turn_id", "owner_id", "kind", "rater_role", "rater_grant_id", "consent_scope_version", "notice_version", *cols]
         self.c.execute(f"insert into twin.feedback_event ({', '.join(names)}) values ({', '.join(['%s'] * len(names))})",
                        [eid, turn, owner, kind, role, rater_grant, "s1", "n1", *cols.values()])
@@ -100,9 +113,9 @@ def populate(w: World) -> dict[str, str]:
     a frozen-evidence turn, and Owner B's turn and events."""
     own = w.conversation()
     t1 = w.turn(own, 0, user="plans for saturday?", reply="the market maybe", days=1)
-    pick_t = str(uuid.uuid4())
-    alt = w.turn(w.conversation(), 0, reply="a different reply, perhaps a long walk", days=3)  # carries the second candidate's text
-    w.turn(own, 1, user="and sunday?", reply="a quiet one", days=2, tid=pick_t, candidates=[pick_t, alt], prob=0.2)
+    fact_t = w.turn(w.conversation(), 0, user="where is it?", reply="the market maybe", days=1)  # one rewrite per turn (S7)
+    pick_t = w.turn(own, 1, user="and sunday?", reply="a quiet one", days=2)
+    shown, _alt = w.pair(pick_t, "a quiet one", "a different reply, perhaps a long walk")
     gc = w.conversation(grant=G_OK)
     g1 = w.turn(gc, 0, grant=G_OK, user="how was the trip?", reply="really good", days=4)
     g2 = w.turn(gc, 1, grant=G_OK, user="any regrets?", reply="a bad claim", days=5, claim_check=[{"index": 0, "passed": False, "reason": "x"}])
@@ -112,8 +125,8 @@ def populate(w: World) -> dict[str, str]:
     b_t = w.turn(b_conv, 0, owner=OWNER_B, reply="b's reply", days=2)
     ids = {
         "rewrite": w.event(t1, "rewrite", rewrite_tag="style", rewrite_text="the market, probably"),
-        "fact": w.event(t1, "rewrite", rewrite_tag="fact", rewrite_text="no, the harbour"),
-        "pick": w.event(pick_t, "pick", pick_position=0, chosen_candidate_id=pick_t),
+        "fact": w.event(fact_t, "rewrite", rewrite_tag="fact", rewrite_text="no, the harbour"),
+        "pick": w.event(pick_t, "pick", pick_position=0, chosen_candidate_id=shown),
         "thumb": w.event(g1, "thumb", role="grantee", rater_grant=G_OK, thumb="up"),
         "failed": w.event(g2, "thumb", role="grantee", rater_grant=G_OK, thumb="up", exclude_from_training=True),
         "frozen": w.event(fz, "rewrite", rewrite_tag="style", rewrite_text="a frozen-evidence rewrite"),
@@ -140,6 +153,12 @@ def test_reads_as_the_owner_and_builds_the_expected_rows(world):  # also S8 acce
     assert pick.meta["sampling_probability"] == pytest.approx(0.2)
     assert got[ids["thumb"]].body["label"] is True and got[ids["plain"]].body["label"] is False
     assert b.excluded["fact_rewrite"] == 1 and b.excluded["exclude_from_training"] == 1 and b.excluded["frozen_evidence"] == 1
+
+
+def test_a_pick_whose_candidate_text_was_erased_is_left_out(world):  # S7 blanks candidate text on withdrawal
+    ids = populate(world)
+    world.c.execute("update twin.candidate set text = '', erased_at = now() where source = 'alternative'")
+    assert ids["pick"] not in {r.meta["event_id"] for r in world.build().rows}
 
 
 def test_a_revoked_event_disappears_from_a_second_export(world, tmp_path):  # S8 acceptance 2

@@ -23,6 +23,9 @@ EMBED_DIM = 1024  # the live columns are halfvec(1024)
 DEFAULT_CONVERSATION_CEILING_USD = 3.0  # S5: ten times a typical 10-turn conversation (about $0.15 to $0.30, spec §9), 4% of the $75 month
 
 
+DEFAULT_PAIR_SAMPLING_RATE = 0.2
+
+
 class OwnerConfigError(ValueError):
     pass
 
@@ -80,6 +83,10 @@ class OwnerConfig:
     ip_requests_per_minute: int = 60
     ip_burst: int = 30
     ip_trusted_hops: int = 1
+
+    # S7 (added at the end): the share of reviewable turns that get a second candidate for the Owner's pick-one-of-two
+    # (spec §12 item 9: the Owner chose 20%). Logged with each pair as its sampling probability.
+    pair_sampling_rate: float = DEFAULT_PAIR_SAMPLING_RATE
 
     @property
     def budget(self) -> BudgetSettings:
@@ -148,6 +155,7 @@ class OwnerConfig:
             ip_requests_per_minute=int(limits.get("ip_requests_per_minute", 60)),
             ip_burst=int(limits.get("ip_burst", 30)),
             ip_trusted_hops=int(limits.get("ip_trusted_hops", 1)),
+            pair_sampling_rate=float(raw.get("review", {}).get("pair_sampling_rate", DEFAULT_PAIR_SAMPLING_RATE)),
         )
         cfg.validate(source)
         return cfg
@@ -180,6 +188,8 @@ class OwnerConfig:
             problems.append("notice.template must contain {contact}: the notice names the Owner's contact")
         if self.ip_requests_per_minute < 1 or self.ip_burst < 1 or self.ip_trusted_hops < 1:
             problems.append("limits.ip_requests_per_minute, ip_burst and ip_trusted_hops must be at least 1")
+        if not 0.0 <= self.pair_sampling_rate <= 1.0:
+            problems.append("review.pair_sampling_rate must be a probability between 0 and 1")
         if not isinstance(self.extract_untagged_claims, bool):
             problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:
