@@ -1,8 +1,9 @@
 """One turn (spec §6): authenticate the Grant, notice and consent, caps, style pool, expand, retrieve,
 generate, claim and leak checks, name swap, write one twin_turn.
 
-Not built yet and marked where they go: budget and step-down (S5), the two other leak flags
-(`sensitive_third_party`, `verbatim_other_friend`; §7). Callers: the Owner, or a Grantee whose Grant row
+Budget (S5, `budget.py`): the month's spend picks the generation model (step-down) and pauses Grantees at the
+ceiling; a conversation past its own ceiling is paused for any caller. The settings are read on every turn.
+Not built yet and marked where they go: the two other leak flags (`sensitive_third_party`, `verbatim_other_friend`; §7). Callers: the Owner, or a Grantee whose Grant row
 is read, as the Grantee, before anything in `records.*` (`GrantInactive` otherwise) and who needs a
 frozen test set to be loaded (`FriendChatClosed` otherwise).
 
@@ -27,12 +28,14 @@ from datetime import datetime, timezone
 from ..store.database import Database
 from ..store.twin_log import ConversationRow, FailureRow, TurnRecord
 from .caller import Caller, GrantCaller
+from .budget import Budget, BudgetState
 from .claimcheck import ClaimChecker, ClaimExtractor
-from .config import OwnerConfig
+from .config import BudgetSettings, OwnerConfig, OwnerConfigError
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, TurnNotFound, TurnNotRatable
 from .expand import QueryExpander
 from .generate import Generation, Generator
 from .guard import CallRecord, Evaluation, evaluate
+from .mail import Mailer
 from .leak import LeakFlag, SwapResult, VaultIndex, contains_pseudonym, swap_names
 from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
@@ -86,12 +89,16 @@ class AskService:
     def __init__(self, *, config: OwnerConfig, database: Database, embedder, expander: QueryExpander, generator: Generator,
                  checker: ClaimChecker, extractor: ClaimExtractor | None = None,
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None):
+                 k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None, mailer: Mailer | None = None,
+                 budget_settings: Callable[[], BudgetSettings] | None = None):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
         retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
         `extractor` is required when `config.extract_untagged_claims` is on, and unused otherwise.
-        `vault` is the keyed hash index of the Vault's wording (optional; `leak.VaultIndex`)."""
+        `vault` is the keyed hash index of the Vault's wording (optional; `leak.VaultIndex`).
+        `mailer` sends the Owner's budget alerts (None: no alerts). `budget_settings` is called once per turn for
+        the ceiling, alert levels and models (serve.py passes a re-read of the Owner's file, so a raised ceiling
+        applies on the next turn); by default the settings in `config` are used."""
         if config.extract_untagged_claims and extractor is None:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
@@ -99,6 +106,18 @@ class AskService:
         self.checker = checker
         self.extractor = extractor if config.extract_untagged_claims else None
         self.templates = templates or BundledPromptTemplates()
+        self.mailer, self._budget_source, self._budget_last_good = mailer, budget_settings, config.budget
+
+    def _budget_settings(self) -> BudgetSettings:
+        """This turn's budget settings. A config that cannot be read or fails validation keeps the last good
+        settings (and is logged) rather than failing the chat."""
+        if self._budget_source is None:
+            return self.config.budget
+        try:
+            self._budget_last_good = self._budget_source()
+        except OwnerConfigError:
+            log_event("budget_config_unreadable")
+        return self._budget_last_good
 
     def _line(self, name: str) -> str:
         return fill(self.templates.get(self.config.owner_id, name), self.config)
@@ -129,12 +148,14 @@ class AskService:
             stages[name] = round((now - since) * 1000, 1)
             return now
 
+        bs = self._budget_settings()
         grantee = isinstance(caller, GrantCaller)
         if grantee and self.frozen is None:
             raise FriendChatClosed("no frozen test set is loaded")  # before any database work
 
         with self.database.session() as conn:
             access = self.database.access_store(conn, cfg.owner_id)
+            budget = Budget(self.database.budget_store(conn, cfg.owner_id), self.mailer)
             label = None
             if grantee:  # the first statement of a Grantee's turn, and nothing in records.* has run yet
                 grant = access.get(caller)
@@ -174,9 +195,12 @@ class AskService:
                                  language=LANGUAGE, purpose=PURPOSE)
                     log_event("consent_agreed", conversation_id=cid, notice_version=cfg.notice_version)
                 disclosure = True
-                paused = self._cap_reached(access, caller)
-                if paused:
-                    return self._paused(turns, caller, cid, message, effective, paused, disclosure)
+            now = self.clock()
+            state = budget.state(caller, now, bs)
+            paused = self._pause_reason(access, budget, caller, grantee, conversation_id, cid, state, bs)
+            if paused:
+                return self._paused(turns, caller, cid, message, effective, paused, disclosure)
+            if grantee:
                 pool = pools.choose(caller, effective, grantee=label)
                 if conv.style_pool_id is None:
                     turns.set_style_pool(caller, cid, pool.pool_id)
@@ -198,8 +222,10 @@ class AskService:
             system = system_blocks(template, cfg, style_text)
             calls = [CallRecord("expansion", expansion.model, expansion.usage)] if expansion.model else []
 
+            model = bs.step_down_model if state.step_down else bs.generation_model  # the whole turn, retry included
+
             def attempt(msgs) -> _Draft:
-                gen = self.generator.generate(system, msgs, model=cfg.generation_model)
+                gen = self.generator.generate(system, msgs, model=model)
                 calls.append(CallRecord("generation", gen.model, gen.usage))
                 vault = self.vault.find(gen.reply) if grantee and self.vault is not None else ()
                 if vault:  # dodged at once: no claim check is spent on a draft that will not be shown
@@ -266,14 +292,16 @@ class AskService:
             turn_id, turn_index = turns.write_turn(caller, TurnRecord(
                 conversation_id=cid, user_message=message, as_of=effective, rendered_prompt=gen.rendered_prompt,
                 template_sha=template.sha256, evidence_ids=evidence, expanded_query=expansion.text, reply_text=reply,
-                model_id=gen.model, params=gen.params, usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
+                model_id=gen.model, step_down=state.step_down, params=gen.params, usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
                 claims=[{"text": c.text, "record_ids": [evidence_block.labels[x].hex() if x in evidence_block.labels else x for x in c.cited],
                          "source": c.source}
                         for c in ev.claims],
                 commitments=list(ev.commitments),
                 claim_check=[{"index": n, "passed": c.passed, "reason": c.reason} for n, c in enumerate(ev.claims)],
                 failures=failures, leak_flags=[f.as_json() for f in leaks]))
-            lap("write_ms", t)
+            t = lap("write_ms", t)
+            alerts = budget.alert(caller, now, bs)  # after the turn's own cost is in the ledger
+            lap("alert_ms", t)
 
         by_purpose = lambda p: sum(1 for c in calls if c.purpose == p)  # noqa: E731
         log_event("ask_turn", conversation_id=cid, turn_id=turn_id, turn_index=turn_index, model=gen.model,
@@ -286,8 +314,23 @@ class AskService:
                   regenerations=regenerations, n_claims=len(ev.claims), n_claims_failed=len(ev.failed),
                   n_commitments=len(ev.commitments), n_leak_flags=len(leaks), generation_calls=by_purpose("generation"),
                   checker_calls=by_purpose("claim_check"), extractor_calls=by_purpose("extraction"),
-                  cost_usd=usage["total_cost_usd"])
+                  cost_usd=usage["total_cost_usd"], step_down=state.step_down, budget_fraction=round(state.fraction, 4),
+                  alerts_sent=alerts)
         return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id)
+
+    def _pause_reason(self, access, budget: Budget, caller: Caller, grantee: bool, conversation_id: str | None, cid: str,
+                      state: BudgetState, bs: BudgetSettings) -> str:
+        """Why this turn is paused, or ''. A Grantee: an abuse cap (S4a), then the monthly ceiling (S5). Any caller:
+        the conversation's own spend ceiling (S5), checked only for a conversation that already has turns."""
+        if grantee:
+            reason = self._cap_reached(access, caller)
+            if reason:
+                return reason
+            if state.paused:
+                return "monthly_budget"
+        if conversation_id is not None and budget.conversation_spend(caller, cid) >= bs.conversation_ceiling_usd:
+            return "conversation_budget"
+        return ""
 
     def _cap_reached(self, access, caller: GrantCaller) -> str:
         """The abuse caps of spec §12 item 10, counted from `twin_turn` for today (UTC): this Grantee's
@@ -300,9 +343,9 @@ class AskService:
             return "owner_daily"
         return ""
 
-    def _paused(self, turns, caller: GrantCaller, cid: str, message: str, effective: datetime, cap: str, disclosure: bool) -> AskResult:
+    def _paused(self, turns, caller: Caller, cid: str, message: str, effective: datetime, cap: str, disclosure: bool) -> AskResult:
         """A capped turn: the in-character pause line, `guard_outcome='paused'`, no retrieval and no model call."""
-        template = self.templates.get(self.config.owner_id, "pause")
+        template = self.templates.get(self.config.owner_id, {"monthly_budget": "budget_pause", "conversation_budget": "conversation_pause"}.get(cap, "pause"))
         reply = fill(template, self.config)
         turns.write_turn(caller, TurnRecord(
             conversation_id=cid, user_message=message, as_of=effective, rendered_prompt={}, template_sha=template.sha256,

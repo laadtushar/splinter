@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import psycopg
 
 from .access import PostgresAccessStore
+from .budget import PostgresBudgetStore
 from .postgres import PostgresRecordStore
 from .twin_log import PostgresTwinStore
 
@@ -47,3 +48,7 @@ class Database:
     def twin_store(conn: Connection, owner_id: str) -> PostgresTwinStore:
         """The turn log alone (no Record store, no embedder): for requests that read or write no Records."""
         return PostgresTwinStore(conn, owner_id)
+
+    @staticmethod
+    def budget_store(conn: Connection, owner_id: str) -> PostgresBudgetStore:
+        return PostgresBudgetStore(conn, owner_id)

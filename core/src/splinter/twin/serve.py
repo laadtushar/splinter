@@ -11,6 +11,10 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    not migrated to signing keys or while old tokens are still in flight
                                    (at least one of the two must be set)
       ANTHROPIC_API_KEY            secret: read by the Anthropic SDK itself, not here
+      RESEND_API_KEY               secret: Resend key for the Owner's budget alerts (50%/80% of the ceiling)
+      SPLINTER_ALERT_FROM          the alert mail's sender, e.g. `Twin <alerts@your-domain>`; or the literal `none`
+                                   to run without alerts on purpose. With friend chat on, an unset sender or key
+                                   stops the service rather than silently turning the alerts off.
       SPLINTER_FROZEN_MANIFEST     path to the frozen test-set manifest; retrieval leaves its exchanges
                                    out. Without it every Grantee turn is refused (friend chat fails closed;
                                    Owner chat still works)
@@ -45,6 +49,7 @@ from .config import OwnerConfig
 from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
 from .leak import vault_from_env
+from .mail import mailer_from_env
 
 
 def build_app():
@@ -54,10 +59,12 @@ def build_app():
     manifest = os.environ.get("SPLINTER_FROZEN_MANIFEST")
     frozen = FrozenTestSet.load(manifest) if manifest else None
     vault = vault_from_env(os.environ, friend_chat=frozen is not None)
+    mailer = mailer_from_env(os.environ, friend_chat=frozen is not None)
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
     service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
                          embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
-                         checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault)
+                         checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
+                         mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id))  # re-read every turn
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ))

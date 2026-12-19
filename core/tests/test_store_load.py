@@ -24,10 +24,10 @@ def test_migrations_build_the_schema_and_every_table_has_owner_id_and_rls(conn):
     assert {f"{s}.{t}" for s, t, _ in found} == {
         "records.record", "records.unit", "records.embedding_stage",
         "access.grant", "access.consent_record", "access.erasure_tombstone",
-        "twin.conversation", "twin.twin_turn", "twin.feedback_event", "twin.failure_log"}
+        "twin.conversation", "twin.twin_turn", "twin.feedback_event", "twin.failure_log", "twin.budget_alert"}
     assert all(rls for _, _, rls in found), "RLS is off on a table"
     without_owner = conn.execute(
-        "select table_schema, table_name from information_schema.tables t where table_schema = any(%s) and not exists "
+        "select table_schema, table_name from information_schema.tables t where table_schema = any(%s) and table_type = 'BASE TABLE' and not exists "
         "(select 1 from information_schema.columns c where c.table_schema = t.table_schema "
         "and c.table_name = t.table_name and c.column_name = 'owner_id' and c.is_nullable = 'NO')", [list(SCHEMAS)]).fetchall()
     assert without_owner == []
