@@ -1,7 +1,9 @@
 """Token usage and cost, with every price in one table (spec §9).
 
 Per-MTok prices in USD from Anthropic's pricing page
-(https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-19) [Certain]. The cache
+(https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-19; re-read in S5 and
+unchanged) [Certain]. Opus 5.5 $4 in / $20 out / $5 cache write / $0.20 cache read; Sonnet 5.5 $2 / $10 /
+$2.50 / $0.10 (cache read is 0.05x input for both); Haiku 5.5 $0.10 / $0.50 / $0.125 / $0.01. The cache
 read price differs by model (0.025x to 0.1x input; Opus 5.5 is 0.05x, Haiku 5.5 0.1x), so each
 model carries its own cache prices rather than one shared multiplier. Cache writes are the default
 5-minute cache (`cache_control {"type": "ephemeral"}`), 1.25x input. Haiku 5.5 charges more for
@@ -24,6 +26,7 @@ class ModelPrice:
 
 PRICES_USD_PER_MTOK: dict[str, ModelPrice] = {
     "claude-opus-5-5": ModelPrice(4.00, 20.00, 5.00, 0.20),
+    "claude-sonnet-5-5": ModelPrice(2.00, 10.00, 2.50, 0.10),  # the step-down model (S5)
     "claude-haiku-5-5": ModelPrice(0.10, 0.50, 0.125, 0.01),  # prompts up to 100,000 tokens
 }
 
