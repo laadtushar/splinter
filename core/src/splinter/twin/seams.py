@@ -1,0 +1,108 @@
+"""The multi-Owner seams (spec §3.1): small interfaces, one lookup key (`owner_id`).
+
+Code names no Owner. Whatever differs between Owners comes through one of these, keyed by
+`owner_id`. S0 implements `OwnerConfig` (config.py) and the write side of `RecordStore`
+(store/postgres.py). The rest are interfaces for the slices that need them: S1 adds
+`RecordStore.retrieve`, S5 the `StylePool`, S4 the notice in `PromptTemplates`, S8 `Budget`.
+
+Behaviour guidance is not redefined here: it is the learner seam of ADR 0006
+(`splinter.learners.Learner`), re-exported as `BehaviourGuidance`, with a no-op adapter.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol, runtime_checkable
+
+from ..learners import Evidence, Grant, Guidance, Learner, OwnerId
+from ..privacy.process import RecordOut
+
+BehaviourGuidance = Learner
+
+
+@dataclass(frozen=True)
+class GranteeLabel:
+    """What the core is told about a Grantee: the Pseudonym and display name on the Grant row
+    (#40), never a real name map."""
+
+    pseudonym: str
+    display_name: str
+
+
+@dataclass(frozen=True)
+class GrantRecord:
+    grant_id: str
+    owner_id: OwnerId
+    facet_ids: frozenset[str]
+    status: str  # 'invited' | 'active' | 'revoked'
+    label: GranteeLabel
+
+
+@dataclass(frozen=True)
+class StyleExample:
+    record_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class PromptTemplate:
+    name: str
+    text: str
+    sha256: str  # recorded on every twin_turn
+
+
+@dataclass(frozen=True)
+class BudgetDecision:
+    allowed: bool
+    step_down: bool  # generate with the cheaper model
+    reason: str  # "" when allowed and not stepped down
+
+
+@runtime_checkable
+class PseudonymSource(Protocol):
+    """Pseudonym key and real-name map stay in the private store (ADR 0002 / spec §3)."""
+
+    def grantee_label(self, owner_id: OwnerId, grant_id: str) -> GranteeLabel: ...
+
+
+@runtime_checkable
+class RecordStore(Protocol):
+    """One Owner's Records in Postgres. S1 adds `retrieve(caller, query, as_of, k)`."""
+
+    def write_records(self, records: Sequence[RecordOut], *, facet_id: str = ...) -> int:
+        """Store Records, idempotent on `content_hash`. Returns how many were new."""
+
+    def build_index(self, embedder, *, frozen=None, mode: str = ...) -> object:
+        """Embed what is not yet embedded, leaving out everything the frozen test set blocks."""
+
+
+@runtime_checkable
+class GrantStore(Protocol):
+    def get(self, owner_id: OwnerId, grant_id: str) -> GrantRecord | None: ...
+
+
+@runtime_checkable
+class StylePool(Protocol):
+    def choose(self, owner_id: OwnerId, grant: Grant | None, as_of: datetime) -> Sequence[StyleExample]: ...
+
+
+@runtime_checkable
+class PromptTemplates(Protocol):
+    def get(self, owner_id: OwnerId, name: str) -> PromptTemplate: ...
+
+
+@runtime_checkable
+class Budget(Protocol):
+    def decide(self, owner_id: OwnerId, grant_id: str | None, now: datetime) -> BudgetDecision: ...
+
+
+class NoOpLearner:
+    """The one BehaviourGuidance adapter v0 ships: no guidance, never an error (ADR 0006)."""
+
+    def observe(self, owner: OwnerId, items: Sequence[Evidence]) -> None:
+        return None
+
+    def guidance(self, owner: OwnerId, as_of: datetime, grant: Grant | None, context: str) -> Guidance:
+        return Guidance("", ())
