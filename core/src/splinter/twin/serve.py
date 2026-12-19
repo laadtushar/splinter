@@ -35,11 +35,13 @@ Nothing here is logged.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
 from ..store.embedding import default_embedder
 from .app import create_app
+from .cors import web_origins_from_env
 from .ask import AskService
 from .auth import TokenVerifier
 from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
@@ -65,4 +67,4 @@ def build_app():
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
                          mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id))  # re-read every turn
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
-    return create_app(service, verifier=verifier)
+    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ))

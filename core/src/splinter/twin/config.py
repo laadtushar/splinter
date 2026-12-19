@@ -74,6 +74,13 @@ class OwnerConfig:
     conversation_ceiling_usd: float = DEFAULT_CONVERSATION_CEILING_USD
     alert_email: str = ""
 
+    # Per-IP request limit at the edge (spec §12 item 10), in memory per instance: tokens refill at
+    # `ip_requests_per_minute`, a client may burst `ip_burst`; `ip_trusted_hops` counts the proxies in
+    # front of the service that append to X-Forwarded-For (core/src/splinter/twin/ratelimit.py).
+    ip_requests_per_minute: int = 60
+    ip_burst: int = 30
+    ip_trusted_hops: int = 1
+
     @property
     def budget(self) -> BudgetSettings:
         return BudgetSettings(self.monthly_ceiling_usd, self.alert_levels, self.step_down_at, self.generation_model,
@@ -138,6 +145,9 @@ class OwnerConfig:
             extract_untagged_claims=raw.get("guard", {}).get("extract_untagged_claims", False),
             conversation_ceiling_usd=float(budget.get("conversation_ceiling_usd", DEFAULT_CONVERSATION_CEILING_USD)),
             alert_email=str(budget.get("alert_email", "")),
+            ip_requests_per_minute=int(limits.get("ip_requests_per_minute", 60)),
+            ip_burst=int(limits.get("ip_burst", 30)),
+            ip_trusted_hops=int(limits.get("ip_trusted_hops", 1)),
         )
         cfg.validate(source)
         return cfg
@@ -168,6 +178,8 @@ class OwnerConfig:
             problems.append("prompts.sha256 must be 64 hex characters")
         if "{contact}" not in self.notice_template:
             problems.append("notice.template must contain {contact}: the notice names the Owner's contact")
+        if self.ip_requests_per_minute < 1 or self.ip_burst < 1 or self.ip_trusted_hops < 1:
+            problems.append("limits.ip_requests_per_minute, ip_burst and ip_trusted_hops must be at least 1")
         if not isinstance(self.extract_untagged_claims, bool):
             problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:

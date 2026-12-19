@@ -14,6 +14,10 @@ POST /v1/ask   (Owner or Grantee bearer token)
             notice version makes every conversation ask for agreement again.
   Abuse cap: past the Grantee's or the Owner's daily limit the reply is the in-character pause line (200,
             `disclosure_shown` true, no evidence, no model call).
+  Budget (S5, `budget.py`): from 80% of the Owner's monthly ceiling generation uses the step-down model; at
+            100% a Grantee gets the budget pause line, and any caller whose conversation has spent its own
+            ceiling gets the conversation pause line (both 200, no model call). The Owner keeps chatting
+            past the monthly ceiling.
   `blocked` is true only for a refusal after the one regeneration (a Pseudonym that could not be swapped).
   Status:   401 no or invalid token; 403 another Owner or a non-user token, `grant_inactive` (a Grantee whose
             Grant is revoked, expired or missing: nothing in `records.*` is read) or `friend_chat_closed`
@@ -24,6 +28,12 @@ POST /v1/withdraw   (Grantee bearer token, no body)
   The one withdrawal action: Grant revoked, a `withdrawn` consent record, the Grantee's turn text erased
   and feedback deleted (a tombstone keeps counts and time). 200 {"withdrawn": true}; 403 `grant_inactive`
   if the Grant was not active (the Owner's token is 403 too). Records stay.
+
+Every route but /healthz is limited per client IP (`ratelimit.py`): past the bucket, 429 {"error": "rate_limited"}
+with `Retry-After` in seconds, before authentication.
+
+CORS: only the origins in SPLINTER_WEB_ORIGINS (`cors.py`) get CORS headers: POST, the `Authorization` and
+`Content-Type` request headers, and `Retry-After` readable on a 429. None set means no CORS headers.
 """
 
 from __future__ import annotations
@@ -35,6 +45,7 @@ from datetime import datetime
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -42,7 +53,9 @@ from starlette.routing import Route
 from .ask import AskService
 from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, caller_from_claims
 from .caller import GrantCaller
+from .cors import middleware_options
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, UpstreamError
+from .ratelimit import IpRateLimiter
 from .telemetry import log_event
 
 MAX_MESSAGE_CHARS = 4000
@@ -75,7 +88,8 @@ def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | No
     return conversation_id, message, as_of, relationship, agree
 
 
-def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
+def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: IpRateLimiter | None = None,
+               web_origins: tuple[str, ...] = ()) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
@@ -149,4 +163,9 @@ def create_app(service: AskService, *, verifier: TokenVerifier) -> Starlette:
                       latency_ms=round((time.perf_counter() - t0) * 1000, 1))
 
     app.add_middleware(BaseHTTPMiddleware, dispatch=log_latency)
+    cfg = service.config
+    limiter = rate_limiter or IpRateLimiter(per_minute=cfg.ip_requests_per_minute, burst=cfg.ip_burst, trusted_hops=cfg.ip_trusted_hops)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=limiter.middleware)  # outside auth and the body read: a 429 costs neither
+    if web_origins:  # added last, so outermost: a preflight is answered first, and a 429 still carries CORS headers
+        app.add_middleware(CORSMiddleware, **middleware_options(web_origins))  # (else the browser could not read it)
     return app
