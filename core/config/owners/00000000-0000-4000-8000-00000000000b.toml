@@ -1,0 +1,36 @@
+# Synthetic Owner B. Every value is invented; the grep test (tests/test_owner_literals.py)
+# fails if any of these Owner-specific strings shows up under core/src or web/.
+owner_id = "00000000-0000-4000-8000-00000000000b"
+
+[identity]
+display_name = "Wrenfield Orlowe"
+contact_email = "orlowe.desk@example.org"
+names = ["Ysolde Brannock", "Pelham Okonkwo-Reyes"]
+
+[relationship_classes]
+"Person-cccccccc" = "quillmate"
+"Person-dddddddd" = "tidewright"
+
+[budget]
+monthly_ceiling_usd = 40.0
+alert_levels = [0.6, 0.9]
+step_down_at = 0.9
+generation_model = "claude-opus-5-5"
+step_down_model = "claude-haiku-5-5"
+
+[limits]
+grantee_daily_turns = 25
+owner_daily_turns = 120
+
+[notice]
+version = "orlowe-notice-v3"
+consent_scope_version = "orlowe-scope-v2"
+template = "This is an AI stand-in for Wrenfield, made from their own messages. Contact: {contact}."
+
+[prompts]
+version = "orlowe-prompts-v2"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[embedding]
+model = "BAAI/bge-m3"
+targets = ["unit", "record"]
