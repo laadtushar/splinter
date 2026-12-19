@@ -22,6 +22,7 @@ from splinter.store.database import Database  # noqa: E402
 from splinter.store.postgres import PostgresRecordStore  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
+from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.caller import OwnerCaller  # noqa: E402
 from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # noqa: E402
 from splinter.twin.contract import REPLY_SCHEMA, parse_contract  # noqa: E402
@@ -378,7 +379,7 @@ def test_invalid_structured_output_is_a_502_and_writes_no_turn(seeded):
                 json.dumps({"reply_text": "x", "factual_claims": [{"text": "t"}], "commitments": []}),
                 json.dumps({"reply_text": "x", "factual_claims": [], "commitments": "I will"})):
         client = FakeAnthropic(gen=bad)
-        http = TestClient(create_app(build(seeded, client), jwt_secret=JWT_SECRET))
+        http = TestClient(create_app(build(seeded, client), verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
         r = http.post("/v1/ask", json={"conversation_id": None, "message": "hi"}, headers=bearer())
         assert r.status_code == 502, bad
         assert len(client.of("generation")) == 1  # no retry on a malformed answer: a failed generation, not a crash
@@ -395,7 +396,7 @@ def test_an_invalid_checker_answer_is_a_502_not_a_crash(seeded):
 
     client = Garbled(gen=cites_first_record())
     client.messages.create = client._create
-    http = TestClient(create_app(build(seeded, client), jwt_secret=JWT_SECRET))
+    http = TestClient(create_app(build(seeded, client), verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     assert http.post("/v1/ask", json={"conversation_id": None, "message": "hi"}, headers=bearer()).status_code == 502
     assert rows(seeded, "select count(*) from twin.twin_turn")[0][0] == 0
 

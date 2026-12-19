@@ -18,6 +18,7 @@ from splinter.store.database import Database  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
+from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 
@@ -43,7 +44,7 @@ def world(db_url):
     client = FakeAnthropic(reply=SECRET_REPLY)
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
                          embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
-    http = TestClient(create_app(service, jwt_secret=JWT_SECRET))
+    http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     return http, client, db_url
 
 
@@ -178,7 +179,7 @@ def test_expansion_never_carries_devanagari_into_the_turn(db_url):
     client = FakeAnthropic(expansion="doctor डॉक्टर appointment अपॉइंटमेंट")
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
                          embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
-    http = TestClient(create_app(service, jwt_secret=JWT_SECRET))
+    http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     assert ask(http, {"conversation_id": None, "message": "doctor kab?"}).status_code == 200
     (expanded,) = rows(db_url, "select expanded_query from twin.twin_turn")[0]
     assert expanded == "doctor appointment"
@@ -193,7 +194,23 @@ def test_a_failing_model_call_is_a_502_and_writes_no_turn(db_url):
 
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
                          embedder=FakeEmbedder(), expander=HaikuQueryExpander(Down), generator=ClaudeGenerator(Down), checker=HaikuClaimChecker(Down))
-    http = TestClient(create_app(service, jwt_secret=JWT_SECRET))
+    http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     r = ask(http, {"conversation_id": None, "message": "hi"})
     assert r.status_code == 502 and "sk-ant" not in r.text
     assert rows(db_url, "select count(*) from twin.twin_turn")[0][0] == 0
+
+
+def test_an_unreachable_jwks_is_a_503_and_does_no_work(db_url):
+    from splinter.twin.auth import AuthUnavailable
+
+    class Unreachable:
+        def verify(self, token):
+            raise AuthUnavailable("JWKS unreachable")
+
+    client = FakeAnthropic(reply="unused")
+    service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
+                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
+    http = TestClient(create_app(service, verifier=Unreachable()))
+    r = ask(http, {"conversation_id": None, "message": "hi"})
+    assert r.status_code == 503 and r.headers["retry-after"] == "5"
+    assert client.calls == [] and rows(db_url, "select count(*) from twin.conversation")[0][0] == 0

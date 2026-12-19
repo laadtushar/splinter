@@ -14,7 +14,7 @@ ENV = {
     "GCP_PROJECT": "example-project", "GCP_REGION": "europe-west1", "OWNER_ID": "00000000-0000-4000-8000-00000000000a",
     "SERVICE_NAME": "twin-core-test", "IMAGE": "europe-west1-docker.pkg.dev/example-project/twin/core:test",
     "SERVICE_ACCOUNT": "twin-core@example.com", "DATABASE_URL_SECRET": "twin-db-url",
-    "SUPABASE_JWT_SECRET_SECRET": "twin-jwt-secret", "ANTHROPIC_API_KEY_SECRET": "twin-anthropic-key", "OWNER_CONFIG_SECRET": "twin-owner-config",
+    "SUPABASE_URL": "https://example-ref.supabase.co", "ANTHROPIC_API_KEY_SECRET": "twin-anthropic-key", "OWNER_CONFIG_SECRET": "twin-owner-config",
 }
 
 
@@ -42,6 +42,19 @@ def test_runs_gcloud_run_deploy_with_secrets_by_reference(run):
     assert "--image " + ENV["IMAGE"] in joined and "--min-instances 0" in joined
     assert "DATABASE_URL=twin-db-url:latest" in joined and "ANTHROPIC_API_KEY=twin-anthropic-key:latest" in joined
     assert "/etc/splinter/owners/00000000-0000-4000-8000-00000000000a.toml=twin-owner-config:latest" in joined
+    assert "SUPABASE_URL=https://example-ref.supabase.co" in joined
+    assert "SUPABASE_JWT_SECRET" not in joined  # signing keys by default: no shared secret is mounted
+
+
+def test_the_legacy_jwt_secret_is_mounted_only_when_named(run):
+    p, args = run(ENV | {"SUPABASE_JWT_SECRET_SECRET": "twin-jwt-secret"})
+    assert p.returncode == 0, p.stderr
+    assert "SUPABASE_JWT_SECRET=twin-jwt-secret:latest" in " ".join(args)
+
+
+def test_refuses_a_supabase_url_that_is_not_a_project_url(run):
+    p, args = run(ENV | {"SUPABASE_URL": "http://evil.example.com"})
+    assert p.returncode != 0 and "SUPABASE_URL" in p.stderr and args is None
 
 
 @pytest.mark.parametrize("missing", sorted(ENV))

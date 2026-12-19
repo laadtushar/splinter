@@ -5,7 +5,11 @@
 Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
       SPLINTER_OWNER_CONFIG_DIR    directory holding <owner_id>.toml (the private config, mounted)
       DATABASE_URL                 secret: Supabase Postgres connection string
-      SUPABASE_JWT_SECRET          secret: the project's JWT signing secret
+      SUPABASE_URL                 the project URL (https://<ref>.supabase.co): tokens signed with the
+                                   project's signing keys are checked against its JWKS, and `iss` against it
+      SUPABASE_JWT_SECRET          optional secret: the legacy HS256 JWT secret, only for a project that has
+                                   not migrated to signing keys or while old tokens are still in flight
+                                   (at least one of the two must be set)
       ANTHROPIC_API_KEY            secret: read by the Anthropic SDK itself, not here
       SPLINTER_FROZEN_MANIFEST     optional: path to the frozen test-set manifest; retrieval leaves
                                    its exchanges out (required once friends can chat, S4)
@@ -21,6 +25,7 @@ from ..store.database import Database
 from ..store.embedding import default_embedder
 from .app import create_app
 from .ask import AskService
+from .auth import TokenVerifier
 from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
@@ -38,4 +43,5 @@ def build_app():
                          embedder=default_embedder(config.embed_model),  # CPU, in-process: loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen)
-    return create_app(service, jwt_secret=os.environ["SUPABASE_JWT_SECRET"])
+    verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
+    return create_app(service, verifier=verifier)
