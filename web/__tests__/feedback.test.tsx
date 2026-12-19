@@ -54,7 +54,7 @@ describe("thumbs under a Twin reply", () => {
     fetchMock.mockResolvedValue(json({ recorded: true }));
     await user.click(screen.getByRole("button", { name: "Bad reply" }));
     const chips = await screen.findByRole("group", { name: /What was wrong/ });
-    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual(["Not like the Owner", "Wrong fact", "Something\u2019s off"]);
+    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual(["Doesn’t sound like them", "Wrong fact", "Something\u2019s off"]);
     expect(feedbackBody(1)).toEqual({ turn_id: "t1", thumb: "down" }); // no reason needed
     await user.click(within(chips).getByRole("button", { name: "Wrong fact" }));
     await screen.findByRole("button", { name: "Wrong fact", pressed: true });

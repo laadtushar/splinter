@@ -5,7 +5,7 @@ import { sendFeedback, type ApiError, type Thumb, type ThumbReason } from "../li
 import { feedbackMessageFor } from "./messages";
 
 const REASONS: { value: ThumbReason; label: string }[] = [
-  { value: "not_like_owner", label: "Not like the Owner" },
+  { value: "not_like_owner", label: "Doesn’t sound like them" },
   { value: "wrong_fact", label: "Wrong fact" },
   { value: "off", label: "Something\u2019s off" },
 ];
