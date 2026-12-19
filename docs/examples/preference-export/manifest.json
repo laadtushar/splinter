@@ -1,0 +1,66 @@
+{
+  "code_version": "test",
+  "events_seen": 29,
+  "excluded_by_reason": {
+    "candidate_unresolved": 0,
+    "canned_reply": 1,
+    "consent_withdrawn": 1,
+    "duplicate": 1,
+    "empty_text": 0,
+    "erased_turn": 1,
+    "exclude_from_training": 2,
+    "fact_rewrite": 1,
+    "failed_claim_check": 1,
+    "frozen_evidence": 3,
+    "frozen_text": 1,
+    "grant_not_active": 1,
+    "identical_pair": 1,
+    "no_agreement": 1,
+    "no_turn": 0,
+    "not_owner_rater": 0,
+    "other_owner": 1,
+    "outside_windows": 1,
+    "paused_turn": 1,
+    "pick_inconsistent": 0,
+    "pick_not_pair": 0,
+    "revoked_event": 1,
+    "rewrite_untagged": 1,
+    "unsupported_kind": 1
+  },
+  "exported_at": "2026-12-19T12:00:00+00:00",
+  "files": {
+    "dpo.train.jsonl": "82b63620882a4102cf0836eb1df62066165ce7e986b6b266d9404ecba0125b25",
+    "dpo.train.meta.jsonl": "e26bd0209c9d06db1c2fe05e148037fc31b32cee271155b22ad1e34bf14785f8",
+    "dpo.validation.jsonl": "5174b9598d841e84f690387f3fff94abe9bd1203795bf006b12b577f18c9de08",
+    "dpo.validation.meta.jsonl": "bce8b516c0e8842d3883955385809f9c9d48b646027607fb41f95de64aa408c4",
+    "kto.train.jsonl": "c0a02b070dba5b50e21468638b4c3718b14537ca0371c36ab5aefdb3d21b0d8c",
+    "kto.train.meta.jsonl": "fc3bd4a2b0914c5181a921a17b657826163a30cf71d6aa689fb40bc1aec99433",
+    "kto.validation.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "kto.validation.meta.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "format_version": 1,
+  "frozen_manifest_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "parameters": {
+    "date_basis": "as_of",
+    "max_prior_turns": 10,
+    "validation_end": "2026-04-01T00:00:00+00:00",
+    "validation_start": "2026-03-01T00:00:00+00:00"
+  },
+  "rows": {
+    "dpo": {
+      "train": 4,
+      "validation": 1
+    },
+    "kto": {
+      "train": 3,
+      "validation": 0
+    }
+  },
+  "rows_by_source": {
+    "pick": 1,
+    "rewrite_judgement": 1,
+    "rewrite_style": 3,
+    "thumb_down": 2,
+    "thumb_up": 1
+  }
+}
