@@ -1,0 +1,52 @@
+# Twin web chat (S4b)
+
+The browser side of the Twin for invited friends (Grantees): email sign-in with a 6-digit code, the notice and "I agree" step, the chat, sign out, and one-click withdrawal. It talks to the Twin API (`POST /v1/ask`, `POST /v1/withdraw`, contract in the docstring of `core/src/splinter/twin/app.py`) with the user's Supabase access token as the bearer.
+
+Next.js (App Router), TypeScript, pnpm. The app is client-rendered: there is no server code, no API route and no secret. It holds only the Supabase **publishable** key. No analytics, no third-party scripts, no telemetry (`NEXT_TELEMETRY_DISABLED=1` is set in every script and in CI).
+
+## Environment variables
+
+All three are public and are baked into the browser bundle at build time. Copy `.env.example` to `.env.local` for local work (never commit it).
+
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | the Owner's project URL, `https://<ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the project's publishable key (`sb_publishable_…`, or the legacy `anon` key) |
+| `NEXT_PUBLIC_TWIN_API_URL` | the Twin API base URL, e.g. the Cloud Run service URL, no trailing path |
+
+Never set a service-role or secret key anywhere in this app. `pnpm scan` fails the build if one reaches the output.
+
+## Local development
+
+```
+cd web
+pnpm install
+cp .env.example .env.local   # fill in the three values
+pnpm dev                     # http://localhost:3000
+pnpm typecheck && pnpm test && pnpm build && pnpm scan
+```
+
+`pnpm scan` builds the app (with placeholder public values if none are set) and fails if `.next` contains `service_role`, `SUPABASE_SERVICE_ROLE`, an `sb_secret_…` key, or a JWT whose payload has `"role":"service_role"`. `pnpm scan --no-build` scans an existing build. Server-side source maps are skipped because the libraries' doc comments name `service_role` (to warn against it); they are never served.
+
+For sign-in against a local Supabase stack, add `http://localhost:3000` to the stack's `site_url` / `additional_redirect_urls` and read codes from its Inbucket mail viewer. The Twin API must also answer the browser's cross-origin requests from the site's origin (see "Cross-origin calls" below).
+
+## Deploy to Vercel Hobby
+
+1. Import the repository in Vercel and set **Root Directory** to `web`. Framework preset: Next.js. Build command and output are the defaults.
+2. Add the three variables above for Production (and Preview if wanted). Use the Owner's project, never one with real data for a preview that others can open.
+3. Deploy, then do the Supabase URL steps in `docs/ops/supabase-setup.md` (step 8) with the production URL.
+4. Turn off Vercel Web Analytics and Speed Insights (they are off by default; do not enable them).
+
+**Licence limit.** The Hobby plan is for personal, non-commercial use only (spec §10). It fits the closed study with a few invited friends; it does not fit a hosted service for others. If the study becomes anything more, move off Hobby first.
+
+## Cross-origin calls
+
+The browser calls the Twin API directly, so the API (a different origin from this site) must send CORS headers: `Access-Control-Allow-Origin` for the site's origin, `Access-Control-Allow-Headers: authorization, content-type`, answer the `OPTIONS` preflight, and expose `Retry-After` (`Access-Control-Expose-Headers`) so the 429 wait can be read. The API in `core/` does not do this yet; see the S4b report. Until it does, the chat shows "Could not reach the chat".
+
+## Behaviour notes
+
+- Sign-in never creates a user (`shouldCreateUser: false`) and always shows the same text after an email is submitted, whether or not it is invited. Supabase's email templates must contain `{{ .Token }}` so the email carries a code.
+- A new conversation's first request returns the notice with no reply; "I agree" repeats the request with `conversation_id`, the same message and `agree: true`. Every new conversation asks again.
+- Errors: 403 `grant_inactive` ends access; 403 `friend_chat_closed` says the chat is not open; 429 pauses sending for `Retry-After` seconds; 502/503 say try again; 401 signs the user out.
+- Withdraw: confirm step, `POST /v1/withdraw`, sign out, confirmation page.
+- No feedback buttons yet (S6).

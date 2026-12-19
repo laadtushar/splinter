@@ -47,6 +47,49 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev,db,serve]'
       - run: uv run --no-sync pytest -q -rs
+  # The web chat (web/). Runs only when the web app or this workflow changes. NEXT_TELEMETRY_DISABLED
+  # keeps the build from phoning home; the bundle scan builds the app and fails on service-role key material.
+  web:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            web:
+              - 'web/**'
+              - '.github/workflows/ci.yml'
+      - uses: pnpm/action-setup@v4
+        if: steps.changes.outputs.web == 'true'
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.web == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm typecheck
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm test
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_placeholder
+          NEXT_PUBLIC_TWIN_API_URL: https://twin.example.test
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm scan --no-build
   leak-guard:
     runs-on: ubuntu-latest
     steps:

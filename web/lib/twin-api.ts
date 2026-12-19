@@ -1,0 +1,89 @@
+import { readConfig } from "./config";
+
+export type Notice = { version: string; language: string; text: string };
+
+export type AskOutcome =
+  | { kind: "reply"; conversationId: string; reply: string; disclosureShown: boolean; blocked: boolean }
+  | { kind: "notice"; conversationId: string; notice: Notice; disclosureShown: boolean }
+  | { kind: "error"; error: ApiError };
+
+export type ApiError =
+  | { code: "unauthenticated" } // 401: the token is missing, invalid or expired
+  | { code: "grant_inactive" } // 403: access ended
+  | { code: "friend_chat_closed" } // 403: chat not open yet
+  | { code: "forbidden" } // any other 403
+  | { code: "not_found" } // 404: unknown conversation
+  | { code: "invalid" } // 422
+  | { code: "rate_limited"; retryAfterSeconds: number } // 429
+  | { code: "unavailable" } // 502, 503 and anything else on the server side
+  | { code: "network" }; // the request never got an answer
+
+export type WithdrawOutcome = { kind: "withdrawn" } | { kind: "error"; error: ApiError };
+
+const DEFAULT_RETRY_SECONDS = 30;
+
+function retryAfter(res: Response): number {
+  const n = Number.parseInt(res.headers.get("Retry-After") ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 3600) : DEFAULT_RETRY_SECONDS;
+}
+
+async function errorFor(res: Response): Promise<ApiError> {
+  if (res.status === 401) return { code: "unauthenticated" };
+  if (res.status === 429) return { code: "rate_limited", retryAfterSeconds: retryAfter(res) };
+  if (res.status === 404) return { code: "not_found" };
+  if (res.status === 422) return { code: "invalid" };
+  if (res.status === 403) {
+    const body = await res.json().catch(() => null);
+    const code = body && typeof body === "object" ? (body as { error?: unknown }).error : null;
+    if (code === "grant_inactive" || code === "friend_chat_closed") return { code };
+    return { code: "forbidden" };
+  }
+  return { code: "unavailable" };
+}
+
+async function post(path: string, token: string, body?: unknown): Promise<Response | null> {
+  const config = readConfig();
+  if (!config) return null;
+  try {
+    return await fetch(`${config.twinApiUrl}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function ask(
+  token: string,
+  args: { conversationId: string | null; message: string; agree?: boolean },
+): Promise<AskOutcome> {
+  const res = await post("/v1/ask", token, {
+    conversation_id: args.conversationId,
+    message: args.message,
+    ...(args.agree ? { agree: true } : {}),
+  });
+  if (!res) return { kind: "error", error: { code: "network" } };
+  if (!res.ok) return { kind: "error", error: await errorFor(res) };
+  const data = await res.json().catch(() => null);
+  if (!data || typeof data.conversation_id !== "string") return { kind: "error", error: { code: "unavailable" } };
+  const disclosureShown = data.disclosure_shown === true;
+  if (data.notice && typeof data.notice.text === "string") {
+    return {
+      kind: "notice",
+      conversationId: data.conversation_id,
+      notice: { version: String(data.notice.version), language: String(data.notice.language), text: data.notice.text },
+      disclosureShown,
+    };
+  }
+  if (typeof data.reply !== "string") return { kind: "error", error: { code: "unavailable" } };
+  return { kind: "reply", conversationId: data.conversation_id, reply: data.reply, disclosureShown, blocked: data.blocked === true };
+}
+
+export async function withdraw(token: string): Promise<WithdrawOutcome> {
+  const res = await post("/v1/withdraw", token);
+  if (!res) return { kind: "error", error: { code: "network" } };
+  if (!res.ok) return { kind: "error", error: await errorFor(res) };
+  return { kind: "withdrawn" };
+}
