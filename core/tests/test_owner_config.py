@@ -10,7 +10,9 @@ from splinter.learners import Learner
 from splinter.twin.config import DEFAULT_EMBED_MODEL, ENV_DIR, OwnerConfig, OwnerConfigError
 from splinter.twin.seams import BehaviourGuidance, NoOpLearner
 
-from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B
+# This file tests the loader against the two named synthetic files, so it uses their fixed ids, not the
+# swappable OWNER_A/OWNER_B of the Owner under test.
+from twin_fixtures import CONFIG_DIR, SYNTHETIC_A as OWNER_A, SYNTHETIC_B as OWNER_B
 
 
 def test_two_synthetic_owners_load_with_their_own_values():
