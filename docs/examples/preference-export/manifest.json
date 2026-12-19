@@ -23,6 +23,7 @@
     "paused_turn": 1,
     "pick_inconsistent": 0,
     "pick_not_pair": 0,
+    "replay_turn": 0,
     "revoked_event": 1,
     "rewrite_untagged": 1,
     "unsupported_kind": 1

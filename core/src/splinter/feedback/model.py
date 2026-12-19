@@ -31,6 +31,7 @@ class TurnRow:
     candidate_ids: Sequence[str] = ()
     sampling_probability: float = 1.0
     erased: bool = False
+    replay: bool = False  # S9: an eval replay of a frozen-set item, never exported
 
 
 @dataclass(frozen=True)
