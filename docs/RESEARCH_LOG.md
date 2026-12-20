@@ -930,3 +930,8 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION [Certain: tests]: `mqa_score` refuses a must-abstain row whose `leaked` is not true or false, and a row labelled ABSTAIN marked true (a reply that abstains and then guesses is labelled by the guess). `score` reports `leak_rate` per arm: leaked / rows, a Wilson interval and the cluster bootstrap, and leaked counts by kind; descriptive, in no family. `relabel-sample` blanks `leaked` on a must-abstain sample, and `kappa` adds a second Cohen's kappa for it. The answerable sheet is unchanged.
 - Runbook steps 22 to 24 and the freeze addendum's grading line carry the mark and its kappa; the rehearsal marks every must-abstain row and checks the leak rate's counts.
 - FLAG [Guessing]: the extra effort is about 50 minutes (about 640 replies at about 5 seconds), on top of Amendment 1h's 11 hours.
+
+## 2026-12-20 — The must-abstain construction rules restated as registered (Amendment 1k)
+
+- Context: preparing the OSF form showed that Amendment 1f item 5 still says the must-abstain items (H3a, primary) are not built, and that the rules the code implements are in `must_abstain.py` and the runbook only. [Certain: checked against main]
+- DECISION (drafter, open to the Owner): Amendment 1k writes the built rules into the preregistration (the three As-of kinds, the Owner-written row rules, the size, the leakage checks, the sealing, the replay). No rule changes. Amendment 1f item 5 points to it.
