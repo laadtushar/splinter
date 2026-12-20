@@ -837,3 +837,11 @@ The paper's Method and Related Work sections are written from this file.
 - FLAG: arm A1 (persona prompt, no retrieval), H3a's comparison for the McNemar test, is **not built**; these replays are A3o only, descriptive like the memory-QA run, until A1's and A3's replies exist.
 - FLAG: the freeze rehearsal (`test_freeze_rehearsal.py`) does not yet run the must-abstain chain end to end on its synthetic world; the unit tests drive every CLI and the runbook's commands are parsed against their CLIs.
 - Tests: `core/tests/test_must_abstain.py` (new, 27 with parametrised cases: kinds, size, leakage, unverified refusal, malformed rows, determinism, refuse-public-repo, mode 600, replay items and run, the sheet, the addendum fields); the runbook tests in `test_freeze_rehearsal.py` and the addendum test in `test_questions.py` gain the must-abstain checks.
+
+## 2026-12-20 — Owner decisions: must-abstain size 320, Self-model brief before the freeze, judge input as logged, OSF filing
+
+- DECISION (Owner): the must-abstain set is 320 items, the answerable set's arithmetic (245 × 1.3 = 319, rounded up), not §3's 300 as written. That gives about ±5 pp at 80% with clustering, where 300 gave about ±5.2 pp. About 100 Owner-written items go to each of historical state and pre-knowledge, and the future-leak draw fills the rest (about 120). `DEFAULT_SIZE`, the runbook's `ABSTAIN_SIZE`, the addendum template and the pre-registration draft now say 320. [Certain]
+- DECISION (Owner): the Self-model brief is built and sealed before the freeze, so arm A1 runs as registered (#110). [Certain]
+- DECISION (Owner): the sensitivity judge reads what the 2026-12-06 entry allows: whole threads, with Counterpart text only from chats whose consent is `context-only` or `full` (#103). [Certain]
+- DECISION (Owner): Claude prepares the OSF form privately; the Owner submits it from their own account and shares the DOI. [Certain]
+- FLAG: the split between kinds is still not a registered rule. The manifest reports per-kind counts and any shortfall against 320. [Certain]
