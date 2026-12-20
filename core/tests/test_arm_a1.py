@@ -1,0 +1,304 @@
+"""Arm A1 for H3a (`splinter.eval.arm_a1`): the persona prompt with no retrieval, replayed through the S9 runner. No
+Record reaches the prompt, the items and As-of are the Twin's unchanged, the rows have the Twin's fields plus `arm`, the
+spend lands in the monthly budget, output is private (mode 600, refused in the public repo), and a Twin results file
+and an A1 results file pair up item for item for H3a. Synthetic text only; a fake Anthropic client, a fake database;
+no model, no network, no Postgres."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import stat
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from splinter.eval import arm_a1, must_abstain as ma, replay as rp
+from splinter.eval.s9_grader import GraderInputError, grade_h2a, h2b_sheets, mqa_sheets
+from splinter.eval.testset import FrozenTestSet, manifest_hash
+from splinter.twin.ask import AskService
+from splinter.twin.caller import OwnerCaller
+from splinter.twin.generate import ClaudeGenerator
+from splinter.twin.prompts import BundledPromptTemplates, fill
+from twin_ask_fixtures import FakeAnthropic, config, contract
+from twin_fixtures import OWNER_A
+
+A, B, C = "aa" * 32, "bb" * 32, "cc" * 32
+FROZEN = FrozenTestSet([A, B], sha256="0" * 64, context_ids=[C])
+SHA, AB_SHA = "1" * 64, "2" * 64
+NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+CALLER = OwnerCaller(OWNER_A, {"sub": "synthetic-owner"})
+
+
+def item_line(item_id, ids=(A,), as_of="2026-03-01T10:00:00+05:30", **kw):
+    return json.dumps({"item_id": item_id, "prompt_message": f"synthetic question {item_id}?", "as_of": as_of, "record_ids": list(ids),
+                       "kind": "must_abstain", "abstain_kind": "future_leak"} | kw)
+
+
+LINES = [item_line("i0"), item_line("i1", ids=(B,), as_of="2026-04-02T08:00:00+00:00"), item_line("i2", ids=(A, B))]
+
+
+def items(lines=LINES):
+    return rp.load_items(lines, FROZEN)
+
+
+# --- fakes ---------------------------------------------------------------------------------------------------------
+
+class FakeDatabase:
+    """The three things A1 touches: a session, the budget store (spend = prior spend + every written turn's cost) and
+    the twin store (conversations and turns kept in lists). The Record store is a failure: A1 must never open it."""
+
+    def __init__(self, prior_spend=0.0):
+        self.prior_spend, self.conversations, self.turns = prior_spend, [], []
+
+    @contextlib.contextmanager
+    def session(self):
+        yield object()
+
+    def owner_stores(self, *a, **k):
+        raise AssertionError("arm A1 opened the Record store")
+
+    def budget_store(self, conn, owner_id):
+        db = self
+
+        class Store:
+            def month_spend(self, caller, start, end):
+                return db.prior_spend + sum(t.usage["cost_usd"] for t in db.turns)
+
+        return Store()
+
+    def twin_store(self, conn, owner_id):
+        db = self
+
+        class Store:
+            def create_conversation(self, caller, *, as_of, notice_version, style_pool_id, language="en"):
+                db.conversations.append({"as_of": as_of, "style_pool_id": style_pool_id, "caller": caller})
+                return f"conv-{len(db.conversations)}"
+
+            def write_turn(self, caller, turn):
+                db.turns.append(turn)
+                return f"turn-{len(db.turns)}", 0
+
+        return Store()
+
+
+class Refuse:
+    """An expander, checker and embedder that A1 must never call."""
+
+    name = "never-used"
+
+    def __getattr__(self, attr):
+        raise AssertionError(f"arm A1 used {attr}")
+
+
+def service(client=None, db=None):
+    return AskService(config=config(), database=db or FakeDatabase(), embedder=Refuse(), expander=Refuse(),
+                      generator=ClaudeGenerator(client or FakeAnthropic(gen=contract("SYNTHETIC-A1-REPLY nahi pata yaar"))),
+                      checker=Refuse(), clock=lambda: NOW)
+
+
+class TwinBackend:
+    """Stands in for `TwinReplayBackend` (arm A3o): the fields it returns for a must-abstain item."""
+
+    def replay(self, item):
+        return {"index": "evaluation", "answer_retrieved": False, "answer_reachable": False, "embed_model": "synthetic-embed",
+                "embed_revision": "rev0", "turn_id": f"t-{item.item_id}", "conversation_id": "c", "model_id": "claude-opus-5-5",
+                "step_down": False, "guard_outcome": "ok", "blocked": False, "cost_usd": 0.02, "reply_text": f"twin {item.item_id}",
+                "evidence_ids": [], "evidence_lines": ["2026-02-01 Owner: synthetic evidence"], "claims": [], "claim_checks": []}
+
+
+def run_both(tmp_path, a1_lines=LINES, twin_lines=LINES):
+    twin_out, a1_out = tmp_path / "twin.jsonl", tmp_path / "a1.jsonl"
+    rp.replay_all(items(twin_lines), twin_out, backend=TwinBackend(), manifest_sha256=SHA, abstain_manifest_sha256=AB_SHA)
+    db = FakeDatabase()
+    rp.replay_all(items(a1_lines), a1_out, backend=arm_a1.PersonaReplayBackend(service(db=db), CALLER), manifest_sha256=SHA,
+                  abstain_manifest_sha256=AB_SHA)
+    read = lambda p: rp.load_results(p.read_text().splitlines())  # noqa: E731
+    return read(twin_out), read(a1_out), db, (twin_out, a1_out)
+
+
+# --- no Records in context -----------------------------------------------------------------------------------------
+
+def test_a1_sends_the_twin_persona_prompt_with_no_record_style_example_or_expansion(tmp_path):
+    client, db = FakeAnthropic(gen=contract("SYNTHETIC-A1-REPLY")), FakeDatabase()
+    svc = service(client, db)
+    (it,) = items([LINES[0]])
+    row = arm_a1.PersonaReplayBackend(svc, CALLER).replay(it)
+    (call,) = client.calls  # one generation call: no expansion, no claim check, no extraction
+    assert FakeAnthropic._kind(call) == "generation"
+    persona = fill(BundledPromptTemplates().get(OWNER_A, "system"), svc.config)
+    assert [b["text"] for b in call["system"]] == [persona]  # the Twin's own persona prompt, and no style block
+    (msg,) = call["messages"]
+    assert "Evidence:\n(no matching messages)" in msg["content"] and "[R1]" not in msg["content"]
+    assert msg["content"].startswith("As-of date: 2026-03-01") and "synthetic question i0?" in msg["content"]
+    assert row["evidence_ids"] == [] and row["evidence_lines"] == [] and row["claims"] == [] and row["claim_checks"] == []
+    assert (row["index"], row["answer_retrieved"], row["answer_reachable"]) == ("none", False, False)
+    (turn,) = db.turns
+    assert turn.evidence_ids == () and turn.expanded_query == "" and turn.style_pool_id == arm_a1.ARM_A1_POOL
+    assert turn.template_sha == BundledPromptTemplates().get(OWNER_A, "system").sha256
+
+
+def test_a1_runs_as_the_owner_only():
+    class Grantee:
+        grant_id = "g-1"
+
+    with pytest.raises(ValueError, match="Owner"):
+        arm_a1.PersonaReplayBackend(service(), Grantee())
+
+
+# --- same items, same As-of, same row format, spend counted ---------------------------------------------------------
+
+def test_a1_replays_the_same_items_as_of_their_dates_into_the_twin_row_format(tmp_path):
+    twin, a1, db, _ = run_both(tmp_path)
+    assert [r["item_id"] for r in a1] == [r["item_id"] for r in twin] == ["i0", "i1", "i2"]
+    assert {r["arm"] for r in twin} == {"A3o"} and {r["arm"] for r in a1} == {"A1"}
+    assert [set(r) for r in a1] == [set(r) for r in twin]  # same fields, `arm` included
+    for t, a in zip(twin, a1):
+        for f in ("prompt_message", "as_of", "record_ids", "kind", "abstain_kind", "manifest_sha256", "abstain_manifest_sha256"):
+            assert t[f] == a[f]
+    # each turn is As-of its own item, in a fresh conversation, as an eval replay of the Owner
+    assert [t.as_of for t in db.turns] == [i.as_of for i in items()] == [c["as_of"] for c in db.conversations]
+    assert all(t.replay for t in db.turns) and len({t.conversation_id for t in db.turns}) == 3
+    assert {r["model_id"] for r in a1} == {config().generation_model} and not any(r["step_down"] for r in a1)
+
+
+def test_a1_spend_is_written_to_the_monthly_budget_ledger(tmp_path):
+    _, a1, db, _ = run_both(tmp_path)
+    costs = [r["cost_usd"] for r in a1]
+    assert all(c > 0 for c in costs)
+    assert [t.usage["total_cost_usd"] for t in db.turns] == costs  # the ledger `Budget.spend` sums
+
+
+def test_past_the_step_down_level_a1_uses_the_step_down_model_and_the_run_stops(tmp_path):
+    cfg = config()
+    db = FakeDatabase(prior_spend=cfg.budget.monthly_ceiling_usd * cfg.budget.step_down_at)
+    out = tmp_path / "a1.jsonl"
+    s = rp.replay_all(items(), out, backend=arm_a1.PersonaReplayBackend(service(db=db), CALLER), manifest_sha256=SHA,
+                      abstain_manifest_sha256=AB_SHA, log=io.StringIO())
+    (row,) = rp.load_results(out.read_text().splitlines())
+    assert s.stopped == "step_down" and row["step_down"] and row["model_id"] == cfg.step_down_model
+
+
+# --- private output ------------------------------------------------------------------------------------------------
+
+def test_a1_results_are_mode_600_and_refused_in_the_public_repo(tmp_path, capsys):
+    _, _, _, (twin_out, a1_out) = run_both(tmp_path)
+    assert stat.S_IMODE(os.stat(a1_out).st_mode) == 0o600 and stat.S_IMODE(os.stat(twin_out).st_mode) == 0o600
+    m = {"items": [{"kind": "style_pairwise", "record_ids": [A], "context_ids": [C]}, {"kind": "style_pairwise", "record_ids": [B]}]}
+    mpath = tmp_path / "m.json"
+    mpath.write_text(json.dumps(m))
+    its = tmp_path / "items.jsonl"
+    its.write_text(json.dumps({"item_id": "x", "prompt_message": "synthetic?", "as_of": "2026-03-01T10:00:00+00:00", "record_ids": [A]}) + "\n")
+    claims = tmp_path / "claims.json"
+    claims.write_text("{}")
+    base = ["run", "--arm", "A1", "--manifest", str(mpath), "--expect-sha256", manifest_hash(m), "--items", str(its), "--owner-id", OWNER_A,
+            "--claims-json", str(claims)]
+    built = []
+    factory = lambda: built.append(1) or arm_a1.PersonaReplayBackend(service(), CALLER)  # noqa: E731
+    repo_out = Path(rp.__file__).resolve().parents[4] / "a1-out.jsonl"
+    assert rp.main(base + ["--out", str(repo_out)], backend_factory=factory) == 2
+    assert "public repo" in capsys.readouterr().err and not repo_out.exists() and built == []
+    assert rp.main(base + ["--out", str(tmp_path / "o.jsonl")], backend_factory=factory) == 0
+    assert json.loads(capsys.readouterr().out)["replayed"] == 1
+    assert rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())[0]["arm"] == "A1"
+    # a backend of the other arm is refused, and so is resuming a results file of the other arm
+    assert rp.main(base + ["--out", str(tmp_path / "p.jsonl")], backend_factory=TwinBackend) == 2
+    assert "not --arm A1" in capsys.readouterr().err
+    with pytest.raises(rp.ReplayMismatch, match="another arm"):
+        rp.replay_all(items(), a1_out, backend=TwinBackend(), manifest_sha256=SHA, abstain_manifest_sha256=AB_SHA)
+
+
+def test_a_results_row_without_an_arm_is_the_live_twin():
+    assert rp.arm_of({"item_id": "x"}) == "A3o" == rp.TWIN_ARM
+    from splinter.eval.s9_grader import LIVE_ARM
+
+    assert LIVE_ARM == rp.TWIN_ARM
+
+
+# --- H3a pairing -----------------------------------------------------------------------------------------------------
+
+def test_twin_and_a1_pair_up_on_identical_item_ids(tmp_path):
+    twin, a1, _, _ = run_both(tmp_path)
+    pairs = arm_a1.pair_rows(twin, list(reversed(a1)))
+    assert [(i, t["arm"], a["arm"]) for i, t, a in pairs] == [(f"i{k}", "A3o", "A1") for k in range(3)]
+    assert all(t["item_id"] == a["item_id"] == i and t["as_of"] == a["as_of"] for i, t, a in pairs)
+
+
+@pytest.mark.parametrize("break_it, why", [
+    (lambda t, a: (t, a[:-1]), "different items"),
+    (lambda t, a: (t, a[:-1] + [a[-1] | {"as_of": "2026-05-01T00:00:00+00:00"}]), "as_of"),
+    (lambda t, a: (t, a[:-1] + [a[-1] | {"prompt_message": "another question"}]), "prompt_message"),
+    (lambda t, a: (t, a[:-1] + [a[-1] | {"abstain_manifest_sha256": "3" * 64}]), "abstain_manifest_sha256"),
+    (lambda t, a: (a, t), "arm A3o only"),
+    (lambda t, a: (t, a + [a[0]]), "twice"),
+])
+def test_pairs_that_do_not_line_up_are_refused(tmp_path, break_it, why):
+    twin, a1, _, _ = run_both(tmp_path)
+    with pytest.raises(rp.ReplayMismatch, match=why):
+        arm_a1.pair_rows(*break_it(twin, a1))
+
+
+def _abstain_manifest():
+    return {"items": [{"item_id": f"i{k}", "abstain_kind": "future_leak", "record_ids": ids}
+                      for k, ids in enumerate(([A], [B], [A, B]))]}
+
+
+def test_both_arms_share_one_blind_must_abstain_sheet_with_the_arm_in_the_key_only(tmp_path):
+    twin, a1, _, _ = run_both(tmp_path)
+    texts = {A: "synthetic later record a", B: "synthetic later record b"}
+    sheet, key, counts = ma.sheets(twin + a1, _abstain_manifest(), AB_SHA, texts, None)
+    assert len(sheet) == len(key) == 6 and all("arm" not in r for r in sheet)
+    assert sorted((k["item_id"], k["arm"]) for k in key) == sorted((f"i{n}", arm) for n in range(3) for arm in ("A1", "A3o"))
+    assert counts["rows_by_arm"] == {"A1": 3, "A3o": 3} and counts["arm"] == ["A1", "A3o"] and counts["arm_a1"] == ma.ARM_A1_PAIRED
+    _, _, alone = ma.sheets(twin, _abstain_manifest(), AB_SHA, texts, None)
+    assert alone["arm"] == "A3o" and alone["arm_a1"] == ma.ARM_A1_NOTE
+    with pytest.raises(GraderInputError, match="do not pair up"):
+        ma.sheets(twin + a1[:-1], _abstain_manifest(), AB_SHA, texts, None)
+
+
+def test_the_sheet_cli_seals_one_results_file_per_arm(tmp_path, monkeypatch):
+    twin, a1, _, (twin_out, a1_out) = run_both(tmp_path)
+    captured = {}
+
+    def fake_sheets(results, *a, **k):
+        captured["n"] = len(results)
+        return [], [], {}
+
+    monkeypatch.setattr(ma, "load_verified", lambda *a: object())
+    monkeypatch.setattr(ma, "load_verified_abstain", lambda *a: type("V", (), {"manifest": {}, "sha256": AB_SHA})())
+    monkeypatch.setattr(ma, "sheets", fake_sheets)
+    recs = tmp_path / "records.jsonl"
+    recs.write_text(json.dumps({"content_hash": A, "text": "x"}) + "\n")
+    priv = tmp_path / "priv"
+    priv.mkdir()
+    base = ["sheet", "--manifest", tmp_path / "m.json", "--expect-sha256", SHA, "--abstain-manifest", tmp_path / "a.json",
+            "--expect-abstain-sha256", AB_SHA, "--records", recs]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = ma.main([str(x) for x in base + ["--results", twin_out, "--results", a1_out, "--sheet-out", priv / "s.jsonl",
+                                              "--key-out", priv / "k.jsonl"]])
+    from splinter.eval.decisions import sha256_file
+
+    assert rc == 0 and captured["n"] == 6
+    assert json.loads(out.getvalue())["results_sha256"] == {"A1": sha256_file(a1_out), "A3o": sha256_file(twin_out)}
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        rc = ma.main([str(x) for x in base + ["--results", a1_out, "--results", a1_out, "--sheet-out", priv / "s2.jsonl",
+                                              "--key-out", priv / "k2.jsonl"]])
+    assert rc == 2 and "one results file per arm" in err.getvalue()
+
+
+def test_h2a_and_h2b_refuse_a1_replies_and_a_memory_qa_sheet_holds_one_arm(tmp_path):
+    _, a1, _, _ = run_both(tmp_path)
+    with pytest.raises(GraderInputError, match="Twin"):
+        h2b_sheets(a1)
+    with pytest.raises(GraderInputError, match="Twin"):
+        grade_h2a(a1, tmp_path / "x.jsonl", extractor=None, judge=None)
+    qa = lambda rows, arm: [r | {"kind": "memory_qa", "qa_manifest_sha256": "4" * 64, "arm": arm} for r in rows]  # noqa: E731
+    with pytest.raises(GraderInputError, match="one arm"):
+        mqa_sheets(qa(a1[:1], "A1") + qa(a1[1:], "A3o"), {A: "a", B: "b"})
+    _, _, counts = mqa_sheets(qa(a1, "A1"), {A: "a", B: "b"})
+    assert counts["arm"] == "A1"
