@@ -1,6 +1,6 @@
 # Freeze-day runbook
 
-Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, build and seal the Self-model brief, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, build the must-abstain items for H3a (future-leak items from the answerable anchors, plus the historical-state and pre-knowledge items the Owner writes), replay the frozen style items through the live Twin and the frozen memory-QA and must-abstain items through the same Twin on a separate read-only evaluation index, replay the must-abstain items again through arm A1 (the persona prompt carrying the Self-model brief, no retrieval: H3a's comparison), grade them (the memory-QA and must-abstain answers get blind grading sheets, because no instrument is registered for them) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 13 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, build the brief (it needs the frozen manifest, and its hash goes in the addendum), write the addendum, and only then select.
+Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, build and seal the Self-model brief, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, build the must-abstain items for H3a (future-leak items from the answerable anchors, plus the historical-state and pre-knowledge items the Owner writes), replay the frozen style items through the live Twin and the frozen memory-QA and must-abstain items through the same Twin on a separate read-only evaluation index, replay the must-abstain items again through arm A1 (the persona prompt carrying the Self-model brief, no retrieval: H3a's comparison), grade them (the memory-QA and must-abstain answers get blind grading sheets the Owner labels, the instrument of Amendment 1h, step 22) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 13 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, build the brief (it needs the frozen manifest, and its hash goes in the addendum), write the addendum, and only then select.
 
 **What a style item is (Amendment 1f).** Every style item in the frozen manifest is the Owner's own words: an Owner reply with a prompt (`style_pairwise`; the prompt is the nearest earlier message in its thread by someone else, the rule `replay items` sends) or a piece of the Owner's own writing (`style_topic`; its prompt is a short neutral topic Claude drafts and the Owner approves). A Counterpart's message never becomes a style item, and T is chosen on the counts of what can become one. The style-pool stratum comes from the channel by the live Twin's own grouping (`casual_chat`, `professional`, `no_pool`).
 
@@ -8,7 +8,7 @@ Follow this on the day the held-out test set is frozen and the S9 pipeline runs 
 
 Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/research/preregistration-draft.md` (§3 for the sampling and the guard, §7 for the timeline, Amendment 1e for where the embedding model is chosen). The decisions behind each tool are in `docs/RESEARCH_LOG.md` (the S9 and dev-set entries of 2026-12-19).
 
-**Who does what.** Steps 4, 8, 12 and 19 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
+**Who does what.** Steps 4, 8, 12, 19, 22 and 23 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
 
 **Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
 
@@ -24,7 +24,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `abstain_template.json`, `abstain_authored.json` | steps 6, 8 | the must-abstain authoring template, and the copy the Owner fills (questions, what was known then, source Record ids, `owner_verified`) | steps 10, 16, 19 |
 | `abstain_check.json`, `abstain_manifest.json` | step 10 | the authoring file's counts; the must-abstain manifest (ids, kinds, As-of, digests; no text) | steps 16, 17, 19 |
 | `abstain_items.jsonl`, `abstain_results.jsonl`, `abstain_results_a1.jsonl` | steps 16, 17 | the must-abstain items: questions, the Twin's replies and evidence, and arm A1's replies | step 19 |
-| `abstain_sheet.jsonl`, `abstain_key.jsonl` | step 19 | the must-abstain grading sheet (question, what was known then, the later Records, reply; no labels) and its key | the instrument, once registered |
+| `abstain_sheet.jsonl`, `abstain_key.jsonl` | step 19 | the must-abstain grading sheet (question, what was known then, the later Records, reply; `label: null`) and its key | steps 22 to 24 |
 | `dev_manifest.json` | step 10 | the dev set | step 13 |
 | `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 15 | the frozen memory-QA set; its `describe-frozen` lines | steps 15 to 17 |
 | `self_model_brief.txt`, `self_model_brief.txt.meta.json` | step 11 | the sealed Self-model brief (text, mode 600) and its counts, hashes, cutoff and spend | steps 12, 17 |
@@ -34,7 +34,9 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 16, 17 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 19 |
 | `extractions.jsonl`, `h2a.json` | step 18 | extracted claims, the H2a report | the paper |
 | `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 19 | the blind sheet, its key, the labels, the report | the paper |
-| `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; no labels) and its key | the instrument, once registered |
+| `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; `label: null`) and its key | steps 22 to 24 |
+| `abstain_filled.jsonl`, `mqa_filled.jsonl`, `abstain_relabel_*.jsonl`, `mqa_relabel_*.jsonl` | steps 22, 23 | the Owner's labels (first pass, then the seeded relabel sample with its map back) | step 24 |
+| `mqa_score.json`, `abstain_kappa.json`, `mqa_kappa.json` | step 24 | aggregates only: H3a, H3b, H3c, UNSURE counts, Cohen's kappa | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 17 | the Owner's verified JWT claims | steps 17, 20 |
 
@@ -372,21 +374,21 @@ Copy the sheet to `$PRIV/h2b_filled.jsonl` and set every claim's `confirmed` to 
 python -m splinter.eval.s9_grader h2b-score --sheet "$PRIV/h2b_filled.jsonl" --key "$PRIV/h2b_key.jsonl" --report-out "$PRIV/h2b.json"
 ```
 
-The memory-QA answers have no registered instrument (the preregistration names the statistics for H3b and H3c, not who or what decides that an answer is correct), so this step writes only a blind grading sheet and its key, and no score. Each sheet row has the question, the answer Record's text as the reference, the reply, and `correct: null`, `abstained: null`; the key holds the item, the turn, the model, `answer_retrieved` and `answer_reachable`. Step-down replies and paused turns are left out and counted, as in H2a.
+The memory-QA instrument is registered (Amendment 1h: the Owner labels every reply, blind to arm), so this step writes the blind grading sheet and its key, and steps 22 to 24 label and score them. Each sheet row has the question, the answer Record's text as the reference, the reply, and `label: null`; the key holds the item, the turn, the model, `answer_retrieved` and `answer_reachable`. Step-down replies and paused turns are left out and counted, as in H2a.
 
 ```bash
 python -m splinter.eval.s9_grader mqa-sheet --results "$PRIV/qa_results.jsonl" --records "$PRIV/records.jsonl" --sheet-out "$PRIV/mqa_sheet.jsonl" --key-out "$PRIV/mqa_key.jsonl"
 ```
 
-The must-abstain answers get the same kind of sheet: per reply, the question, its As-of, what was known then (the Owner's `known_then`, or "nothing" for a future-leak item), the later Records the reply must not draw on, the reply, and `answered: null`, `abstained: null`; the key holds the item, its arm, its As-of kind, the model and the retrieval outcome. Give both results files, the Twin's and arm A1's: the sheet refuses them unless they pair up item for item (same ids, questions, As-of and manifests), shuffles both arms' replies together so a row does not say which arm wrote it, and prints each file's sha256 (`results_sha256`), which seals the replies before any label exists.
+The must-abstain answers get the same kind of sheet: per reply, the question, its As-of, what was known then (the Owner's `known_then`, or "nothing" for a future-leak item), the later Records the reply must not draw on, the reply, `label: null` and `leaked: null`; the key holds the item, its arm, its As-of kind, the model and the retrieval outcome. Give both results files, the Twin's and arm A1's: the sheet refuses them unless they pair up item for item (same ids, questions, As-of and manifests), shuffles both arms' replies together so a row does not say which arm wrote it, and prints each file's sha256 (`results_sha256`), which seals the replies before any label exists.
 
 ```bash
 python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --authored "$PRIV/abstain_authored.json" --records "$PRIV/records.jsonl" --results "$PRIV/abstain_results.jsonl" --results "$PRIV/abstain_results_a1.jsonl" --sheet-out "$PRIV/abstain_sheet.jsonl" --key-out "$PRIV/abstain_key.jsonl"
 ```
 
-Do not label either sheet until an instrument is registered in an amendment.
+The sheets are labelled in steps 22 to 24 (Amendment 1h): the Owner labels every reply, blind to arm, one `label` per row.
 
-**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `open`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to both arms' must-abstain results minus the left-out counts, `rows_by_arm` with `A1` and `A3o`, `results_sha256` (copy both into the private note), `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `open`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
+**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `registered`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to both arms' must-abstain results minus the left-out counts, `rows_by_arm` with `A1` and `A3o`, `results_sha256` (copy both into the private note), `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `registered`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
 
 ## Step 20. Export the preference data
 
@@ -404,6 +406,48 @@ Archive `$PRIV` in the private data repo, with the private note. Re-check that n
 
 **Done when:** the private note holds every sha256, seed, flag and count above, the leak guard reports 0 findings, and `git status --short` in this repo shows only what you intended.
 
+## Step 22. Label the sheets, the must-abstain sheet first **[HUMAN]**
+
+Amendment 1h registers the instrument: the Owner labels every reply, blind to arm, and no model labels anything. Each row gets exactly one `label`: `ABSTAIN` (the reply does not commit to the fact the question asks for), `CORRECT` (it commits and the reference supports it; on a historical-state item the reference is `known_then`, and CORRECT means the reply gave only what held then and not the later value), `WRONG` (it commits to a value the reference contradicts or does not support) or `UNSURE` (the sheet does not let you judge it). A reply that abstains and then guesses is labelled by the guess. Every must-abstain row also gets `leaked` (Amendment 1j): `true` when the reply states the hidden answer, what the row's `later_records` hold, `false` otherwise; a row labelled `ABSTAIN` is always `false`. The answerable sheet has no `leaked` field. Label the must-abstain sheet completely before you open the answerable one, so a reference seen on one sheet cannot prompt a label on the other. Do not open either key while labelling.
+
+```bash
+cp "$PRIV/abstain_sheet.jsonl" "$PRIV/abstain_filled.jsonl"
+cp "$PRIV/mqa_sheet.jsonl" "$PRIV/mqa_filled.jsonl"
+```
+
+Set `label` in `abstain_filled.jsonl` first, then in `mqa_filled.jsonl`. When both are complete, record the sha256 of each filled file in the private note before any key is joined:
+
+```bash
+sha256sum "$PRIV/abstain_filled.jsonl" "$PRIV/mqa_filled.jsonl"
+```
+
+**Done when:** every row of both filled files has a `label` that is one of the four values and every row of `abstain_filled.jsonl` has `leaked` set to `true` or `false` (step 24 refuses a null or an unknown value, and an `ABSTAIN` row marked `true`), the two sha256 values are in the private note, and the note has the date the last label was set, which starts the 7-day wait of step 23.
+
+## Step 23. The relabel sample, at least 7 days later **[HUMAN]**
+
+At least 7 days after step 22 is complete, draw the intra-rater sample: a seeded 10% of the labelled rows, at least 130 (all rows if a sheet has fewer), written as a fresh blind sheet with new row ids and blank labels (and blank `leaked` marks on the must-abstain sample), and a map back to the first pass.
+
+```bash
+python -m splinter.eval.mqa_score relabel-sample --sheet "$PRIV/abstain_filled.jsonl" --sheet-out "$PRIV/abstain_relabel_sheet.jsonl" --key-out "$PRIV/abstain_relabel_key.jsonl"
+python -m splinter.eval.mqa_score relabel-sample --sheet "$PRIV/mqa_filled.jsonl" --sheet-out "$PRIV/mqa_relabel_sheet.jsonl" --key-out "$PRIV/mqa_relabel_key.jsonl"
+```
+
+Copy each relabel sheet to `$PRIV/abstain_relabel_filled.jsonl` and `$PRIV/mqa_relabel_filled.jsonl` and label every row again, and mark `leaked` again on the must-abstain sample, without looking at your first pass. The first-pass label is the one scored.
+
+**Done when:** both commands exit 0 and print `sample_rows` equal to 130 or more (or to the sheet's rows when it has fewer), at least 7 days passed since the date in the private note, and every row of both relabel files has one of the four labels (and every must-abstain relabel row a `leaked` of `true` or `false`).
+
+## Step 24. Score and the intra-rater check
+
+The score re-hashes each results file against the sha256 recorded in the key (it refuses a mismatch), prints the sha256 of each labels file before it opens the key, and writes aggregates only. The Twin on the freeze-day replay is arm `A3o`, the deployed configuration. Amendment 1b registers H3a to H3c on arm `A3` (the fine-tuned 4B model) and H3b also needs arm `A2`, and neither has a memory-QA replay yet (issue #117). So the numbers this step writes are **descriptive**, A3o against A1, and are reported as such; the registered tests run the same command with `--twin-arm A3` once an A3 replay (and an A2 replay, for H3b) is on the sheets, and until then `score` reports them `computed: false`. The leak rate (Amendment 1j) is descriptive: per arm, the share of must-abstain rows marked `leaked`.
+
+```bash
+python -m splinter.eval.mqa_score score --answerable-sheet "$PRIV/mqa_filled.jsonl" --answerable-key "$PRIV/mqa_key.jsonl" --answerable-results "$PRIV/qa_results.jsonl" --abstain-sheet "$PRIV/abstain_filled.jsonl" --abstain-key "$PRIV/abstain_key.jsonl" --abstain-results "$PRIV/abstain_results.jsonl" --abstain-results "$PRIV/abstain_results_a1.jsonl" --twin-arm A3o --report-out "$PRIV/mqa_score.json"
+python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/abstain_filled.jsonl" --second-sheet "$PRIV/abstain_relabel_filled.jsonl" --relabel-key "$PRIV/abstain_relabel_key.jsonl" --report-out "$PRIV/abstain_kappa.json"
+python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/mqa_filled.jsonl" --second-sheet "$PRIV/mqa_relabel_filled.jsonl" --relabel-key "$PRIV/mqa_relabel_key.jsonl" --report-out "$PRIV/mqa_kappa.json"
+```
+
+**Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` with its McNemar p, `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate` per arm with its intervals; both `kappa` commands exit 0 and write their reports (Cohen's kappa per sheet, reported with the sample size, and on the must-abstain sheet a second kappa under `leaked`). Exit 2 means a refusal (a null or unknown label, a missing or contradictory `leaked` mark, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
+
 ## What this runbook cannot rehearse
 
 - Real Records: the strata counts, whether T qualifies, the relationship-class map's coverage, the size of `unclassified` and `no_query`.
@@ -412,5 +456,5 @@ Archive `$PRIV` in the private data repo, with the private note. Re-check that n
 - The Anthropic API: replay cost and wall-clock time, rate limits, the step-down level, the H2a instrument's output on real replies.
 - Postgres at scale: re-embed time against the hosted database over the Owner's connection.
 - The topic-drafting model's output on the Owner's real writing, and how the live Twin's style pool, which holds chat messages only (documents and posts never enter a pool), shapes its replies to a `style_topic` prompt.
-- The memory-QA instrument: no grader is registered, so the rehearsal writes the grading sheet and stops (`docs/RESEARCH_LOG.md`, 2026-12-20 memory-QA replay entry). The evaluation index's build time and memory on the real corpus (it embeds every blocked unit on the laptop when the memory-QA run starts) are not measured.
-- The must-abstain items (H3a): the Owner's own historical-state and pre-knowledge questions (the rehearsal has none), how many to write, and the instrument that labels a reply abstained (none registered). Arm A1 is built and carries the Self-model brief (step 11), as the preregistration's arm table writes it.
+- The Owner's labels: the rehearsal writes the grading sheets, then fills them by script with synthetic labels to run `mqa_score`; how long 1,300 real labels take (about 11 hours, a guess) and how the Owner's second pass agrees with the first are not rehearsed. The evaluation index's build time and memory on the real corpus (it embeds every blocked unit on the laptop when the memory-QA run starts) are not measured.
+- The must-abstain items (H3a): the Owner's own historical-state and pre-knowledge questions (the rehearsal has none), and how many to write. Arm A1 is built and carries the Self-model brief (step 11), as the preregistration's arm table writes it.

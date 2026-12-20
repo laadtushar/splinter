@@ -209,11 +209,11 @@ def test_the_memory_qa_sheet_is_blind_and_its_key_holds_the_rest(qa_world):
     report = json.loads(so)
     n = len(q["qa"]["items"])
     assert report["rows"] == n and report["qa_manifest_sha256"] == q["qsha"] and report["manifest_sha256"] == q["fsha"]
-    assert report["instrument"].startswith("open") and report["answer_retrieved"] == 0 and report["answer_reachable"] == n
+    assert report["instrument"].startswith("registered") and report["answer_retrieved"] == 0 and report["answer_reachable"] == n
     rows = [json.loads(x) for x in sheet.read_text().splitlines()]
     keys = [json.loads(x) for x in key.read_text().splitlines()]
-    assert all(set(r) == {"row_id", "question", "reference", "reply_text", "correct", "abstained"} for r in rows)
-    assert all(r["correct"] is None and r["abstained"] is None and r["reference"] for r in rows)
+    assert all(set(r) == {"row_id", "question", "reference", "reply_text", "label"} for r in rows)
+    assert all(r["label"] is None and r["reference"] for r in rows)
     assert not any("mqa:" in json.dumps(r) or "claude" in json.dumps(r) for r in rows)  # no item id, no model
     assert [k["row_id"] for k in keys] == [r["row_id"] for r in rows] and {k["item_id"] for k in keys} == {it["item_id"] for it in q["qa"]["items"]}
     assert [k["item_id"] for k in keys] != sorted(k["item_id"] for k in keys)  # shuffled

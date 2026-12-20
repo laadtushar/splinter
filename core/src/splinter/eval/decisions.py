@@ -21,8 +21,9 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
   * H9  E3 > E0, H9a E3 > Clen: exact one-sided McNemar on the stable items (the Owner chose the same option in
     both waves). Passed when the Holm-adjusted p < .05 and the difference is > 0.
   * H10 W1 > E3, one-sided: H10 is *falsified* when W1 is significantly better.
-  * H10a needs the memory-QA answered-or-abstained instrument, which is not registered (Amendment 1f item 5), so it
-    is never scored here. It stays in the family with p = 1, which can only make the others' adjusted p larger.
+  * H10a's instrument is registered (Amendment 1h item 5: "gives an answer" = the Owner's label CORRECT or WRONG), but no
+    H10a probe sheet or probe-label format exists yet, so it is still never scored here (FLAG in docs/RESEARCH_LOG.md). It
+    stays in the family with p = 1, which can only make the others' adjusted p larger.
   An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
 
 **Reported without a test:** each arm's accuracy on the stable items and on all items (mean over the two waves);
@@ -68,7 +69,7 @@ TESTS = {  # hypothesis: (better arm, other arm) in the one-sided direction test
     "H10": ("W1", "E3"),
 }
 STEPS = (("E1", "E0"), ("E2", "E1"), ("E3", "E2"), ("W2", "E3"))
-NOT_SCORABLE = {"H10a": "needs the memory-QA answered-or-abstained instrument, not yet registered (Amendment 1f item 5)"}
+NOT_SCORABLE = {"H10a": "the instrument is registered (Amendment 1h: gives an answer = CORRECT or WRONG), but no H10a probe sheet format exists yet"}
 
 
 class DecisionsError(ValueError):
