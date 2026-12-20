@@ -1,0 +1,817 @@
+"""Freeze-day rehearsal (spec #65 S9): the whole post-freeze chain, on synthetic data, through the CLIs the Owner will run.
+
+Every step has its own unit tests; this runs them in the Owner's order and checks that each step's output is the next
+step's valid input and that the fingerprints chain:
+
+  0 freeze_input    ingestion records.jsonl -> candidates + corpus (the bridge the rehearsal found missing)
+  1 testset         freeze the manifest                                      -> frozen sha256 (the addendum's)
+  2 anchors         `devset anchors` and `frozen_qa anchors`                 -> two anchor files, no text
+  3 questions       `questions draft` (FakeAnthropic, both sets), `review` (the CSV), the Owner's decisions (filled here:
+                    approve, edit, reject, leave one blank), `apply`           -> two queries files + summaries
+  4 build           `devset build` and `frozen_qa build`                     -> dev sha256 and memory-QA sha256, both name the frozen sha256
+  5 select          3 models x 3 units on the dev set (tiny fake embedders)  -> report names both sha256
+  6 embedding       set `[embedding] model` to the winner, re-embed --swap   -> live index is one model, frozen rows out
+  7 describe-frozen `frozen_qa items`, then the frozen-set comparison        -> names the selection report's sha256
+  8 replay items/run through the live AskService on Postgres, FakeAnthropic  -> every row names the frozen sha256
+  9 s9_grader       h2a (fake client) and h2b-sheet
+ 10 export          the preference export with --frozen                      -> manifest names the frozen sha256
+
+Each stage boundary also has a refusal (missing manifest, wrong sha256, overlap, another manifest's file, public repo).
+No model is downloaded, no API is called; every text is invented. Run as Owner B with SPLINTER_TEST_OWNER=B."""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import hashlib
+import io
+import json
+import re
+import shlex
+import stat
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+# The rehearsal runs in the `core-db` job (`.[dev,db,serve]`): the whole chain needs the store, the replay's Anthropic client and numpy.
+for _extra, _hint in (("numpy", "db"), ("psycopg", "db"), ("starlette", "serve"), ("jwt", "serve"), ("anthropic", "serve")):
+    pytest.importorskip(_extra, reason=f"the freeze-day rehearsal needs the `{_hint}` extra: pip install -e '.[dev,db,serve]'")
+
+from splinter.eval import devset, freeze_input, frozen_qa, questions, replay as rp, retrieval_select as rs, s9_grader as grader, testset
+from splinter.eval.frozen import load_verified
+from splinter.eval.testset import FrozenTestSet, manifest_hash
+from splinter.ingestion.model import content_hash
+
+from test_retrieval_select import factory
+from twin_ask_fixtures import FakeAnthropic
+from twin_fixtures import CLASS_1, CLASS_2, CONFIG_DIR, OWNER_A, PERSON_1, PERSON_2, FakeEmbedder
+
+REPO = Path(__file__).resolve().parents[2]
+UTC = timezone.utc
+SEED = 20261219
+MQA_SEED = SEED + 2  # the frozen memory-QA draw has its own seed (the runbook's MQA_SEED)
+FLOOR = 4
+T = "2026-10"
+WINNER_MODELS = rs.S9_MODELS  # the real model ids; the embedders behind them are fakes
+
+
+# --- the synthetic Owner's records ---------------------------------------------------------------------------
+
+def make_world():
+    """Two one-to-one threads (the config's first two Pseudonyms, so the Owner under test is either A or B), twelve months
+    of 2026, three exchanges a month (a counterpart message, the Owner's reply five minutes later, and for the first
+    thread's third exchange a reaction too short to be eligible), plus one exchange that spans T (23:58 on 30 September
+    and 00:03 on 1 October). Returns (ingestion rows, {content_hash: exchange key})."""
+    rows, burst, n = [], {}, 0
+
+    def add(thread, author, when, text, key, quotable=True):
+        nonlocal n
+        n += 1
+        text = text.format(n=n)
+        h = content_hash("whatsapp", thread, author, when, text)
+        rows.append({"source_kind": "whatsapp", "event_date": when.isoformat(), "author": author, "thread": thread, "text": text,
+                     "quotable": quotable, "trainable": author == "owner", "content_hash": h.hex()})
+        burst[h.hex()] = key
+
+    for person in (PERSON_1, PERSON_2):
+        for month in range(1, 13):
+            for b in range(3):
+                start = datetime(2026, month, 3 + b * 8, 10, 0, tzinfo=UTC)
+                key = (person, month, b)
+                add(person, person, start, "otter ferry question zq{n} about plans for the weekend", key)
+                add(person, "owner", start + timedelta(minutes=5), "otter ferry answer zq{n} is yes for the weekend", key)
+                if person == PERSON_1 and b == 2:
+                    add(person, person, start + timedelta(minutes=10), "ok sure", key)  # ineligible: two words
+    span = (PERSON_1, "span", 0)
+    add(PERSON_1, PERSON_1, datetime(2026, 9, 30, 23, 58, tzinfo=UTC), "spanning exchange question zq{n} before the cutoff", span)
+    add(PERSON_1, "owner", datetime(2026, 10, 1, 0, 3, tzinfo=UTC), "spanning exchange answer zq{n} after the cutoff", span)
+    add(PERSON_2, PERSON_2, datetime(2026, 5, 20, 9, 0, tzinfo=UTC), "private words zq{n} that may not be quoted", (PERSON_2, "nq", 0), quotable=False)
+    return rows, burst
+
+
+def jsonl(path: Path, rows) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
+    return path
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def run(main, argv, **kw):
+    """(exit code, stdout, stderr) of a CLI's main(argv); an argparse exit is its code."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            rc = main([str(a) for a in argv], **kw)
+        except SystemExit as e:
+            rc = e.code if isinstance(e.code, int) else 2
+    return (0 if rc is None else rc), out.getvalue(), err.getvalue()
+
+
+def last_json(text: str) -> dict:
+    return json.loads(text.strip().splitlines()[-1])
+
+
+def _fill_review(review: Path, filled: Path) -> dict:
+    """The Owner's part, done by a script: approve most rows, edit one, reject one, leave one blank. Returns the counts."""
+    rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
+    assert len(rows) >= 5 and tuple(rows[0]) == questions.REVIEW_COLUMNS
+    for r in rows:
+        r["decision"] = "approve"
+    rows[0]["decision"], rows[0]["edited_query"] = "edit", "which plans did we settle for the weekend"
+    rows[1]["decision"] = "reject"
+    rows[2]["decision"] = ""  # the Owner has not got to this one yet
+    with filled.open("w", encoding="utf-8", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=questions.REVIEW_COLUMNS)
+        wr.writeheader()
+        wr.writerows(rows)
+    return {"rows": len(rows), "approved": len(rows) - 3, "edited": 1, "rejected": 1, "unreviewed": 1}
+
+
+def _question_stage(w, name: str, anchors: Path) -> SimpleNamespace:
+    """Step 3 for one set: draft, review, (the Owner), apply. Every output is outside the repo and mode 600."""
+    priv = w.priv
+    fake = FakeAnthropic(question=lambda kw: {"question": f"which plan was settled in note {len(fake.calls)}", "answerable": True})
+    q = SimpleNamespace(drafts=priv / f"{name}_drafts.jsonl", review=priv / f"{name}_review.csv", filled=priv / f"{name}_review_filled.csv",
+                        queries=priv / f"{name}_queries.jsonl", fake=fake)
+    rc, out, err = run(questions.main, ["draft", "--anchors", anchors, "--records", w.records, "--set", name, "--max-cost-usd", 2, "--out", q.drafts],
+                       client=fake)
+    assert rc == 0, err
+    q.draft = last_json(out)
+    rc, out, err = run(questions.main, ["review", "--drafts", q.drafts, "--records", w.records, "--out", q.review])
+    assert rc == 0, err
+    q.review_out = last_json(out)
+    q.filled_counts = _fill_review(q.review, q.filled)
+    rc, out, err = run(questions.main, ["apply", "--review", q.filled, "--drafts", q.drafts, "--records", w.records, "--out", q.queries])
+    assert rc == 0, err
+    q.apply = last_json(out)
+    return q
+
+
+# --- the chain up to the dev run: pure files, no database ------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def early(tmp_path_factory):
+    """Steps 0 to 5, run once for the module through each CLI's main(argv)."""
+    mp = pytest.MonkeyPatch()
+    root = tmp_path_factory.mktemp("rehearsal")
+    priv, cfg = root / "splinter-data", root / "config"  # the Owner's private directory, outside any public checkout
+    cfg.mkdir()
+    (cfg / f"{OWNER_A}.toml").write_text((CONFIG_DIR / f"{OWNER_A}.toml").read_text(), encoding="utf-8")
+    mp.setenv("SPLINTER_OWNER_CONFIG_DIR", str(cfg))
+    w = SimpleNamespace(root=root, priv=priv, cfg=cfg)
+    rows, w.burst = make_world()
+    w.ingested = jsonl(priv / "ingested.jsonl", rows)  # what `python -m splinter.ingestion` writes
+    w.rows = {r["content_hash"]: r for r in rows}
+
+    # 0
+    w.records, w.corpus = priv / "records.jsonl", priv / "corpus.jsonl"
+    rc, out, err = run(freeze_input.main, ["--records", w.ingested, "--owner-id", OWNER_A, "--candidates-out", w.records, "--corpus-out", w.corpus])
+    assert rc == 0, err
+    w.step0 = last_json(out)
+    # 1
+    w.manifest = priv / "frozen.json"
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
+                      "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2])
+    w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
+    # 2: both anchor sets, no text
+    w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
+    rc, out, err = run(devset.main, ["anchors", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
+                                     "--size", 40, "--out", w.anchors])
+    assert rc == 0, err
+    w.step2 = last_json(out)
+    rc, out, err = run(frozen_qa.main, ["anchors", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", MQA_SEED,
+                                        "--size", 40, "--out", w.frozen_anchors])
+    assert rc == 0, err
+    w.step2f = last_json(out)
+    # 3: draft with FakeAnthropic (no network, no key), the CSV for the Owner, the Owner's decisions (filled here), apply
+    w.qfiles = {}
+    for name, anchors in (("dev", w.anchors), ("frozen", w.frozen_anchors)):
+        w.qfiles[name] = qs = _question_stage(w, name, anchors)
+    w.queries = w.qfiles["dev"].queries
+    # 4
+    w.dev = priv / "dev_manifest.json"
+    rc, out, err = run(devset.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
+                                     "--size", 40, "--queries", w.queries, "--out", w.dev])
+    assert rc == 0, err
+    w.step4 = last_json(out)
+    w.dev_sha = w.step4["dev_manifest_sha256"]
+    w.qa = priv / "frozen_qa_manifest.json"
+    rc, out, err = run(frozen_qa.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", MQA_SEED,
+                                        "--size", 40, "--queries", w.qfiles["frozen"].queries, "--out", w.qa])
+    assert rc == 0, err
+    w.step4f = last_json(out)
+    w.qa_sha = w.step4f["frozen_qa_manifest_sha256"]
+    w.qa_items = priv / "frozen_qa_items.jsonl"
+    rc, out, err = run(frozen_qa.main, ["items", "--manifest", w.manifest, "--expect-sha256", w.sha, "--qa-manifest", w.qa,
+                                        "--expect-qa-sha256", w.qa_sha, "--out", w.qa_items])
+    assert rc == 0, err
+    w.step4i = last_json(out)
+    # 5
+    w.selection = priv / "selection"
+    rc, out, err = run(rs.main, ["select", "--manifest", w.manifest, "--expect-sha256", w.sha, "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha,
+                                 "--corpus", w.corpus, "--out", w.selection, "--resamples", 200, "--threads", 2],
+                       embedder_factory=factory({}))
+    assert rc == 0, err
+    w.step5 = last_json(out)
+    yield w
+    mp.undo()
+
+
+def test_freeze_input_turns_the_ingestion_output_into_the_two_files_the_chain_reads(early):
+    assert early.step0["records"] == len(early.rows) and early.step0["unclassified"] == 0
+    assert set(early.step0["by_relationship_class"]) == {CLASS_1, CLASS_2}
+    cands = {c.content_hash: c for c in testset.load_candidates(early.records)}  # the freeze builder reads it
+    corpus = {r["id"]: r for r in read_jsonl(early.corpus)}  # retrieval_select's corpus format
+    assert set(cands) == set(corpus) == set(early.rows)
+    one = next(iter(corpus.values()))
+    assert {"id", "thread", "author", "text", "order", "event_date", "ts"} <= set(one)
+    by_thread: dict[str, list] = {}
+    for c in cands.values():
+        by_thread.setdefault(c.thread, []).append(c)
+    for rs_ in by_thread.values():  # `order` is the store's order: (event_date, content_hash)
+        assert [c.content_hash for c in sorted(rs_, key=lambda c: c.order)] == [c.content_hash for c in sorted(rs_, key=lambda c: (c.event_date, c.content_hash))]
+
+
+def test_freeze_input_refuses_what_the_chain_could_not_use_and_never_overwrites(early, tmp_path):
+    rows = read_jsonl(early.ingested)
+    base = ["--owner-id", OWNER_A, "--candidates-out", tmp_path / "c.jsonl", "--corpus-out", tmp_path / "k.jsonl"]
+    cases = {
+        "naive": ([dict(rows[0], event_date="2026-01-03T10:00:00")], "time zone"),  # a replay's As-of date needs one
+        "duplicate": ([rows[0], rows[0]], "duplicate"),
+        "fields": ([{k: v for k, v in rows[0].items() if k != "quotable"}], "need "),
+        "empty": ([], "no Records"),
+    }
+    for name, (bad, why) in cases.items():
+        rc, _, err = run(freeze_input.main, ["--records", jsonl(tmp_path / f"{name}.jsonl", bad), *base])
+        assert rc == 2 and why in err and "zq" not in err, (name, err)  # names the line, never the text
+        assert not (tmp_path / "c.jsonl").exists()
+    stranger = dict(rows[0], thread="Person-zzzzzzzz", author="Person-zzzzzzzz")  # in no relationship class of the config
+    rc, out, _ = run(freeze_input.main, ["--records", jsonl(tmp_path / "s.jsonl", [stranger]), *base])
+    assert rc == 0 and last_json(out)["unclassified"] == 1 and last_json(out)["by_relationship_class"] == {"unclassified": 1}
+    rc, _, err = run(freeze_input.main, ["--records", early.ingested, *base])
+    assert rc == 2 and not err.startswith("Traceback")  # an earlier output is never overwritten
+    rc, _, err = run(freeze_input.main, ["--records", early.ingested, "--owner-id", OWNER_A, "--candidates-out", tmp_path / "same", "--corpus-out", tmp_path / "same"])
+    assert rc == 2 and "two files" in err
+
+
+def test_the_freeze_builder_refuses_the_raw_ingestion_file_and_says_what_to_run(early, capsys):
+    with pytest.raises(SystemExit) as e:
+        testset.main(["--records", str(early.ingested), "--counts-only"])
+    assert e.value.code == 2 and "freeze_input" in capsys.readouterr().err
+
+
+def test_the_frozen_manifest_is_what_the_addendum_publishes(early):
+    m = json.loads(early.manifest.read_text(encoding="utf-8"))
+    assert m["t"] == T and early.sha == manifest_hash(m) == hashlib.sha256(early.manifest.read_bytes()).hexdigest()
+    assert load_verified(early.manifest, early.sha).sha256 == early.sha
+    # every neighbour in a test item's exchange leaves with it, the ineligible reaction included (the CLI cuts units over every Record)
+    frozen = FrozenTestSet.load(early.manifest)
+    for it in m["items"]:
+        for rid in it["record_ids"]:
+            mates = {h for h, k in early.burst.items() if k == early.burst[rid]} - {rid}
+            assert mates <= set(it["context_ids"]), "a neighbour of a test item is not in its context_ids"
+            assert all(frozen.blocks(x) for x in mates)
+    ineligible = [h for h, r in early.rows.items() if r["text"] == "ok sure"]
+    assert any(frozen.blocks(h) for h in ineligible)  # at least one reaction sits in a test item's exchange
+
+
+def test_the_dev_anchors_and_dev_manifest_chain_to_the_frozen_manifest(early):
+    assert early.step2["frozen_manifest_sha256"] == early.sha and early.step2["t"] == T
+    anchors = read_jsonl(early.anchors)
+    assert anchors and all("text" not in a for a in anchors)  # ids and strata only
+    dev = json.loads(early.dev.read_text(encoding="utf-8"))
+    assert early.step4["frozen_manifest_sha256"] == dev["frozen_manifest_sha256"] == early.sha
+    assert early.dev_sha == manifest_hash(dev) and dev["t"] == T
+    spanning = next(h for h, k in early.burst.items() if k[1] == "span" and early.rows[h]["author"] != "owner")  # the 30 September message
+    ex = dev["excluded"]
+    assert ex["exchange_at_or_after_t"] + ex["exchange_blocked"] + ex["blocked"] >= 1  # left out, whichever rule caught it
+    assert spanning not in {a["record_id"] for a in anchors}
+    frozen = FrozenTestSet.load(early.manifest)
+    for it in dev["items"]:
+        ids = it["record_ids"] + it["context_ids"]
+        assert not any(frozen.blocks(i) for i in ids) and early.rows[it["record_ids"][0]]["event_date"] < "2026-10"
+    assert {a["record_id"] for a in anchors} >= {i for it in dev["items"] for i in it["record_ids"]}  # build draws the same anchors
+
+
+def test_the_question_tools_chain_both_sets_to_their_manifests(early):
+    anchors = {"dev": read_jsonl(early.anchors), "frozen": read_jsonl(early.frozen_anchors)}
+    frozen = FrozenTestSet.load(early.manifest)
+    assert early.step2f["frozen_manifest_sha256"] == early.sha and early.step2f["t"] == T
+    assert all(frozen.contains(a["record_id"]) for a in anchors["frozen"])  # frozen memory-QA anchors are the manifest's own test items
+    assert not any(frozen.blocks(a["record_id"]) for a in anchors["dev"])  # dev anchors are nowhere near them
+    for name, files in early.qfiles.items():
+        n = len(anchors[name])
+        assert files.draft["this_run"]["drafted"] == files.draft["status"]["ok"] == files.draft["anchors"] == n and files.draft["spent_usd"] > 0 and len(files.fake.of("question")) == n  # FakeAnthropic only
+        assert files.review_out["rows"] == n
+        c = files.filled_counts  # the apply summary's counts are what the Owner filled in
+        assert (files.apply["approved"], files.apply["edited"], files.apply["rejected"], files.apply["unreviewed"]) == \
+            (c["approved"], c["edited"], c["rejected"], c["unreviewed"])
+        assert files.apply["queries"] == n - 2 and files.apply["invalid"] == 0 and files.apply["prompt_sha256"] == questions.PROMPT_SHA256
+        summary = json.loads(Path(str(files.queries) + ".summary.json").read_text(encoding="utf-8"))
+        assert summary["sets"] == [name] and summary["queries"] == n - 2
+        queries = read_jsonl(files.queries)
+        assert {q["decision"] for q in queries} == {"approved", "edited"} and len(queries) == n - 2
+        assert any(q["query"] == "which plans did we settle for the weekend" for q in queries)  # the Owner's wording wins
+        assert not {q["record_id"] for q in queries} - {a["record_id"] for a in anchors[name]}
+        for p in (files.drafts, files.review, files.queries, Path(str(files.queries) + ".summary.json")):
+            assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+    for p in (early.anchors, early.frozen_anchors, early.dev, early.qa, early.qa_items):
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+
+
+def test_the_frozen_memory_qa_manifest_carries_the_frozen_sha_and_feeds_describe_frozen(early):
+    qa = json.loads(early.qa.read_text(encoding="utf-8"))
+    assert qa["frozen_manifest_sha256"] == early.step4f["frozen_manifest_sha256"] == early.sha and qa["t"] == T
+    assert early.qa_sha == manifest_hash(qa) == hashlib.sha256(early.qa.read_bytes()).hexdigest() != early.sha != early.dev_sha
+    n_queries = early.qfiles["frozen"].apply["queries"]
+    assert len(qa["items"]) == early.step4f["items"] == n_queries and qa["no_query"] == early.step4f["no_query"] == len(read_jsonl(early.frozen_anchors)) - n_queries
+    dev = json.loads(early.dev.read_text(encoding="utf-8"))
+    assert len(dev["items"]) == n_dev(early) and dev["no_query"] == len(read_jsonl(early.anchors)) - n_dev(early)
+    assert early.qa_sha != early.dev_sha  # three different fingerprints, as the addendum's table lists them
+    frozen = FrozenTestSet.load(early.manifest)
+    items = read_jsonl(early.qa_items)
+    assert early.step4i["qa_manifest_sha256"] == early.qa_sha and len(items) == len(qa["items"]) > 0
+    assert all(set(i) == {"item_id", "query", "relevant"} and i["relevant"] and all(frozen.contains(r) for r in i["relevant"]) for i in items)
+
+
+def n_dev(early) -> int:
+    return early.qfiles["dev"].apply["queries"]
+
+
+def test_frozen_qa_build_and_items_refuse_the_wrong_sha_and_a_stranger(early, tmp_path):
+    base = ["--records", early.records, "--manifest", early.manifest, "--seed", MQA_SEED, "--size", 40, "--queries", early.qfiles["frozen"].queries]
+    rc, _, err = run(frozen_qa.main, ["build", *base, "--expect-sha256", "0" * 64, "--out", tmp_path / "qa.json"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "qa.json").exists()  # the wrong --expect-sha256
+    rc, _, err = run(frozen_qa.main, ["build", *base, "--expect-sha256", early.sha, "--out", early.qa])
+    assert rc == 2  # never overwrites the manifest whose sha256 was published
+    rc, _, err = run(frozen_qa.main, ["build", *base[:6], "--queries", early.qfiles["dev"].queries, "--expect-sha256", early.sha, "--out", tmp_path / "x.json"])
+    assert rc == 2 and not (tmp_path / "x.json").exists()  # the dev set's questions name no frozen anchor
+    items = ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--qa-manifest", early.qa]
+    rc, _, err = run(frozen_qa.main, [*items, "--expect-qa-sha256", "1" * 64, "--out", tmp_path / "i.jsonl"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "i.jsonl").exists()  # the wrong memory-QA sha256
+    rc, _, err = run(frozen_qa.main, ["items", "--manifest", early.manifest, "--expect-sha256", "0" * 64, "--qa-manifest", early.qa,
+                                      "--expect-qa-sha256", early.qa_sha, "--out", tmp_path / "i2.jsonl"])
+    assert rc == 2 and not (tmp_path / "i2.jsonl").exists()  # the wrong frozen sha256
+    rc, _, err = run(frozen_qa.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--qa-manifest", early.dev,
+                                      "--expect-qa-sha256", early.dev_sha, "--out", tmp_path / "i3.jsonl"])
+    assert rc == 2 and not (tmp_path / "i3.jsonl").exists()  # the dev manifest is not a frozen memory-QA manifest
+
+
+def test_questions_apply_refuses_a_review_with_no_decision_and_draft_refuses_over_the_cap(early, tmp_path):
+    q = early.qfiles["dev"]
+    rc, _, err = run(questions.main, ["apply", "--review", q.review, "--drafts", q.drafts, "--out", tmp_path / "none.jsonl"])
+    assert rc == 2 and not (tmp_path / "none.jsonl").exists()  # an unfilled review has nothing to write
+    fake = FakeAnthropic()
+    rc, _, err = run(questions.main, ["draft", "--anchors", early.anchors, "--records", early.records, "--set", "dev", "--max-cost-usd", "0.0001",
+                                      "--out", tmp_path / "d.jsonl"], client=fake)
+    assert rc == 3 and fake.of("question") == []  # fails closed before the first call
+
+
+def test_the_selection_report_names_both_fingerprints_and_a_winner(early):
+    report = json.loads((early.selection / rs.JSON_NAME).read_text(encoding="utf-8"))
+    assert report["frozen_manifest_sha256"] == early.sha and report["dev_manifest_sha256"] == early.dev_sha
+    assert report["selected_on"] == "dev" and report["status"] == "result" and len(report["cells"]) == 9
+    assert report["decision"]["winner"]["dev_manifest_sha256"] == early.dev_sha
+    assert report["decision"]["embed_model"] in WINNER_MODELS
+    assert early.step5["winner"]["model"] == report["decision"]["embed_model"]
+    assert report["corpus_dropped"]["at_or_after_t"] > 0 and report["corpus_dropped"]["blocked"] > 0  # post-T and blocked Records never embedded
+
+
+# --- refusals at each stage boundary (no database) ---------------------------------------------------------------------
+
+def test_every_step_refuses_to_write_inside_the_public_repo(early, tmp_path):
+    inside = REPO / "core" / "rehearsal-must-not-exist"
+    base = ["--records", early.records, "--manifest", early.manifest, "--expect-sha256", early.sha, "--seed", SEED]
+    attempts = [
+        (freeze_input.main, ["--records", early.ingested, "--owner-id", OWNER_A, "--candidates-out", inside / "c.jsonl", "--corpus-out", tmp_path / "k.jsonl"]),
+        (devset.main, ["anchors", *base, "--out", inside / "a.jsonl"]),
+        (rs.main, ["select", "--manifest", early.manifest, "--expect-sha256", early.sha, "--dev-manifest", early.dev, "--expect-dev-sha256", early.dev_sha,
+                   "--corpus", early.corpus, "--out", inside], dict(embedder_factory=factory({}))),
+        (rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", inside / "i.jsonl"]),
+        (frozen_qa.main, ["anchors", *base, "--out", inside / "fa.jsonl"]),
+        (questions.main, ["review", "--drafts", early.qfiles["dev"].drafts, "--records", early.records, "--out", inside / "r.csv"]),
+        (questions.main, ["apply", "--review", early.qfiles["dev"].filled, "--drafts", early.qfiles["dev"].drafts, "--out", inside / "q.jsonl"]),
+        (grader.main, ["h2b-sheet", "--results", early.records, "--sheet-out", inside / "s.jsonl", "--key-out", tmp_path / "k.jsonl"]),
+    ]
+    for main, argv, *kw in attempts:
+        rc, _, err = run(main, argv, **(kw[0] if kw else {}))
+        assert rc == 2 and "public repo" in err, (main.__module__, err)
+    rc, _, err = run(testset.main, ["--records", early.records, "--out", inside / "m.json", "--seed", 1])
+    assert rc == 2 and "public repo" in err
+    assert not inside.exists()
+
+
+def test_devset_refuses_a_missing_manifest_a_wrong_sha_and_an_existing_output(early, tmp_path):
+    base = ["--records", early.records, "--manifest", early.manifest, "--expect-sha256", early.sha, "--seed", SEED, "--size", 40]
+    rc, _, err = run(devset.main, ["anchors", *base[:2], *base[2:4], "--manifest", tmp_path / "none.json", "--expect-sha256", early.sha, "--seed", 1, "--out", tmp_path / "a"])
+    assert rc == 2 and "cannot be read" in err
+    wrong = "0" * 64
+    rc, _, err = run(devset.main, ["anchors", "--records", early.records, "--manifest", early.manifest, "--expect-sha256", wrong, "--seed", 1, "--out", tmp_path / "a"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "a").exists()
+    rc, _, err = run(devset.main, ["anchors", *base, "--out", early.anchors])
+    assert rc == 2  # never overwrites the anchors a question set was drafted against
+    rc, _, err = run(devset.main, ["anchors", "--records", early.ingested, "--manifest", early.manifest, "--expect-sha256", early.sha, "--seed", 1,
+                                   "--out", tmp_path / "b"])
+    assert rc == 2 and "freeze_input" in err  # the raw ingestion file is not a candidates file
+
+
+def test_devset_build_refuses_questions_that_do_not_fit(early, tmp_path):
+    base = ["--records", early.records, "--manifest", early.manifest, "--expect-sha256", early.sha, "--seed", SEED, "--size", 40]
+    anchors = read_jsonl(early.anchors)
+    rc, _, err = run(devset.main, ["build", *base, "--queries", jsonl(tmp_path / "none.jsonl", [{"record_id": "ff" * 32, "query": "q"}]), "--out", tmp_path / "d1"])
+    assert rc == 2 and "no dev anchor has a question" in err
+    dup = [{"record_id": anchors[0]["record_id"], "query": "a b c"}] * 2
+    rc, _, err = run(devset.main, ["build", *base, "--queries", jsonl(tmp_path / "dup.jsonl", dup), "--out", tmp_path / "d2"])
+    assert rc == 2 and "second question" in err
+    rc, _, err = run(devset.main, ["build", *base, "--queries", early.queries, "--seed", SEED + 1, "--out", tmp_path / "d3"])
+    assert rc == 0  # a different seed draws other anchors: the questions for the first draw cover only some of them,
+    other = json.loads((tmp_path / "d3").read_text(encoding="utf-8"))
+    assert other["no_query"] > 0 and other["seed"] == SEED + 1  # and the leftovers are counted, not guessed
+
+
+def test_select_refuses_the_wrong_dev_sha_another_freezes_dev_set_and_an_overlap(early, tmp_path):
+    def select(dev, dev_sha, out, manifest=None, sha=None):
+        return run(rs.main, ["select", "--manifest", manifest or early.manifest, "--expect-sha256", sha or early.sha, "--dev-manifest", dev,
+                             "--expect-dev-sha256", dev_sha, "--corpus", early.corpus, "--out", out, "--resamples", 10], embedder_factory=factory({}))
+
+    rc, _, err = select(early.dev, "1" * 64, tmp_path / "o1")
+    assert rc == 2 and "hashes to" in err and not (tmp_path / "o1").exists()
+    rc, _, err = select(tmp_path / "missing.json", early.dev_sha, tmp_path / "o2")
+    assert rc == 2 and "cannot be read" in err
+    # a second freeze (another seed) is another manifest; the dev set drawn beside the first names the first's sha256
+    other_m = tmp_path / "frozen2.json"
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        testset.main(["--records", str(early.records), "--out", str(other_m), "--seed", str(SEED + 5), "--floor", str(FLOOR), "--total", "24",
+                      "--last-month-complete"])
+    other_sha = re.search(r"sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
+    assert other_sha != early.sha
+    rc, _, err = select(early.dev, early.dev_sha, tmp_path / "o3", manifest=other_m, sha=other_sha)
+    assert rc == 2 and "another frozen manifest" in err
+    # overlap: put a test item's Record into the dev set (re-hashed, so only the overlap check can catch it)
+    dev = json.loads(early.dev.read_text(encoding="utf-8"))
+    frozen_id = json.loads(early.manifest.read_text(encoding="utf-8"))["items"][0]["record_ids"][0]
+    dev["items"][0]["record_ids"] = [frozen_id]
+    forged = tmp_path / "forged.json"
+    forged.write_bytes(testset.canonical_bytes(dev))
+    rc, _, err = select(forged, manifest_hash(dev), tmp_path / "o4")
+    assert rc == 2 and "blocked by the frozen manifest" in err and frozen_id not in err and not (tmp_path / "o4").exists()
+    # the frozen set never selects: describe-frozen cannot run first
+    rc, _, err = run(rs.main, ["describe-frozen", "--manifest", early.manifest, "--expect-sha256", early.sha, "--corpus", early.corpus,
+                               "--out", tmp_path / "o5"], embedder_factory=factory({}))
+    assert rc == 2 and "--selection-report" in err
+    other_sel = tmp_path / "sel-of-other-freeze"
+    rc, _, err = run(rs.main, ["select", "--manifest", early.manifest, "--expect-sha256", early.sha, "--dev-manifest", early.dev,
+                               "--expect-dev-sha256", early.dev_sha, "--corpus", early.corpus, "--out", other_sel, "--resamples", 10],
+                     embedder_factory=factory({}))
+    assert rc == 0
+    report = json.loads((other_sel / rs.JSON_NAME).read_text(encoding="utf-8"))
+    report["frozen_manifest_sha256"] = "b" * 64  # a selection made beside another frozen manifest
+    (tmp_path / "moved.json").write_text(json.dumps(report), encoding="utf-8")
+    rc, _, err = run(rs.main, ["describe-frozen", "--manifest", early.manifest, "--expect-sha256", early.sha, "--corpus", early.corpus,
+                               "--selection-report", tmp_path / "moved.json", "--out", tmp_path / "o6", "--items", early.queries],
+                     embedder_factory=factory({}))
+    assert rc == 2
+
+
+def test_replay_items_refuses_a_wrong_sha_and_run_refuses_another_freezes_results_file(early, tmp_path):
+    rc, _, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", "0" * 64, "--records", early.records, "--out", tmp_path / "i.jsonl"])
+    assert rc == 2 and "refusing to run" in err
+    items = tmp_path / "items.jsonl"
+    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", items])
+    assert rc == 0, err
+    built = last_json(out)
+    assert built["items"] > 0
+    prior = tmp_path / "results.jsonl"  # a results file of another freeze
+    prior.write_text(json.dumps({"item_id": "x", "manifest_sha256": "c" * 64, "reply_text": "r", "evidence_lines": [], "claim_checks": []}) + "\n",
+                     encoding="utf-8")
+    claims_json = jsonl(tmp_path / "claims.json", [{"role": "authenticated"}])
+    rc, _, err = run(rp.main, ["run", "--manifest", early.manifest, "--expect-sha256", early.sha, "--items", items, "--owner-id", OWNER_A,
+                               "--claims-json", claims_json, "--out", prior],
+                     backend_factory=lambda: SimpleNamespace(replay=lambda item: {}))
+    assert rc == 2 and "another frozen manifest" in err
+    ids = {i["item_id"] for i in read_jsonl(items)}
+    assert ids and all(set(i["record_ids"]) <= FrozenTestSet.load(early.manifest).ids for i in read_jsonl(items))  # only test items are replayed
+
+
+def test_the_grader_grades_one_freeze_at_a_time(tmp_path):
+    def res(item, sha):
+        return {"item_id": item, "run_id": "r", "manifest_sha256": sha, "reply_text": "r", "evidence_lines": ["l"], "claim_checks": [],
+                "prompt_message": "p", "guard_outcome": "ok", "step_down": False}
+
+    mixed = jsonl(tmp_path / "mixed.jsonl", [res("a", "1" * 64), res("b", "2" * 64)])
+    rc, _, err = run(grader.main, ["h2b-sheet", "--results", mixed, "--sheet-out", tmp_path / "s", "--key-out", tmp_path / "k"])
+    assert rc == 2 and "several frozen manifests" in err and not (tmp_path / "s").exists()
+
+
+# --- the database half: re-embed, replay, grade, export -----------------------------------------------------------------
+
+DB = pytest.mark.needs_pgvector_08
+
+
+def _db_world(db_url, early):
+    """Load the synthetic Owner's Records into Postgres (as ingestion's `load` would) and embed them once under a model that is
+    not the winner, as the index is before S9 runs."""
+    psycopg = pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
+    from splinter.privacy.process import RecordOut
+    from splinter.store.postgres import PostgresRecordStore
+
+    recs = [RecordOut(r["source_kind"], datetime.fromisoformat(r["event_date"]), r["author"], r["thread"], r["text"], r["quotable"],
+                      r["trainable"], bytes.fromhex(r["content_hash"])) for r in early.rows.values()]
+    with psycopg.connect(db_url, autocommit=True) as c:
+        store = PostgresRecordStore(c, OWNER_A, embedder=FakeEmbedder("fake/before-s9"))
+        store.write_records(recs)
+        store.build_index(FakeEmbedder("fake/before-s9"))  # the index as it was before the freeze: every unit embedded
+    return psycopg
+
+
+@DB
+def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypatch):
+    pytest.importorskip("starlette", reason="the replay needs the `serve` extra: pip install -e '.[serve]'")
+    pytest.importorskip("anthropic", reason="the replay needs the `serve` extra: pip install -e '.[serve]'")
+    from pg_harness import claims
+    from splinter.store import embedding as emb
+    from splinter.feedback import export as exp
+    from twin_ask_fixtures import FakeAnthropic, contract, evidence_labels
+
+    psycopg = _db_world(db_url, early)
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    priv = early.priv
+    report = json.loads((early.selection / rs.JSON_NAME).read_text(encoding="utf-8"))
+    winner = report["decision"]["embed_model"]
+
+    # 6. set `[embedding] model` to the winner (the Owner edits the config file), then re-embed with the frozen manifest and swap
+    toml = early.cfg / f"{OWNER_A}.toml"
+    text = toml.read_text(encoding="utf-8")
+    edited = re.sub(r'(?m)^(\[embedding\][^\[]*?^model\s*=\s*)"[^"]*"', lambda m: m.group(1) + f'"{winner}"', text, count=1, flags=re.S)
+    assert edited.count(winner) >= 1
+    toml.write_text(edited, encoding="utf-8")
+    base = ["--owner-id", OWNER_A, "--frozen", early.manifest, "--expect-sha256", early.sha]
+    rc, _, err = run(emb.main, [*base[:2], "--frozen", tmp_path / "missing.json", "--swap"], embedder_factory=FakeEmbedder)
+    assert rc == 2 and "cannot be loaded" in err  # a missing manifest is refused
+    rc, _, err = run(emb.main, [*base[:4], "--expect-sha256", "0" * 64, "--swap"], embedder_factory=FakeEmbedder)
+    assert rc == 2 and "refusing to run" in err  # a wrong sha256 is refused
+    with psycopg.connect(db_url, autocommit=True) as c:
+        before = c.execute("select count(*) from records.unit where embedding is not null").fetchone()[0]
+    rc, out, err = run(emb.main, [*base, "--swap"], embedder_factory=FakeEmbedder)
+    assert rc == 0, err
+    step6 = last_json(out)
+    assert step6["frozen_manifest_sha256"] == early.sha and step6["model"] == winner
+    assert step6["swapped"] > 0 and step6["cleared"] > 0 and step6["blocked"] > 0  # test items' units lost the vector they had before the freeze
+    assert set(step6["live_models"]) == {winner}  # the live column is one model
+    frozen = FrozenTestSet.load(early.manifest)
+    with psycopg.connect(db_url, autocommit=True) as c:
+        after = c.execute("select count(*) from records.unit where embedding is not null").fetchone()[0]
+        assert after == before - step6["cleared"] and after > 0
+        leaked = [bytes(i).hex() for (ids,) in c.execute("select record_ids from records.unit where embedding is not null") for i in ids
+                  if frozen.blocks(bytes(i).hex())]
+        assert leaked == []  # no unit holding a test item or a neighbour has a vector
+    rc, out, _ = run(emb.main, [*base, "--swap"], embedder_factory=FakeEmbedder)
+    assert rc == 0 and last_json(out)["embedded"] == 0 and last_json(out)["staged"] == 0 and last_json(out)["swapped"] == 0  # idempotent
+
+    # 7. describe the frozen set from `frozen_qa items`: the selection report's sha256 and the dev set's flow through
+    frozen_items = early.qa_items  # `frozen_qa items`: the verified memory-QA manifest's {item_id, query, relevant} lines
+    rc, out, err = run(rs.main, ["describe-frozen", "--manifest", early.manifest, "--expect-sha256", early.sha, "--corpus", early.corpus,
+                                 "--items", frozen_items, "--selection-report", early.selection / rs.JSON_NAME, "--out", priv / "frozen-descriptive",
+                                 "--resamples", 100, "--threads", 2], embedder_factory=factory({}))
+    assert rc == 0, err
+    described = json.loads((priv / "frozen-descriptive" / rs.FROZEN_JSON_NAME).read_text(encoding="utf-8"))
+    selection_sha = hashlib.sha256((early.selection / rs.JSON_NAME).read_bytes()).hexdigest()
+    assert described["status"] == rs.DESCRIPTIVE and described["decision"] is None
+    assert described["frozen_manifest_sha256"] == early.sha and described["dev_manifest_sha256"] == early.dev_sha
+    assert described["selection"]["selection_report_sha256"] == selection_sha and described["selection"]["winner"]["model"] == report["decision"]["winner"]["model"]
+
+    # 8. replay: items from the manifest and the Records, then each item through the live AskService (`_build_service`, Anthropic faked)
+    items = priv / "replay_items.jsonl"
+    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", items])
+    assert rc == 0, err
+    n_items = last_json(out)["items"]
+    assert n_items > 0
+    unsupported = "I sailed across the bay on a paper boat"
+
+    def cite_first(kw):
+        label, line = next(iter(evidence_labels(kw).items()))
+        return contract("grounded", claims=[(line.split(": ", 1)[1], [label])])
+
+    client = FakeAnthropic(gen=[contract("first", claims=[(unsupported, [])]), cite_first],
+                           judge=lambda claim, lines: "supported" if any(claim in ln for ln in lines) else "unsupported")
+    monkeypatch.setattr("anthropic.Anthropic", lambda *a, **k: client)
+    monkeypatch.setattr(emb, "embedder_for", lambda config: FakeEmbedder(config.embed_model))
+    monkeypatch.setenv("SPLINTER_ALERT_FROM", "none")
+    claims_json = priv / "owner_claims.json"
+    claims_json.write_text(json.dumps(claims(OWNER_A)), encoding="utf-8")
+    results = priv / "results.jsonl"
+    run_args = ["run", "--manifest", early.manifest, "--expect-sha256", early.sha, "--items", items, "--owner-id", OWNER_A,
+                "--claims-json", claims_json, "--out", results, "--max-cost-usd", 20]
+    rc, out, err = run(rp.main, run_args)
+    assert rc == 0, err
+    summary = last_json(out)
+    assert summary["replayed"] == n_items and summary["failed"] == 0 and summary["stopped"] is None and summary["cost_usd"] > 0
+    rows = rp.load_results(results.read_text(encoding="utf-8").splitlines())
+    assert len(rows) == n_items and {r["manifest_sha256"] for r in rows} == {early.sha}  # replay results -> manifest sha
+    assert all(set(r["record_ids"]) <= frozen.ids for r in rows)
+    assert all(not (set(r["evidence_ids"]) & {h for h in frozen.ids | frozen.context_ids}) for r in rows)  # no test item or neighbour was retrieved
+    assert all(r["evidence_lines"] and r["claim_checks"] for r in rows) and any(r["guard_outcome"] == "regenerated" for r in rows)
+    rc, out, _ = run(rp.main, run_args)  # resumable: a re-run skips every finished item and spends nothing
+    assert rc == 0 and last_json(out)["replayed"] == 0 and last_json(out)["skipped"] == n_items
+    other_items = jsonl(tmp_path / "items-other.jsonl", [dict(read_jsonl(items)[0], record_ids=["ab" * 32])])
+    rc, _, err = run(rp.main, [*run_args[:6], other_items, *run_args[7:]])  # an item naming a Record outside the manifest
+    assert rc == 2 and "not a test item of the frozen manifest" in err
+    mid = embed_mix(db_url, psycopg)  # the preflight: a half-swapped index is refused
+    assert mid == {winner}
+
+    # 9. grade: h2a through the registered instrument with a fake client; h2b's blind sheet and key
+    from test_s9_grader import FakeClient
+
+    rc, out, err = run(grader.main, ["h2a", "--results", results, "--extractions-out", priv / "extractions.jsonl", "--report-out", priv / "h2a.json"],
+                       client_factory=FakeClient)
+    assert rc in (0, 1), err  # 1 = the pre-registered pass rule is not met, which is what a fake client says
+    h2a_report = last_json(out)
+    assert h2a_report["manifest_sha256"] == early.sha and h2a_report["replies_graded"] == n_items and h2a_report["complete"] is True
+    rc, out, err = run(grader.main, ["h2b-sheet", "--results", results, "--sheet-out", priv / "h2b_sheet.jsonl", "--key-out", priv / "h2b_key.jsonl"])
+    assert rc == 0, err
+    sheet = last_json(out)
+    assert sheet["manifest_sha256"] == early.sha and sheet["flagged_claims"] >= 1
+    sheet_rows = read_jsonl(priv / "h2b_sheet.jsonl")
+    assert all(c["confirmed"] is None for r in sheet_rows for c in r["claims"])  # blind and unlabelled until a human fills it
+    for r in sheet_rows:
+        for c in r["claims"]:
+            c["confirmed"] = True  # the human's labels
+    jsonl(priv / "h2b_filled.jsonl", sheet_rows)
+    rc, out, err = run(grader.main, ["h2b-score", "--sheet", priv / "h2b_filled.jsonl", "--key", priv / "h2b_key.jsonl"])
+    assert rc in (0, 1) and "h2b" in last_json(out), err
+
+    # 10. the preference export with --frozen: replays never enter it; its manifest names the frozen sha256
+    svc_client = FakeAnthropic()
+    live = _live_turn(db_url, svc_client, winner)
+    out_dir = priv / "export"
+    export_args = ["--out", out_dir, "--frozen", early.manifest, "--expect-sha256", early.sha, "--owner-id", OWNER_A, "--claims-json", claims_json,
+                   "--validation-start", "2026-01-01"]
+    rc, _, err = run(exp.main, [*export_args[:2], "--frozen", tmp_path / "none.json", *export_args[6:]])
+    assert rc == 1 and "frozen" in err and not out_dir.exists()
+    rc, _, err = run(exp.main, [*export_args[:4], "--expect-sha256", "0" * 64, *export_args[6:]])
+    assert rc == 1 and "refusing to export" in err and not out_dir.exists()
+    rc, _, err = run(exp.main, export_args)
+    assert rc == 0, err
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["frozen_manifest_sha256"] == early.sha  # export manifest -> frozen sha
+    assert manifest["rows"]["kto"]["train"] + manifest["rows"]["kto"]["validation"] >= 1
+    exported = "".join((out_dir / f).read_text(encoding="utf-8") for f in manifest["files"] if f.endswith(".meta.jsonl"))
+    assert live in exported  # the live chat's thumb is a training row ...
+    assert not any(r["turn_id"] in exported for r in rows)  # ... and no replayed turn is
+
+
+def embed_mix(db_url, psycopg) -> set[str]:
+    with psycopg.connect(db_url, autocommit=True) as c:
+        return {m for (m,) in c.execute("select distinct embed_model from records.unit where embedding is not null")}
+
+
+def _live_turn(db_url, client, winner) -> str:
+    """One live Owner chat the Owner thumbs up, so the export has a row to keep beside the replays it must leave out."""
+    import psycopg
+    from datetime import datetime as dt
+
+    from pg_harness import claims
+    from splinter.store.database import Database
+    from splinter.twin.ask import AskService
+    from splinter.twin.caller import OwnerCaller
+    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+    from splinter.twin.config import OwnerConfig
+    from splinter.twin.expand import HaikuQueryExpander
+    from splinter.twin.generate import ClaudeGenerator
+
+    config = OwnerConfig.load(OWNER_A)
+    svc = AskService(config=config, database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(winner),
+                     expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client),
+                     extractor=HaikuClaimExtractor(client))
+    caller = OwnerCaller(OWNER_A, claims(OWNER_A))
+    turn = svc.ask(caller, None, "a live chat about the weekend", dt(2026, 9, 15, tzinfo=timezone.utc)).turn_id
+    svc.thumb(caller, turn, "up", None)
+    return turn
+
+
+# --- the runbook cannot drift from the CLIs -----------------------------------------------------------------------------
+
+RUNBOOK = REPO / "docs" / "runbooks" / "freeze-day.md"
+MODULES = {
+    "splinter.eval.freeze_input": freeze_input.main, "splinter.eval.testset": testset.main, "splinter.eval.devset": devset.main,
+    "splinter.eval.retrieval_select": rs.main, "splinter.eval.replay": rp.main, "splinter.eval.s9_grader": grader.main,
+    "splinter.eval.questions": questions.main, "splinter.eval.frozen_qa": frozen_qa.main,
+}
+
+
+class _Parsed(BaseException):
+    """Raised by the patched `parse_args` once argparse has accepted a command: the CLI's own parser is the check."""
+
+
+def _commands(text: str) -> list[list[str]]:
+    """Every `python -m splinter...` command of the runbook's fenced blocks, line continuations joined, `$VAR` expanded from the
+    runbook's own `export NAME=value` lines (an unset variable becomes `x`)."""
+    blocks = re.findall(r"```(?:bash|sh|console)?\n(.*?)```", text, flags=re.S)
+    env: dict[str, str] = {}
+    out = []
+    for block in blocks:
+        for line in re.sub(r"\\\n\s*", " ", block).splitlines():
+            line = line.strip()
+            if m := re.match(r"export (\w+)=(.*)$", line):
+                env[m.group(1)] = shlex.split(m.group(2))[0] if m.group(2).strip() else ""
+            elif m := re.match(r"^(?:\w+=\S+\s+)*(python -m splinter.*)$", line):  # an env prefix (`DATABASE_URL=... python -m ...`) is not an argument
+                out.append(m.group(1))
+
+    def expand(tok: str) -> str:
+        return re.sub(r"\$\{?(\w+)\}?", lambda m: env.get(m.group(1), "x"), tok)
+
+    return [[expand(t) for t in shlex.split(c)] for c in out]
+
+
+def _module_and_args(cmd: list[str]):
+    assert cmd[:2] == ["python", "-m"], cmd
+    return cmd[2], cmd[3:]
+
+
+def _parses(module: str, args: list[str], monkeypatch) -> None:
+    import argparse
+
+    real = argparse.ArgumentParser.parse_args
+
+    def checked(self, a=None, ns=None):
+        real(self, a, ns)  # an unknown flag, a missing required one or a bad type exits with code 2 here
+        raise _Parsed
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", checked)
+    main = MODULES[module] if module in MODULES else __import__(module, fromlist=["main"]).main
+    with pytest.raises(_Parsed):
+        main(args)
+
+
+def test_the_runbook_exists_and_every_step_ends_with_a_done_when():
+    text = RUNBOOK.read_text(encoding="utf-8")
+    steps = re.split(r"^## Step \d+\. ", text, flags=re.M)[1:]
+    assert len(steps) >= 18
+    for step in steps:
+        assert re.search(r"\*\*Done when:\*\*", step), step.splitlines()[0]
+
+
+def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
+    cmds = _commands(RUNBOOK.read_text(encoding="utf-8"))
+    modules = {_module_and_args(c)[0] for c in cmds}
+    # the chain's ten steps (and step 0) are all in the runbook, each through its own CLI
+    assert {"splinter.eval.freeze_input", "splinter.eval.testset", "splinter.eval.devset", "splinter.eval.retrieval_select", "splinter.store.embedding",
+            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa"} <= modules
+    subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
+    assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
+            ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
+            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
+            ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
+            ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply")} <= subcommands
+    for cmd in cmds:
+        module, args = _module_and_args(cmd)
+        _parses(module, args, monkeypatch)
+
+
+def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypatch):
+    """Preregistration §7 step 3: (a) freeze, (b) both anchor sets, (c) draft, Owner review, apply, (d) both manifests, (e) the addendum,
+    (f) only then select; the frozen-set description comes after the selection report."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    cmds = [(m, a[0] if a and not a[0].startswith("-") else "") for m, a in map(_module_and_args, _commands(text))]
+    at = {c: i for i, c in reversed(list(enumerate(cmds)))}  # first occurrence
+    order = [("splinter.eval.testset", ""), ("splinter.eval.devset", "anchors"), ("splinter.eval.frozen_qa", "anchors"),
+             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
+             ("splinter.eval.devset", "build"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.retrieval_select", "select"),
+             ("splinter.eval.frozen_qa", "items"), ("splinter.eval.retrieval_select", "describe-frozen")]
+    pos = [at[c] for c in order]
+    assert pos == sorted(pos), order
+    heads = re.findall(r"^## Step (\d+)\. (.*)$", text, flags=re.M)
+    titles = [t for _, t in heads]
+    addendum = next(i for i, t in enumerate(titles) if "addendum" in t.lower())
+    select = next(i for i, t in enumerate(titles) if t.lower().startswith("choose the embedding model"))
+    owner_review = next(i for i, t in enumerate(titles) if "review" in t.lower())
+    build = next(i for i, t in enumerate(titles) if "manifests" in t.lower())
+    assert owner_review < build < addendum < select  # the addendum is written before the selection runs
+    assert "[HUMAN]" in titles[owner_review] and "[HUMAN]" in titles[addendum]
+    assert "--max-cost-usd" in text and "MQA_SEED" in text and "--mqa-seed" not in text and "ANTHROPIC_API_KEY" in text
+    assert "sk-ant" not in text and not re.search(r"ANTHROPIC_API_KEY=(?!\.\.\.)\S", text)  # never a key, only its name
+    for var in ("MQA_SEED", "QA_SHA", "DEV_SHA", "SHA"):
+        assert re.search(rf"^export {var}=", text, flags=re.M), var
+
+
+def test_the_runbook_writes_every_output_under_the_private_directory_and_pins_each_manifest_by_sha256(monkeypatch):
+    text = RUNBOOK.read_text(encoding="utf-8")
+    raw = [t for c in re.findall(r"^python -m splinter[^\n]*(?:\\\n[^\n]*)*", text, flags=re.M) for t in shlex.split(re.sub(r"\\\n\s*", " ", c))]
+    assert raw
+    outputs = [raw[i + 1] for i, t in enumerate(raw[:-1]) if re.fullmatch(r"--(out|[a-z-]+-out)", t)]
+    assert outputs and all(o.startswith(("$PRIV/", "${PRIV}/")) for o in outputs), outputs  # never the public repo
+    for c in re.findall(r"^python -m splinter[^\n]*(?:\\\n[^\n]*)*", text, flags=re.M):
+        if "--manifest" in c or "--frozen" in c:
+            assert "--expect-sha256" in c, c  # a manifest is never used unless it hashes to the published sha256
+    assert not re.search(r"(?i)\b(agreement|contract|DPA|signed|signing)\b", text)  # public docs say nothing of any such status
+
+
+def test_the_deploy_readme_links_the_runbook():
+    readme = (REPO / "deploy" / "README.md").read_text(encoding="utf-8")
+    assert "docs/runbooks/freeze-day.md" in readme and RUNBOOK.is_file()
