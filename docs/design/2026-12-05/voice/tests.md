@@ -1,5 +1,7 @@
 # Voice — Test Specification
 
+> **Status (2026-12-20):** Not built: none of these scenarios has a test (no Voice server, export or registry). The only Voice experiment is docs/experiments/EXP-001-hinglish-register-retention.md. The scenarios below are the 2026-12-05 design.
+
 ## Unit Tests
 
 - **training_set_owner_only_loss**

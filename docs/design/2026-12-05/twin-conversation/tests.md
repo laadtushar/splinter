@@ -1,5 +1,7 @@
 # Twin conversation — Test Specification
 
+> **Status (2026-12-20):** Real tests: core/tests/test_ask_api.py, test_leak.py, test_leak_guard.py, test_friend_gate.py and test_claim_check.py. Scenarios naming `leak_check`, `out_of_scope`, the Self-model, `/v1/decide-action` or a Voice model describe unbuilt parts and are marked. The text below is the 2026-12-05 design except where marked "Now:".
+
 ## Unit Tests
 
 - **register_by_relationship**
@@ -11,6 +13,7 @@
 - **leak_policy_blocks**
   - Scenario: leak_check returns an out_of_scope flag
   - Expected: Draft discarded, one regeneration, then refusal
+  - Now: there is no `out_of_scope` flag or `leak_check`. Policy is per flag (test_leak.py, test_ask_api.py): a Vault flag yields the dodge line with no retry; a Pseudonym that cannot be swapped regenerates once, then is refused (`blocked=true`); the claim check shares the one regeneration.
 
 ## Integration Contract Tests
 
@@ -20,10 +23,11 @@
 - **ask_uses_caller_jwt**
   - Scenario: Request with Grantee JWT
   - Expected: Record store and Self-model called with GrantCaller; no service role on the path
-- **decide_action_contract**
+  - Now: no Self-model; retrieval is called with the GrantCaller.
+- **decide_action_contract** *(not yet written: `/v1/decide-action` not built)*
   - Scenario: POST /v1/decide-action
   - Expected: Returns action in enum, reasons, evidence_ids, confidence
-- **voice_model_opaque**
+- **voice_model_opaque** *(not yet written: no Voice server)*
   - Scenario: Voice model id swapped
   - Expected: No code change; same request shape
 

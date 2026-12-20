@@ -8,6 +8,8 @@ Splinter's Agency has all three legs of Willison's "lethal trifecta": "Access to
 
 **This contradicts "full autonomy without per-action approval" as currently specified.** The honest options are: (a) remove one leg per session (see §3), or (b) replace the human with "another reliable means of validation", which means a deterministic policy layer, not an LLM judge.
 
+Resolved by ADR 0005 (Owner decision): full autonomy in the closed test, with the code-enforced limits listed there. The options below are the research that led to it.
+
 A second fact specific to Splinter: in CaMeL-style systems the *trusted* input is the user's query and the *untrusted* input is tool output. In Splinter the incoming message **is** the task. There is no trusted query per message. The trusted intent is the person's standing policy (Self-model plus configuration), and the decision (accept or decline) necessarily depends on untrusted content. CaMeL names this failure class "Data requires action: The P-LLM would need to take action based on some data that only the Q-LLM sees" (arXiv 2503.18813, Table 1) **[Certain]**. So the guarantees CaMeL gives on AgentDojo do not carry over unchanged. What does carry over is a guarantee on *which* actions, *to whom*, and *with what data*, but not on *which of the allowed actions* is chosen.
 
 ## 1. Indirect prompt injection defences
@@ -159,12 +161,12 @@ So in the closed test:
 
 ## Design changes for Agency and Twin conversation (ranked)
 
-1. **Resolve the Rule-of-Two conflict explicitly.** Either keep a human-approval path for any `accept` and for any reply that draws on Records beyond a "public-to-this-Tester" facet, or document a deterministic policy layer as the "reliable means of validation" and say in the paper that reply *content* stays probabilistically protected.
+1. **Resolve the Rule-of-Two conflict explicitly** (not adopted as written; see ADR 0005). Either keep a human-approval path for any `accept` and for any reply that draws on Records beyond a "public-to-this-Tester" facet, or document a deterministic policy layer as the "reliable means of validation" and say in the paper that reply *content* stays probabilistically protected.
 2. **Scope retrieval by authenticated counterpart via database RLS before any LLM call.** Never let model output pick the role or facets.
 3. **Set recipients in code from the authenticated envelope** (DMARC-aligned or platform ID). Block cc, forward and reply-all entirely.
 4. **Deterministic egress filter:** plain text, no URLs, markdown, HTML or attachments, length cap, code-appended Twin disclosure.
 5. **Split decide_action** into envelope gate → tool-less Q-LLM extractor with a strict schema → planner over the schema and Self-model → constrained composer. Make accept/decline rule-based where possible.
-6. **Narrow `accept`** to social or scheduling invitations with no money, documents or legal terms. Everything else goes to `escalate`.
+6. **Narrow `accept`** (not adopted as written; see ADR 0005) to social or scheduling invitations with no money, documents or legal terms. Everything else goes to `escalate`.
 7. **Canary Records in every out-of-scope facet** with a hard block and auto stop-all on any hit. Keep the n-gram scan, add embedding overlap, and treat both as tripwires.
 8. **No write-back** from inbound content to Records, Self-model or Vault without the person's review. Keep Vault-derived patterns out of composer context unless Granted.
 9. **Rate limits, per-thread turn cap, loop and agent detection, and automatic breakers** wired to the stop-all switch.

@@ -36,7 +36,7 @@ An alert that never arrives: `select * from twin.budget_alert order by sent_at d
 
 ### 3a. Raise the ceiling
 
-The config lives in a Secret Manager secret mounted on the service (`deploy/README.md` step 8). The service reads budget settings each turn from the mounted file, and Cloud Run mounts `latest` at instance start, so a **new revision** is the sure way:
+The config lives in a Secret Manager secret mounted on the service (`deploy/README.md` steps 7 and 9). The service reads budget settings each turn from the mounted file, and Cloud Run mounts `latest` at instance start, so a **new revision** is the sure way:
 
 ```
 gcloud secrets versions access latest --secret twin-<short>-owner-config > <OWNER_ID>.toml     # a private directory

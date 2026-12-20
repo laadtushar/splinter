@@ -95,4 +95,4 @@ An explicit later statement ("I don't do X any more") overrides older evidence.
 
 **Implication for our design:**
 - Build a forward-chaining backtest harness on the dated decision ledger, with reliability-normalised scores, both baselines and an accuracy-versus-time-gap curve.
-- Plan for at least 100–200 held-out decisions to detect a 10-point lift **[unverified; run a power analysis once his base rates are known]**.
+- The registered held-out bank is 200 vignettes: power .80 to .99 for a 10-point lift, .31 to .55 for a 5-point lift (`preregistration/power_amendment1g-output.txt`).

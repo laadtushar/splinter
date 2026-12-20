@@ -203,7 +203,7 @@ The PIG paper, ITT and IMPersona are the nearest competitors and must be cited a
    - Grants carry limits on frequency and duration and a realism ceiling: text only for Grantees, no cloned audio.
 7. **Owner self-transparency and limits on agency (MVPP; Huang 2025).**
    - A daily digest of what the Twin said and did as the Owner.
-   - Any action with external side effects (sending to someone new, scheduling, accepting) needs Owner confirmation.
+   - Any action with external side effects (sending to someone new, scheduling, accepting) needs Owner confirmation. (Superseded by ADR 0005: full autonomy in the closed test, bounded by code-enforced limits.)
    - Weekly review of a random sample of Twin replies.
 8. **Owner-wellbeing guard (Li 2026; Voinea 2025).**
    - Cap the time the Owner spends conversing with their own Twin.
@@ -236,7 +236,7 @@ The PIG paper, ITT and IMPersona are the nearest competitors and must be cited a
    - Lucero's (2018) criteria for reporting autoethnography.
 6. **Measure interactant harms.** Brief per-session measures: comfort, "felt like talking to *them*", uncanny or unsettling (single item), and blame attribution after Twin errors (Hohenstein & Jung).
 7. **Ethics review.**
-   - Get REC approval *before* Tester recruitment, via the university-collaborator route in `paper-method.md` §3.
+   - Seek an independent ethics opinion in parallel with the first Grantee chats (ticket 44; routes in `ethics-review-routes.md`); Grantee consent is the gate before any chat. State the limitation that the study had begun (`paper-method.md` §3).
    - Process consent at each phase, and new consent before Grants.
    - Name an independent monitor with authority to pause.
    - Never quote Counterpart text, and publish nothing a mentioned person would not be shown (Tolich 5 and 10).

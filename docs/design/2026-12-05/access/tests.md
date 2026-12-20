@@ -1,28 +1,32 @@
 # Access — Test Specification
 
+> **Status (2026-12-20):** Real tests for this module: core/tests/test_rls.py, test_access_token_hook.py, test_grants_cli.py and test_friend_gate.py. Scenarios below that name Role templates, Grant expiry, `allowed_facets()` or Grant selection at sign-in describe features that are not built and are marked so. The text below is the 2026-12-05 design except where marked "Now:".
+
 ## Unit Tests
 
-- **role_template_expands**
+- **role_template_expands** *(not yet written: Role templates not built)*
   - Scenario: Grant created from 'office' template
   - Expected: Grant's Facets = template's Facets at creation
 - **grant_lifecycle**
   - Scenario: invited→active→expired; active→revoked
   - Expected: Valid transitions only
+  - Now: expiry does not exist; the transitions are invited→active→revoked (test_access_token_hook.py, test_grants_cli.py).
 
 ## Integration Contract Tests
 
-- **allowed_facets_owner**
+- **allowed_facets_owner** (now `active_grant_facets` / `is_owner_of`, test_rls.py)
   - Scenario: Owner JWT
   - Expected: All Owner Facets
-- **allowed_facets_grant**
+- **allowed_facets_grant** (now `active_grant_facets`, test_rls.py)
   - Scenario: Grantee JWT with active Grant
   - Expected: Exactly the Grant's Facets
-- **allowed_facets_inactive**
-  - Scenario: Expired, revoked, or missing grant_id
-  - Expected: Empty array
+- **allowed_facets_inactive** (now `active_grant_facets`, test_rls.py)
+  - Scenario: Revoked or missing grant_id (no expiry exists)
+  - Expected: null (no Facets)
 - **token_hook_grant_id**
   - Scenario: Grantee signs in selecting Grant B
   - Expected: JWT grant_id=B; cannot be A even if Grantee holds A
+  - Now: the hook resolves one Grant per email hash (unique (owner_id, grantee_email_hash)); there is no selection. Hook adds the claims of the Grantee's one Grant; a revoked Grant gets none (test_access_token_hook.py).
 
 ## Boundary Tests
 
@@ -41,6 +45,6 @@
 
 ## Behavior Tests
 
-- **owner_shares_office_role**
+- **owner_shares_office_role** *(not yet written: Role templates and expiry not built)*
   - Scenario: Owner grants a colleague the office template for 30 days
   - Expected: Colleague can talk to the Twin about work only; access ends on day 31

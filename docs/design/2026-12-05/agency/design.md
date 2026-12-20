@@ -1,5 +1,7 @@
 # Agency
 
+> **Status (2026-12-20):** Not built. Nothing in this document exists in code yet: no `agency` schema in supabase/migrations, no Python or TypeScript code for the Tester allowlist, stop-all, channel adapters, `/v1/decide-action` or `/v1/decisions`. The v0 Twin serves only the Owner and Grantees through `/v1/ask`. The text below is the 2026-12-05 design.
+
 ## Functional Responsibilities
 - Receive incoming items on connected channels (v1: email via Gmail, one chat channel to be chosen), ask Twin core what to do, and carry the action out without per-action approval (FR-7.1).
 - Refuse any Action whose recipient is not a Tester (`agency.tester(pseudonym, added_at, removed_at)`); refused items are logged, not sent (FR-7.2).

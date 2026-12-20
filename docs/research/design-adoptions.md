@@ -34,8 +34,8 @@ read in that codebase's source; [Likely] inferred.
 4. **Aim the interview at the least-certain claims (FR-3.2).** Build each session from the
    lowest-confidence Signatures and extracted-but-unconfirmed Decisions; ask about a dated
    Decision from the Records to record `stated_reasons` beside the `revealed_drivers`. Keep a
-   trade-off phase (it yields Decision-shaped data). Interview answers get source kind
-   `interview` and their own weight.
+   trade-off phase (it yields Decision-shaped data). Interview and questionnaire answers get source kind
+   `elicitation` (built 2026-12-20) and their own weight.
 5. **Keep stated and revealed side by side.** Extend the split the Self-model already makes
    (DOSPERT vs observed risk) to values and preferences, with a gap score per pair. The brief
    states both ("says X; tends to do Y"); Evaluation tests which one predicts Decisions.

@@ -1,9 +1,9 @@
 # Embedding models on CPU: measured latency, memory and cold start (Cloud Run 2 vCPU / 4 GiB)
 
-Measured 2026-12-18. Tags: **[Certain]** measured here, **[Likely]** inferred from measurements or sources, **[Guessing]** not verified. It replaces the "10–30 s cold start [Guessing]" and "100–400 ms [Guessing]" lines in `docs/research/hosting-v0.md` (branch `research/hosting-v0`) with measurements, and states what is still unmeasured. Synthetic data only; no real Records were read.
+Measured 2026-12-18. Tags: **[Certain]** measured here, **[Likely]** inferred from measurements or sources, **[Guessing]** not verified. It replaces the "10–30 s cold start [Guessing]" and "100–400 ms [Guessing]" lines in the earlier hosting note (unmerged branch `research/hosting-v0`) with measurements, and states what is still unmeasured. Synthetic data only; no real Records were read.
 
 ## What this answers
-Can the three shortlisted embedders (ticket #36) run live-query embedding in-process on Cloud Run CPU, how much of the free tier does a query use, and is `min-instances 1` needed? **It does not say which model retrieves best:** retrieval quality needs the frozen post-T set (the harness below takes it as a manifest) and nothing here measures it.
+Can the three shortlisted embedders (ticket #36) run live-query embedding in-process on Cloud Run CPU, how much of the free tier does a query use, and is `min-instances 1` needed? **It does not say which model retrieves best:** retrieval quality is chosen on the pre-T development set (pre-registration Amendment 1e), and the frozen-set comparison is reported only, as descriptive; nothing here measures it.
 
 ## Models
 | Model | Params / dims | Weights file (HF API) | Note |
@@ -77,10 +77,10 @@ Billing rules read on the [pricing page](https://cloud.google.com/run/pricing) 2
 **Bulk embedding is not a Cloud Run job.** At 2 threads fp32, 1 M tokens of 256-token exchanges is 1 M / 185–283 tok/s = 59–90 min; at bf16 on this CPU 12–27 min. Run ingestion as an offline batch.
 
 ## Recommendation
-1. **Infrastructure does not eliminate any of the three.** All answer a live query at 2 threads in fp32 with p95 ≤ 432 ms, within a 4 s end-to-end budget by an order of magnitude. Choose among them on retrieval quality from the frozen set, not on latency.
+1. **Infrastructure does not eliminate any of the three.** All answer a live query at 2 threads in fp32 with p95 ≤ 432 ms, within a 4 s end-to-end budget by an order of magnitude. Choose among them on retrieval quality from the pre-T development set (Amendment 1e), not on latency.
 2. If quality ties, **bge-m3** is the cheapest to serve (fastest at both precisions, 568M parameters), at the price of the largest download and a `.bin` that needs conversion. Qwen3-0.6B is the slowest (about 1.5× bge-m3 in fp32) but is the smallest download. [Likely]
 3. Run in bf16 with weights baked into the image if Cloud Run's CPU supports it (verify first); otherwise fp32 on an 8 GiB instance. Keep `min-instances 0` with a page-open warm-up ping; revisit only if measured first-reply latency from Cloud Run exceeds the agreed budget.
-4. Still to measure before the paper states a serving claim: the same worker inside a Cloud Run container (cold start, CPU flags, 2 vCPU enforced), bf16 retrieval quality against fp32 on the frozen set, ONNX/int8 (the memory failure above), and `multilingual-e5-large` without the instruct variant if it is kept.
+4. Still to measure before the paper states a serving claim: the same worker inside a Cloud Run container (cold start, CPU flags, 2 vCPU enforced), bf16 retrieval quality against fp32 on the development set, ONNX/int8 (the memory failure above), and `multilingual-e5-large` without the instruct variant if it is kept.
 
 ## Limits of this measurement
 One VM, noisy neighbours possible; 100 queries per cell from a single process (no confidence interval across restarts, except the 3 cold-start repeats); queries are synthetic statements of ~7 words, not real questions; batch figure is a single timed pass; 2 threads is a cap, not 2 pinned cores; the page-cache state is controlled only by order (the container does not permit verified cache drops).

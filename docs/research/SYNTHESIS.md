@@ -44,7 +44,7 @@ Twin-2K-500 (71.72% prompt vs 69.61% SFT, ceiling 81.72%). [Certain]
 |---|---|
 | Base model drops Hinglish to English; embedding metrics hide it | EXP: register-retention + code-mixing index on 200 owner messages across 4 candidates |
 | Qwen3.5 small-model LoRA breaks in llama.cpp / vLLM | EXP: train-free smoke test of adapter load + output-diff vs HF PEFT per candidate |
-| PII redaction misses Indian names / nicknames | EXP: recall on hand-labelled 300-message sample, layered tool stack |
+| PII redaction misses Indian names / nicknames | Measured 2026-12-05: no automatic setting avoids both misses and false hits; names are proposed by a model and ticked by a person (`RESEARCH_LOG.md`, "Names outside the contact list"). The real-sample gate (FR-2.6) is still the Owner's. |
 | RLS + HNSW returns too few rows for narrow grants | EXP: recall@k per facet under grantee role |
 
 ## Evaluation protocol (pre-register before building test sets)
