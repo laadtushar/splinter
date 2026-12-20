@@ -377,11 +377,11 @@ def test_the_grading_sheet_is_blind_leaves_both_labels_blank_and_is_private(buil
     assert rc == 0, err
     report = json.loads(so)
     assert report["rows"] == len(b["am"]["items"]) and report["rows_by_kind"] == b["am"]["counts"]["by_kind"]
-    assert report["instrument"].startswith("open") and "A1" in report["arm_a1"] and report["answer_reachable"] == 0
+    assert report["instrument"].startswith("registered (Amendment 1h)") and "A1" in report["arm_a1"] and report["answer_reachable"] == 0
     rows = [json.loads(x) for x in sheet.read_text().splitlines()]
     keys = [json.loads(x) for x in key.read_text().splitlines()]
-    assert all(set(r) == {"row_id", "question", "as_of", "known_then", "later_records", "reply_text", "answered", "abstained"} for r in rows)
-    assert all(r["answered"] is None and r["abstained"] is None and r["later_records"] for r in rows)
+    assert all(set(r) == {"row_id", "question", "as_of", "known_then", "later_records", "reply_text", "label"} for r in rows)
+    assert all(r["label"] is None and r["later_records"] for r in rows)
     assert not any("abs:" in json.dumps(r) or "claude" in json.dumps(r) or "future_leak" in json.dumps(r) for r in rows)
     assert {k["item_id"] for k in keys} == {it["item_id"] for it in b["am"]["items"]} and [k["row_id"] for k in keys] == [r["row_id"] for r in rows]
     assert "nothing yet" in {r["known_then"] for r in rows}

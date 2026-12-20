@@ -339,14 +339,14 @@ def test_the_sheet_cli_seals_one_results_file_per_arm(tmp_path, monkeypatch):
     assert rc == 2 and "one results file per arm" in err.getvalue()
 
 
-def test_h2a_and_h2b_refuse_a1_replies_and_a_memory_qa_sheet_holds_one_arm(tmp_path):
+def test_h2a_and_h2b_refuse_a1_replies_and_a_memory_qa_sheet_pairs_its_arms(tmp_path):
     _, a1, _, _ = run_both(tmp_path)
     with pytest.raises(GraderInputError, match="Twin"):
         h2b_sheets(a1)
     with pytest.raises(GraderInputError, match="Twin"):
         grade_h2a(a1, tmp_path / "x.jsonl", extractor=None, judge=None)
     qa = lambda rows, arm: [r | {"kind": "memory_qa", "qa_manifest_sha256": "4" * 64, "arm": arm} for r in rows]  # noqa: E731
-    with pytest.raises(GraderInputError, match="one arm"):
+    with pytest.raises(GraderInputError, match="pair up"):
         mqa_sheets(qa(a1[:1], "A1") + qa(a1[1:], "A3o"), {A: "a", B: "b"})
     _, _, counts = mqa_sheets(qa(a1, "A1"), {A: "a", B: "b"})
     assert counts["arm"] == "A1"

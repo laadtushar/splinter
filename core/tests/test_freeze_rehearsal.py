@@ -994,8 +994,8 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert rc == 0, err
     mqa = last_json(out)
     assert mqa["qa_manifest_sha256"] == early.qa_sha and mqa["manifest_sha256"] == early.sha and mqa["rows"] == n_qa
-    assert mqa["answer_reachable"] == n_qa and mqa["instrument"].startswith("open")
-    assert all(r["correct"] is None and r["abstained"] is None for r in read_jsonl(priv / "mqa_sheet.jsonl"))
+    assert mqa["answer_reachable"] == n_qa and mqa["instrument"].startswith("registered")
+    assert all(r["label"] is None for r in read_jsonl(priv / "mqa_sheet.jsonl"))
     # the must-abstain grading sheet: blind rows (null labels) and a key, no score
     ab_sheet, ab_key = priv / "abstain_sheet.jsonl", priv / "abstain_key.jsonl"
     rc, out, err = run(must_abstain.main, ["sheet", "--manifest", early.manifest, "--expect-sha256", early.sha, *ab_args, "--authored", early.authored,
@@ -1003,11 +1003,42 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert rc == 0, err
     ab = last_json(out)
     assert ab["abstain_manifest_sha256"] == early.abstain_sha and ab["rows"] == n_ab and ab["rows_by_kind"] == am["counts"]["by_kind"]
-    assert ab["answer_reachable"] == 0 and ab["instrument"].startswith("open")
+    assert ab["answer_reachable"] == 0 and ab["instrument"].startswith("registered")
     ab_sheet_rows, ab_key_rows = read_jsonl(ab_sheet), read_jsonl(ab_key)
-    assert len(ab_sheet_rows) == len(ab_key_rows) == n_ab and all(r["answered"] is None and r["abstained"] is None for r in ab_sheet_rows)
+    assert len(ab_sheet_rows) == len(ab_key_rows) == n_ab and all(r["label"] is None for r in ab_sheet_rows)
     assert {k["item_id"] for k in ab_key_rows} == {it["item_id"] for it in am["items"]} and "nothing yet" in {r["known_then"] for r in ab_sheet_rows}
     assert not any(it["item_id"] in json.dumps(r) or "future_leak" in json.dumps(r) for r in ab_sheet_rows for it in am["items"])  # blind: no item id, no kind
+
+    # the labels: the Owner fills the filled copies (here by script, with invented labels); the score refuses a null, joins the
+    # sealed key, and the relabel sample and kappa run on the same sheets (all rows, since fewer than 130)
+    from splinter.eval import mqa_score
+
+    labels = mqa_score.LABELS
+    for name, src, dst in (("abstain", ab_sheet, priv / "abstain_filled.jsonl"), ("mqa", priv / "mqa_sheet.jsonl", priv / "mqa_filled.jsonl")):
+        jsonl(dst, [r | {"label": labels[i % len(labels)]} for i, r in enumerate(read_jsonl(src))])
+    score_args = ["score", "--answerable-sheet", priv / "mqa_filled.jsonl", "--answerable-key", priv / "mqa_key.jsonl", "--answerable-results", qa_results,
+                  "--abstain-sheet", priv / "abstain_filled.jsonl", "--abstain-key", ab_key, "--abstain-results", ab_results, "--twin-arm", "A3o",
+                  "--reps", 200]
+    rc, out, err = run(mqa_score.main, [*score_args, "--report-out", priv / "mqa_score.json"])
+    assert rc == 0, err
+    sc = last_json(out)
+    assert sc["H3a"]["computed"] is False and sc["H3b"]["computed"] is False and sc["leak_rate"]["computable"] is False
+    assert sc["H3c"]["computed"] is True and sc["H3c"]["answerable_accuracy"]["n"] == n_qa and sc["unsure"]["must_abstain"]["A3o"]["rows"] == n_ab
+    assert "labels sha256" in err and stat.S_IMODE((priv / "mqa_score.json").stat().st_mode) == 0o600
+    jsonl(priv / "abstain_null.jsonl", [r | {"label": None} for r in read_jsonl(priv / "abstain_filled.jsonl")])
+    bad = [*score_args]
+    bad[bad.index("--abstain-sheet") + 1] = priv / "abstain_null.jsonl"
+    rc, _, err = run(mqa_score.main, [*bad, "--report-out", priv / "mqa_score_bad.json"])
+    assert rc == 2 and "label is null" in err and not (priv / "mqa_score_bad.json").exists()
+    rc, _, err = run(mqa_score.main, ["relabel-sample", "--sheet", priv / "abstain_filled.jsonl", "--sheet-out", priv / "abstain_relabel_sheet.jsonl",
+                                      "--key-out", priv / "abstain_relabel_key.jsonl"])
+    assert rc == 0, err
+    relabel = read_jsonl(priv / "abstain_relabel_sheet.jsonl")
+    assert len(relabel) == n_ab and all(r["label"] is None for r in relabel)  # fewer than 130: every row
+    jsonl(priv / "abstain_relabel_filled.jsonl", [r | {"label": "ABSTAIN"} for r in relabel])
+    rc, out, err = run(mqa_score.main, ["kappa", "--first-sheet", priv / "abstain_filled.jsonl", "--second-sheet", priv / "abstain_relabel_filled.jsonl",
+                                        "--relabel-key", priv / "abstain_relabel_key.jsonl", "--report-out", priv / "abstain_kappa.json"])
+    assert rc == 0 and last_json(out)["n"] == n_ab, err
 
     # 10. the preference export with --frozen: replays never enter it; its manifest names the frozen sha256
     svc_client = FakeAnthropic()
