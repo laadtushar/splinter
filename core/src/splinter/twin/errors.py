@@ -53,3 +53,23 @@ class ReviewInvalid(ValueError):
 
 class VignettesUnavailable(LookupError):
     """No vignette bank is configured (SPLINTER_VIGNETTE_BANK, the exemplar bank): HTTP 404 `vignettes_unavailable`."""
+
+
+class GrantNotFound(LookupError):
+    """An Owner Grant call on an unknown Grant id or another Owner's: the same 404 `grant_not_found`."""
+
+
+class GrantAdminInvalid(ValueError):
+    """A narrowing the Owner's Facets cannot satisfy: HTTP 422 with `code` (`empty_facets`, `vault_facet`, `unknown_facet`)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class GrantAdminConflict(Exception):
+    """The Grant's state refuses the call: HTTP 409 with `code` (`grant_revoked`: narrowing a revoked Grant; `already_revoked`)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code

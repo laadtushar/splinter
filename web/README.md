@@ -53,6 +53,10 @@ The browser calls the Twin API directly, so the API (a different origin from thi
 - Feedback: each reply that has a `turn_id` shows "Good reply" / "Bad reply" buttons (`aria-pressed`); a bad reply offers "Doesn’t sound like them", "Wrong fact" and "Something's off", all optional. A second tap sends a replacement for the same turn. A failed send shows an error with "Try again"; 401 signs out and any 403 shows "Access ended". The pause line has no `turn_id`, so no thumbs.
 - Withdraw: confirm step, `POST /v1/withdraw`, sign out, confirmation page.
 
+## Owner Grant page (S4)
+
+`/grants` is the Owner's page for the friends' Grants: each Grant's display name, status and Facets, a Facet checkbox set with Save (narrow, or widen back; never the Vault), and Revoke behind a confirm step. It calls `POST /v1/grants/list|revoke|facets` (contract in `core/src/splinter/twin/app.py`); a Grantee's session is told the page is not for it and the API answers 403 anyway. It has no export or download, and no response carries an email or a Pseudonym. Adding a friend is not here: it needs the Pseudonym key and the Supabase admin key, so it stays the Owner's command on their own machine (`python -m splinter.twin.grants create`). A revoke ends access only; the friend's chats are erased by the friend's own withdrawal.
+
 ## Owner review page (S7)
 
 `/review` is the Owner's page: recent replies, flags (kind and outcome only), compare-two-replies, rewrite with a tag (style, fact, judgement) and a "what would you do" vignette. It calls `POST /v1/review/*` (contract in `core/src/splinter/twin/app.py`); a Grantee's session is told the page is not for it and the API answers 403 anyway.

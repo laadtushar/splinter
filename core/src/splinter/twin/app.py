@@ -70,6 +70,21 @@ locked (403 `review_closed`) until a frozen test set is loaded. A turn whose evi
   POST /v1/review/decision  {"vignette_id", "choice": "a"|"b", "reason": str (optional)}   200 {"answered_at"}; stored as
       kind `decision`, dated; 422 `unknown_vignette`; 409 `already_reviewed`; 404 `vignettes_unavailable`.
 
+The Owner's Grant page (S4, `grantadmin.py`; only when the service is built with a `GrantAdminService`). All POST with a JSON
+body, Owner bearer token only: a Grantee's token is 403 `forbidden`, before anything is read. Creating a Grant is not here:
+it needs the Pseudonym key and the Supabase admin key, which the server never holds (the laptop CLI
+`python -m splinter.twin.grants create` does it). No response carries an email, an email hash or a Pseudonym.
+  POST /v1/grants/list     {}
+      200 {"grants": [{grant_id, display_name, status ("invited"|"active"|"revoked"), created_at, revoked_at|null, facet_ids [str]}],
+           "available_facets": [str]}   (the non-Vault Facets the Owner's Records use: what a Grant may name; Facet ids are the labels)
+  POST /v1/grants/revoke   {"grant_id"}   The CLI's revoke: status revoked, revoked_at set, the Grantee's next /v1/ask is 403
+      `grant_inactive`. It erases no Transcript (that is the Grantee's own /v1/withdraw).
+      200 {"revoked": true, "grant_id"}; 404 `grant_not_found` (unknown, or another Owner's); 409 `already_revoked`.
+  POST /v1/grants/facets   {"grant_id", "facet_ids": [str]}   Replaces the Grant's Facets (narrow, or widen back); takes effect on the
+      Grantee's next query. The set must be non-empty, never name the Vault, and be among the Owner's non-Vault Facets or the Grant's own.
+      200 {"grant_id", "facet_ids"}; 404 `grant_not_found`; 409 `grant_revoked`; 422 `empty_facets`, `vault_facet`, `unknown_facet`,
+      or `invalid_request` (a malformed body).
+
 A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is
 read, or as it streams in when no length is given; it never reaches a route.
 
@@ -99,8 +114,9 @@ from .auth import AuthUnavailable, Forbidden, TokenVerifier, Unauthenticated, ca
 from .bodylimit import BodyLimitMiddleware
 from .caller import GrantCaller, OwnerCaller
 from .cors import middleware_options
-from .errors import (ConversationNotFound, FriendChatClosed, GrantInactive, OwnerOnly, ReviewClosed, ReviewConflict, ReviewInvalid,
-                     TurnNotFound, TurnNotRatable, UpstreamError, VignettesUnavailable)
+from .errors import (ConversationNotFound, FriendChatClosed, GrantAdminConflict, GrantAdminInvalid, GrantInactive, GrantNotFound, OwnerOnly,
+                     ReviewClosed, ReviewConflict, ReviewInvalid, TurnNotFound, TurnNotRatable, UpstreamError, VignettesUnavailable)
+from .grantadmin import GrantAdminService, parse_grant_id
 from .ratelimit import IpRateLimiter
 from .review import DEFAULT_LIMIT, ReviewService
 from .telemetry import log_event
@@ -166,7 +182,8 @@ def _review_body(body: object) -> dict:
 
 
 def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: IpRateLimiter | None = None,
-               web_origins: tuple[str, ...] = (), review: ReviewService | None = None) -> Starlette:
+               web_origins: tuple[str, ...] = (), review: ReviewService | None = None,
+               grants: GrantAdminService | None = None) -> Starlette:
     owner_id = service.config.owner_id
     classes = frozenset(service.config.relationship_classes.values())
 
@@ -244,7 +261,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
         return JSONResponse({"status": "ok"})
 
     def review_route(handler):
-        """An Owner-only review route: authenticate, parse, call the service in a worker thread, map its errors."""
+        """An Owner-only route (the review queue, the Grant page): authenticate, parse, call the service in a worker thread, map its errors."""
 
         async def route(request: Request) -> JSONResponse:
             caller, failure = await authenticate(request)
@@ -265,6 +282,12 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
                 return _error(403, "review_closed")
             except (TurnNotFound,):
                 return _error(404, "turn_not_found")
+            except GrantNotFound:
+                return _error(404, "grant_not_found")
+            except GrantAdminInvalid as e:
+                return _error(422, e.code)
+            except GrantAdminConflict as e:
+                return _error(409, e.code)
             except VignettesUnavailable:
                 return _error(404, "vignettes_unavailable")
             except TurnNotRatable:
@@ -321,12 +344,28 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
             raise ValueError("decision")
         return lambda: review.decide(caller, vignette_id, choice, reason)
 
+    def grants_list_call(caller, body):
+        return lambda: grants.list(caller)
+
+    def grants_revoke_call(caller, body):
+        grant_id = parse_grant_id(body)
+        return lambda: grants.revoke(caller, grant_id)
+
+    def grants_facets_call(caller, body):
+        grant_id, facets = parse_grant_id(body), body.get("facet_ids")
+        if not isinstance(facets, list) or not all(isinstance(f, str) for f in facets):
+            raise ValueError("facet_ids")
+        return lambda: grants.set_facets(caller, grant_id, facets)
+
     routes = [Route("/v1/ask", ask, methods=["POST"]), Route("/v1/feedback", feedback, methods=["POST"]),
               Route("/v1/withdraw", withdraw, methods=["POST"]), Route("/healthz", health, methods=["GET"])]
     if review is not None:
         routes += [Route(f"/v1/review/{name}", review_route(call), methods=["POST"]) for name, call in
                    (("queue", queue_call), ("pair", pair_call), ("pick", pick_call), ("rewrite", rewrite_call),
                     ("vignette", vignette_call), ("decision", decision_call))]
+    if grants is not None:
+        routes += [Route(f"/v1/grants/{name}", review_route(call), methods=["POST"]) for name, call in
+                   (("list", grants_list_call), ("revoke", grants_revoke_call), ("facets", grants_facets_call))]
     app = Starlette(routes=routes)
     app.add_middleware(BodyLimitMiddleware)  # innermost: it counts what the routes would read, and a 413 still passes the limiter and CORS
 

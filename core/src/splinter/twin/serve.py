@@ -66,6 +66,7 @@ from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
 from .leak import vault_from_env
 from .mail import mailer_from_env
+from .grantadmin import GrantAdminService
 from .review import ReviewService
 from .vignettes import bank_from_env
 
@@ -87,4 +88,5 @@ def build_app():
                          brief=brief_from_env(os.environ))
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
-    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review)
+    grants = GrantAdminService(service.database, service.config.owner_id)
+    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review, grants=grants)
