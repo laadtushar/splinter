@@ -801,3 +801,10 @@ The paper's Method and Related Work sections are written from this file.
 - The report holds counts, rates and p-values only, never an item id, item text or an answer, and is refused inside the public repo. A smoke run on the real 200-item file with made-up answers and replies took 8 s.
 - Not built: the replays that produce each arm's reply file (E1 to W2 need the elicited Records, the profile adapter and the W1 adapter).
 - Tests: `test_eval_decisions.py` (14, synthetic).
+
+## 2026-12-20 — Staleness sweep: every status line checked against the code
+
+- Four read-only audits (README and runbooks, module designs, research notes, ethics and provenance) compared each "planned", "not built" and "once it exists" claim with `core/src`, `supabase/migrations`, `web` and this log; 93 stale claims were found.
+- Fixed in place: the README status table now has one row per built area; each 2026-12-05 module design starts with a dated Status block and marks built parts "Now:"; research notes point to the decisions that settled them (ADR 0005 on autonomy, Amendment 1e on the embedding choice, the held-out vignette guard, the 2026-12-05 name-list decision, `source_kind = elicitation`, the 200-item power figures); dead links to unmerged notes were removed.
+- No registered method, hypothesis or number changed. Dated amendments and history entries were left as written.
+- The arXiv version label for Park et al. (2411.10109) now reads v4, revised 16 Nov 2026, as the listing shows (read 2026-12-20); it read v2 in two places.

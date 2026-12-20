@@ -42,7 +42,7 @@ Revisit it now:
 
 ## How agreement is recorded
 
-Built server-side in Twin v0 S4a; the web screens are S4b.
+Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, withdraw) in S4b (`web/`). Not yet deployed.
 
 - The table `access.consent_record` has `notice_version`, `scope_version`, `language`, `purpose`, `event` (`agreed` or `withdrawn`) and `at`. It is append-only; a Grantee can insert only an `agreed` row for its own active Grant.
 - When the notice version in the Owner's config changes, the next request in any conversation returns the notice and no reply, and the Grantee cannot chat until they agree; agreeing writes a new `agreed` row with the new `notice_version` and their `language` (tests `test_changing_the_notice_version_forces_a_new_agreement` and `test_no_reply_before_agreement_and_the_agreement_is_recorded` in `core/tests/test_friend_gate.py`). [Certain: tests]
@@ -56,7 +56,7 @@ Built server-side in Twin v0 S4a; the web screens are S4b.
 |---|---|---|
 | 15 Jan 2027 | Draft the new notice and the language question | Draft in the private note |
 | 1 Feb 2027 | Ethics reviewer reads the draft; re-check the Gazette for date changes | Reviewer sign-off and a log line |
-| 15 Feb 2027 | Web screens for the notice and agreement live (S4b); the server side is built and tested (S4a) | A Grantee on the deployed app sees the new notice and their agreement writes a row |
+| 15 Feb 2027 | Web screens and server side deployed (both built and tested: S4a, S4b) | A Grantee on the deployed app sees the new notice and their agreement writes a row |
 | 1 Mar 2027 | **Send the re-notice to every Grantee** | Count sent equals count of Grantees |
 | 29 Mar 2027 | Chase anyone who has not agreed | Count agreed is logged |
 | 12 Apr 2027 | **Hard deadline**: every Grantee has agreed, or the Owner has paused their Grant | Count agreed plus paused equals count of Grantees |

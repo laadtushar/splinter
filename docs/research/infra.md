@@ -77,6 +77,6 @@ Qwen3.5 small models are hybrid Gated-DeltaNet and vision-language (`Qwen3_5ForC
 - **None of these detect verbatim quotes.** For that, build your own check: n-gram or MinHash overlap between each reply and the out-of-scope (vault) corpus, plus a deny-list of third-party names from the owner's contacts.
 - **Recommendation:**
   - Run Presidio (plus a GLiNER model) on each reply, with a custom recognizer seeded from names in out-of-scope chunks.
-  - Add an n-gram overlap check against non-granted chunks (block at ≥8-gram matches).
+  - Add an n-gram overlap check against non-granted chunks (block at ≥8-gram matches; built in S4a as a keyed hash index of Vault word 5-grams, `twin/leak.py`, so the 8-gram figure was the research suggestion).
   - Log blocks for the owner to review.
   - Treat the filter as defence in depth. It is not the boundary; the boundary is items 3 and 4.

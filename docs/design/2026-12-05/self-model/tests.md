@@ -1,5 +1,7 @@
 # Self-model — Test Specification
 
+> **Status (2026-12-20):** Not built: none of these scenarios has code or a test. The nearest real tests are core/tests/test_learner_seam.py and test_learned_profile.py (the learner seam, ADR 0006). The scenarios below are the 2026-12-05 design.
+
 ## Unit Tests
 
 - **materialise_as_of**

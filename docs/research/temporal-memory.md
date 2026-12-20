@@ -8,7 +8,7 @@ Scope: MemGPT/Letta, Zep/Graphiti, A-Mem, Mem0, Generative Agents, HippoRAG 2, L
 1. Keep raw Records as the thing retrieved and quoted. Every paper that compared fact or summary memory with raw text against equal budgets found the raw text as good or better for single-fact recall. Extracted facts help when used as **extra index keys** and for multi-session and temporal questions [Certain: LongMemEval §5.2–5.3; LifeDialBench 2604.11182].
 2. Add an **append-only, bi-temporal Fact/Episode layer** between Records and the Self-model. Our version differs from Graphiti in one way: the "transaction" axis has to be the *Record's event_date* (when the person knew or said it), not the time we ingested it. Otherwise an As-of query sees supersessions that happened after the As-of date [Likely].
 3. Never overwrite or delete on update (Mem0-style). Overwriting destroys the history an As-of query needs, and offline evaluation hides the damage [Certain: 2604.11182].
-4. Evaluate with LongMemEval's five abilities plus TimelineQA's query types, add two As-of-specific categories (future-leak abstention, historical-state), and run the evaluation **online** (strictly causal).
+4. Evaluate with LongMemEval's five abilities plus TimelineQA's query types, add three As-of-specific categories (future-leak abstention, historical-state, pre-knowledge), and run the evaluation **online** (strictly causal).
 
 ---
 
@@ -133,8 +133,8 @@ Adopt a combined taxonomy, so reviewers recognise each category:
 5. **Self-model: state-role labelling at read time.** Serialise evidence as current / historical / transition relative to As-of, and have the reader resolve which state the question asks for (A-TMA). [Likely]
 6. **Self-model: evidence-cascade re-weighting.** When a cited fact is superseded, recompute the claim's weight. Compute decay from (As-of − event_date) with per-Facet rates, never from access time. [Guessing on effect size]
 7. **Record store: episode table + SQL routing for aggregate and duration questions** (TimelineQA). [Likely]
-8. **Record store: chunking.** Message = value; round = primary key; topic segment = secondary; speaker-explicit JSON reading with Chain-of-Note. [Likely]
-9. **Record store: Hinglish robustness.** `simple` FTS config + trigram + English-gloss key; per-script evaluation slice. [Guessing]
+8. **Record store: chunking.** Message = value; round = primary key; topic segment = secondary; speaker-explicit JSON reading with Chain-of-Note. [Likely] (Built: exchange unit; not built: topic segments.)
+9. **Record store: Hinglish robustness.** `simple` FTS config + trigram + English-gloss key; per-script evaluation slice. [Guessing] (Built: `simple` FTS, `pg_trgm`; not built: English-gloss key.)
 
 ## Not worth adopting
 

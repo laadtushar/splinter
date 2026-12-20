@@ -1,8 +1,10 @@
 # Voice
 
+> **Status (2026-12-20):** Not built: no `voice` schema, Voice server, model registry, `records.export_training_set` or stale-on-withdrawal flow. Style LoRA training is an offline study step on the Owner's own GPU only (docs/research/training-protocol.md; "nothing goes to a cloud GPU", RESEARCH_LOG 2026-12-18); the live service generates with Claude. The only Voice experiment is docs/experiments/EXP-001-hinglish-register-retention.md. The text below is the 2026-12-05 design except where marked "Now:".
+
 ## Functional Responsibilities
 - Build a style training set from the Owner's own outgoing Records (`trainable=true`, entities masked, loss on Owner turns only) and record its manifest: data version, Record ids hash, Pseudonyms whose context appears (FR-5.1, 5.2).
-- Train a LoRA on our GPU or on Adaption (FR-5.3: real data allowed on terms the Owner holds privately, minimised to the Owner's own pseudonymised outgoing text); evaluate; publish a Voice model id.
+- Train a LoRA on our GPU or on Adaption (Now: the Owner's own GPU only; Adaption is limited to the Owner's synthetic EXP-001 and one Owner-only secondary SFT, Amendment 1 DECISION) (FR-5.3: real data allowed on terms the Owner holds privately, minimised to the Owner's own pseudonymised outgoing text); evaluate; publish a Voice model id.
 - Serve Voice models from a vLLM host with an OpenAI-compatible API; gate each release on an output-diff check against HF PEFT proving the adapter changes outputs (FR-5.4).
 - Mark Voice models stale when `consent_withdrawn` names a Pseudonym in their manifest; retrain without them (FR-2.5).
 - Run the base-model selection experiment (Hinglish register retention) with Evaluation (FR-5.5).

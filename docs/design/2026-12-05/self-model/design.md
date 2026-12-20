@@ -1,5 +1,7 @@
 # Self-model
 
+> **Status (2026-12-20):** Not built as designed. There is no Self-model module in core/src/splinter: no claims, Signatures, Decision ledger, `brief`, `predict_decision`, `/v1/decisions` or choice model. The nearest built parts: behaviour guidance is the learner seam (ADR 0006, core/src/splinter/learners/seam.py: `guidance(owner, as_of, grant, context)` with the learned-profile adapter), the Owner review queue and decision pairs (twin/review.py, `twin.candidate`) and the preference export (feedback/export.py). Weight-level preference training (DPO/KTO) uses that export and runs only on the Owner's own GPU (docs/research/training-protocol.md). The text below is the 2026-12-05 design.
+
 ## Functional Responsibilities
 - Hold the Owner's explicit, editable Self-model: Signatures (if-then), values, Relationship profiles (per Pseudonym: role, closeness, ECR-RS-style attachment, dynamics, how the Owner behaves), per-domain risk (DOSPERT domains), decision style (GDMS), each with confidence and evidence links (FR-3.1, 3.6).
 - Extract candidate claims and candidate Decisions from Record store and the Vault with an LLM pipeline; Owner confirms, edits or rejects (FR-3.3).
@@ -10,7 +12,7 @@
 - Label evidence in briefs as current / historical / transition (conflict accuracy 0.425 → 0.725 in A-TMA); when a Fact a claim cites is superseded, re-weight the claim.
 - Hold a concealment policy per relationship (topic × audience → disclose / deflect / conceal) and Secret claims whose content stays in the Vault; Secrets act as a cost on options that risk exposure (Slepian; Bianchi 2025 — situational and target-presence effects outweigh traits).
 - Every Owner edit to a claim is kept only if held-out decision accuracy does not drop (Evaluation runs the check).
-- Train and serve Decision models (FR-3.7): a choice model (hierarchical logit over option features such as risk, money, time, relationship affected, exposure of a Secret) with a stacking combiner over {choice model, prompted Twin}, and a decision LoRA trained on the Voice server's training path. `predict_decision(caller, situation, options, as_of) -> {probabilities, drivers, model_versions}`; Twin conversation uses it in `decide_action` when a ready model exists.
+- Train and serve Decision models (FR-3.7): a choice model (hierarchical logit over option features such as risk, money, time, relationship affected, exposure of a Secret) with a stacking combiner over {choice model, prompted Twin}, and a decision LoRA trained on the Voice server's training path. Now: no Voice server; a weight-trained adapter serves only the Owner and is trained only on the Owner's laptop GPU (ADR 0006). `predict_decision(caller, situation, options, as_of) -> {probabilities, drivers, model_versions}`; Twin conversation uses it in `decide_action` when a ready model exists.
 - Relationship profiles describe non-consenting Counterparts too (persona and dynamics, never their words), as the Owner decided; the profile marks each claim as about-the-Owner or about-the-Counterpart so a later policy change can drop the latter in one step.
 - Render a prompt brief for Twin conversation: `brief(as_of, facets, counterpart?)`.
 
@@ -27,7 +29,7 @@ Core. The research contribution; highest essential volatility.
 - **Self-model → Vault** (contract, read): `vault.read(owner_id, as_of, kinds)` only from the Owner-worker role.
 - **Privacy → Self-model**: `relationship_fact` rows; `consent_changed` events (a Counterpart at `none` keeps facts, loses any quoted evidence).
 - **Twin conversation → Self-model** (in-process, model; co-located on purpose, ADR 0004): `brief(caller: Caller, as_of, counterpart: Pseudonym|None) -> Brief{sections: list[str], claim_ids: list[uuid]}`. The Facets and the Owner/Grant audience (and so the Vault rule) are derived from `caller` inside the Self-model; a caller cannot ask for the wrong audience.
-- **Agency / Web → Self-model** (HTTP contract via Twin core): `POST /decisions {owner_id, occurred_at, context, options[], choice, reasons, outcome?, source}` → `{decision_id}`; `GET /self-model?as_of=` for the Owner's editor; `PATCH /claims/{id}` for edits.
+- **Agency / Web → Self-model** (HTTP contract via Twin core; not built, no `/v1/decisions` route): `POST /decisions {owner_id, occurred_at, context, options[], choice, reasons, outcome?, source}` → `{decision_id}`; `GET /self-model?as_of=` for the Owner's editor; `PATCH /claims/{id}` for edits.
 - **Evaluation → Self-model** (in-process): `materialise(owner_id, as_of) -> SelfModelSnapshot` and `decisions(after=T)`.
 
 ## Change Vectors

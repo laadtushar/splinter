@@ -1,6 +1,6 @@
 # Ethics
 
-DPIA, ethics review application and approval, third-party handling policy, rater consent forms.
+Planned, not yet written: DPIA, ethics review application and approval, third-party handling policy, rater consent forms. Written so far: the documents below.
 
 ## Documents
 

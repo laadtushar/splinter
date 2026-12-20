@@ -37,7 +37,7 @@ No source I found shows DPO/KTO/RLHF on one person's choices beating persona pro
 - Pairs needed from ONE person: I found no source giving a number. Meta-RM and VPL frame it as scarce and borrow from a population [V]. Treat any figure as [Guessing] and measure it.
 
 ## 4. Eliciting decisions
-Scenario vignettes, pairwise choices, think-aloud and value surveys: see `prior/decisions-drift-language.md` s.1 and `prior/psychology.md` (not re-done). New: Twin-2K-500 shows a 500-item battery plus a repeat wave is feasible (2.42 h per person) and gives a test-retest ceiling. Whether trained-on-vignettes models transfer to new situations: only Centaur-scale evidence [V]; none at N=1.
+Scenario vignettes, pairwise choices, think-aloud and value surveys: see [`decisions-drift-language.md`](decisions-drift-language.md) §1 and [`psychology.md`](psychology.md) (not re-done). New: Twin-2K-500 shows a 500-item battery plus a repeat wave is feasible (2.42 h per person) and gives a test-retest ceiling. Whether trained-on-vignettes models transfer to new situations: only Centaur-scale evidence [V]; none at N=1.
 
 ## 5. Risks
 Weak individuation and stereotyping (Funhouse Mirrors); hyper-rationality (the twin is more "sensible" than the person); sycophancy toward the asker [U]; reward hacking of a small learned reward [U]; memorising fact fixes (already routed to records, Q8); a thumbs-down is ambiguous (Q9 one-tap reason). Imitating a real person: consent of third parties, impersonation, and weights that cannot be scoped per Grant (ADR reason 2).

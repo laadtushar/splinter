@@ -10,16 +10,25 @@
   origin: LinkedIn full export
   export_date: 2026-03-25
   third_parties: yes (messages)
-  status: inventoried
+  status: processed 2026-12-06 (messages and posts; first full privacy run, counts in the research log)
 - id: instagram-2026-01
   origin: Instagram export (2 copies)
   export_date: 2026-01-16
   third_parties: yes (DMs)
-  status: inventoried
+  status: processed 2026-12-06 (seven consented chats; first full privacy run)
 - id: whatsapp-single-chats
   origin: 3 single-chat exports
   third_parties: yes
-  status: 2 of 3 held back as likely employer data pending owner check
+  status: processed 2026-12-06 (two chats, one person on two numbers; first full privacy run); the rest held back as likely employer data
+- id: owner-documents
+  origin: the Owner's own documents
+  third_parties: people named by role only
+  status: processed 2026-12-06 (first full privacy run)
+- id: recorded-work-calls
+  origin: five recorded work calls
+  third_parties: yes; everyone else's lines dropped before ingestion, unread
+  transforms: only the Owner's own lines kept
+  status: processed 2026-12-06 (first full privacy run)
 - id: adaption-synthetic-hinglish-chat-v1
   origin: Adaption dataset generation (synthetic; invented people)
   export_date: 2026-12-05

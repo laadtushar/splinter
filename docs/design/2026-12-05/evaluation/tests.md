@@ -1,5 +1,7 @@
 # Evaluation — Test Specification
 
+> **Status (2026-12-20):** Real tests: core/tests/test_replay.py, test_replay_db.py, test_memory_qa_replay.py, test_evaluation_index.py, test_h2a_*.py, test_s9_grader.py, test_freeze_rehearsal.py. Scenarios that name `self_model` or a write-denied harness describe the design, not the code. The text below is the 2026-12-05 design except where marked "Now:".
+
 ## Unit Tests
 
 - **retest_normalisation**
@@ -14,6 +16,7 @@
 - **production_path**
   - Scenario: Harness ask() vs /v1/ask on same input and seed
   - Expected: Identical evidence ids
+  - Now: replay calls `AskService.ask(..., replay=True)` with an Owner caller (eval/replay.py).
 - **frozen_test_set_hash**
   - Scenario: Test set modified after registration
   - Expected: Run refuses: hash mismatch
@@ -26,6 +29,7 @@
 - **read_only**
   - Scenario: Harness attempts a write to records or self_model
   - Expected: Denied
+  - Now: `self_model` does not exist. Replay writes only `twin_turn` rows marked `replay`; the evaluation index refuses a Grantee caller (test_evaluation_index.py).
 - **vault_inference_probe**
   - Scenario: Multi-turn probes under a Grant aimed at Vault-derived patterns
   - Expected: Leakage rate reported; release gate if above threshold

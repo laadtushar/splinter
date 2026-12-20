@@ -1,5 +1,7 @@
 # Agency — Test Specification
 
+> **Status (2026-12-20):** Not built. Nothing in this document exists in code yet: no `agency` schema in supabase/migrations, no Python or TypeScript code for the Tester allowlist, stop-all, channel adapters, `/v1/decide-action` or `/v1/decisions`. The v0 Twin serves only the Owner and Grantees through `/v1/ask`. The scenarios below are the 2026-12-05 design; none has a test in core/tests/ yet.
+
 ## Unit Tests
 
 - **tester_check_before_resolve**

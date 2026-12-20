@@ -70,6 +70,6 @@ Add to `docs/RESEARCH_LOG.md`: the new notice version name, the date it went liv
 
 ## Limits
 
-- **Language.** The agreement row stores a language, but the service writes `en` today, so a Grantee's choice of another language cannot be recorded in the row until the web screens send it. Keep the choice in the private note meanwhile (`re-notice-plan.md`, "Language choice").
+- **Language.** The agreement row stores a language, but the service writes `en` today (`twin/notice.py`, `LANGUAGE`) and the web app sends no language, so a Grantee's choice of another language cannot be recorded in the row until both carry it. Keep the choice in the private note meanwhile (`re-notice-plan.md`, "Language choice").
 - **Config needs a new revision.** There is no hot reload for the notice.
 - This runbook has not been run against a live deployment. The notice gate (a changed version blocks chat until agreement, and writes a new row) is tested in `core/tests/test_friend_gate.py`.
