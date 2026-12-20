@@ -5,12 +5,13 @@ step's valid input and that the fingerprints chain:
 
   0 freeze_input    ingestion records.jsonl -> candidates + corpus (the bridge the rehearsal found missing)
   1 testset         freeze the manifest                                      -> frozen sha256 (the addendum's)
-  2 devset anchors  draw the dev anchors                                     -> anchors.jsonl
-  3 questions       STUB: one question per anchor (the drafting tool is built elsewhere)
-  4 devset build    the dev manifest                                         -> dev sha256, names the frozen sha256
+  2 anchors         `devset anchors` and `frozen_qa anchors`                 -> two anchor files, no text
+  3 questions       `questions draft` (FakeAnthropic, both sets), `review` (the CSV), the Owner's decisions (filled here:
+                    approve, edit, reject, leave one blank), `apply`           -> two queries files + summaries
+  4 build           `devset build` and `frozen_qa build`                     -> dev sha256 and memory-QA sha256, both name the frozen sha256
   5 select          3 models x 3 units on the dev set (tiny fake embedders)  -> report names both sha256
   6 embedding       set `[embedding] model` to the winner, re-embed --swap   -> live index is one model, frozen rows out
-  7 describe-frozen the frozen-set comparison                                -> names the selection report's sha256
+  7 describe-frozen `frozen_qa items`, then the frozen-set comparison        -> names the selection report's sha256
   8 replay items/run through the live AskService on Postgres, FakeAnthropic  -> every row names the frozen sha256
   9 s9_grader       h2a (fake client) and h2b-sheet
  10 export          the preference export with --frozen                      -> manifest names the frozen sha256
@@ -21,11 +22,13 @@ No model is downloaded, no API is called; every text is invented. Run as Owner B
 from __future__ import annotations
 
 import contextlib
+import csv
 import hashlib
 import io
 import json
 import re
 import shlex
+import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,17 +39,19 @@ import pytest
 for _extra, _hint in (("numpy", "db"), ("psycopg", "db"), ("starlette", "serve"), ("jwt", "serve"), ("anthropic", "serve")):
     pytest.importorskip(_extra, reason=f"the freeze-day rehearsal needs the `{_hint}` extra: pip install -e '.[dev,db,serve]'")
 
-from splinter.eval import devset, freeze_input, replay as rp, retrieval_select as rs, s9_grader as grader, testset
+from splinter.eval import devset, freeze_input, frozen_qa, questions, replay as rp, retrieval_select as rs, s9_grader as grader, testset
 from splinter.eval.frozen import load_verified
 from splinter.eval.testset import FrozenTestSet, manifest_hash
 from splinter.ingestion.model import content_hash
 
 from test_retrieval_select import factory
+from twin_ask_fixtures import FakeAnthropic
 from twin_fixtures import CLASS_1, CLASS_2, CONFIG_DIR, OWNER_A, PERSON_1, PERSON_2, FakeEmbedder
 
 REPO = Path(__file__).resolve().parents[2]
 UTC = timezone.utc
 SEED = 20261219
+MQA_SEED = SEED + 2  # the frozen memory-QA draw has its own seed (the runbook's MQA_SEED)
 FLOOR = 4
 T = "2026-10"
 WINNER_MODELS = rs.S9_MODELS  # the real model ids; the embedders behind them are fakes
@@ -111,6 +116,42 @@ def last_json(text: str) -> dict:
     return json.loads(text.strip().splitlines()[-1])
 
 
+def _fill_review(review: Path, filled: Path) -> dict:
+    """The Owner's part, done by a script: approve most rows, edit one, reject one, leave one blank. Returns the counts."""
+    rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
+    assert len(rows) >= 5 and tuple(rows[0]) == questions.REVIEW_COLUMNS
+    for r in rows:
+        r["decision"] = "approve"
+    rows[0]["decision"], rows[0]["edited_query"] = "edit", "which plans did we settle for the weekend"
+    rows[1]["decision"] = "reject"
+    rows[2]["decision"] = ""  # the Owner has not got to this one yet
+    with filled.open("w", encoding="utf-8", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=questions.REVIEW_COLUMNS)
+        wr.writeheader()
+        wr.writerows(rows)
+    return {"rows": len(rows), "approved": len(rows) - 3, "edited": 1, "rejected": 1, "unreviewed": 1}
+
+
+def _question_stage(w, name: str, anchors: Path) -> SimpleNamespace:
+    """Step 3 for one set: draft, review, (the Owner), apply. Every output is outside the repo and mode 600."""
+    priv = w.priv
+    fake = FakeAnthropic(question=lambda kw: {"question": f"which plan was settled in note {len(fake.calls)}", "answerable": True})
+    q = SimpleNamespace(drafts=priv / f"{name}_drafts.jsonl", review=priv / f"{name}_review.csv", filled=priv / f"{name}_review_filled.csv",
+                        queries=priv / f"{name}_queries.jsonl", fake=fake)
+    rc, out, err = run(questions.main, ["draft", "--anchors", anchors, "--records", w.records, "--set", name, "--max-cost-usd", 2, "--out", q.drafts],
+                       client=fake)
+    assert rc == 0, err
+    q.draft = last_json(out)
+    rc, out, err = run(questions.main, ["review", "--drafts", q.drafts, "--records", w.records, "--out", q.review])
+    assert rc == 0, err
+    q.review_out = last_json(out)
+    q.filled_counts = _fill_review(q.review, q.filled)
+    rc, out, err = run(questions.main, ["apply", "--review", q.filled, "--drafts", q.drafts, "--records", w.records, "--out", q.queries])
+    assert rc == 0, err
+    q.apply = last_json(out)
+    return q
+
+
 # --- the chain up to the dev run: pure files, no database ------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -138,16 +179,21 @@ def early(tmp_path_factory):
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2])
     w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
-    # 2
-    w.anchors = priv / "dev_anchors.jsonl"
+    # 2: both anchor sets, no text
+    w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
     rc, out, err = run(devset.main, ["anchors", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
                                      "--size", 40, "--out", w.anchors])
     assert rc == 0, err
     w.step2 = last_json(out)
-    # 3: STUB. The question-drafting tool is built elsewhere; this stands in for "draft, then the Owner verifies, one per anchor".
-    w.queries = priv / "dev_queries.jsonl"
-    jsonl(w.queries, [{"record_id": a["record_id"], "query": "which note mentions " + re.search(r"zq\d+", w.rows[a["record_id"]]["text"]).group(0)}
-                      for a in read_jsonl(w.anchors)])
+    rc, out, err = run(frozen_qa.main, ["anchors", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", MQA_SEED,
+                                        "--size", 40, "--out", w.frozen_anchors])
+    assert rc == 0, err
+    w.step2f = last_json(out)
+    # 3: draft with FakeAnthropic (no network, no key), the CSV for the Owner, the Owner's decisions (filled here), apply
+    w.qfiles = {}
+    for name, anchors in (("dev", w.anchors), ("frozen", w.frozen_anchors)):
+        w.qfiles[name] = qs = _question_stage(w, name, anchors)
+    w.queries = w.qfiles["dev"].queries
     # 4
     w.dev = priv / "dev_manifest.json"
     rc, out, err = run(devset.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
@@ -155,6 +201,17 @@ def early(tmp_path_factory):
     assert rc == 0, err
     w.step4 = last_json(out)
     w.dev_sha = w.step4["dev_manifest_sha256"]
+    w.qa = priv / "frozen_qa_manifest.json"
+    rc, out, err = run(frozen_qa.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", MQA_SEED,
+                                        "--size", 40, "--queries", w.qfiles["frozen"].queries, "--out", w.qa])
+    assert rc == 0, err
+    w.step4f = last_json(out)
+    w.qa_sha = w.step4f["frozen_qa_manifest_sha256"]
+    w.qa_items = priv / "frozen_qa_items.jsonl"
+    rc, out, err = run(frozen_qa.main, ["items", "--manifest", w.manifest, "--expect-sha256", w.sha, "--qa-manifest", w.qa,
+                                        "--expect-qa-sha256", w.qa_sha, "--out", w.qa_items])
+    assert rc == 0, err
+    w.step4i = last_json(out)
     # 5
     w.selection = priv / "selection"
     rc, out, err = run(rs.main, ["select", "--manifest", w.manifest, "--expect-sha256", w.sha, "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha,
@@ -242,6 +299,80 @@ def test_the_dev_anchors_and_dev_manifest_chain_to_the_frozen_manifest(early):
     assert {a["record_id"] for a in anchors} >= {i for it in dev["items"] for i in it["record_ids"]}  # build draws the same anchors
 
 
+def test_the_question_tools_chain_both_sets_to_their_manifests(early):
+    anchors = {"dev": read_jsonl(early.anchors), "frozen": read_jsonl(early.frozen_anchors)}
+    frozen = FrozenTestSet.load(early.manifest)
+    assert early.step2f["frozen_manifest_sha256"] == early.sha and early.step2f["t"] == T
+    assert all(frozen.contains(a["record_id"]) for a in anchors["frozen"])  # frozen memory-QA anchors are the manifest's own test items
+    assert not any(frozen.blocks(a["record_id"]) for a in anchors["dev"])  # dev anchors are nowhere near them
+    for name, files in early.qfiles.items():
+        n = len(anchors[name])
+        assert files.draft["this_run"]["drafted"] == files.draft["status"]["ok"] == files.draft["anchors"] == n and files.draft["spent_usd"] > 0 and len(files.fake.of("question")) == n  # FakeAnthropic only
+        assert files.review_out["rows"] == n
+        c = files.filled_counts  # the apply summary's counts are what the Owner filled in
+        assert (files.apply["approved"], files.apply["edited"], files.apply["rejected"], files.apply["unreviewed"]) == \
+            (c["approved"], c["edited"], c["rejected"], c["unreviewed"])
+        assert files.apply["queries"] == n - 2 and files.apply["invalid"] == 0 and files.apply["prompt_sha256"] == questions.PROMPT_SHA256
+        summary = json.loads(Path(str(files.queries) + ".summary.json").read_text(encoding="utf-8"))
+        assert summary["sets"] == [name] and summary["queries"] == n - 2
+        queries = read_jsonl(files.queries)
+        assert {q["decision"] for q in queries} == {"approved", "edited"} and len(queries) == n - 2
+        assert any(q["query"] == "which plans did we settle for the weekend" for q in queries)  # the Owner's wording wins
+        assert not {q["record_id"] for q in queries} - {a["record_id"] for a in anchors[name]}
+        for p in (files.drafts, files.review, files.queries, Path(str(files.queries) + ".summary.json")):
+            assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+    for p in (early.anchors, early.frozen_anchors, early.dev, early.qa, early.qa_items):
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+
+
+def test_the_frozen_memory_qa_manifest_carries_the_frozen_sha_and_feeds_describe_frozen(early):
+    qa = json.loads(early.qa.read_text(encoding="utf-8"))
+    assert qa["frozen_manifest_sha256"] == early.step4f["frozen_manifest_sha256"] == early.sha and qa["t"] == T
+    assert early.qa_sha == manifest_hash(qa) == hashlib.sha256(early.qa.read_bytes()).hexdigest() != early.sha != early.dev_sha
+    n_queries = early.qfiles["frozen"].apply["queries"]
+    assert len(qa["items"]) == early.step4f["items"] == n_queries and qa["no_query"] == early.step4f["no_query"] == len(read_jsonl(early.frozen_anchors)) - n_queries
+    dev = json.loads(early.dev.read_text(encoding="utf-8"))
+    assert len(dev["items"]) == n_dev(early) and dev["no_query"] == len(read_jsonl(early.anchors)) - n_dev(early)
+    assert early.qa_sha != early.dev_sha  # three different fingerprints, as the addendum's table lists them
+    frozen = FrozenTestSet.load(early.manifest)
+    items = read_jsonl(early.qa_items)
+    assert early.step4i["qa_manifest_sha256"] == early.qa_sha and len(items) == len(qa["items"]) > 0
+    assert all(set(i) == {"item_id", "query", "relevant"} and i["relevant"] and all(frozen.contains(r) for r in i["relevant"]) for i in items)
+
+
+def n_dev(early) -> int:
+    return early.qfiles["dev"].apply["queries"]
+
+
+def test_frozen_qa_build_and_items_refuse_the_wrong_sha_and_a_stranger(early, tmp_path):
+    base = ["--records", early.records, "--manifest", early.manifest, "--seed", MQA_SEED, "--size", 40, "--queries", early.qfiles["frozen"].queries]
+    rc, _, err = run(frozen_qa.main, ["build", *base, "--expect-sha256", "0" * 64, "--out", tmp_path / "qa.json"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "qa.json").exists()  # the wrong --expect-sha256
+    rc, _, err = run(frozen_qa.main, ["build", *base, "--expect-sha256", early.sha, "--out", early.qa])
+    assert rc == 2  # never overwrites the manifest whose sha256 was published
+    rc, _, err = run(frozen_qa.main, ["build", *base[:6], "--queries", early.qfiles["dev"].queries, "--expect-sha256", early.sha, "--out", tmp_path / "x.json"])
+    assert rc == 2 and not (tmp_path / "x.json").exists()  # the dev set's questions name no frozen anchor
+    items = ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--qa-manifest", early.qa]
+    rc, _, err = run(frozen_qa.main, [*items, "--expect-qa-sha256", "1" * 64, "--out", tmp_path / "i.jsonl"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "i.jsonl").exists()  # the wrong memory-QA sha256
+    rc, _, err = run(frozen_qa.main, ["items", "--manifest", early.manifest, "--expect-sha256", "0" * 64, "--qa-manifest", early.qa,
+                                      "--expect-qa-sha256", early.qa_sha, "--out", tmp_path / "i2.jsonl"])
+    assert rc == 2 and not (tmp_path / "i2.jsonl").exists()  # the wrong frozen sha256
+    rc, _, err = run(frozen_qa.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--qa-manifest", early.dev,
+                                      "--expect-qa-sha256", early.dev_sha, "--out", tmp_path / "i3.jsonl"])
+    assert rc == 2 and not (tmp_path / "i3.jsonl").exists()  # the dev manifest is not a frozen memory-QA manifest
+
+
+def test_questions_apply_refuses_a_review_with_no_decision_and_draft_refuses_over_the_cap(early, tmp_path):
+    q = early.qfiles["dev"]
+    rc, _, err = run(questions.main, ["apply", "--review", q.review, "--drafts", q.drafts, "--out", tmp_path / "none.jsonl"])
+    assert rc == 2 and not (tmp_path / "none.jsonl").exists()  # an unfilled review has nothing to write
+    fake = FakeAnthropic()
+    rc, _, err = run(questions.main, ["draft", "--anchors", early.anchors, "--records", early.records, "--set", "dev", "--max-cost-usd", "0.0001",
+                                      "--out", tmp_path / "d.jsonl"], client=fake)
+    assert rc == 3 and fake.of("question") == []  # fails closed before the first call
+
+
 def test_the_selection_report_names_both_fingerprints_and_a_winner(early):
     report = json.loads((early.selection / rs.JSON_NAME).read_text(encoding="utf-8"))
     assert report["frozen_manifest_sha256"] == early.sha and report["dev_manifest_sha256"] == early.dev_sha
@@ -263,6 +394,9 @@ def test_every_step_refuses_to_write_inside_the_public_repo(early, tmp_path):
         (rs.main, ["select", "--manifest", early.manifest, "--expect-sha256", early.sha, "--dev-manifest", early.dev, "--expect-dev-sha256", early.dev_sha,
                    "--corpus", early.corpus, "--out", inside], dict(embedder_factory=factory({}))),
         (rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", inside / "i.jsonl"]),
+        (frozen_qa.main, ["anchors", *base, "--out", inside / "fa.jsonl"]),
+        (questions.main, ["review", "--drafts", early.qfiles["dev"].drafts, "--records", early.records, "--out", inside / "r.csv"]),
+        (questions.main, ["apply", "--review", early.qfiles["dev"].filled, "--drafts", early.qfiles["dev"].drafts, "--out", inside / "q.jsonl"]),
         (grader.main, ["h2b-sheet", "--results", early.records, "--sheet-out", inside / "s.jsonl", "--key-out", tmp_path / "k.jsonl"]),
     ]
     for main, argv, *kw in attempts:
@@ -440,10 +574,8 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     rc, out, _ = run(emb.main, [*base, "--swap"], embedder_factory=FakeEmbedder)
     assert rc == 0 and last_json(out)["embedded"] == 0 and last_json(out)["staged"] == 0 and last_json(out)["swapped"] == 0  # idempotent
 
-    # 7. describe the frozen set: the selection report's sha256 and the dev set's flow through
-    frozen_items = jsonl(priv / "frozen_qa.jsonl", [  # STUB, like step 3: {item_id, query, relevant} for test items
-        {"item_id": f"f{n}", "query": "what did we say about " + re.search(r"zq\d+", early.rows[rid]["text"]).group(0), "relevant": [rid]}
-        for n, rid in enumerate(sorted(frozen.ids)[:6])])
+    # 7. describe the frozen set from `frozen_qa items`: the selection report's sha256 and the dev set's flow through
+    frozen_items = early.qa_items  # `frozen_qa items`: the verified memory-QA manifest's {item_id, query, relevant} lines
     rc, out, err = run(rs.main, ["describe-frozen", "--manifest", early.manifest, "--expect-sha256", early.sha, "--corpus", early.corpus,
                                  "--items", frozen_items, "--selection-report", early.selection / rs.JSON_NAME, "--out", priv / "frozen-descriptive",
                                  "--resamples", 100, "--threads", 2], embedder_factory=factory({}))
@@ -569,6 +701,7 @@ RUNBOOK = REPO / "docs" / "runbooks" / "freeze-day.md"
 MODULES = {
     "splinter.eval.freeze_input": freeze_input.main, "splinter.eval.testset": testset.main, "splinter.eval.devset": devset.main,
     "splinter.eval.retrieval_select": rs.main, "splinter.eval.replay": rp.main, "splinter.eval.s9_grader": grader.main,
+    "splinter.eval.questions": questions.main, "splinter.eval.frozen_qa": frozen_qa.main,
 }
 
 
@@ -619,7 +752,7 @@ def _parses(module: str, args: list[str], monkeypatch) -> None:
 def test_the_runbook_exists_and_every_step_ends_with_a_done_when():
     text = RUNBOOK.read_text(encoding="utf-8")
     steps = re.split(r"^## Step \d+\. ", text, flags=re.M)[1:]
-    assert len(steps) >= 12
+    assert len(steps) >= 18
     for step in steps:
         assert re.search(r"\*\*Done when:\*\*", step), step.splitlines()[0]
 
@@ -629,14 +762,42 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     modules = {_module_and_args(c)[0] for c in cmds}
     # the chain's ten steps (and step 0) are all in the runbook, each through its own CLI
     assert {"splinter.eval.freeze_input", "splinter.eval.testset", "splinter.eval.devset", "splinter.eval.retrieval_select", "splinter.store.embedding",
-            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export"} <= modules
+            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa"} <= modules
     subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
     assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
             ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
-            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score")} <= subcommands
+            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
+            ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
+            ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply")} <= subcommands
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)
+
+
+def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypatch):
+    """Preregistration §7 step 3: (a) freeze, (b) both anchor sets, (c) draft, Owner review, apply, (d) both manifests, (e) the addendum,
+    (f) only then select; the frozen-set description comes after the selection report."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    cmds = [(m, a[0] if a and not a[0].startswith("-") else "") for m, a in map(_module_and_args, _commands(text))]
+    at = {c: i for i, c in reversed(list(enumerate(cmds)))}  # first occurrence
+    order = [("splinter.eval.testset", ""), ("splinter.eval.devset", "anchors"), ("splinter.eval.frozen_qa", "anchors"),
+             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
+             ("splinter.eval.devset", "build"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.retrieval_select", "select"),
+             ("splinter.eval.frozen_qa", "items"), ("splinter.eval.retrieval_select", "describe-frozen")]
+    pos = [at[c] for c in order]
+    assert pos == sorted(pos), order
+    heads = re.findall(r"^## Step (\d+)\. (.*)$", text, flags=re.M)
+    titles = [t for _, t in heads]
+    addendum = next(i for i, t in enumerate(titles) if "addendum" in t.lower())
+    select = next(i for i, t in enumerate(titles) if t.lower().startswith("choose the embedding model"))
+    owner_review = next(i for i, t in enumerate(titles) if "review" in t.lower())
+    build = next(i for i, t in enumerate(titles) if "manifests" in t.lower())
+    assert owner_review < build < addendum < select  # the addendum is written before the selection runs
+    assert "[HUMAN]" in titles[owner_review] and "[HUMAN]" in titles[addendum]
+    assert "--max-cost-usd" in text and "MQA_SEED" in text and "--mqa-seed" not in text and "ANTHROPIC_API_KEY" in text
+    assert "sk-ant" not in text and not re.search(r"ANTHROPIC_API_KEY=(?!\.\.\.)\S", text)  # never a key, only its name
+    for var in ("MQA_SEED", "QA_SHA", "DEV_SHA", "SHA"):
+        assert re.search(rf"^export {var}=", text, flags=re.M), var
 
 
 def test_the_runbook_writes_every_output_under_the_private_directory_and_pins_each_manifest_by_sha256(monkeypatch):
