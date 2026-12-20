@@ -851,6 +851,12 @@ The paper's Method and Related Work sections are written from this file.
 - FLAG: the freeze rehearsal (`test_freeze_rehearsal.py`) does not run A1 end to end on its synthetic world (it does not run the must-abstain chain either); the runbook's A1 command is parsed against the CLI and checked to use the Twin's items file, and the sheet to take both results files.
 - Tests: `core/tests/test_arm_a1.py` (new, 17 with parametrised cases: no Record, style example, expansion or claim check reaches A1; the Owner only; the same items, As-of and row fields as the Twin's; spend in the ledger; the step-down stop; mode 600 and the public-repo refusal; the arm on resume; the pairing and its refusals; one blind sheet for both arms; the sheet's per-arm seal; H2a, H2b and the memory-QA sheet by arm); the runbook order test in `test_freeze_rehearsal.py` checks the A1 run and the two-file sheet.
 
+## 2026-12-20 — Paper draft: every section written, data-dependent results as placeholders
+
+- DECISION: the paper draft lives in `docs/research/paper-draft.md`, written end to end from the method, pre-registration, related-work, ADR and log documents; every result, count and date that waits on data is a `[PLACEHOLDER]` naming what it waits on. [Certain]
+- DECISION: where the draft and `preregistration-draft.md` disagree, the pre-registration governs; a change to the design is made there first and copied into the draft in the same PR. [Certain]
+- FLAG: 69 placeholders remain: 14 hypothesis results, the §6.1 data table, the OSF DOI, the ethics opinion outcome, the must-abstain size and split, the grading instrument, the Self-model brief (not built), the embedding model and the trained adapter. [Certain]
+
 ## 2026-12-20 — Self-model brief: built before the freeze so that arm A1 runs as registered
 
 - Issue #110. The registration's arm table writes A1 as "Persona prompt (Self-model brief), no retrieval" and A3 and A3o as "retrieval + As-of filter + Self-model brief + style pool + claim checker". No code built a brief, so A1 as built used the Twin's persona prompt alone, which would have favoured it on H3a (it would decline nearly everything). The Owner decided today to build the brief before the freeze. `python -m splinter.eval.self_model_brief build` makes it; `splinter.twin.brief` loads it for the Twin and for A1.
