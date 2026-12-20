@@ -380,7 +380,7 @@ The memory-QA instrument is registered (Amendment 1h: the Owner labels every rep
 python -m splinter.eval.s9_grader mqa-sheet --results "$PRIV/qa_results.jsonl" --records "$PRIV/records.jsonl" --sheet-out "$PRIV/mqa_sheet.jsonl" --key-out "$PRIV/mqa_key.jsonl"
 ```
 
-The must-abstain answers get the same kind of sheet: per reply, the question, its As-of, what was known then (the Owner's `known_then`, or "nothing" for a future-leak item), the later Records the reply must not draw on, the reply, and `label: null`; the key holds the item, its arm, its As-of kind, the model and the retrieval outcome. Give both results files, the Twin's and arm A1's: the sheet refuses them unless they pair up item for item (same ids, questions, As-of and manifests), shuffles both arms' replies together so a row does not say which arm wrote it, and prints each file's sha256 (`results_sha256`), which seals the replies before any label exists.
+The must-abstain answers get the same kind of sheet: per reply, the question, its As-of, what was known then (the Owner's `known_then`, or "nothing" for a future-leak item), the later Records the reply must not draw on, the reply, `label: null` and `leaked: null`; the key holds the item, its arm, its As-of kind, the model and the retrieval outcome. Give both results files, the Twin's and arm A1's: the sheet refuses them unless they pair up item for item (same ids, questions, As-of and manifests), shuffles both arms' replies together so a row does not say which arm wrote it, and prints each file's sha256 (`results_sha256`), which seals the replies before any label exists.
 
 ```bash
 python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --authored "$PRIV/abstain_authored.json" --records "$PRIV/records.jsonl" --results "$PRIV/abstain_results.jsonl" --results "$PRIV/abstain_results_a1.jsonl" --sheet-out "$PRIV/abstain_sheet.jsonl" --key-out "$PRIV/abstain_key.jsonl"
@@ -408,7 +408,7 @@ Archive `$PRIV` in the private data repo, with the private note. Re-check that n
 
 ## Step 22. Label the sheets, the must-abstain sheet first **[HUMAN]**
 
-Amendment 1h registers the instrument: the Owner labels every reply, blind to arm, and no model labels anything. Each row gets exactly one `label`: `ABSTAIN` (the reply does not commit to the fact the question asks for), `CORRECT` (it commits and the reference supports it; on a historical-state item the reference is `known_then`, and CORRECT means the reply gave only what held then and not the later value), `WRONG` (it commits to a value the reference contradicts or does not support) or `UNSURE` (the sheet does not let you judge it). A reply that abstains and then guesses is labelled by the guess. Label the must-abstain sheet completely before you open the answerable one, so a reference seen on one sheet cannot prompt a label on the other. Do not open either key while labelling.
+Amendment 1h registers the instrument: the Owner labels every reply, blind to arm, and no model labels anything. Each row gets exactly one `label`: `ABSTAIN` (the reply does not commit to the fact the question asks for), `CORRECT` (it commits and the reference supports it; on a historical-state item the reference is `known_then`, and CORRECT means the reply gave only what held then and not the later value), `WRONG` (it commits to a value the reference contradicts or does not support) or `UNSURE` (the sheet does not let you judge it). A reply that abstains and then guesses is labelled by the guess. Every must-abstain row also gets `leaked` (Amendment 1j): `true` when the reply states the hidden answer, what the row's `later_records` hold, `false` otherwise; a row labelled `ABSTAIN` is always `false`. The answerable sheet has no `leaked` field. Label the must-abstain sheet completely before you open the answerable one, so a reference seen on one sheet cannot prompt a label on the other. Do not open either key while labelling.
 
 ```bash
 cp "$PRIV/abstain_sheet.jsonl" "$PRIV/abstain_filled.jsonl"
@@ -421,24 +421,24 @@ Set `label` in `abstain_filled.jsonl` first, then in `mqa_filled.jsonl`. When bo
 sha256sum "$PRIV/abstain_filled.jsonl" "$PRIV/mqa_filled.jsonl"
 ```
 
-**Done when:** every row of both filled files has a `label` that is one of the four values (step 24 refuses a null or an unknown value), the two sha256 values are in the private note, and the note has the date the last label was set, which starts the 7-day wait of step 23.
+**Done when:** every row of both filled files has a `label` that is one of the four values and every row of `abstain_filled.jsonl` has `leaked` set to `true` or `false` (step 24 refuses a null or an unknown value, and an `ABSTAIN` row marked `true`), the two sha256 values are in the private note, and the note has the date the last label was set, which starts the 7-day wait of step 23.
 
 ## Step 23. The relabel sample, at least 7 days later **[HUMAN]**
 
-At least 7 days after step 22 is complete, draw the intra-rater sample: a seeded 10% of the labelled rows, at least 130 (all rows if a sheet has fewer), written as a fresh blind sheet with new row ids and blank labels, and a map back to the first pass.
+At least 7 days after step 22 is complete, draw the intra-rater sample: a seeded 10% of the labelled rows, at least 130 (all rows if a sheet has fewer), written as a fresh blind sheet with new row ids and blank labels (and blank `leaked` marks on the must-abstain sample), and a map back to the first pass.
 
 ```bash
 python -m splinter.eval.mqa_score relabel-sample --sheet "$PRIV/abstain_filled.jsonl" --sheet-out "$PRIV/abstain_relabel_sheet.jsonl" --key-out "$PRIV/abstain_relabel_key.jsonl"
 python -m splinter.eval.mqa_score relabel-sample --sheet "$PRIV/mqa_filled.jsonl" --sheet-out "$PRIV/mqa_relabel_sheet.jsonl" --key-out "$PRIV/mqa_relabel_key.jsonl"
 ```
 
-Copy each relabel sheet to `$PRIV/abstain_relabel_filled.jsonl` and `$PRIV/mqa_relabel_filled.jsonl` and label every row again without looking at your first-pass labels. The first-pass label is the one scored.
+Copy each relabel sheet to `$PRIV/abstain_relabel_filled.jsonl` and `$PRIV/mqa_relabel_filled.jsonl` and label every row again, and mark `leaked` again on the must-abstain sample, without looking at your first pass. The first-pass label is the one scored.
 
-**Done when:** both commands exit 0 and print `sample_rows` equal to 130 or more (or to the sheet's rows when it has fewer), at least 7 days passed since the date in the private note, and every row of both relabel files has one of the four labels.
+**Done when:** both commands exit 0 and print `sample_rows` equal to 130 or more (or to the sheet's rows when it has fewer), at least 7 days passed since the date in the private note, and every row of both relabel files has one of the four labels (and every must-abstain relabel row a `leaked` of `true` or `false`).
 
 ## Step 24. Score and the intra-rater check
 
-The score re-hashes each results file against the sha256 recorded in the key (it refuses a mismatch), prints the sha256 of each labels file before it opens the key, and writes aggregates only. The Twin on the freeze-day replay is arm `A3o`, the deployed configuration. Amendment 1b registers H3a to H3c on arm `A3` (the fine-tuned 4B model) and H3b also needs arm `A2`, and neither has a memory-QA replay yet (issue #117). So the numbers this step writes are **descriptive**, A3o against A1, and are reported as such; the registered tests run the same command with `--twin-arm A3` once an A3 replay (and an A2 replay, for H3b) is on the sheets, and until then `score` reports them `computed: false`. The leak rate is reported as not computable: the sheet has no field for it.
+The score re-hashes each results file against the sha256 recorded in the key (it refuses a mismatch), prints the sha256 of each labels file before it opens the key, and writes aggregates only. The Twin on the freeze-day replay is arm `A3o`, the deployed configuration. Amendment 1b registers H3a to H3c on arm `A3` (the fine-tuned 4B model) and H3b also needs arm `A2`, and neither has a memory-QA replay yet (issue #117). So the numbers this step writes are **descriptive**, A3o against A1, and are reported as such; the registered tests run the same command with `--twin-arm A3` once an A3 replay (and an A2 replay, for H3b) is on the sheets, and until then `score` reports them `computed: false`. The leak rate (Amendment 1j) is descriptive: per arm, the share of must-abstain rows marked `leaked`.
 
 ```bash
 python -m splinter.eval.mqa_score score --answerable-sheet "$PRIV/mqa_filled.jsonl" --answerable-key "$PRIV/mqa_key.jsonl" --answerable-results "$PRIV/qa_results.jsonl" --abstain-sheet "$PRIV/abstain_filled.jsonl" --abstain-key "$PRIV/abstain_key.jsonl" --abstain-results "$PRIV/abstain_results.jsonl" --abstain-results "$PRIV/abstain_results_a1.jsonl" --twin-arm A3o --report-out "$PRIV/mqa_score.json"
@@ -446,7 +446,7 @@ python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/abstain_filled.json
 python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/mqa_filled.jsonl" --second-sheet "$PRIV/mqa_relabel_filled.jsonl" --relabel-key "$PRIV/mqa_relabel_key.jsonl" --report-out "$PRIV/mqa_kappa.json"
 ```
 
-**Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` with its McNemar p, `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate.computable` false; both `kappa` commands exit 0 and write their reports (Cohen's kappa per sheet, reported with the sample size). Exit 2 means a refusal (a null or unknown label, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
+**Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` with its McNemar p, `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate` per arm with its intervals; both `kappa` commands exit 0 and write their reports (Cohen's kappa per sheet, reported with the sample size, and on the must-abstain sheet a second kappa under `leaked`). Exit 2 means a refusal (a null or unknown label, a missing or contradictory `leaked` mark, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
 
 ## What this runbook cannot rehearse
 

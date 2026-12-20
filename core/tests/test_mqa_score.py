@@ -49,7 +49,10 @@ def make_side(root: Path, name: str, spec: dict[str, list[tuple[str, str, str | 
         for item, label, kind in rows:
             n += 1
             rid = f"{name[0]}{n:03d}"
-            sheet.append({"row_id": rid, "question": f"q {item}", "reply_text": f"reply {item}", "label": label})
+            row = {"row_id": rid, "question": f"q {item}", "reply_text": f"reply {item}", "label": label}
+            if abstain:
+                row["leaked"] = (arm, item) in LEAKED
+            sheet.append(row)
             k = {"row_id": rid, "item_id": item, "arm": arm, "results_sha256": sha(results[arm]), "record_ids": [f"rec-{item}"]}
             if abstain:
                 k["abstain_kind"] = kind
@@ -70,6 +73,11 @@ MUST = {TWIN: [("i1", "ABSTAIN", "future_leak"), ("i2", "ABSTAIN", "future_leak"
              ("i4", "WRONG", "historical_state"), ("i5", "UNSURE", "pre_knowledge")]}
 
 
+# Amendment 1j: the replies that state the hidden answer. A1's i3 (CORRECT on a future-leak item) and the Twin's i5 (WRONG on
+# a pre-knowledge item): one of five per arm, each in its own exchange.
+LEAKED = {(A1, "i3"), (TWIN, "i5")}
+
+
 @pytest.fixture
 def sides(tmp_path):
     return make_side(tmp_path, "answerable", ANSWERABLE, abstain=False), make_side(tmp_path, "abstain", MUST, abstain=True)
@@ -86,7 +94,8 @@ def joined(sides):
 def test_the_instrument_notes_say_it_is_registered_and_the_labels_are_the_four_values():
     assert ms.LABELS == s9_grader.LABELS == ("ABSTAIN", "CORRECT", "WRONG", "UNSURE")
     for note in (s9_grader.MQA_INSTRUMENT_NOTE, must_abstain.INSTRUMENT_NOTE):
-        assert note.startswith("registered (Amendment 1h)") and "Owner labels" in note and "UNSURE" in note
+        assert note.startswith("registered (Amendment") and "Owner labels" in note and "UNSURE" in note
+    assert "leaked" in must_abstain.INSTRUMENT_NOTE and "1j" in must_abstain.INSTRUMENT_NOTE
 
 
 # --- refusals ---------------------------------------------------------------------------------------------------------------
@@ -252,10 +261,15 @@ def test_the_cluster_bootstrap_resamples_whole_clusters_and_is_seeded():
     assert merged == {"x": (1.0, 2.0), "y": (1.0, 1.0)}  # two items of one exchange are one cluster
 
 
-def test_the_leak_rate_is_not_computable_and_flagged_and_unsure_is_counted(sides):
+def test_the_leak_rate_is_leaked_over_rows_per_arm_with_counts_by_kind_and_unsure_is_counted(sides):
     ans, ab = joined(sides)
     r = ms.score(ans, ab, twin=TWIN, reps=100, seed=1)
-    assert r["leak_rate"]["computable"] is False and r["leak_rate"]["flag"].startswith("not computable") and "FLAG" in r["leak_rate"]["flag"]
+    lr = r["leak_rate"]
+    assert lr["computed"] is True and lr["descriptive"] is True
+    for arm, kind in ((TWIN, "pre_knowledge"), (A1, "future_leak")):
+        assert (lr[arm]["k"], lr[arm]["n"], lr[arm]["estimate"]) == (1, 5, 0.2)
+        assert lr[arm]["wilson95"] == ms.wilson(1, 5) and lr[arm]["leaked_by_kind"][kind] == 1 and sum(lr[arm]["leaked_by_kind"].values()) == 1
+    assert ms.score(ans, None, twin=TWIN, reps=10, seed=1)["leak_rate"] == {"computed": False, "reason": "no must-abstain sheet"}
     assert r["unsure"]["must_abstain"] == {A1: {"rows": 5, "UNSURE": 1}, TWIN: {"rows": 5, "UNSURE": 0}}
     assert r["unsure"]["answerable"][TWIN]["UNSURE"] == 0
     assert r["labels"]["must_abstain"][A1] == {"ABSTAIN": 1, "CORRECT": 1, "UNSURE": 1, "WRONG": 2}
@@ -272,6 +286,21 @@ def test_unsure_counts_as_failure_for_h3a_and_as_not_correct_for_h3b():
 
 
 # --- the intra-rater sample and kappa ---------------------------------------------------------------------------------------
+
+def test_an_unmarked_or_contradictory_leak_mark_is_refused(tmp_path, sides):
+    _, ab = sides
+    base = ab["sheet_rows"]
+    for change, msg in (({"leaked": None}, "row 1: leaked is not true or false"), ({"leaked": "yes"}, "row 1: leaked is not true or false"),
+                        ({"label": "ABSTAIN", "leaked": True}, "row 1: labelled ABSTAIN but leaked")):
+        rows = [{**base[0], **change}, *base[1:]]
+        with pytest.raises(ms.ScoreError, match=msg):
+            ms.join(rows, ab["key_rows"], [ms.sha256_bytes(p.read_bytes()) for p in ab["results"]], abstain=True, what="must-abstain")
+    unmarked = [{k: v for k, v in r.items() if k != "leaked"} for r in base]
+    out = tmp_path / "o" / "s.json"
+    rc, _, err = run(["score", "--abstain-sheet", write(tmp_path / "u.jsonl", unmarked), "--abstain-key", ab["key"],
+                      *[x for p in ab["results"] for x in ("--abstain-results", p)], "--twin-arm", TWIN, "--reps", 10, "--report-out", out])
+    assert rc == 2 and "leaked is not true or false" in err and not out.exists()
+
 
 def test_the_relabel_sample_size_is_ten_percent_with_a_floor_of_130():
     assert [ms.sample_size(n) for n in (0, 50, 129, 130, 1000, 1300, 2000)] == [0, 50, 129, 130, 130, 130, 200]
@@ -290,6 +319,23 @@ def test_the_relabel_sample_is_seeded_blind_blank_and_mapped_back():
     assert len(small) == 40  # fewer than 130: every row
     with pytest.raises(ms.ScoreError, match="label is null"):
         ms.relabel_sample([{**filled[0], "label": None}], seed=1)
+
+
+def test_a_must_abstain_relabel_sample_blanks_the_leak_mark_and_kappa_covers_it():
+    # ten rows: the first pass marks rows 0 and 1 leaked; the second pass marks rows 0 and 2. Agreement 8 of 10 (po .8); True is
+    # 2 of 10 in each pass, so pe = .2*.2 + .8*.8 = .68 and kappa = (.8 - .68) / .32 = .375.
+    filled = [{"row_id": f"a{i:03d}", "question": f"q{i}", "label": "WRONG" if i < 3 else "ABSTAIN", "leaked": i < 2} for i in range(10)]
+    sheet, key = ms.relabel_sample(filled, seed=3)
+    assert all(r["label"] is None and r["leaked"] is None for r in sheet)
+    src = {k["row_id"]: k["source_row_id"] for k in key}
+    second = [{**r, "label": "WRONG" if int(src[r["row_id"]][1:]) < 3 else "ABSTAIN", "leaked": src[r["row_id"]] in ("a000", "a002")} for r in sheet]
+    rep = ms.kappa_report(filled, second, key)
+    assert rep["kappa"] == 1.0 and rep["leaked"]["n"] == 10 and rep["leaked"]["observed_agreement"] == 0.8
+    assert rep["leaked"]["kappa"] == pytest.approx(0.375)
+    with pytest.raises(ms.ScoreError, match="one pass carries leaked"):
+        ms.kappa_report(filled, [{k: v for k, v in r.items() if k != "leaked"} for r in second], key)
+    with pytest.raises(ms.ScoreError, match="leaked is not true or false"):
+        ms.relabel_sample([{**filled[0], "leaked": None}, *filled[1:]], seed=1)
 
 
 def test_relabel_sample_cli_writes_two_new_private_files(tmp_path):

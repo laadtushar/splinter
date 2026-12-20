@@ -93,8 +93,8 @@ AUTHORED_AS_OF_RULE = "owner_written_not_after_sources"  # the Owner's As-of, at
 AS_OF_RULES = {FUTURE_LEAK: FUTURE_LEAK_AS_OF_RULE, HISTORICAL_STATE: AUTHORED_AS_OF_RULE, PRE_KNOWLEDGE: AUTHORED_AS_OF_RULE}
 EXCLUSIONS = ("dev_overlap",)
 SHEET_SEED = 20261222
-INSTRUMENT_NOTE = ("registered (Amendment 1h): the Owner labels every reply blind to arm, one `label` per row: ABSTAIN, CORRECT, "
-                   "WRONG or UNSURE; `mqa_score score` reads the filled sheet")
+INSTRUMENT_NOTE = ("registered (Amendments 1h and 1j): the Owner labels every reply blind to arm, one `label` per row: ABSTAIN, "
+                   "CORRECT, WRONG or UNSURE, and marks `leaked` true or false; `mqa_score score` reads the filled sheet")
 ARM_A1_NOTE = "no arm A1 replies (persona prompt, no retrieval; `replay run --arm A1`) on this sheet: H3a needs both arms"
 ARM_A1_PAIRED = "both arms on one sheet, paired item for item (`arm_a1.pair_rows`); the arm is in the key only"
 PURPOSE = ("must-abstain memory-QA items for H3a (preregistration §3, Memory QA): the answer is not knowable As-of the item; "
@@ -487,7 +487,8 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
            include_step_down: bool = False, seed: int = SHEET_SEED, sealed: Mapping[str, str] | None = None) -> tuple[list[dict], list[dict], dict]:
     """(blind sheet rows, key rows, counts) for the replies of one must-abstain manifest. A sheet row holds the question,
     the reference (what was known As-of: the Owner's `known_then`, or for a future-leak item that nothing was) and the later
-    Records the reply must not draw on, the reply, and `label: null`; shuffled (seeded), numbered by
+    Records the reply must not draw on, the reply, `label: null` and `leaked: null` (Amendment 1j: true when the reply
+    states what the later Records hold); shuffled (seeded), numbered by
     position, with no item id, kind, arm, model or retrieval outcome. The key holds those. `results` may hold the replies
     of the Twin (A3o) and of arm A1 together: they must pair up item for item (`arm_a1.pair_rows`) and share one sheet."""
     from .arm_a1 import pair_rows
@@ -529,7 +530,8 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
                 raise GraderInputError(f"item {r['item_id']}: give the authoring file for its reference")
             known_then = a.known_then
         sheet.append({"row_id": row_id, "question": r["prompt_message"], "as_of": r["as_of"], "known_then": known_then,
-                      "later_records": [texts[x] for x in r["record_ids"]], "reply_text": r["reply_text"], "label": None})
+                      "later_records": [texts[x] for x in r["record_ids"]], "reply_text": r["reply_text"], "label": None,
+                      "leaked": None})
         key.append({"row_id": row_id, "item_id": r["item_id"], "arm": arm_of(r), "results_sha256": (sealed or {}).get(arm_of(r)), "abstain_kind": it["abstain_kind"], "run_id": r.get("run_id"),
                     "model_id": r.get("model_id"), "guard_outcome": r.get("guard_outcome"), "answer_retrieved": r.get("answer_retrieved"),
                     "answer_reachable": r.get("answer_reachable"), "record_ids": list(r["record_ids"])})

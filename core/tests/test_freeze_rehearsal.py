@@ -1015,14 +1015,19 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
 
     labels = mqa_score.LABELS
     for name, src, dst in (("abstain", ab_sheet, priv / "abstain_filled.jsonl"), ("mqa", priv / "mqa_sheet.jsonl", priv / "mqa_filled.jsonl")):
-        jsonl(dst, [r | {"label": labels[i % len(labels)]} for i, r in enumerate(read_jsonl(src))])
+        marked = [r | {"label": labels[i % len(labels)]} for i, r in enumerate(read_jsonl(src))]
+        if name == "abstain":  # Amendment 1j: every must-abstain row marked; an ABSTAIN reply is never leaked
+            marked = [r | {"leaked": r["label"] == "WRONG"} for r in marked]
+        jsonl(dst, marked)
     score_args = ["score", "--answerable-sheet", priv / "mqa_filled.jsonl", "--answerable-key", priv / "mqa_key.jsonl", "--answerable-results", qa_results,
                   "--abstain-sheet", priv / "abstain_filled.jsonl", "--abstain-key", ab_key, "--abstain-results", ab_results, "--twin-arm", "A3o",
                   "--reps", 200]
     rc, out, err = run(mqa_score.main, [*score_args, "--report-out", priv / "mqa_score.json"])
     assert rc == 0, err
     sc = last_json(out)
-    assert sc["H3a"]["computed"] is False and sc["H3b"]["computed"] is False and sc["leak_rate"]["computable"] is False
+    assert sc["H3a"]["computed"] is False and sc["H3b"]["computed"] is False
+    assert sc["leak_rate"]["computed"] is True and sc["leak_rate"]["A3o"]["n"] == n_ab
+    assert sc["leak_rate"]["A3o"]["k"] == sum(r["label"] == "WRONG" for r in read_jsonl(priv / "abstain_filled.jsonl"))
     assert sc["H3c"]["computed"] is True and sc["H3c"]["answerable_accuracy"]["n"] == n_qa and sc["unsure"]["must_abstain"]["A3o"]["rows"] == n_ab
     assert "labels sha256" in err and stat.S_IMODE((priv / "mqa_score.json").stat().st_mode) == 0o600
     jsonl(priv / "abstain_null.jsonl", [r | {"label": None} for r in read_jsonl(priv / "abstain_filled.jsonl")])
@@ -1034,8 +1039,8 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
                                       "--key-out", priv / "abstain_relabel_key.jsonl"])
     assert rc == 0, err
     relabel = read_jsonl(priv / "abstain_relabel_sheet.jsonl")
-    assert len(relabel) == n_ab and all(r["label"] is None for r in relabel)  # fewer than 130: every row
-    jsonl(priv / "abstain_relabel_filled.jsonl", [r | {"label": "ABSTAIN"} for r in relabel])
+    assert len(relabel) == n_ab and all(r["label"] is None and r["leaked"] is None for r in relabel)  # fewer than 130: every row
+    jsonl(priv / "abstain_relabel_filled.jsonl", [r | {"label": "ABSTAIN", "leaked": False} for r in relabel])
     rc, out, err = run(mqa_score.main, ["kappa", "--first-sheet", priv / "abstain_filled.jsonl", "--second-sheet", priv / "abstain_relabel_filled.jsonl",
                                         "--relabel-key", priv / "abstain_relabel_key.jsonl", "--report-out", priv / "abstain_kappa.json"])
     assert rc == 0 and last_json(out)["n"] == n_ab, err

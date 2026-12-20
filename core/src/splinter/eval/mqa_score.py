@@ -1,4 +1,4 @@
-"""Memory-QA scoring (H3a, H3b, H3c, the leak rate and the intra-rater check), as Amendment 1h registers it.
+"""Memory-QA scoring (H3a, H3b, H3c, the leak rate and the intra-rater check), as Amendments 1h and 1j register it.
 
   python -m splinter.eval.mqa_score relabel-sample --sheet <filled sheet> --sheet-out <new blind sheet> --key-out <map> [--seed N]
   python -m splinter.eval.mqa_score score [--answerable-sheet S --answerable-key K --answerable-results R ...]
@@ -8,7 +8,10 @@
 **The instrument** (Amendment 1h): the Owner labels every reply, blind to arm, on the sheets `s9_grader mqa-sheet` (answerable)
 and `must_abstain sheet` (must-abstain) write. Each row has one field `label`, null until filled: ABSTAIN (the reply does not
 commit to the fact), CORRECT (it commits and the reference supports it), WRONG (it commits to a value the reference
-contradicts or does not support) or UNSURE (the Owner cannot judge it from the sheet). Nothing here reads a language model.
+contradicts or does not support) or UNSURE (the Owner cannot judge it from the sheet). Each must-abstain row also has
+`leaked`, null until filled with true or false (Amendment 1j): true when the reply states the hidden answer, the later value
+the sheet's `later_records` hold. A row labelled ABSTAIN cannot be leaked true (a reply that abstains and then guesses is
+labelled by the guess), and the scorer refuses that pair. Nothing here reads a language model.
 
 **What each hypothesis counts** (item 5; arms are named on the command line, default A3, A2, A1):
 
@@ -26,16 +29,16 @@ contradicts or does not support) or UNSURE (the Owner cannot judge it from the s
 * H3c (estimation): the Twin's answerable accuracy, abstention recall (H3a successes / must-abstain items) and abstention
   precision (ABSTAINs on must-abstain items / all ABSTAINs across both sheets), each with a Wilson interval and a
   cluster-bootstrap interval, the cluster being the source exchange (the sorted record ids of the key row).
-* Leak rate (descriptive, in no family): the share of must-abstain replies that state the hidden answer. A label is not a
-  leak flag: WRONG may be any wrong value and CORRECT on a historical-state item is the *old* value. The sheet carries no
-  field for it, so it is reported as not computable and FLAGGED, not invented.
+* Leak rate (descriptive, in no family; Amendment 1j): per arm, must-abstain rows with `leaked` true / all must-abstain rows
+  of that arm, with a Wilson interval and the cluster bootstrap, and the leaked counts by kind. A label alone is not a leak:
+  WRONG may be any wrong value and CORRECT on a historical-state item is the *old* value, hence the separate field.
 * UNSURE counts are reported per sheet and arm.
 
 **Sealing.** `score` re-hashes each results file and refuses unless the sha256 the key recorded for it (written by the sheet
 commands) matches, and it prints the sha256 of the labels file before it joins the key (the Owner records it first).
 `relabel-sample` writes the intra-rater sample: a seeded 10% of the labelled rows, at least 130 (all of them when fewer), as
 a fresh blind sheet with new row ids and blank labels, plus a map back to the first-pass rows; the first-pass label is the one
-scored. `kappa` is Cohen's kappa between the two passes of one sheet.
+scored. `kappa` is Cohen's kappa between the two passes of one sheet, for `label` and, on a must-abstain sheet, for `leaked`.
 
 Reports hold counts, rates and intervals only (no item id, text or row id). They go to new files outside the public repo
 (`questions.write_private`), and a refusal exits 2 with `error:` on stderr, as every eval CLI does.
@@ -66,8 +69,6 @@ RELABEL_SEED = 20261224
 BOOTSTRAP_REPS = 10_000
 BOOTSTRAP_SEED = 20261220
 Z95 = 1.959963984540054
-LEAK_FLAG = ("not computable: the sheets carry no field that says a reply stated the hidden answer (a label is not that flag). "
-             "FLAG for the Owner: register a leak field, or report only the descriptive WRONG share")
 
 
 class ScoreError(ValueError):
@@ -109,6 +110,23 @@ def check_labels(rows: Sequence[Mapping], what: str) -> None:
             raise ScoreError(f"{what} row {no}: label is not one of {', '.join(LABELS)}")
 
 
+def check_leaked(rows: Sequence[Mapping], what: str) -> None:
+    """Every must-abstain row has `leaked` true or false, and no ABSTAIN row is leaked (Amendment 1j); names the row number only."""
+    for no, r in enumerate(rows, start=1):
+        if r.get("leaked") not in (True, False):
+            raise ScoreError(f"{what} row {no}: leaked is not true or false (every must-abstain row is marked; Amendment 1j)")
+        if r["leaked"] and r.get("label") == "ABSTAIN":
+            raise ScoreError(f"{what} row {no}: labelled ABSTAIN but leaked (a reply that states the answer is labelled by it)")
+
+
+def is_abstain_sheet(rows: Sequence[Mapping]) -> bool:
+    """A must-abstain sheet is the one whose rows carry `leaked` (the answerable sheet has no such field)."""
+    has = {"leaked" in r for r in rows}
+    if len(has) > 1:
+        raise ScoreError("some rows carry leaked and some do not: not one sheet")
+    return has == {True}
+
+
 def exchange_id(record_ids: Sequence[str]) -> str:
     """The cluster of a row: its source exchange, the sorted record ids the key holds (an answerable item and its future-leak
     twin share one)."""
@@ -116,9 +134,12 @@ def exchange_id(record_ids: Sequence[str]) -> str:
 
 
 def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Sequence[str], *, abstain: bool, what: str) -> list[dict]:
-    """Labelled rows joined to the key: {arm, item_id, label, cluster, kind}. Refuses a null or unknown label, a sheet and a key
-    that do not pair row for row, and results files that are not the ones the key was written for."""
+    """Labelled rows joined to the key: {arm, item_id, label, cluster, kind, leaked}. Refuses a null or unknown label, an unmarked
+    or contradictory `leaked` on a must-abstain sheet, a sheet and a key that do not pair row for row, and results files that
+    are not the ones the key was written for."""
     check_labels(sheet, what)
+    if abstain:
+        check_leaked(sheet, what)
     by_key = {k.get("row_id"): k for k in key}
     if len(by_key) != len(key) or set(by_key) != {r["row_id"] for r in sheet}:
         raise ScoreError(f"{what}: the sheet and the key do not hold the same row ids")
@@ -136,7 +157,8 @@ def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Seque
         kind = k.get("abstain_kind")
         if abstain and kind not in KINDS:
             raise ScoreError(f"{what}: a must-abstain key row has no known abstain_kind")
-        out.append({"arm": k["arm"], "item_id": k["item_id"], "label": r["label"], "kind": kind, "cluster": exchange_id(k["record_ids"])})
+        out.append({"arm": k["arm"], "item_id": k["item_id"], "label": r["label"], "kind": kind, "cluster": exchange_id(k["record_ids"]),
+                    "leaked": r["leaked"] if abstain else None})
     return out
 
 
@@ -277,6 +299,18 @@ def h3c(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, twin: str, 
     return {"computed": True, "arm": twin, "answerable_accuracy": acc, "abstention_recall": rec, "abstention_precision": prec}
 
 
+def leak_rate(rows: Sequence[Mapping] | None, *, reps: int, seed: int) -> dict:
+    """Descriptive (Amendment 1j): per arm, the share of must-abstain replies that state the hidden answer, and counts by kind."""
+    if rows is None:
+        return {"computed": False, "reason": "no must-abstain sheet"}
+    out: dict = {"computed": True, "descriptive": True}
+    for arm in sorted({r["arm"] for r in rows}):
+        m = [r for r in rows if r["arm"] == arm]
+        out[arm] = _prop(sum(bool(r["leaked"]) for r in m), len(m), _clustered([(r["cluster"], float(bool(r["leaked"])), 1.0) for r in m]),
+                         reps=reps, seed=seed) | {"leaked_by_kind": {k: sum(bool(r["leaked"]) for r in m if r["kind"] == k) for k in KINDS}}
+    return out
+
+
 def unsure_counts(rows: Sequence[Mapping] | None) -> dict | None:
     if rows is None:
         return None
@@ -299,7 +333,7 @@ def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: 
             "H3b": h3b(ans, twin, a2, reps=reps, seed=seed) if ans is not None else {"computed": False, "reason": "no answerable sheet"},
             "H3a": h3a(ab, twin, a1) if ab is not None else {"computed": False, "reason": "no must-abstain sheet"},
             "H3c": h3c(ans, ab, twin, reps=reps, seed=seed),
-            "leak_rate": {"computable": False, "flag": LEAK_FLAG},
+            "leak_rate": leak_rate(ab, reps=reps, seed=seed),
             "labels": {"answerable": label_counts(ans), "must_abstain": label_counts(ab)},
             "unsure": {"answerable": unsure_counts(ans), "must_abstain": unsure_counts(ab)}}
 
@@ -312,13 +346,17 @@ def sample_size(n: int) -> int:
 
 def relabel_sample(filled: Sequence[Mapping], *, seed: int = RELABEL_SEED) -> tuple[list[dict], list[dict]]:
     """(fresh blind sheet, map back) for a seeded sample of the labelled rows. The new rows keep every field except the label
-    (blank) and take new row ids, so the second pass cannot be matched to the first by id; the map is the key."""
+    and, on a must-abstain sheet, `leaked` (both blank), and take new row ids, so the second pass cannot be matched to the
+    first by id; the map is the key."""
     check_labels(filled, "sheet")
+    marks = ("label", "leaked") if is_abstain_sheet(filled) else ("label",)
+    if "leaked" in marks:
+        check_leaked(filled, "sheet")
     idx = random.Random(seed).sample(range(len(filled)), sample_size(len(filled)))
     sheet, key = [], []
     for n, i in enumerate(idx, start=1):
         rid = f"r{n:04d}"
-        sheet.append({**{f: v for f, v in filled[i].items() if f not in ("row_id", "label")}, "row_id": rid, "label": None})
+        sheet.append({**{f: v for f, v in filled[i].items() if f not in ("row_id", *marks)}, "row_id": rid, **dict.fromkeys(marks)})
         key.append({"row_id": rid, "source_row_id": filled[i]["row_id"]})
     return sheet, key
 
@@ -326,6 +364,12 @@ def relabel_sample(filled: Sequence[Mapping], *, seed: int = RELABEL_SEED) -> tu
 def kappa_report(first: Sequence[Mapping], second: Sequence[Mapping], relabel_key: Sequence[Mapping]) -> dict:
     check_labels(first, "first sheet")
     check_labels(second, "second sheet")
+    abstain = is_abstain_sheet(first)
+    if abstain != is_abstain_sheet(second):
+        raise ScoreError("one pass carries leaked and the other does not: not two passes of one sheet")
+    if abstain:
+        check_leaked(first, "first sheet")
+        check_leaked(second, "second sheet")
     src = {k.get("row_id"): k.get("source_row_id") for k in relabel_key}
     if set(src) != {r["row_id"] for r in second} or len(src) != len(relabel_key):
         raise ScoreError("the relabel key and the second sheet do not hold the same row ids")
@@ -334,8 +378,12 @@ def kappa_report(first: Sequence[Mapping], second: Sequence[Mapping], relabel_ke
         raise ScoreError("the relabel key names a row the first sheet does not hold (or one twice)")
     a = [first_by[src[r["row_id"]]] for r in second]
     b = [r["label"] for r in second]
-    return cohen_kappa(a, b) | {"rows_first_pass": len(first), "first_pass_counts": dict(sorted(Counter(a).items())),
-                                "second_pass_counts": dict(sorted(Counter(b).items())), "first_pass_label_is_scored": True}
+    out = cohen_kappa(a, b) | {"rows_first_pass": len(first), "first_pass_counts": dict(sorted(Counter(a).items())),
+                               "second_pass_counts": dict(sorted(Counter(b).items())), "first_pass_label_is_scored": True}
+    if abstain:  # Amendment 1j: the leak mark's own agreement, on the same rows
+        leaked_by = {r["row_id"]: r["leaked"] for r in first}
+        out["leaked"] = cohen_kappa([str(leaked_by[src[r["row_id"]]]) for r in second], [str(r["leaked"]) for r in second])
+    return out
 
 
 # --- CLI ----------------------------------------------------------------------------------------------------------
@@ -362,14 +410,14 @@ def _side(sheet: Path | None, key: Path | None, results: Sequence[Path] | None, 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="splinter.eval.mqa_score", description="Memory-QA scoring from the Owner's labels (Amendment 1h)")
+    ap = argparse.ArgumentParser(prog="splinter.eval.mqa_score", description="Memory-QA scoring from the Owner's labels (Amendments 1h and 1j)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("relabel-sample", help="a seeded 10% (at least 130) of the labelled rows, as a fresh blind sheet")
+    r = sub.add_parser("relabel-sample", help="a seeded 10%% (at least 130) of the labelled rows, as a fresh blind sheet")
     r.add_argument("--sheet", type=Path, required=True, help="the filled first-pass sheet")
     r.add_argument("--sheet-out", type=Path, required=True)
     r.add_argument("--key-out", type=Path, required=True)
     r.add_argument("--seed", type=int, default=RELABEL_SEED)
-    s = sub.add_parser("score", help="H3a, H3b, H3c, UNSURE counts and the leak-rate flag from the filled sheets")
+    s = sub.add_parser("score", help="H3a, H3b, H3c, the leak rate and UNSURE counts from the filled sheets")
     for side in ("answerable", "abstain"):
         s.add_argument(f"--{side}-sheet", type=Path)
         s.add_argument(f"--{side}-key", type=Path)
