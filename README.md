@@ -227,6 +227,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Research tracks (psychology, prior art, legal, infra, memory, security, ethics, consciousness) | ✅ done |
 | Ingestion: WhatsApp | ✅ merged; tested on a real export |
 | Ingestion: Gmail (Takeout mbox; the Owner's own sent mail only, via `python -m splinter.ingestion --source gmail`) | 🔨 built on synthetic mail; not yet run on a real export |
+| Ingestion: elicited answers (questionnaire and interview answers in `elicitation.jsonl`, via `python -m splinter.ingestion --source elicitation`) | 🔨 built on synthetic answers; nothing administered yet (elicitation opens after both vignette waves) |
 | Synthetic Owner corpus | ✅ merged |
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: names outside the contact list (model proposes, a person ticks) | ✅ merged |
