@@ -851,6 +851,12 @@ The paper's Method and Related Work sections are written from this file.
 - FLAG: the freeze rehearsal (`test_freeze_rehearsal.py`) does not run A1 end to end on its synthetic world (it does not run the must-abstain chain either); the runbook's A1 command is parsed against the CLI and checked to use the Twin's items file, and the sheet to take both results files.
 - Tests: `core/tests/test_arm_a1.py` (new, 17 with parametrised cases: no Record, style example, expansion or claim check reaches A1; the Owner only; the same items, As-of and row fields as the Twin's; spend in the ledger; the step-down stop; mode 600 and the public-repo refusal; the arm on resume; the pairing and its refusals; one blind sheet for both arms; the sheet's per-arm seal; H2a, H2b and the memory-QA sheet by arm); the runbook order test in `test_freeze_rehearsal.py` checks the A1 run and the two-file sheet.
 
+## 2026-12-20 — Paper draft: every section written, data-dependent results as placeholders
+
+- DECISION: the paper draft lives in `docs/research/paper-draft.md`, written end to end from the method, pre-registration, related-work, ADR and log documents; every result, count and date that waits on data is a `[PLACEHOLDER]` naming what it waits on. [Certain]
+- DECISION: where the draft and `preregistration-draft.md` disagree, the pre-registration governs; a change to the design is made there first and copied into the draft in the same PR. [Certain]
+- FLAG: 69 placeholders remain: 14 hypothesis results, the §6.1 data table, the OSF DOI, the ethics opinion outcome, the must-abstain size and split, the grading instrument, the Self-model brief (not built), the embedding model and the trained adapter. [Certain]
+
 ## 2026-12-20 — Ingestion CLI runs the Claude sensitivity judge, spend-capped and failing closed
 
 - Resolves issue #103: until now `python -m splinter.ingestion` routed sensitive Records by the word list alone, while the first full privacy run (2026-12-06) used the context judge, whose decision is that the judge alone decides when given. `--judge claude --judge-max-cost-usd USD` now passes `claude_judge` (`privacy/judge.py`, Opus 5.5, its prompt unchanged; the report records the prompt's sha256) to `process`; `--judge none` keeps the word list. [Certain: tests]
