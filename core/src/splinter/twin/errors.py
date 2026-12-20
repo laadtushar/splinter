@@ -52,4 +52,4 @@ class ReviewInvalid(ValueError):
 
 
 class VignettesUnavailable(LookupError):
-    """No vignette bank is configured (SPLINTER_VIGNETTE_BANK): HTTP 404 `vignettes_unavailable`."""
+    """No vignette bank is configured (SPLINTER_VIGNETTE_BANK, the exemplar bank): HTTP 404 `vignettes_unavailable`."""

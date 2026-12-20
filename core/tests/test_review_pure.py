@@ -15,7 +15,7 @@ from splinter.eval.testset import FrozenTestSet
 from splinter.twin.config import OwnerConfig, OwnerConfigError
 from splinter.twin.editstats import CLASSES, edit_class, edit_distance, edit_stats
 from splinter.twin.sampling import is_sampled, probability_weight, shown_position
-from splinter.twin.vignettes import ENV, VignetteBank, VignetteError, bank_from_env
+from splinter.twin.vignettes import ENV, HELDOUT_ENV, HeldOutSet, VignetteBank, VignetteError, bank_from_env, main, scenario_digest
 from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B
 
 FIXTURE = Path(__file__).parent / "fixtures" / "vignettes.json"
@@ -124,17 +124,86 @@ def test_a_malformed_bank_is_refused(raw):
         VignetteBank.from_dict(raw)
 
 
+NO_HELDOUT = {HELDOUT_ENV: "none"}
+
+
 def test_bank_from_env(tmp_path):
     assert bank_from_env({}) is None
-    assert len(bank_from_env({ENV: str(FIXTURE)})) == 3
+    assert len(bank_from_env({ENV: str(FIXTURE)} | NO_HELDOUT)) == 3
     with pytest.raises(VignetteError, match="no vignette bank"):
-        bank_from_env({ENV: str(tmp_path / "missing.json")})
+        bank_from_env({ENV: str(tmp_path / "missing.json")} | NO_HELDOUT)
     broken = tmp_path / "broken.json"
     broken.write_text("{not json", encoding="utf-8")
     with pytest.raises(VignetteError, match="JSON"):
-        bank_from_env({ENV: str(broken)})
+        bank_from_env({ENV: str(broken)} | NO_HELDOUT)
     with pytest.raises(VignetteError, match="frozen test set"):  # the service refuses to start on an overlap
-        bank_from_env({ENV: str(FIXTURE)}, frozen=FrozenTestSet(["syn-vignette-001"]))
+        bank_from_env({ENV: str(FIXTURE)} | NO_HELDOUT, frozen=FrozenTestSet(["syn-vignette-001"]))
+
+
+# --- held-out vignettes (pre-registration Amendment 1g, item 5) ----------------------------------------------------
+
+def _heldout(tmp_path, rows, version="syn-heldout-v1"):
+    path = tmp_path / "heldout.json"
+    path.write_text(json.dumps(HeldOutSet.from_rows(version, rows).to_dict()), encoding="utf-8")
+    return path
+
+
+def test_a_bank_without_the_held_out_setting_does_not_start():
+    with pytest.raises(VignetteError, match=HELDOUT_ENV):  # fails closed, as SPLINTER_VAULT_INDEX does
+        bank_from_env({ENV: str(FIXTURE)})
+
+
+def test_a_bank_disjoint_from_the_held_out_set_starts(tmp_path):
+    path = _heldout(tmp_path, [{"id": "syn-heldout-001", "scenario": "A synthetic lighthouse keeper offers you a night shift."}])
+    assert len(bank_from_env({ENV: str(FIXTURE), HELDOUT_ENV: str(path)})) == 3
+
+
+def test_a_held_out_id_in_the_bank_stops_the_service(tmp_path):
+    path = _heldout(tmp_path, [{"id": "syn-vignette-002", "scenario": "Different wording entirely."}])
+    with pytest.raises(VignetteError, match="held-out"):
+        bank_from_env({ENV: str(FIXTURE), HELDOUT_ENV: str(path)})
+
+
+def test_a_held_out_scenario_under_another_id_stops_the_service(tmp_path):
+    scenario = json.loads(FIXTURE.read_text(encoding="utf-8"))["vignettes"][2]["scenario"]
+    copy = "  " + scenario.upper().replace(" ", "   ") + "\n"  # case and spacing changed, new id
+    path = _heldout(tmp_path, [{"id": "syn-heldout-099", "scenario": copy}])
+    with pytest.raises(VignetteError, match="held-out"):
+        bank_from_env({ENV: str(FIXTURE), HELDOUT_ENV: str(path)})
+
+
+def test_the_held_out_manifest_holds_no_item_text_and_round_trips(tmp_path):
+    rows = [{"id": "syn-heldout-001", "scenario": "A synthetic orchard asks for a volunteer picker."},
+            {"id": "syn-heldout-002", "scenario": "A synthetic choir needs a stand-in tenor."}]
+    text = _heldout(tmp_path, rows).read_text(encoding="utf-8")
+    assert "orchard" not in text and "choir" not in text
+    got = HeldOutSet.from_dict(json.loads(text))
+    assert got.ids == {"syn-heldout-001", "syn-heldout-002"} and scenario_digest(rows[1]["scenario"]) in got.digests
+
+
+@pytest.mark.parametrize("raw", [None, {}, {"version": "v", "ids": [], "scenario_sha256": []},
+                                 {"version": "v", "ids": ["a"], "scenario_sha256": ["short"]},
+                                 {"version": "v", "ids": ["a", "b"], "scenario_sha256": ["0" * 64]}])
+def test_a_malformed_held_out_manifest_is_refused(raw):
+    with pytest.raises(VignetteError):
+        HeldOutSet.from_dict(raw)
+
+
+def test_a_missing_held_out_manifest_stops_the_service(tmp_path):
+    with pytest.raises(VignetteError, match="no held-out manifest"):
+        bank_from_env({ENV: str(FIXTURE), HELDOUT_ENV: str(tmp_path / "missing.json")})
+
+
+def test_the_heldout_command_writes_a_private_manifest(tmp_path, capsys):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text("\n".join(json.dumps({"id": f"syn-{n}", "scenario": f"Synthetic scenario {n}."}) for n in range(3)), encoding="utf-8")
+    out = tmp_path / "heldout.json"
+    assert main(["heldout", str(rows), str(out), "--version", "syn-v1"]) == 0
+    assert out.stat().st_mode & 0o777 == 0o600
+    assert "Synthetic scenario" not in out.read_text(encoding="utf-8") and "Synthetic scenario" not in capsys.readouterr().out
+    assert len(HeldOutSet.load(out).ids) == 3
+    rows.write_text(json.dumps({"id": "dup", "scenario": "x"}) + "\n" + json.dumps({"id": "dup", "scenario": "y"}), encoding="utf-8")
+    assert main(["heldout", str(rows), str(out), "--version", "syn-v1"]) == 2  # duplicate ids are refused
 
 
 def test_the_bundled_bank_is_synthetic_and_the_real_one_is_not_in_the_repo():

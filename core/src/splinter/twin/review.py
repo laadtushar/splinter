@@ -68,7 +68,7 @@ class ReviewService:
         self.vignettes = vignettes
         self.rate = self.cfg.pair_sampling_rate if pair_rate is None else pair_rate
         if vignettes is not None:
-            vignettes.check_disjoint(ask.frozen)  # a vignette must never be a test item (S7 acceptance 5)
+            vignettes.check_disjoint(ask.frozen)  # a vignette must never be a test item (S7 acceptance 5); held-out vignettes are refused in bank_from_env
 
     # --- guards ----------------------------------------------------------------------------------------------
 

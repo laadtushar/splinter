@@ -30,6 +30,8 @@
 #   VAULT_INDEX_KEY_SECRET      secret holding that index's hex key -> SPLINTER_VAULT_INDEX_KEY
 #   VAULT_INDEX=none            run without the Vault flag on purpose (instead of the two secrets above)
 #   VIGNETTE_BANK_SECRET        secret holding the Owner's private vignette bank file -> SPLINTER_VIGNETTE_BANK
+#   VIGNETTE_HELDOUT_SECRET     secret holding the held-out vignette manifest -> SPLINTER_VIGNETTE_HELDOUT (needed with the bank)
+#   VIGNETTE_HELDOUT=none       run the bank without the held-out check on purpose (instead of the secret above)
 set -euo pipefail
 
 required=(GCP_PROJECT GCP_REGION OWNER_ID SERVICE_NAME IMAGE SERVICE_ACCOUNT
@@ -82,6 +84,14 @@ fi
 if [[ -n "${VIGNETTE_BANK_SECRET:-}" ]]; then
   env_pairs+=("SPLINTER_VIGNETTE_BANK=/etc/splinter/vignettes/bank.json")
   secret_pairs+=("/etc/splinter/vignettes/bank.json=${VIGNETTE_BANK_SECRET}:latest")
+  if [[ -n "${VIGNETTE_HELDOUT_SECRET:-}" ]]; then
+    env_pairs+=("SPLINTER_VIGNETTE_HELDOUT=/etc/splinter/vignettes-heldout/heldout.json")
+    secret_pairs+=("/etc/splinter/vignettes-heldout/heldout.json=${VIGNETTE_HELDOUT_SECRET}:latest")
+  elif [[ "${VIGNETTE_HELDOUT:-}" == "none" ]]; then
+    env_pairs+=("SPLINTER_VIGNETTE_HELDOUT=none")
+  else
+    echo "deploy_owner.sh: VIGNETTE_BANK_SECRET needs VIGNETTE_HELDOUT_SECRET (or VIGNETTE_HELDOUT=none)" >&2; exit 2
+  fi
 fi
 join() { local IFS="$1"; shift; echo "$*"; }
 

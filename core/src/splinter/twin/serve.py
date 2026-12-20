@@ -30,6 +30,10 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    never in the repository, never published). Optional: unset, the decision routes
                                    of the review queue answer 404 `vignettes_unavailable`. Set but unreadable, malformed
                                    or sharing an id with the frozen test set, the service does not start.
+      SPLINTER_VIGNETTE_HELDOUT    path to the held-out vignette manifest (ids and scenario digests, no text;
+                                   `python -m splinter.twin.vignettes heldout`). Required once SPLINTER_VIGNETTE_BANK is
+                                   set: give the path, or the literal `none` to run without the check on purpose. A bank
+                                   holding a held-out item (same id or same scenario text) stops the service.
       (the review queue itself, S7, is always built; it answers 403 `review_closed` until SPLINTER_FROZEN_MANIFEST is set.
        The share of turns that get a second candidate is `[review] pair_sampling_rate` in the Owner's file, default 0.2.)
 

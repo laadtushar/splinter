@@ -89,7 +89,7 @@ An explicit later statement ("I don't do X any more") overrides older evidence.
 **What this means for evaluation.**
 - Population data serve only as priors. Judge the twin on his own held-out behaviour.
 - His observations are autocorrelated, so use forward-chaining splits (train before T, test after); random splits leak.
-- Normalise accuracy by his own test-retest consistency (re-ask a subset after about 2 weeks), as Park et al. did.
+- Normalise accuracy by his own test-retest consistency, as Park et al. did: since pre-registration Amendment 1g, every held-out vignette (200) is answered twice, at least 14 days apart.
 - Compare against two baselines: his base-rate choice and a generic LLM. Report block-bootstrap confidence intervals and paired permutation tests.
 - Plot accuracy against the gap between training data and test date; the slope estimates his drift.
 

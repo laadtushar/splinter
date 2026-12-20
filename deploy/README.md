@@ -33,7 +33,8 @@ Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.s
 | `SPLINTER_FROZEN_MANIFEST` | to open friend chat | not a secret (a path; the file is private) | Path of the frozen test-set manifest. Setting it turns friend chat on; unset, every Grantee turn is refused and the Owner chats as before. |
 | `SPLINTER_VAULT_INDEX` | with friend chat | not a secret (a path; the file is private) | Path of the keyed hash index of the Vault's wording, or the literal `none` to run without the Vault flag on purpose. |
 | `SPLINTER_VAULT_INDEX_KEY` | with the index | secret | The index's key, hex. |
-| `SPLINTER_VIGNETTE_BANK` | optional | not a secret (a path; the file is private) | Path of the Owner's private "what would you do" vignettes. Unset, the decision routes answer 404. |
+| `SPLINTER_VIGNETTE_BANK` | optional | not a secret (a path; the file is private) | Path of the Owner's private "what would you do" vignettes: the **exemplar** bank only, never the held-out test vignettes. Unset, the decision routes answer 404. |
+| `SPLINTER_VIGNETTE_HELDOUT` | with the bank | not a secret (a path; the file is private) | Path of the held-out vignette manifest (ids and scenario digests, no text; `python -m splinter.twin.vignettes heldout`), or the literal `none` to run without the check on purpose. A bank holding a held-out item, by id or scenario text, stops the service. |
 | `PORT` | set by Cloud Run | not a secret | The port to listen on (default 8080). |
 
 With friend chat on (`SPLINTER_FROZEN_MANIFEST` set) the service **refuses to start** unless the Vault index and the alert sender are each set or explicitly `none`. That is on purpose: a missing setting must not silently turn a protection off.

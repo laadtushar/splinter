@@ -65,7 +65,8 @@ locked (403 `review_closed`) until a frozen test set is loaded. A turn whose evi
       never changed. 422 `no_change`, `contains_name` (a `fact` text with a name from the Owner's name list) or
       `invalid_request`; 409 `already_reviewed` (one rewrite per turn).
   POST /v1/review/vignette  {}   200 {"vignette": {id, scenario, options: {a, b}} | null, "remaining": n}; 404
-      `vignettes_unavailable` when SPLINTER_VIGNETTE_BANK is not set.
+      `vignettes_unavailable` when SPLINTER_VIGNETTE_BANK is not set. The bank is the exemplar bank: start-up refuses one
+      holding a held-out test vignette (`vignettes.bank_from_env`).
   POST /v1/review/decision  {"vignette_id", "choice": "a"|"b", "reason": str (optional)}   200 {"answered_at"}; stored as
       kind `decision`, dated; 422 `unknown_vignette`; 409 `already_reviewed`; 404 `vignettes_unavailable`.
 
