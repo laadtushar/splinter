@@ -10,8 +10,9 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 2. Draw the dev anchors (`devset anchors`) and the frozen memory-QA anchors (`frozen_qa anchors`), list the own-writing topic anchors (`questions topic-anchors`: every `style_topic` item, Amendment 1f), and write the must-abstain authoring template (`must_abstain template`).
 3. Draft and review questions for both sets and topics for the own-writing style items (`questions draft` with `--kind question` or `--kind topic`, `questions review`, the Owner's decisions, `questions apply`); the Owner writes and verifies the `historical_state` and `pre_knowledge` must-abstain items in the authoring file (`must_abstain check`).
 4. Build both manifests (`devset build`, `frozen_qa build`), then the must-abstain manifest from them (`must_abstain build`); each prints its sha256.
-5. Write this addendum with every hash, then date it.
-6. Only then select (`retrieval_select select`), and only after the selection report exists, run the descriptive frozen-set comparison.
+5. Build and seal the Self-model brief (`self_model_brief build`): it prints its sha256, `BRIEF_SHA`, below. It is built from the Owner's own text dated before T only.
+6. Write this addendum with every hash, then date it.
+7. Only then select (`retrieval_select select`), and only after the selection report exists, run the descriptive frozen-set comparison.
 
 ## 1. Date and code
 
@@ -39,6 +40,7 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 | **Topics file sha256** (the approved topics of the `style_topic` items, Amendment 1f) | `____` | none (every `style_topic` item) | `____` | `questions apply` (`out_sha256`) |
 | **Must-abstain manifest sha256** (H3a; ids, kinds, As-of and digests, no text) | `____` | `____` (`ABSTAIN_SEED`) | `____` | `must_abstain build` (`abstain_manifest_sha256`) |
 | **Must-abstain authoring file sha256** (the Owner's written items; `authored_sha256` in the manifest) | `____` | none | `____` verified | `must_abstain check` |
+| **BRIEF_SHA: Self-model brief sha256** (the sha256 of the brief's text, the persona of arm A1 and the Self-model block of A3 and A3o; built from the Owner's own text and answers dated before T) | `____` | none | words: `____`; Records read: `____` | `self_model_brief build` (`brief_sha256`) |
 
 The must-abstain manifest also records the memory-QA, dev and authoring file sha256 values it was built from; `replay items --abstain-manifest` refuses an authoring file or a question that does not hash to them. Each derived manifest records the frozen manifest sha256 it was drawn beside; `retrieval_select` and `frozen_qa items` refuse a file whose recorded frozen sha256 or T differs. `replay items` refuses a topics file that does not hash to the topics file sha256 above, or that names a Record that is not a `style_topic` item of the frozen manifest.
 
@@ -76,9 +78,19 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - As-of rules (as at the git SHA above): `future_leak` asks an answerable anchor's approved question As-of its own Record's `event_date` (`answer_event_date`); the Owner-written kinds take the Owner's As-of, at or after T and at or before every source Record (`owner_written_not_after_sources`): `____` (confirm)
 - Future-leak anchors left out because they touch the dev set (`excluded.dev_overlap`, should be 0): `____`; Owner rows left blank: `____`
 - Grading: no instrument is registered for answered or abstained (Amendment 1f item 5); the replay writes a blind sheet only, with both arms' replies (the Twin's and A1's) shuffled together and each results file's sha256 printed (`results_sha256`): `____` (confirm, or name the amendment that registers the instrument)
-- Arm A1 (H3a's comparison, `replay run --arm A1`): the Twin's generation model and persona `system` template (its sha256 in §6) with no retrieval, style pool or claim check; the Self-model brief the preregistration names in A1 is not built, so A1 is the persona template alone: `____` (confirm, or name the amendment that defines the brief)
+- Arm A1 (H3a's comparison, `replay run --arm A1`): the Twin's generation model and persona `system` template (its sha256 in §7) plus the sealed Self-model brief (`BRIEF_SHA`, §5; recorded on each turn as `params.self_model_brief_sha256`), with no retrieval, style pool or claim check: `____` (confirm)
 
-## 5. Seeds
+## 5. Self-model brief (issue #110)
+
+- **BRIEF_SHA** (as in §3): `____`; the brief's text is private, only its hash is published.
+- Cutoff T it was built before (must equal §2's): `____`; the frozen manifest sha256 recorded in its meta file (must equal §2's): `____`
+- Model: `claude-sonnet-5-5` (the same prompt and model drafted every map and reduce call)
+- Brief **prompt sha256** (`self_model_brief.PROMPT_SHA256`; both prompts, their output schemas, request settings, batch size and word cap): `e9a6dbaae7bd88efd07ad2d771cac1bb1af370bcdb3053fc7f5c3922b842341e` (confirm it matches the meta file's `prompt_sha256`: `____`)
+- Records read (Owner's own, dated before T, quotable, not Vault, outside the test-item guard): `____`; left out by rule (`inputs.excluded` of the meta file; at or after T, not the Owner's, not quotable, Vault, test item or exchange, denylisted, empty, duplicate): `____`; batches read / batches in all: `____` / `____`
+- Cost, USD: `____`; cap used (`--max-cost-usd`): `____`
+- Wrapper template (`core/src/splinter/twin/templates/brief.txt`) sha256 (`sha256sum`): `____`
+
+## 6. Seeds
 
 - Frozen sample and arm assignment: `____`
 - Frozen memory-QA anchor draw (`frozen_qa --seed`): `____`
@@ -87,12 +99,12 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Retrieval selection bootstrap (`retrieval_select.SEED`): `20261219` (or the value used: `____`)
 - Training seeds, if fixed at this point (Amendment 1): `____`
 
-## 6. Arm configurations (§7 step 3)
+## 7. Arm configurations (§7 step 3)
 
 - Model ids per arm: `____`
-- Prompt template hashes per arm: `____`
+- Prompt template hashes per arm: `____` (A1 and A3/A3o carry the same sealed brief, `BRIEF_SHA`; each turn records it as `params.self_model_brief_sha256`)
 - A3 training recipe and data rule (Amendment 1): `____`
 
-## 7. Statement
+## 8. Statement
 
-The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file and the must-abstain manifest named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
+The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file, the must-abstain manifest and the Self-model brief named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).

@@ -21,11 +21,13 @@ finds nothing, "(no matching messages)". Nothing else of the Twin runs:
   * the Owner-chat name swap (`leak.swap_names`, roles for Pseudonyms) and the last Pseudonym check do run, so a reply
     is shown on the same terms as the Twin's.
 
-**The Self-model brief is not built.** The preregistration writes A1 as "Persona prompt (Self-model brief)" and the
-full Twin as including the brief; no code builds a Self-model brief and the live Twin's prompt has none. A1 uses the
-persona prompt the Twin uses, so the H3a contrast is retrieval (and the Twin's other layers) on against off with the
-same persona. When a brief joins the Twin's system prompt it must join A1's too; until then A1's replies are of the
-persona template alone, which the turn's `template_sha` records.
+**The Self-model brief.** The preregistration writes A1 as "Persona prompt (Self-model brief)", and A1 carries it the way
+the full Twin does (`twin.brief`): the sealed brief the `AskService` is configured with (`SPLINTER_SELF_MODEL_BRIEF` and
+`SPLINTER_SELF_MODEL_BRIEF_SHA256`, read where `replay` builds the service) joins the system prompt as its own block, after
+the persona template, for every item whose As-of is at or after the brief's cutoff T. An item As-of before T gets no brief
+(it would be answered with text written after it). The turn's `params.self_model_brief_sha256` records the brief's hash,
+or null when none applied; with no brief configured the key is absent and A1 is the persona template alone, as before.
+The H3a contrast is therefore retrieval (and the Twin's other layers) on against off with the same persona and brief.
 
 Each A1 turn is written as an eval replay (`twin_turn.replay`, the Owner as caller, style pool id `ARM_A1_POOL`), so
 its cost counts toward the Owner's monthly budget like the Twin's replays, the budget alerts apply, and the review
@@ -61,18 +63,23 @@ class PersonaReplayBackend:
             raise ValueError("the replay runs as the Owner")
         self.ask, self.caller = ask_service, caller
 
-    def prompt(self, item: ReplayItem) -> tuple[Any, list[dict], list[dict]]:
-        """(template, system blocks, messages) for one item: the Twin's persona prompt, no style block, no evidence."""
-        from ..twin.prompts import render_evidence, system_blocks, user_block
+    def prompt(self, item: ReplayItem) -> tuple[Any, list[dict], list[dict], Any]:
+        """(template, system blocks, messages, brief used) for one item: the Twin's persona prompt and the sealed brief when
+        its As-of allows, no style block, no evidence."""
+        from ..twin.brief import brief_for
+        from ..twin.prompts import render_brief, render_evidence, system_blocks, user_block
 
         cfg = self.ask.config
         template = self.ask.templates.get(cfg.owner_id, "system")
+        used = brief_for(self.ask.brief, item.as_of)
+        brief_text = render_brief(used, self.ask.templates.get(cfg.owner_id, "brief"), cfg) if used else None
         messages = [{"role": "user", "content": user_block(item.prompt_message, render_evidence([], cfg).text, item.as_of)}]
-        return template, system_blocks(template, cfg), messages
+        return template, system_blocks(template, cfg, brief_text=brief_text), messages, used
 
     def replay(self, item: ReplayItem) -> dict[str, Any]:
         from ..store.twin_log import TurnRecord
         from ..twin.ask import usage_summary
+        from ..twin.brief import with_brief_params
         from ..twin.budget import Budget
         from ..twin.guard import CallRecord
         from ..twin.leak import contains_pseudonym, swap_names
@@ -80,7 +87,7 @@ class PersonaReplayBackend:
 
         svc, cfg, caller = self.ask, self.ask.config, self.caller
         bs = svc._budget_settings()  # the Twin's per-turn read: a raised ceiling applies on the next item
-        template, system, messages = self.prompt(item)
+        template, system, messages, used_brief = self.prompt(item)
         with svc.database.session() as conn:
             budget = Budget(svc.database.budget_store(conn, cfg.owner_id), svc.mailer)
             turns = svc.database.twin_store(conn, cfg.owner_id)
@@ -97,7 +104,7 @@ class PersonaReplayBackend:
             turn_id, _ = turns.write_turn(caller, TurnRecord(
                 conversation_id=cid, user_message=item.prompt_message, as_of=item.as_of, rendered_prompt=gen.rendered_prompt,
                 template_sha=template.sha256, evidence_ids=(), expanded_query="", reply_text=reply, model_id=gen.model,
-                step_down=state.step_down, params=gen.params, usage=usage, style_pool_id=ARM_A1_POOL, guard_outcome=guard,
+                step_down=state.step_down, params=with_brief_params(gen.params, svc.brief, used_brief), usage=usage, style_pool_id=ARM_A1_POOL, guard_outcome=guard,
                 replay=True))
             budget.alert(caller, now, bs)  # after the turn's own cost is in the ledger, as the Twin does
         answer = {}

@@ -39,8 +39,9 @@ from .mail import Mailer
 from .leak import LeakFlag, SwapResult, VaultIndex, contains_pseudonym, swap_names
 from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
-from .prompts import (BundledPromptTemplates, fill, render_evidence, render_record_line, render_style, system_blocks,
-                      user_block)
+from .brief import SelfModelBrief, brief_for, with_brief_params
+from .prompts import (BundledPromptTemplates, fill, render_brief, render_evidence, render_record_line, render_style,
+                      system_blocks, user_block)
 from .seams import PromptTemplates
 from .stylepool import RecordStylePool, relationship_of
 from .telemetry import log_event
@@ -94,7 +95,7 @@ class AskService:
                  checker: ClaimChecker, extractor: ClaimExtractor | None = None,
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None, mailer: Mailer | None = None,
-                 budget_settings: Callable[[], BudgetSettings] | None = None):
+                 budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
         retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
@@ -102,7 +103,9 @@ class AskService:
         `vault` is the keyed hash index of the Vault's wording (optional; `leak.VaultIndex`).
         `mailer` sends the Owner's budget alerts (None: no alerts). `budget_settings` is called once per turn for
         the ceiling, alert levels and models (serve.py passes a re-read of the Owner's file, so a raised ceiling
-        applies on the next turn); by default the settings in `config` are used."""
+        applies on the next turn); by default the settings in `config` are used.
+        `brief` is the sealed Self-model brief (`twin.brief.load_brief`): its text joins every turn's system prompt whose
+        As-of is at or after its cutoff, and its sha256 is recorded in the turn's `params`. None: no brief, as before."""
         if config.extract_untagged_claims and extractor is None:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
@@ -111,6 +114,7 @@ class AskService:
         self.extractor = extractor if config.extract_untagged_claims else None
         self.templates = templates or BundledPromptTemplates()
         self.mailer, self._budget_source, self._budget_last_good = mailer, budget_settings, config.budget
+        self.brief = brief
 
     def _budget_settings(self) -> BudgetSettings:
         """This turn's budget settings. A config that cannot be read or fails validation keeps the last good
@@ -227,7 +231,9 @@ class AskService:
             messages.append({"role": "user", "content": user_block(message, evidence_block.text, effective)})
             style_text = render_style(pool, self.templates.get(cfg.owner_id, "style"),
                                       self.templates.get(cfg.owner_id, "language"), cfg)
-            system = system_blocks(template, cfg, style_text)
+            used_brief = brief_for(self.brief, effective)
+            brief_text = render_brief(used_brief, self.templates.get(cfg.owner_id, "brief"), cfg) if used_brief else None
+            system = system_blocks(template, cfg, style_text, brief_text)
             calls = [CallRecord("expansion", expansion.model, expansion.usage)] if expansion.model else []
 
             model = bs.step_down_model if state.step_down else bs.generation_model  # the whole turn, retry included
@@ -305,7 +311,7 @@ class AskService:
             turn_id, turn_index = turns.write_turn(caller, TurnRecord(
                 conversation_id=cid, user_message=message, as_of=effective, rendered_prompt=gen.rendered_prompt,
                 template_sha=template.sha256, evidence_ids=evidence, expanded_query=expansion.text, reply_text=reply,
-                model_id=gen.model, step_down=state.step_down, params=gen.params, usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
+                model_id=gen.model, step_down=state.step_down, params=with_brief_params(gen.params, self.brief, used_brief), usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
                 claims=[{"text": c.text, "record_ids": [evidence_block.labels[x].hex() if x in evidence_block.labels else x for x in c.cited],
                          "source": c.source}
                         for c in ev.claims],

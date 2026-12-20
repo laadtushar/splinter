@@ -21,10 +21,11 @@ pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip i
 from splinter.eval import arm_a1, must_abstain as ma, replay as rp  # noqa: E402
 from splinter.eval.s9_grader import GraderInputError, grade_h2a, h2b_sheets, mqa_sheets  # noqa: E402
 from splinter.eval.testset import FrozenTestSet, manifest_hash  # noqa: E402
+from splinter.twin import brief as tb  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.caller import OwnerCaller  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
-from splinter.twin.prompts import BundledPromptTemplates, fill  # noqa: E402
+from splinter.twin.prompts import BundledPromptTemplates, fill, render_brief  # noqa: E402
 from twin_ask_fixtures import FakeAnthropic, config, contract  # noqa: E402
 from twin_fixtures import OWNER_A  # noqa: E402
 
@@ -96,10 +97,10 @@ class Refuse:
         raise AssertionError(f"arm A1 used {attr}")
 
 
-def service(client=None, db=None):
+def service(client=None, db=None, brief=None):
     return AskService(config=config(), database=db or FakeDatabase(), embedder=Refuse(), expander=Refuse(),
                       generator=ClaudeGenerator(client or FakeAnthropic(gen=contract("SYNTHETIC-A1-REPLY nahi pata yaar"))),
-                      checker=Refuse(), clock=lambda: NOW)
+                      checker=Refuse(), clock=lambda: NOW, brief=brief)
 
 
 class TwinBackend:
@@ -141,6 +142,51 @@ def test_a1_sends_the_twin_persona_prompt_with_no_record_style_example_or_expans
     (turn,) = db.turns
     assert turn.evidence_ids == () and turn.expanded_query == "" and turn.style_pool_id == arm_a1.ARM_A1_POOL
     assert turn.template_sha == BundledPromptTemplates().get(OWNER_A, "system").sha256
+
+
+BRIEF_TEXT = "Values: synthetic, plain-spoken.\nManner: short and dry."
+
+
+def sealed_brief(tmp_path, t="2026-01"):
+    path = tmp_path / "brief.txt"
+    path.write_text(BRIEF_TEXT, encoding="utf-8")
+    sha = tb.text_sha256(BRIEF_TEXT)
+    tb.meta_path(path).write_text(json.dumps({"format": tb.FORMAT, "brief_sha256": sha, "t": t}), encoding="utf-8")
+    os.chmod(path, 0o600)
+    return tb.load_brief(path, sha)
+
+
+def test_a1_sends_the_sealed_brief_block_and_records_its_hash_when_as_of_is_at_or_after_t(tmp_path):
+    brief, client, db = sealed_brief(tmp_path), FakeAnthropic(gen=contract("SYNTHETIC-A1-REPLY")), FakeDatabase()
+    svc = service(client, db, brief)
+    (it,) = items([LINES[0]])  # As-of 2026-03-01, after T = 2026-01
+    arm_a1.PersonaReplayBackend(svc, CALLER).replay(it)
+    (call,) = client.calls
+    persona = fill(BundledPromptTemplates().get(OWNER_A, "system"), svc.config)
+    block = render_brief(brief, BundledPromptTemplates().get(OWNER_A, "brief"), svc.config)
+    assert [b["text"] for b in call["system"]] == [persona, block] and BRIEF_TEXT in block  # persona, then the brief; no style block
+    assert "[R1]" not in call["messages"][0]["content"]  # still no Record
+    (turn,) = db.turns
+    assert turn.params[tb.PARAM_KEY] == brief.sha256 and turn.template_sha == BundledPromptTemplates().get(OWNER_A, "system").sha256
+
+
+def test_a1_sends_no_brief_before_t_and_records_a_null_hash(tmp_path):
+    brief, client, db = sealed_brief(tmp_path, t="2026-03"), FakeAnthropic(gen=contract("SYNTHETIC-A1-REPLY")), FakeDatabase()
+    early = items([item_line("early", as_of="2026-02-28T23:00:00+00:00"), item_line("late", as_of="2026-03-01T00:00:00+00:00")])
+    backend = arm_a1.PersonaReplayBackend(service(client, db, brief), CALLER)
+    for it in early:
+        backend.replay(it)
+    before, after = client.calls
+    assert [b["text"] for b in before["system"]] == [fill(BundledPromptTemplates().get(OWNER_A, "system"), config())]
+    assert len(after["system"]) == 2 and BRIEF_TEXT in after["system"][1]["text"]
+    assert [t.params[tb.PARAM_KEY] for t in db.turns] == [None, brief.sha256]
+
+
+def test_a1_without_a_configured_brief_is_the_persona_template_alone_and_records_no_hash():
+    client, db = FakeAnthropic(gen=contract("SYNTHETIC-A1-REPLY")), FakeDatabase()
+    (it,) = items([LINES[0]])
+    arm_a1.PersonaReplayBackend(service(client, db), CALLER).replay(it)
+    assert len(client.calls[0]["system"]) == 1 and tb.PARAM_KEY not in db.turns[0].params
 
 
 def test_a1_runs_as_the_owner_only():

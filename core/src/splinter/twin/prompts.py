@@ -83,12 +83,22 @@ def render_style(choice, style: PromptTemplate, language: PromptTemplate, config
     return text + "\n\n" + fill(language, config) if choice.follow_language else text
 
 
-def system_blocks(template: PromptTemplate, config: OwnerConfig, style_text: str | None = None) -> list[dict]:
-    """The system prompt: the Owner's stable template, then the style block. Each carries its own
-    cache breakpoint: the first caches across every conversation of the Owner, the second across the
-    turns of one conversation (its pool is fixed by the conversation's As-of date)."""
+def render_brief(brief, template: PromptTemplate, config: OwnerConfig) -> str:
+    """The Self-model brief block: the `brief` template around the sealed text (`twin.brief.SelfModelBrief`), its cutoff
+    month filled in. The text itself is inserted verbatim, so the block's text is a function of the sealed hash."""
+    text = template.text.replace("{owner_name}", config.display_name).replace("{cutoff}", brief.t)
+    return text.replace("{brief}", brief.text).strip()
+
+
+def system_blocks(template: PromptTemplate, config: OwnerConfig, style_text: str | None = None,
+                  brief_text: str | None = None) -> list[dict]:
+    """The system prompt: the Owner's stable template, the Self-model brief (when there is one), then the style block.
+    Each carries its own cache breakpoint: the first two cache across every conversation of the Owner, the last across
+    the turns of one conversation (its pool is fixed by the conversation's As-of date)."""
     cached = {"cache_control": {"type": "ephemeral"}}
     blocks = [{"type": "text", "text": fill(template, config), **cached}]
+    if brief_text:
+        blocks.append({"type": "text", "text": brief_text, **cached})
     if style_text:
         blocks.append({"type": "text", "text": style_text, **cached})
     return blocks

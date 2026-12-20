@@ -34,6 +34,10 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    `python -m splinter.twin.vignettes heldout`). Required once SPLINTER_VIGNETTE_BANK is
                                    set: give the path, or the literal `none` to run without the check on purpose. A bank
                                    holding a held-out item (same id or same scenario text) stops the service.
+      SPLINTER_SELF_MODEL_BRIEF    path to the Owner's sealed Self-model brief (`python -m splinter.eval.self_model_brief build`), with
+                                   SPLINTER_SELF_MODEL_BRIEF_SHA256 its published sha256 (the freeze addendum's BRIEF_SHA). Optional:
+                                   unset, no brief joins the prompt. Set but missing, unreadable, readable by others or not
+                                   hashing to the sha256, the service does not start.
       (the review queue itself, S7, is always built; it answers 403 `review_closed` until SPLINTER_FROZEN_MANIFEST is set.
        The share of turns that get a second candidate is `[review] pair_sampling_rate` in the Owner's file, default 0.2.)
 
@@ -55,6 +59,7 @@ from .app import create_app
 from .cors import web_origins_from_env
 from .ask import AskService
 from .auth import TokenVerifier
+from .brief import brief_from_env
 from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
@@ -78,7 +83,8 @@ def build_app():
                          embedder=embedder_for(config),  # CPU, in-process, self-hosted only (S9): loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
-                         mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id))  # re-read every turn
+                         mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),  # re-read every turn
+                         brief=brief_from_env(os.environ))
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
     return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review)
