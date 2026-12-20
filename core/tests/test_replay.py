@@ -86,7 +86,7 @@ def test_build_items_prompts_with_the_counterpart_message_before_the_owner_reply
                           {"kind": "memory_qa", "item_id": "m1", "query": "when is the boat trip?", "as_of": t0.format(5), "record_ids": [B]}]}
     built, skipped = rp.build_items(manifest, records)
     assert built[0] == {"item_id": "manifest:0", "prompt_message": "chalo kal milte hain?", "as_of": t0.format(3), "record_ids": [A],
-                        "relationship": "harbourmate"}
+                        "relationship": "harbourmate", "kind": "style_pairwise"}
     assert built[1]["item_id"] == "m1" and built[1]["prompt_message"] == "when is the boat trip?"
     assert skipped["no_prompt"] == 1  # the thread opener has no earlier message
     assert rp.load_items([json.dumps(b) for b in built], FrozenTestSet([A, B]))
@@ -174,7 +174,7 @@ def test_items_built_by_the_cli_never_overwrite_a_file(tmp_path, capsys):
     recs.write_text(json.dumps({"content_hash": A, "event_date": "2026-03-01T10:00:00+00:00", "thread": "t", "order": 0, "text": "x"}) + "\n")
     out = tmp_path / "items.jsonl"
     assert rp.main(["items", "--manifest", str(m), "--expect-sha256", sha, "--records", str(recs), "--out", str(out)]) == 0
-    assert json.loads(capsys.readouterr().out)["skipped"] == {"no_as_of": 0, "no_prompt": 1, "no_record": 1}
+    assert json.loads(capsys.readouterr().out)["skipped"] == {"no_as_of": 0, "no_prompt": 1, "no_record": 1, "no_topic": 0}
     assert rp.main(["items", "--manifest", str(m), "--expect-sha256", sha, "--records", str(recs), "--out", str(out)]) == 2
 
 

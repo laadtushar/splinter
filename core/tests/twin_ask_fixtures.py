@@ -77,12 +77,13 @@ class FakeAnthropic:
       extracted: claims the extractor reports as untagged
       question:  memory-QA question drafting (`eval.questions`): dict | str | callable(kw) -> dict | str
                  (a str is returned verbatim); `question_usage` its usage; `model` is echoed as the served model
+      topic:     own-writing topic drafting (`eval.questions`, the topic kind), as `question`; same usage
     """
 
     def __init__(self, *, expansion: str = "dentist appointment thursday", reply: str = "synthetic reply", gen=None,
                  judge=None, extracted=(), gen_usage: dict | None = None, exp_usage: dict | None = None,
                  check_usage: dict | None = None, extract_usage: dict | None = None, question=None,
-                 question_usage: dict | None = None):
+                 question_usage: dict | None = None, topic=None):
         self.calls: list[dict] = []
         self.expansion, self.reply = expansion, reply
         self.gen = gen if gen is not None else contract(reply)
@@ -94,6 +95,7 @@ class FakeAnthropic:
         self.extract_usage = extract_usage or _usage(200, 25)
         self.question = question if question is not None else {"question": "synthetic question", "answerable": True}
         self.question_usage = question_usage or _usage(400, 60)
+        self.topic = topic if topic is not None else {"topic": "a synthetic subject", "usable": True}
         self._n_gen = 0
         self.messages = SimpleNamespace(create=self._create)
 
@@ -105,15 +107,17 @@ class FakeAnthropic:
     def _kind(kw: dict) -> str:
         props = kw.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
         return ("generation" if "reply_text" in props else "claim_check" if "verdicts" in props
-                else "extraction" if "untagged_claims" in props else "question" if "question" in props else "expansion")
+                else "extraction" if "untagged_claims" in props else "question" if "question" in props
+                else "topic" if "topic" in props else "expansion")
 
     def _create(self, **kw):
         self.calls.append(kw)
         kind = self._kind(kw)
         if kind == "expansion":
             return _response(self.expansion, usage=self.exp_usage)
-        if kind == "question":
-            item = self.question(kw) if callable(self.question) else self.question
+        if kind in ("question", "topic"):
+            spec = self.question if kind == "question" else self.topic
+            item = spec(kw) if callable(spec) else spec
             r = _response(item if isinstance(item, str) else json.dumps(item), usage=self.question_usage)
             r.model = kw.get("model")
             return r
