@@ -403,6 +403,7 @@ def test_the_frozen_cli_builds_then_writes_items(tmp_path, world, capsys):
 def test_the_freeze_addendum_template_names_both_hashes_and_the_drafting_record():
     text = (REPO / "docs" / "research" / "freeze-addendum-template.md").read_text(encoding="utf-8").casefold()
     for needle in ("frozen manifest sha256", "dev manifest sha256", "frozen memory-qa manifest sha256", "prompt sha256",
-                   "claude-sonnet-5-5", "approved as drafted", "edited", "seed", "date", "before any selection run"):
+                   "claude-sonnet-5-5", "approved as drafted", "edited", "seed", "date", "before any selection run",
+                   "must-abstain manifest sha256"):
         assert needle in text, needle
     assert questions.PROMPT_SHA256 in text  # the template states the prompt this code sends
