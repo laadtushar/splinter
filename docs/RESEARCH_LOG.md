@@ -857,6 +857,14 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION: where the draft and `preregistration-draft.md` disagree, the pre-registration governs; a change to the design is made there first and copied into the draft in the same PR. [Certain]
 - FLAG: 69 placeholders remain: 14 hypothesis results, the §6.1 data table, the OSF DOI, the ethics opinion outcome, the must-abstain size and split, the grading instrument, the Self-model brief (not built), the embedding model and the trained adapter. [Certain]
 
+## 2026-12-20 — Owner decisions: must-abstain size 320, Self-model brief before the freeze, judge input as logged, OSF filing
+
+- DECISION (Owner): the must-abstain set is 320 items, the answerable set's arithmetic (245 × 1.3 = 319, rounded up), not §3's 300 as written. That gives about ±5 pp at 80% with clustering, where 300 gave about ±5.2 pp. About 100 Owner-written items go to each of historical state and pre-knowledge, and the future-leak draw fills the rest (about 120). `DEFAULT_SIZE`, the runbook's `ABSTAIN_SIZE`, the addendum template and the pre-registration draft now say 320. [Certain]
+- DECISION (Owner): the Self-model brief is built and sealed before the freeze, so arm A1 runs as registered (#110). [Certain]
+- DECISION (Owner): the sensitivity judge reads what the 2026-12-06 entry allows: whole threads, with Counterpart text only from chats whose consent is `context-only` or `full` (#103). [Certain]
+- DECISION (Owner): Claude prepares the OSF form privately; the Owner submits it from their own account and shares the DOI. [Certain]
+- FLAG: the split between kinds is still not a registered rule. The manifest reports per-kind counts and any shortfall against 320. [Certain]
+
 ## 2026-12-20 — Self-model brief: built before the freeze so that arm A1 runs as registered
 
 - Issue #110. The registration's arm table writes A1 as "Persona prompt (Self-model brief), no retrieval" and A3 and A3o as "retrieval + As-of filter + Self-model brief + style pool + claim checker". No code built a brief, so A1 as built used the Twin's persona prompt alone, which would have favoured it on H3a (it would decline nearly everything). The Owner decided today to build the brief before the freeze. `python -m splinter.eval.self_model_brief build` makes it; `splinter.twin.brief` loads it for the Twin and for A1.

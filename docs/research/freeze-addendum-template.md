@@ -73,7 +73,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 
 ### Must-abstain items (H3a)
 
-- Size used (`must_abstain build --size`): `____` (default `300`, §3 as written; `320` if the Owner chose the answerable set's arithmetic, Amendment 1f item 4)
+- Size used (`must_abstain build --size`): `____` (default `320`, the Owner's decision of 2026-12-20, Amendment 1f item 4)
 - Items by As-of kind (`by_kind` as `build` prints it): `future_leak` `____`; `historical_state` `____`; `pre_knowledge` `____`; total `____`; shortfall against the size `____`
 - As-of rules (as at the git SHA above): `future_leak` asks an answerable anchor's approved question As-of its own Record's `event_date` (`answer_event_date`); the Owner-written kinds take the Owner's As-of, at or after T and at or before every source Record (`owner_written_not_after_sources`): `____` (confirm)
 - Future-leak anchors left out because they touch the dev set (`excluded.dev_overlap`, should be 0): `____`; Owner rows left blank: `____`
