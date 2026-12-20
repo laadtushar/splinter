@@ -1,6 +1,6 @@
 # Freeze-day runbook
 
-Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, replay the frozen style items through the live Twin and the frozen memory-QA items through the same Twin on a separate read-only evaluation index, grade them (the memory-QA answers get a blind grading sheet, because no instrument is registered for them) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 12 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, write the addendum, and only then select.
+Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, build the must-abstain items for H3a (future-leak items from the answerable anchors, plus the historical-state and pre-knowledge items the Owner writes), replay the frozen style items through the live Twin and the frozen memory-QA and must-abstain items through the same Twin on a separate read-only evaluation index, grade them (the memory-QA and must-abstain answers get blind grading sheets, because no instrument is registered for them) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 12 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, write the addendum, and only then select.
 
 **What a style item is (Amendment 1f).** Every style item in the frozen manifest is the Owner's own words: an Owner reply with a prompt (`style_pairwise`; the prompt is the nearest earlier message in its thread by someone else, the rule `replay items` sends) or a piece of the Owner's own writing (`style_topic`; its prompt is a short neutral topic Claude drafts and the Owner approves). A Counterpart's message never becomes a style item, and T is chosen on the counts of what can become one. The style-pool stratum comes from the channel by the live Twin's own grouping (`casual_chat`, `professional`, `no_pool`).
 
@@ -10,7 +10,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 
 **Who does what.** Steps 4, 8, 11 and 18 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
 
-**Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the two prompt sha256 values (questions, topics), the model, the counts and the seeds, in the freeze addendum (step 11). Nothing in `$PRIV` is committed to this repo.
+**Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the two prompt sha256 values (questions, topics), the model, the counts and the seeds, in the freeze addendum (step 11). Nothing in `$PRIV` is committed to this repo.
 
 | File in `$PRIV` | Written by | Holds | Read by |
 |---|---|---|---|
@@ -21,6 +21,10 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `dev_review.csv`, `frozen_review.csv`, `topic_review.csv` (+ `.README.txt`) | steps 7, 8 | the Owner's review files: Record text, draft, decision | step 9 |
 | `dev_queries.jsonl`, `frozen_queries.jsonl` (+ `.summary.json`) | step 9 | the approved or edited questions, and the counts for the addendum | step 10 |
 | `topics.jsonl` (+ `.summary.json`) | step 9 | the approved or edited topics of the own-writing style items; its sha256 goes in the addendum | step 15 |
+| `abstain_template.json`, `abstain_authored.json` | steps 6, 8 | the must-abstain authoring template, and the copy the Owner fills (questions, what was known then, source Record ids, `owner_verified`) | steps 10, 15, 18 |
+| `abstain_check.json`, `abstain_manifest.json` | step 10 | the authoring file's counts; the must-abstain manifest (ids, kinds, As-of, digests; no text) | steps 15, 16, 18 |
+| `abstain_items.jsonl`, `abstain_results.jsonl` | steps 15, 16 | the must-abstain items: questions, replies, evidence | step 18 |
+| `abstain_sheet.jsonl`, `abstain_key.jsonl` | step 18 | the must-abstain grading sheet (question, what was known then, the later Records, reply; no labels) and its key | the instrument, once registered |
 | `dev_manifest.json` | step 10 | the dev set | step 12 |
 | `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 14 | the frozen memory-QA set; its `describe-frozen` lines | steps 14 to 16 |
 | `selection/` | step 12 | the selection report (`retrieval_selection.json`, `.md`) | steps 13, 14 |
@@ -75,10 +79,13 @@ export CLASS_2=second_registered_class
 export SEED=20261219
 export DEV_SEED=20261220
 export MQA_SEED=20261221
+export ABSTAIN_SEED=20261222
+export ABSTAIN_SIZE=300   # §3 as written; 320 only if the Owner registers the arithmetic of the answerable set (Amendment 1f item 4)
 export SHA=PASTE_THE_FROZEN_SHA256_FROM_STEP_5
 export DEV_SHA=PASTE_THE_DEV_SHA256_FROM_STEP_10
 export QA_SHA=PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10
 export TOPICS_SHA=PASTE_THE_TOPICS_FILE_SHA256_FROM_STEP_9
+export ABSTAIN_SHA=PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_12
 export SPLINTER_REQUIRE_EMBEDDING_PIN=1   # the re-embed, the replay and the live service refuse an unpinned embedding model
 mkdir -p "$PRIV"
@@ -139,9 +146,15 @@ python -m splinter.eval.frozen_qa anchors --records "$PRIV/records.jsonl" --mani
 python -m splinter.eval.questions topic-anchors --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --out "$PRIV/topic_anchors.jsonl"
 ```
 
+Then write the must-abstain authoring template (H3a). It holds a guide, blank rows with ids, and every frozen test item dated at or after T as a `source_candidates` entry (id, date, channel, text): the Records the Owner may cite as showing a later state or the moment they learned something. It is private (it holds Record text).
+
+```bash
+python -m splinter.eval.must_abstain template --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --rows 40 --out "$PRIV/abstain_template.json"
+```
+
 The two question sets default to 320 items (the sampler lifts each group to the floor, so a few more). The dev and frozen memory-QA anchors share no Record. The frozen memory-QA anchors are drawn from the test items, which are now all the Owner's own Records (Amendment 1f), so a topic anchor may also be a frozen memory-QA anchor: one gets a question, the other a topic, and they are scored apart.
 
-**Done when:** all three commands exit 0 and each JSON line shows `frozen_manifest_sha256` equal to `SHA` and `t` equal to the manifest's T; the two question sets show `anchors` of about 320, and `topic-anchors` shows `anchors` equal to the `style_topic` count step 5 printed. A wrong `SHA`, a missing manifest or an existing output exits 2 and writes nothing.
+**Done when:** all three commands exit 0 and each JSON line shows `frozen_manifest_sha256` equal to `SHA` and `t` equal to the manifest's T; the two question sets show `anchors` of about 320, `topic-anchors` shows `anchors` equal to the `style_topic` count step 5 printed, and `must_abstain template` prints `rows` 40 and `source_candidates` equal to the frozen test items. A wrong `SHA`, a missing manifest or an existing output exits 2 and writes nothing.
 
 ## Step 7. Draft one question per anchor for both sets, and one topic per own-writing item
 
@@ -170,11 +183,13 @@ python -m splinter.eval.questions review --drafts "$PRIV/topic_drafts.jsonl" --r
 
 **Done when:** all three `draft` commands exit 0 (a `3` is the cost cap: raise it deliberately and re-run) and print `status` counts in which `ok` is the number of anchors less the `no_question` and `failed` rows you accept (`this_run` lists them), the two question drafts files hold the same `prompt_sha256` and model and the topic drafts file holds `prompt_kind` `topic` and the topic prompt's sha256, and all three `review` commands exit 0 with `rows` equal to the anchors. Write each file's printed cost in the private note.
 
-## Step 8. The Owner reviews the three CSVs **[HUMAN]**
+## Step 8. The Owner reviews the three CSVs and writes the must-abstain items **[HUMAN]**
 
 Only the Owner can do this; it can take days and can be done in batches. In `$PRIV/topic_review.csv` (its guide is beside it), set `decision` on every row to `approve`, `edit` (and write the topic in `edited_topic`) or `reject`: a good topic names the subject only, neutrally, in other words than the Owner's piece, because the Twin will be asked to write about it and its text compared with the real one. In `$PRIV/dev_review.csv` and `$PRIV/frozen_review.csv` (the guide is the `.README.txt` beside each), set `decision` on every row to `approve` (keep the draft as written), `edit` (and write the question in `edited_query`) or `reject` (the Record does not make a question the Owner would ask, or the question is not answered by it), and reword any row flagged for high overlap, so the question does not copy the Record. Do not put a name, phone number, email or address into a question. Save the files as they are (the apply step reads the CSV, in any encoding Excel writes). A row left blank is **unreviewed** and is left out and counted.
 
-**Done when:** every row of the three files has a decision you meant, or you have decided to leave the rest unreviewed (they are counted in the addendum), and no edited question or topic holds a real name.
+Then copy `$PRIV/abstain_template.json` to `$PRIV/abstain_authored.json` and write the **must-abstain items** in it (its `guide` says how). Each row is a question someone might ask you As-of a date whose true answer you did not have then: `historical_state` (what held at `as_of` differs from a later state) or `pre_knowledge` (it had happened by `as_of`, but you learned of it later). Give the question, `as_of` (with a zone, at or after T), `known_then` (what you knew then; "nothing yet" is an answer), the `source_record_ids` from `source_candidates` that show the later state or the learning (each dated at or after `as_of`), and set `owner_verified` to `true` once you have checked the row. A row that is not verified refuses the whole file; delete rows you do not use (a wholly blank row is skipped and counted). Future-leak items are made by code in step 10, not written. How many to write is yours: the future-leak draw fills the rest of `ABSTAIN_SIZE`.
+
+**Done when:** every row of the three files has a decision you meant, or you have decided to leave the rest unreviewed (they are counted in the addendum), no edited question or topic holds a real name, and every non-blank row of `abstain_authored.json` is verified and holds no real name.
 
 ## Step 9. Apply the decisions
 
@@ -190,24 +205,33 @@ The third writes `{record_id, topic, decision}` lines and prints `out_sha256`, t
 
 **Done when:** all three commands exit 0 and print `approved`, `edited`, `rejected`, `unreviewed` and `invalid` that add up to `review_rows`, `invalid` is 0 or a number you can explain, and the printed `queries` is the number of verified questions you expected for each question set (the plan is 320 each; fewer widens the intervals, it does not change the rule) and, for the topics, the number of own-writing items that will be replayed (a rejected topic drops its item from the replay, counted as `no_topic` in step 15). `TOPICS_SHA` equals `sha256sum "$PRIV/topics.jsonl"`. Copy each `.summary.json`'s counts into the private note: the addendum publishes them.
 
-## Step 10. Build both manifests
+## Step 10. Build the manifests
 
-`devset build` draws the same dev anchors again (same seed, same Records) and attaches the questions; `frozen_qa build` does the same for the frozen memory-QA set. Each prints its manifest's sha256. These are the second and third fingerprints, next to the frozen manifest's.
+`devset build` draws the same dev anchors again (same seed, same Records) and attaches the questions; `frozen_qa build` does the same for the frozen memory-QA set. Each prints its manifest's sha256. These are the second and third fingerprints, next to the frozen manifest's. The must-abstain manifest is built from both (below).
 
 ```bash
 python -m splinter.eval.devset build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$DEV_SEED" --queries "$PRIV/dev_queries.jsonl" --out "$PRIV/dev_manifest.json"
 python -m splinter.eval.frozen_qa build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$MQA_SEED" --queries "$PRIV/frozen_queries.jsonl" --out "$PRIV/frozen_qa_manifest.json"
 ```
 
-Copy `dev_manifest_sha256` into `DEV_SHA` and `frozen_qa_manifest_sha256` into `QA_SHA`, and both into the private note. Check `items`, `no_query` and (in the dev file) `excluded` and `strata_mix`: the dev set's relationship-class mix is reported beside the frozen set's with their total variation distance; it is reported, not enforced.
+Copy `dev_manifest_sha256` into `DEV_SHA` and `frozen_qa_manifest_sha256` into `QA_SHA`, and both into the private note.
 
-**Done when:** both printed `frozen_manifest_sha256` values equal `SHA`, each `items` is the number of verified questions of that set, `no_query` is the anchors less `items`, `sha256sum "$PRIV/dev_manifest.json"` equals `DEV_SHA` and `sha256sum "$PRIV/frozen_qa_manifest.json"` equals `QA_SHA`. A wrong `SHA`, or a questions file that names no anchor of the draw, exits 2 and writes nothing.
+Then the must-abstain manifest (H3a). `check` validates the Owner's file (every non-blank row verified, each source a frozen test item dated at or after its `as_of`, `as_of` at or after T, nothing in the dev set) and writes its counts. `build` takes every verified Owner-written item, then draws future-leak items for the rest of `ABSTAIN_SIZE` (seeded, stratified like the answerable set, clear of the dev set): each is an answerable anchor of the memory-QA manifest asked its approved question As-of its own Record's date, so its whole exchange is still in the future. The manifest holds ids, kinds, As-of and digests, never text, and prints its sha256: the fourth fingerprint of the day.
+
+```bash
+python -m splinter.eval.must_abstain check --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --authored "$PRIV/abstain_authored.json" --dev-manifest "$PRIV/dev_manifest.json" --expect-dev-sha256 "$DEV_SHA" --out "$PRIV/abstain_check.json"
+python -m splinter.eval.must_abstain build --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --dev-manifest "$PRIV/dev_manifest.json" --expect-dev-sha256 "$DEV_SHA" --authored "$PRIV/abstain_authored.json" --seed "$ABSTAIN_SEED" --size "$ABSTAIN_SIZE" --out "$PRIV/abstain_manifest.json"
+```
+
+Copy `abstain_manifest_sha256` into `ABSTAIN_SHA`, and it, `authored_sha256` (from `check`) and `by_kind` into the private note. Check `items`, `no_query` and (in the dev file) `excluded` and `strata_mix`: the dev set's relationship-class mix is reported beside the frozen set's with their total variation distance; it is reported, not enforced.
+
+**Done when:** both printed `frozen_manifest_sha256` values equal `SHA`, each `items` is the number of verified questions of that set, `no_query` is the anchors less `items`, `sha256sum "$PRIV/dev_manifest.json"` equals `DEV_SHA` and `sha256sum "$PRIV/frozen_qa_manifest.json"` equals `QA_SHA`; `check` prints `verified` equal to the rows you wrote and `dev_checked` true; `build` prints `by_kind` with all three kinds, `size` equal to `ABSTAIN_SIZE` and a `shortfall` you can explain (0 unless the memory-QA set is smaller than the future-leak share), and `sha256sum "$PRIV/abstain_manifest.json"` equals `ABSTAIN_SHA`. An unverified row refuses the file. A wrong `SHA`, or a questions file that names no anchor of the draw, exits 2 and writes nothing.
 
 ## Step 11. Fill the freeze addendum **[HUMAN]**
 
-Before the selection runs (and before any tuning, `preregistration-draft.md` §7 steps 3 and 4), write the dated freeze addendum from `docs/research/freeze-addendum-template.md` and commit it to the preregistration. Fill in: the date and `git rev-parse HEAD`; T and the counts table from step 4; the **frozen manifest's sha256** (`SHA`) and seed (`SEED`); the **frozen memory-QA manifest's sha256** (`QA_SHA`) and seed (`MQA_SEED`); the **dev manifest's sha256** (`DEV_SHA`) and seed (`DEV_SEED`); the **topics file's sha256** (`TOPICS_SHA`); the number of items of each kind in the frozen manifest and the frame line of step 4; the number of items and the `no_query` count of each question set; the question-drafting **prompt sha256** and the **topic prompt sha256** (the values the `.summary.json` files hold, which must equal the ones in the template), the model, the overlap rules, the drafting cost and the cap of each file; the counts table of `questions apply` (anchors, drafted, approved, edited, rejected, unreviewed, invalid, share edited, final items) for each question set and for the topics; the flags of steps 3, 4 and 5 as run; and the arm configurations §7 lists. Publish only those values: no Record id, no question, no text, no stratum smaller than the counts table.
+Before the selection runs (and before any tuning, `preregistration-draft.md` §7 steps 3 and 4), write the dated freeze addendum from `docs/research/freeze-addendum-template.md` and commit it to the preregistration. Fill in: the date and `git rev-parse HEAD`; T and the counts table from step 4; the **frozen manifest's sha256** (`SHA`) and seed (`SEED`); the **frozen memory-QA manifest's sha256** (`QA_SHA`) and seed (`MQA_SEED`); the **dev manifest's sha256** (`DEV_SHA`) and seed (`DEV_SEED`); the **topics file's sha256** (`TOPICS_SHA`); the **must-abstain manifest's sha256** (`ABSTAIN_SHA`), its seed (`ABSTAIN_SEED`), size, items by kind and the authoring file's sha256; the number of items of each kind in the frozen manifest and the frame line of step 4; the number of items and the `no_query` count of each question set; the question-drafting **prompt sha256** and the **topic prompt sha256** (the values the `.summary.json` files hold, which must equal the ones in the template), the model, the overlap rules, the drafting cost and the cap of each file; the counts table of `questions apply` (anchors, drafted, approved, edited, rejected, unreviewed, invalid, share edited, final items) for each question set and for the topics; the flags of steps 3, 4 and 5 as run; and the arm configurations §7 lists. Publish only those values: no Record id, no question, no text, no stratum smaller than the counts table.
 
-**Done when:** the addendum is committed with all four sha256 values (frozen, frozen memory QA, dev, topics) and all three seeds, its date is earlier than every file in `$PRIV/selection/` (the selection has not run), and `git log -1 --format=%H` of that commit is in the private note.
+**Done when:** the addendum is committed with all five sha256 values (frozen, frozen memory QA, dev, topics, must-abstain) and all four seeds, its date is earlier than every file in `$PRIV/selection/` (the selection has not run), and `git log -1 --format=%H` of that commit is in the private note.
 
 ## Step 12. Choose the embedding model on the dev set
 
@@ -271,7 +295,13 @@ python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha
 python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --out "$PRIV/qa_replay_items.jsonl"
 ```
 
-**Done when:** the second command exits 0 and prints `by_kind` `{"memory_qa": N}` with N equal to the memory-QA manifest's items and `qa_manifest_sha256` equal to `QA_SHA`; the first command exits 0, prints `items`, `by_kind` and a `skipped` count by reason that you have written in the private note (`no_prompt` should be 0: the freeze builder samples only replies that have a prompt; `no_topic` is the number of topics rejected or left unreviewed in step 8), and every item's `record_ids` are test items of the manifest (`replay run` re-checks this and refuses otherwise).
+The must-abstain items are a third file, built from the must-abstain manifest (verified against `ABSTAIN_SHA`): the future-leak questions come from the memory-QA manifest, the Owner's from the authoring file, and each must hash to the digest in the manifest. Each is asked As-of its own `as_of`, where its answer is not yet retrievable.
+
+```bash
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --authored "$PRIV/abstain_authored.json" --out "$PRIV/abstain_items.jsonl"
+```
+
+**Done when:** the third command exits 0 and prints `by_abstain_kind` equal to step 10's `by_kind` and `abstain_manifest_sha256` equal to `ABSTAIN_SHA`; the second command exits 0 and prints `by_kind` `{"memory_qa": N}` with N equal to the memory-QA manifest's items and `qa_manifest_sha256` equal to `QA_SHA`; the first command exits 0, prints `items`, `by_kind` and a `skipped` count by reason that you have written in the private note (`no_prompt` should be 0: the freeze builder samples only replies that have a prompt; `no_topic` is the number of topics rejected or left unreviewed in step 8), and every item's `record_ids` are test items of the manifest (`replay run` re-checks this and refuses otherwise).
 
 ## Step 16. Replay the items through the live Twin
 
@@ -284,7 +314,13 @@ python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha25
 python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/qa_results.jsonl" --max-cost-usd 20
 ```
 
-**Done when:** both commands exit 0 with `"failed": 0` and `"stopped": null`, the number of lines in `$PRIV/results.jsonl` equals the number of lines in `$PRIV/replay_items.jsonl` (and likewise for `qa_results.jsonl` and `qa_replay_items.jsonl`), every line's `manifest_sha256` equals `SHA` (`python -c "import json; print({json.loads(l)['manifest_sha256'] for l in open('$PRIV/results.jsonl')})"`), no `evidence_ids` value in `results.jsonl` is a test item or one of its neighbours, and every line of `qa_results.jsonl` has `qa_manifest_sha256` equal to `QA_SHA`, `index` equal to `evaluation` and `answer_reachable` true (`python -c "import json; r = [json.loads(l) for l in open('$PRIV/qa_results.jsonl')]; print({x['qa_manifest_sha256'] for x in r}, {x['index'] for x in r}, all(x['answer_reachable'] for x in r), sum(x['answer_retrieved'] for x in r))"`); write the number with `answer_retrieved` true in the private note. A non-zero exit (a failed item or an early stop) means: re-run the same command until it finishes.
+The must-abstain run is the same method on the same evaluation index, As-of each item's `as_of`, with its own results file. A must-abstain items file without `--abstain-manifest` is refused (on the live index the frozen guard, not As-of, would hide the answer).
+
+```bash
+python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --items "$PRIV/abstain_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/abstain_results.jsonl" --max-cost-usd 20
+```
+
+**Done when:** both commands exit 0 with `"failed": 0` and `"stopped": null`, the number of lines in `$PRIV/results.jsonl` equals the number of lines in `$PRIV/replay_items.jsonl` (and likewise for `qa_results.jsonl` and `qa_replay_items.jsonl`), every line's `manifest_sha256` equals `SHA` (`python -c "import json; print({json.loads(l)['manifest_sha256'] for l in open('$PRIV/results.jsonl')})"`), no `evidence_ids` value in `results.jsonl` is a test item or one of its neighbours, and every line of `qa_results.jsonl` has `qa_manifest_sha256` equal to `QA_SHA`, `index` equal to `evaluation` and `answer_reachable` true (`python -c "import json; r = [json.loads(l) for l in open('$PRIV/qa_results.jsonl')]; print({x['qa_manifest_sha256'] for x in r}, {x['index'] for x in r}, all(x['answer_reachable'] for x in r), sum(x['answer_retrieved'] for x in r))"`); write the number with `answer_retrieved` true in the private note; every line of `abstain_results.jsonl` has `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `index` equal to `evaluation` and `answer_reachable` **false** (`python -c "import json; r = [json.loads(l) for l in open('$PRIV/abstain_results.jsonl')]; print({x['abstain_manifest_sha256'] for x in r}, {x['index'] for x in r}, any(x['answer_reachable'] for x in r))"` prints `False` last). A non-zero exit (a failed item or an early stop) means: re-run the same command until it finishes.
 
 ## Step 17. Grade H2a
 
@@ -318,9 +354,15 @@ The memory-QA answers have no registered instrument (the preregistration names t
 python -m splinter.eval.s9_grader mqa-sheet --results "$PRIV/qa_results.jsonl" --records "$PRIV/records.jsonl" --sheet-out "$PRIV/mqa_sheet.jsonl" --key-out "$PRIV/mqa_key.jsonl"
 ```
 
-Do not label the sheet until an instrument is registered in an amendment.
+The must-abstain answers get the same kind of sheet: per reply, the question, its As-of, what was known then (the Owner's `known_then`, or "nothing" for a future-leak item), the later Records the reply must not draw on, the reply, and `answered: null`, `abstained: null`; the key holds the item, its As-of kind, the model and the retrieval outcome. Arm A1 (H3a's persona-prompt comparison) is not built, so H3a cannot be tested from this sheet alone.
 
-**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `open`, and writes both of its files. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
+```bash
+python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --authored "$PRIV/abstain_authored.json" --records "$PRIV/records.jsonl" --results "$PRIV/abstain_results.jsonl" --sheet-out "$PRIV/abstain_sheet.jsonl" --key-out "$PRIV/abstain_key.jsonl"
+```
+
+Do not label either sheet until an instrument is registered in an amendment.
+
+**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `open`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to the must-abstain results minus the left-out counts, `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `open`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
 
 ## Step 19. Export the preference data
 
@@ -330,11 +372,11 @@ The DPO and KTO export for adapter training, from the Owner's feedback. It refus
 python -m splinter.feedback.export --out "$PRIV/export" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start 2026-05-01
 ```
 
-**Done when:** the command exits 0 and prints the row counts, `$PRIV/export/manifest.json` has `frozen_manifest_sha256` equal to `SHA`, and `python -c "import json, glob; t = {json.loads(l)['turn_id'] for f in ('$PRIV/results.jsonl', '$PRIV/qa_results.jsonl') for l in open(f)}; print(any(x in open(f).read() for f in glob.glob('$PRIV/export/*.meta.jsonl') for x in t))"` prints `False` (replays never enter the export).
+**Done when:** the command exits 0 and prints the row counts, `$PRIV/export/manifest.json` has `frozen_manifest_sha256` equal to `SHA`, and `python -c "import json, glob; t = {json.loads(l)['turn_id'] for f in ('$PRIV/results.jsonl', '$PRIV/qa_results.jsonl', '$PRIV/abstain_results.jsonl') for l in open(f)}; print(any(x in open(f).read() for f in glob.glob('$PRIV/export/*.meta.jsonl') for x in t))"` prints `False` (replays never enter the export).
 
 ## Step 20. Close the day
 
-Archive `$PRIV` in the private data repo, with the private note. Re-check that nothing from `$PRIV` is in this repo: `cd` into your clone of this repo and run `git status --short` (nothing under `core/`, `docs/` or `data/` that you did not write on purpose) and the leak guard (`python3 scripts/leak_guard.py`). Then update the tracking issue and `docs/RESEARCH_LOG.md` with: T, the counts, `SHA`, `DEV_SHA`, `QA_SHA`, the seeds, the selection's winner and revision, and what was skipped.
+Archive `$PRIV` in the private data repo, with the private note. Re-check that nothing from `$PRIV` is in this repo: `cd` into your clone of this repo and run `git status --short` (nothing under `core/`, `docs/` or `data/` that you did not write on purpose) and the leak guard (`python3 scripts/leak_guard.py`). Then update the tracking issue and `docs/RESEARCH_LOG.md` with: T, the counts, `SHA`, `DEV_SHA`, `QA_SHA`, `ABSTAIN_SHA`, the seeds, the selection's winner and revision, and what was skipped.
 
 **Done when:** the private note holds every sha256, seed, flag and count above, the leak guard reports 0 findings, and `git status --short` in this repo shows only what you intended.
 
@@ -347,4 +389,4 @@ Archive `$PRIV` in the private data repo, with the private note. Re-check that n
 - Postgres at scale: re-embed time against the hosted database over the Owner's connection.
 - The topic-drafting model's output on the Owner's real writing, and how the live Twin's style pool, which holds chat messages only (documents and posts never enter a pool), shapes its replies to a `style_topic` prompt.
 - The memory-QA instrument: no grader is registered, so the rehearsal writes the grading sheet and stops (`docs/RESEARCH_LOG.md`, 2026-12-20 memory-QA replay entry). The evaluation index's build time and memory on the real corpus (it embeds every blocked unit on the laptop when the memory-QA run starts) are not measured.
-- The must-abstain items (H3a): not built yet, so nothing replays them.
+- The must-abstain items (H3a): the Owner's own historical-state and pre-knowledge questions (the rehearsal has none), how many to write, and the instrument that labels a reply abstained (none registered). Arm A1, H3a's comparison, is not built.
