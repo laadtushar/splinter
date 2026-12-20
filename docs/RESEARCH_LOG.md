@@ -781,3 +781,12 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION [Likely]: the manifest holds ids and digests only, never item text, so the service never holds the test set's wording. Built with `python -m splinter.twin.vignettes heldout IN.jsonl OUT.json --version V` (mode 600; prints only the count and sha256).
 - Staleness sweep on the same day: the vignette, route and error docstrings now name the exemplar bank; `decisions-drift-language.md` no longer says "re-ask a subset"; `power.py` and its output gain the n = 200 normalised-accuracy row (±0.100, delta method; the line was computed with the script's formula, not by re-running its simulations); §1's hypothesis table points to H9 to H10a.
 - Tests: `test_review_pure.py` (8 new: fail closed, disjoint starts, id clash, text clash under a new id, manifest has no text and round-trips, malformed manifests, missing manifest, the CLI writes mode 600 and refuses duplicate ids), `test_deploy_script.py` (1 new), `test_image.py` (the new variable is in the deploy README's table).
+
+## 2026-12-20 — Elicited answers become Records
+
+- Builds Amendment 1g item 6's ingestion step: the Owner's answers to the four questionnaires and the interview reach the Record store as ordinary Owner Records, so the elicited arms (E1 to E3, W1, W2) read them through the same retrieval and As-of filter as every other source.
+- DECISION [Certain: tests]: a new parser (`source_kind = elicitation`) reads a folder holding `elicitation.jsonl`, one answer per line. Each answer becomes one Record in fixed first-person wording that keeps the question with the answer (a rating also keeps its point and scale length, a forced choice both options), dated by the answer's own time; a time without an offset is refused, not guessed.
+- DECISION [Certain: tests]: an item answered twice in one file is refused (the retest sample is excluded before export, so a repeat means a mistake); a malformed line fails alone and the rest import.
+- DECISION [Likely]: elicitation Records join no style pool (`style_pool_of` sends unknown kinds to `no_pool`): questionnaire answers are not how the Owner writes, so the style LoRA never trains on them.
+- `python -m splinter.ingestion --source elicitation` runs the import through Privacy; it takes no `--owner-address` or `--exclude` and refuses them.
+- Nothing administered yet: no counts to report.
