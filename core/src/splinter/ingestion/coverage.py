@@ -1,0 +1,69 @@
+"""Date coverage of one import, as aggregates only: per source_kind, counts and the months they fall in.
+
+Nothing here carries text, a name, a handle, a thread name or an exclusion reason; a report that is safe to paste
+into an issue. `write_report` refuses a path inside the public repo and writes the file mode 600.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+
+from ..feedback.export import refuse_public_repo
+
+
+class Coverage:
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.chats = 0
+        self.chats_excluded = 0
+        self.records_excluded = 0
+        self._months: dict[str, Counter[str]] = defaultdict(Counter)
+        self._outcome: dict[str, Counter[str]] = defaultdict(Counter)
+
+    def parsed(self, kind: str, when: datetime) -> None:
+        self._months[kind][when.strftime("%Y-%m")] += 1
+
+    def outcome(self, kind: str, *, written: int, vault: int, consent: int, rule: int) -> None:
+        o = self._outcome[kind]
+        o["written"] += written
+        o["vault"] += vault
+        o["dropped_by_consent"] += consent
+        o["dropped_by_rule"] += rule
+
+    def as_dict(self) -> dict:
+        kinds = {}
+        for kind in sorted(self._months):
+            months = dict(sorted(self._months[kind].items()))
+            o = self._outcome[kind]
+            kinds[kind] = {"parsed": sum(months.values()), "first_month": next(iter(months)), "last_month": list(months)[-1],
+                           "months": months, "written": o["written"], "vault": o["vault"],
+                           "dropped_by_consent": o["dropped_by_consent"], "dropped_by_rule": o["dropped_by_rule"]}
+        return {"source": self.source, "chats": self.chats, "chats_excluded": self.chats_excluded,
+                "records_excluded": self.records_excluded, "source_kinds": kinds}
+
+    def lines(self) -> list[str]:
+        d = self.as_dict()
+        out = [f"coverage {d['source']}: chats {d['chats']}, chats excluded {d['chats_excluded']}, "
+               f"records excluded {d['records_excluded']}"]
+        for kind, k in d["source_kinds"].items():
+            out.append(f"  {kind}: parsed {k['parsed']} from {k['first_month']} to {k['last_month']} over {len(k['months'])} months; "
+                       f"written {k['written']}, vault {k['vault']}, dropped {k['dropped_by_consent'] + k['dropped_by_rule']}")
+        return out
+
+
+def check_path(path: Path) -> None:
+    """Raises PublicRepoError for a path inside the public repo; call before any parsing."""
+    refuse_public_repo(path.parent)
+
+
+def write_report(path: Path, coverage: Coverage) -> None:
+    check_path(path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        os.fchmod(fh.fileno(), 0o600)
+        json.dump(coverage.as_dict(), fh, indent=2, sort_keys=True)
+        fh.write("\n")
