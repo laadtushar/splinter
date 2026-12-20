@@ -96,6 +96,16 @@ describe("the Owner's review page", () => {
     expect(await screen.findByText(/opens once the test set is frozen/)).toBeInTheDocument();
   });
 
+  it("offers no way to export, download or copy the queue's text", async () => {
+    route();
+    const { container } = render(<ReviewApp />);
+    await screen.findByRole("heading", { name: "Review queue" });
+    const controls = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("link")].map((el) => (el.textContent ?? "") + " " + (el.getAttribute("aria-label") ?? ""));
+    expect(controls.length).toBeGreaterThan(0); // not vacuous: the page has controls
+    expect(controls.filter((t) => /export|download|copy|save as|csv|json/i.test(t))).toEqual([]);
+    expect(container.querySelector("a[download], a[href^='blob:'], a[href^='data:']")).toBeNull();
+  });
+
   it("shows sign-in when signed out", async () => {
     auth = makeAuth(false);
     render(<ReviewApp />);
