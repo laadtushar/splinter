@@ -275,8 +275,6 @@ def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder
     import os
     import sys
 
-    import psycopg
-
     from ..twin.config import OwnerConfig
 
     ap = argparse.ArgumentParser(prog="splinter.store.embedding", description="embed or re-embed one Owner's index with the configured model")
@@ -308,6 +306,8 @@ def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder
                       else FrozenTestSet.load(args.frozen) if args.frozen else None)
         except (OSError, ValueError, KeyError) as e:
             raise FreezeError(f"the frozen manifest cannot be loaded ({type(e).__name__})") from None
+        import psycopg  # only past --check-pin, which needs no database (the core CI job has no driver)
+
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
             out = reembed(conn, config, embedder_factory=embedder_factory, frozen=frozen, mode=args.mode, swap=args.swap)
     except (IncompleteReembed, FreezeNotLoaded, ApiEmbeddingsRefused, FreezeError, PinMismatch, UnpinnedEmbeddingModel) as e:
