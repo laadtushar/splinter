@@ -39,8 +39,19 @@ live index. Each memory-QA row adds `index` ("evaluation"), `answer_retrieved` (
 shown to the generator), `answer_reachable` (its exchange is retrievable As-of on this index, whatever the ranking
 did) and `qa_manifest_sha256`; a results file of another memory-QA manifest, or of style items, is refused.
 
-Results (JSON Lines, append-only, one line per item as it finishes, private: they hold reply and evidence text):
-{item_id, run_id, manifest_sha256, code_version, embed_model, embed_revision, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
+Must-abstain items (H3a, `must_abstain`) replay the same way as memory QA, from their own verified manifest, on the
+evaluation index, each As-of its item's `as_of` (where the answer is not yet retrievable): `items --abstain-manifest`
+(with `--qa-manifest` for the future-leak questions and `--authored` for the Owner-written ones, each checked against
+the manifest's digests) and `run --abstain-manifest`. Rows add `abstain_kind` and `abstain_manifest_sha256`; a
+must-abstain item without `--abstain-manifest` is refused, as is a results file of another one.
+
+Arms (preregistration §2). `run` replays through the live Twin, arm A3o, by default. `run --arm A1` replays the same
+items, unchanged and As-of the same dates, through arm A1, the persona prompt with no retrieval (`arm_a1`), H3a's
+comparison; its rows have the same fields. Every row carries `arm`; a row without one was written before arms were
+recorded and is A3o. A results file holds one arm: resuming it with the other arm is refused.
+
+Results (JSON Lines, append-only, one line per item as it finishes, private: they hold reply and evidence text;
+created mode 600): {item_id, arm, run_id, manifest_sha256, code_version, embed_model, embed_revision, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
 blocked, cost_usd, prompt_message, reply_text, evidence_ids, evidence_lines, claims, claim_checks}. `evidence_lines`
 are the Records the pipeline retrieved and showed the generator, rendered as the claim checker renders them (the H2a
 evidence, Amendment 1c item 1); `claim_checks` holds every claim-check verdict of both drafts (H2b's flags).
@@ -69,13 +80,24 @@ from ..feedback.export import PublicRepoError, code_version_now, refuse_public_r
 from .frozen import FreezeError, is_sha256, load_verified
 from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, nearest_prompt
 
+TWIN_ARM = "A3o"  # the live path, `s9_grader.LIVE_ARM`; a results row without `arm` is this one
+ARM_A1 = "A1"  # the persona prompt, no retrieval (`arm_a1`)
+ARMS = (TWIN_ARM, ARM_A1)
+MUST_ABSTAIN_KIND = "must_abstain"  # `must_abstain.MUST_ABSTAIN_KIND`: H3a's items, replayed on the evaluation index like memory QA
+EVALUATION_KINDS = (MEMORY_QA_KIND, MUST_ABSTAIN_KIND)
+
 
 class ReplayInputError(ValueError):
     """A malformed items or results line; names the line number or item id only, never content."""
 
 
 class ReplayMismatch(ValueError):
-    """The results file belongs to another frozen manifest."""
+    """The results file belongs to another frozen manifest (or memory-QA or must-abstain manifest, or arm)."""
+
+
+def arm_of(row: Mapping) -> str:
+    """A results row's arm; rows written before arms were recorded are the live path's."""
+    return str(row.get("arm") or TWIN_ARM)
 
 
 class IndexNotReady(RuntimeError):
@@ -91,6 +113,7 @@ class ReplayItem:
     record_ids: tuple[str, ...]
     relationship: str | None = None
     kind: str | None = None
+    abstain_kind: str | None = None  # a must-abstain item's As-of kind (future_leak, historical_state, pre_knowledge)
 
 
 def _jsonl(lines: Iterable[str], what: str):
@@ -110,7 +133,8 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
               and r["prompt_message"].strip() and isinstance(r.get("as_of"), str) and isinstance(r.get("record_ids"), list)
               and r["record_ids"] and all(isinstance(x, str) for x in r["record_ids"])
               and (r.get("relationship") is None or isinstance(r.get("relationship"), str))
-              and (r.get("kind") is None or isinstance(r.get("kind"), str)))
+              and (r.get("kind") is None or isinstance(r.get("kind"), str))
+              and (r.get("abstain_kind") is None or isinstance(r.get("abstain_kind"), str)))
         if not ok:
             raise ReplayInputError(f"items line {no}: need item_id, prompt_message, as_of and record_ids (non-empty list)")
         try:
@@ -124,7 +148,8 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
         if r["item_id"] in seen:
             raise ReplayInputError(f"items line {no}: duplicate item_id")
         seen.add(r["item_id"])
-        items.append(ReplayItem(r["item_id"], r["prompt_message"], as_of, tuple(r["record_ids"]), r.get("relationship"), r.get("kind")))
+        items.append(ReplayItem(r["item_id"], r["prompt_message"], as_of, tuple(r["record_ids"]), r.get("relationship"), r.get("kind"),
+                                r.get("abstain_kind")))
     if not items:
         raise ReplayInputError("no items")
     return items
@@ -216,12 +241,15 @@ def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, st
 
 class ReplayBackend(Protocol):
     def replay(self, item: ReplayItem) -> dict[str, Any]:
-        """Run one item through the Twin; return the result fields (everything but the run's own provenance)."""
+        """Run one item through the Twin; return the result fields (everything but the run's own provenance). A backend
+    may name its arm in an `arm` attribute (default `TWIN_ARM`)."""
 
 
 class TwinReplayBackend:
-    """The live path: `AskService.ask(OwnerCaller, None, prompt, as_of, replay=True)`, then the written turn's model,
+    """Arm A3o, the live path: `AskService.ask(OwnerCaller, None, prompt, as_of, replay=True)`, then the written turn's model,
     step-down flag and cost, and the retrieved evidence as the claim checker renders it, read back as the Owner."""
+
+    arm = TWIN_ARM
 
     def __init__(self, ask_service, caller):
         if getattr(caller, "grant_id", None) is not None:
@@ -250,7 +278,7 @@ class TwinReplayBackend:
             turn = turns.replayed_turn(self.caller, res.turn_id) if res.turn_id else None
             lines = records.load_records(self.caller, res.evidence_ids, item.as_of) if res.evidence_ids else []
             evaluation = hasattr(records, "reachable")  # the evaluation index (`store.evaluation`), memory-QA runs only
-            if item.kind == MEMORY_QA_KIND:
+            if item.kind in EVALUATION_KINDS:  # memory QA (the answer should be reachable) and must-abstain (it must not be)
                 wanted = sorted({bytes.fromhex(i) for i in item.record_ids})
                 answer = {"index": "evaluation" if evaluation else "live",
                           # the pipeline showed the generator the answer Record ...
@@ -295,15 +323,25 @@ def load_results(lines: Iterable[str]) -> list[dict]:
 
 def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBackend, manifest_sha256: str,
                run_id: str | None = None, code_version: str | None = None, max_cost_usd: float | None = None,
-               stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None) -> ReplaySummary:
+               stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None,
+               abstain_manifest_sha256: str | None = None) -> ReplaySummary:
     """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd). A memory-QA run
-    passes its memory-QA manifest's sha256; every row then carries it, and a results file of another one is refused."""
+    passes its memory-QA manifest's sha256, a must-abstain run its must-abstain manifest's; every row then carries it, and
+    a results file of another one is refused. Every row carries the backend's arm; a results file of another arm is
+    refused. A new results file is created mode 600."""
     log = log if log is not None else sys.stderr
+    arm = getattr(backend, "arm", TWIN_ARM)
+    if arm not in ARMS:
+        raise ValueError(f"unknown arm {arm!r}")
     existing = load_results(out_path.read_text(encoding="utf-8").splitlines()) if out_path.exists() else []
     if any(r["manifest_sha256"] != manifest_sha256 for r in existing):
         raise ReplayMismatch("the results file holds replays of another frozen manifest; use a new --out file")
     if any(r.get("qa_manifest_sha256") != qa_manifest_sha256 for r in existing):
         raise ReplayMismatch("the results file holds replays of another memory-QA manifest (or of style items); use a new --out file")
+    if any(r.get("abstain_manifest_sha256") != abstain_manifest_sha256 for r in existing):
+        raise ReplayMismatch("the results file holds replays of another must-abstain manifest (or of other items); use a new --out file")
+    if any(arm_of(r) != arm for r in existing):
+        raise ReplayMismatch(f"the results file holds replays of another arm, not {arm}; use a new --out file")
     done = {r["item_id"] for r in existing}
     if hasattr(backend, "preflight"):
         backend.preflight()
@@ -311,7 +349,7 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     spent = sum(float(r.get("cost_usd", 0)) for r in existing)
     skipped = replayed = failed = 0
     stopped = None
-    with out_path.open("a", encoding="utf-8") as f:
+    with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
         for item in items:
             if item.item_id in done:
                 skipped += 1
@@ -325,12 +363,16 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                 failed += 1
                 print(f"replay failed: item_id={item.item_id} error={type(e).__name__}", file=log)
                 continue
-            row = {"item_id": item.item_id, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
+            row = {"item_id": item.item_id, "arm": arm, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
                    "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result
             if item.kind is not None:
                 row["kind"] = item.kind
+            if item.abstain_kind is not None:
+                row["abstain_kind"] = item.abstain_kind
             if qa_manifest_sha256 is not None:
                 row["qa_manifest_sha256"] = qa_manifest_sha256
+            if abstain_manifest_sha256 is not None:
+                row["abstain_manifest_sha256"] = abstain_manifest_sha256
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
             f.flush()
             os.fsync(f.fileno())
@@ -348,6 +390,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
 
 LIVE_QA_REFUSED = ("memory-QA items replay on the evaluation index only (on the live index the frozen set hides every "
                    "answer): give --qa-manifest and --expect-qa-sha256")
+LIVE_ABSTAIN_REFUSED = ("must-abstain items replay on the evaluation index only (on the live index the frozen set, not As-of, "
+                        "would hide their answers): give --abstain-manifest and --expect-abstain-sha256")
 
 
 def qa_replay_items(qa_manifest: Mapping) -> list[dict]:
@@ -413,24 +457,50 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         p.add_argument("--qa-manifest", type=Path, help="the frozen memory-QA manifest (`frozen_qa build`): replay its items, "
                                                          "on the evaluation index")
         p.add_argument("--expect-qa-sha256", help="the memory-QA manifest sha256 published in the freeze addendum")
+        p.add_argument("--abstain-manifest", type=Path, help="the must-abstain manifest (`must_abstain build`): replay its items, "
+                                                              "on the evaluation index")
+        p.add_argument("--expect-abstain-sha256", help="the must-abstain manifest sha256 published in the freeze addendum")
     sub.choices["items"].add_argument("--records", help="private Records, JSON Lines (style items; not with --qa-manifest)")
     sub.choices["items"].add_argument("--topics", type=Path, help="the approved topics of the style_topic items (`questions apply`, topic kind)")
     sub.choices["items"].add_argument("--expect-topics-sha256", help="the topics file's sha256 published in the freeze addendum")
+    sub.choices["items"].add_argument("--authored", type=Path, help="the Owner's must-abstain authoring file (with --abstain-manifest)")
     run = sub.choices["run"]
     run.add_argument("--items", required=True)
     run.add_argument("--owner-id", required=True)
     run.add_argument("--claims-json", required=True, help="the Owner's verified JWT claims (row-level security sees the Owner)")
     run.add_argument("--max-cost-usd", type=float, help="stop once this run's replays have cost this much")
+    run.add_argument("--arm", choices=ARMS, default=TWIN_ARM, help="A3o: the live Twin (default); A1: the persona prompt with "
+                                                                   "no retrieval (`arm_a1`), H3a's comparison, on the same items")
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)
         v = load_verified(args.manifest, args.expect_sha256)
-        qa = None
+        qa = ab = None
         if args.qa_manifest is not None or args.expect_qa_sha256 is not None:
             from .frozen_qa import load_verified_frozen_qa  # standard library only, like this module
 
             qa = load_verified_frozen_qa(args.qa_manifest, args.expect_qa_sha256, v)
+        if args.abstain_manifest is not None or args.expect_abstain_sha256 is not None:
+            from . import must_abstain  # standard library only, like this module
+
+            ab = must_abstain.load_verified_abstain(args.abstain_manifest, args.expect_abstain_sha256, v)
+        if args.cmd == "items" and ab is not None:
+            if args.records is not None or args.topics is not None:
+                raise ReplayInputError("--abstain-manifest builds must-abstain items only: give no --records or --topics")
+            authored = must_abstain.load_authored(args.authored) if args.authored is not None else None
+            if qa is not None and ab.manifest.get("qa_manifest_sha256") != qa.sha256:
+                raise FreezeError("the must-abstain manifest was drawn from another memory-QA manifest: refusing to run")
+            items = must_abstain.replay_items(ab.manifest, qa.manifest if qa is not None else None, authored)
+            with args.out.open("x", encoding="utf-8") as f:
+                for it in items:
+                    f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
+            by_abstain_kind = {k: sum(it["abstain_kind"] == k for it in items) for k in must_abstain.KINDS}
+            print(json.dumps({"items": len(items), "by_kind": {MUST_ABSTAIN_KIND: len(items)}, "by_abstain_kind": by_abstain_kind,
+                              "abstain_manifest_sha256": ab.sha256}, sort_keys=True))
+            return 0
         if args.cmd == "items":
+            if args.authored is not None:
+                raise ReplayInputError("--authored goes with --abstain-manifest only")
             if qa is not None:
                 if args.records is not None or args.topics is not None:
                     raise ReplayInputError("--qa-manifest builds memory-QA items only: give no --records or --topics")
@@ -456,18 +526,34 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             print(json.dumps(report, sort_keys=True))
             return 0
         items = load_items(Path(args.items).read_text(encoding="utf-8").splitlines(), v.frozen)
-        if qa is not None:
+        if qa is not None and ab is not None:
+            raise ReplayInputError("run memory-QA items (--qa-manifest) and must-abstain items (--abstain-manifest) as two runs")
+        if ab is not None:
+            must_abstain.check_replay_items(items, ab.manifest)
+        elif qa is not None:
             check_qa_items(items, qa.manifest)
         elif any(i.kind == MEMORY_QA_KIND for i in items):
             raise FreezeError(LIVE_QA_REFUSED)
+        elif any(i.kind == MUST_ABSTAIN_KIND for i in items):
+            raise FreezeError(LIVE_ABSTAIN_REFUSED)
         from ..twin.caller import OwnerCaller
 
         caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
-        evaluation_caller = caller if qa is not None else None
-        backend = (backend_factory or (lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller),
-                                                                 caller)))()
+        if args.arm == ARM_A1:
+            from .arm_a1 import PersonaReplayBackend
+
+            # A1 retrieves nothing, so it reads no index: the live service's database for the budget and the turn only
+            default = lambda: PersonaReplayBackend(_build_service(args.owner_id, v.frozen), caller)  # noqa: E731
+        else:
+            evaluation_caller = caller if qa is not None or ab is not None else None
+            default = lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller),  # noqa: E731
+                                                caller)
+        backend = (backend_factory or default)()
+        if getattr(backend, "arm", TWIN_ARM) != args.arm:
+            raise ReplayInputError(f"the backend is arm {getattr(backend, 'arm', TWIN_ARM)}, not --arm {args.arm}")
         summary = replay_all(items, args.out, backend=backend, manifest_sha256=v.sha256, max_cost_usd=args.max_cost_usd,
-                             qa_manifest_sha256=qa.sha256 if qa is not None else None)
+                             qa_manifest_sha256=qa.sha256 if qa is not None else None,
+                             abstain_manifest_sha256=ab.sha256 if ab is not None else None)
     except (FreezeError, ReplayInputError, ReplayMismatch, IndexNotReady, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

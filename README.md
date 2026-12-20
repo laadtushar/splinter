@@ -217,7 +217,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Phase | Modules | Outcome | State |
 |---|---|---|---|
 | **1. Data foundation** | Ingestion, Privacy, Record store | The Owner's messages processed safely and stored with their dates | 🔨 parsers and Privacy built and run on real exports; the Record store is built and tested but holds no real Records yet |
-| **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | 🔨 Evaluation instruments built (frozen test set builder, memory-QA, replay, decision-arm scorer); Self-model not built beyond the learner seam and the sealed brief |
+| **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | 🔨 Evaluation instruments built (frozen test set builder, memory-QA, must-abstain items, replay, decision-arm scorer); Self-model not built beyond the learner seam and the sealed brief |
 | **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on our own GPU | 🔨 EXP-001 data split |
 | **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | 🔨 v0 built and tested (Owner chat, claim check, review queue); not deployed |
 | **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | 🔨 friend gate, sign-in, Grants CLI, notice and withdrawal built; not deployed; opens only once the frozen test set exists |
@@ -244,7 +244,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Record store (Postgres + pgvector, row-level security, As-of retrieval, embedding job) | ✅ built and tested on synthetic data; not deployed, no real Records loaded |
 | Twin conversation v0 (ask, claim check, leak flag, style pool, cost ceiling, feedback, Owner review queue) and web chat | ✅ built and tested; not deployed |
 | Access (Grants, friend gate, sign-in hook, Grant CLI, notice, withdrawal) | ✅ built and tested; not deployed; no Grants UI (Grants are made with the CLI) |
-| Evaluation (frozen test set builder, memory-QA, replay, H2a grader, decision-arm scorer) | ✅ built; not yet run, since no frozen set or vignette answers exist |
+| Evaluation (frozen test set builder, memory-QA, must-abstain items for H3a, replay, H2a grader, decision-arm scorer) | ✅ built; not yet run, since no frozen set or vignette answers exist; the Owner's historical-state and pre-knowledge items are not written; arm A1 (H3a's comparison: the Twin's persona prompt with the sealed Self-model brief, no retrieval) replays the same items |
 | Self-model (Signatures, Decision ledger, Decision models) | 🔨 the brief is built and tested, not run on real data: a sealed, hashed text of the Owner's dispositions, built by `python -m splinter.eval.self_model_brief` from their own pre-T text only, carried by the Twin and by arm A1 and hash-recorded on each turn; Signatures, the Decision ledger and Decision models are planned; the learner seam and learned-profile adapter exist |
 | Voice (style LoRA, vLLM serving) | ⏳ planned; replies are generated through the Anthropic API for now |
 | Agency | ⏳ planned |
