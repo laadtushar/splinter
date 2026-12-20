@@ -44,7 +44,7 @@ import pytest
 for _extra, _hint in (("numpy", "db"), ("psycopg", "db"), ("starlette", "serve"), ("jwt", "serve"), ("anthropic", "serve")):
     pytest.importorskip(_extra, reason=f"the freeze-day rehearsal needs the `{_hint}` extra: pip install -e '.[dev,db,serve]'")
 
-from splinter.eval import devset, freeze_input, frozen_qa, questions, replay as rp, retrieval_select as rs, s9_grader as grader, strata, testset
+from splinter.eval import devset, freeze_input, frozen_qa, must_abstain, questions, replay as rp, retrieval_select as rs, s9_grader as grader, strata, testset
 from splinter.eval.frozen import load_verified
 from splinter.eval.testset import FrozenTestSet, manifest_hash
 from splinter.ingestion.model import content_hash
@@ -902,7 +902,7 @@ RUNBOOK = REPO / "docs" / "runbooks" / "freeze-day.md"
 MODULES = {
     "splinter.eval.freeze_input": freeze_input.main, "splinter.eval.testset": testset.main, "splinter.eval.devset": devset.main,
     "splinter.eval.retrieval_select": rs.main, "splinter.eval.replay": rp.main, "splinter.eval.s9_grader": grader.main,
-    "splinter.eval.questions": questions.main, "splinter.eval.frozen_qa": frozen_qa.main,
+    "splinter.eval.questions": questions.main, "splinter.eval.frozen_qa": frozen_qa.main, "splinter.eval.must_abstain": must_abstain.main,
 }
 
 
@@ -963,14 +963,16 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     modules = {_module_and_args(c)[0] for c in cmds}
     # the chain's ten steps (and step 0) are all in the runbook, each through its own CLI
     assert {"splinter.eval.freeze_input", "splinter.eval.testset", "splinter.eval.devset", "splinter.eval.retrieval_select", "splinter.store.embedding",
-            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa"} <= modules
+            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa",
+            "splinter.eval.must_abstain"} <= modules
     subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
     assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
             ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
             ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
             ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
-            ("splinter.eval.questions", "topic-anchors")} <= subcommands
+            ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.must_abstain", "template"), ("splinter.eval.must_abstain", "check"),
+            ("splinter.eval.must_abstain", "build"), ("splinter.eval.must_abstain", "sheet")} <= subcommands
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)
@@ -1006,9 +1008,22 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     assert "--topics" in replay_items and "--expect-topics-sha256" in replay_items
     # the frozen memory-QA items replay too (items, then run on the evaluation index, then their blind sheet), each pinned by QA_SHA
     replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay"]
-    qa = [c[3] for c in replays if "--qa-manifest" in c and c[c.index("--expect-qa-sha256") + 1] == "PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10"]
+    qa = [c[3] for c in replays if "--qa-manifest" in c and "--abstain-manifest" not in c and c[c.index("--expect-qa-sha256") + 1] == "PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10"]
     assert qa == ["items", "run"]
     assert at[("splinter.eval.replay", "items")] < at[("splinter.eval.replay", "run")] < at[("splinter.eval.s9_grader", "mqa-sheet")]
+    # H3a's must-abstain items: the template beside the anchors, the Owner's file checked and the manifest built after both memory-QA
+    # manifests and before the addendum and the selection; replayed on the evaluation index pinned by ABSTAIN_SHA; then their blind sheet
+    assert at[("splinter.eval.questions", "topic-anchors")] < at[("splinter.eval.must_abstain", "template")] < at[("splinter.eval.questions", "draft")]
+    assert at[("splinter.eval.frozen_qa", "build")] < at[("splinter.eval.must_abstain", "check")] < at[("splinter.eval.must_abstain", "build")] \
+        < at[("splinter.eval.retrieval_select", "select")]
+    for var in ("ABSTAIN_SHA", "ABSTAIN_SEED", "ABSTAIN_SIZE"):
+        assert re.search(rf"^export {var}=", text, flags=re.M), var
+    assert re.search(rf"^export ABSTAIN_SIZE={must_abstain.DEFAULT_SIZE}\b", text, flags=re.M)  # the runbook's size is the code's default
+    abstain = [c[3] for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
+    assert abstain == ["items", "run"]
+    build = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "build"])
+    assert {"--dev-manifest", "--authored", "--size", "--seed"} <= set(build)
+    assert at[("splinter.eval.replay", "run")] < at[("splinter.eval.must_abstain", "sheet")]
 
 
 def test_the_runbook_writes_every_output_under_the_private_directory_and_pins_each_manifest_by_sha256(monkeypatch):
