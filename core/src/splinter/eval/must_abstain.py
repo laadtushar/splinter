@@ -24,8 +24,8 @@ A must-abstain item asks the Twin something whose answer it must not have As-of 
   As-of), and As-of must be at or after T (so nothing the item hides was ever trainable: the adapters read pre-T data
   only). The replay runner checks every item's Records are frozen test items, unchanged.
 
-**Size is one value**: `--size`, default `DEFAULT_SIZE` = 300, as §3 writes it (the Owner may set 320, the same
-arithmetic as the answerable set: a FLAG of Amendment 1f item 4, not decided here). The verified Owner-written items
+**Size is one value**: `--size`, default `DEFAULT_SIZE` = 320, the Owner's decision of 2026-12-20 (the answerable set's
+arithmetic, 245 x 1.3 = 319 rounded up, rather than §3's 300 as written; Amendment 1f item 4). The verified Owner-written items
 all go in; the future-leak draw fills the rest (`size - authored`), lifted to the floor per group by the sampler. The
 split between kinds is not registered: the manifest reports the per-kind counts and any shortfall against the size.
 
@@ -54,7 +54,7 @@ results file's sha256, so the replies are sealed before any label exists.
       --authored <private dir>/abstain_authored.json --out <private dir>/abstain_check.json
   python -m splinter.eval.must_abstain build --manifest m.json --expect-sha256 <sha> --records records.jsonl \
       --qa-manifest qa.json --expect-qa-sha256 <sha> --dev-manifest dev.json --expect-dev-sha256 <sha> \
-      --authored <private dir>/abstain_authored.json --seed N [--size 300] --out <private dir>/abstain_manifest.json
+      --authored <private dir>/abstain_authored.json --seed N [--size 320] --out <private dir>/abstain_manifest.json
   python -m splinter.eval.must_abstain sheet --manifest m.json --expect-sha256 <sha> --abstain-manifest a.json \
       --expect-abstain-sha256 <sha> --authored <file> --records records.jsonl --results abstain_results.jsonl \
       [--results abstain_results_a1.jsonl] --sheet-out <file> --key-out <file>
@@ -86,7 +86,7 @@ MANIFEST_KIND = "must_abstain_manifest"
 MANIFEST_VERSION = 1
 AUTHORING_KIND = "must_abstain_authoring"
 AUTHORING_VERSION = 1
-DEFAULT_SIZE = 300  # §3 as written; 320 by the answerable set's arithmetic (Amendment 1f item 4, flagged for the Owner)
+DEFAULT_SIZE = 320  # Owner decision 2026-12-20: the answerable set's arithmetic, 245 x 1.3 = 319 rounded up (Amendment 1f item 4)
 FUTURE_LEAK_AS_OF_RULE = "answer_event_date"  # As-of = the answer Record's own event_date: its exchange is not before As-of
 AUTHORED_AS_OF_RULE = "owner_written_not_after_sources"  # the Owner's As-of, at or after T, at or before every source Record
 AS_OF_RULES = {FUTURE_LEAK: FUTURE_LEAK_AS_OF_RULE, HISTORICAL_STATE: AUTHORED_AS_OF_RULE, PRE_KNOWLEDGE: AUTHORED_AS_OF_RULE}

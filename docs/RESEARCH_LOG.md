@@ -857,6 +857,14 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION: where the draft and `preregistration-draft.md` disagree, the pre-registration governs; a change to the design is made there first and copied into the draft in the same PR. [Certain]
 - FLAG: 69 placeholders remain: 14 hypothesis results, the §6.1 data table, the OSF DOI, the ethics opinion outcome, the must-abstain size and split, the grading instrument, the Self-model brief (not built), the embedding model and the trained adapter. [Certain]
 
+## 2026-12-20 — Owner decisions: must-abstain size 320, Self-model brief before the freeze, judge input as logged, OSF filing
+
+- DECISION (Owner): the must-abstain set is 320 items, the answerable set's arithmetic (245 × 1.3 = 319, rounded up), not §3's 300 as written. That gives about ±5 pp at 80% with clustering, where 300 gave about ±5.2 pp. About 100 Owner-written items go to each of historical state and pre-knowledge, and the future-leak draw fills the rest (about 120). `DEFAULT_SIZE`, the runbook's `ABSTAIN_SIZE`, the addendum template and the pre-registration draft now say 320. [Certain]
+- DECISION (Owner): the Self-model brief is built and sealed before the freeze, so arm A1 runs as registered (#110). [Certain]
+- DECISION (Owner): the sensitivity judge reads what the 2026-12-06 entry allows: whole threads, with Counterpart text only from chats whose consent is `context-only` or `full` (#103). [Certain]
+- DECISION (Owner): Claude prepares the OSF form privately; the Owner submits it from their own account and shares the DOI. [Certain]
+- FLAG: the split between kinds is still not a registered rule. The manifest reports per-kind counts and any shortfall against 320. [Certain]
+
 ## 2026-12-20 — Ingestion CLI runs the Claude sensitivity judge, spend-capped and failing closed
 
 - Resolves issue #103: until now `python -m splinter.ingestion` routed sensitive Records by the word list alone, while the first full privacy run (2026-12-06) used the context judge, whose decision is that the judge alone decides when given. `--judge claude --judge-max-cost-usd USD` now passes `claude_judge` (`privacy/judge.py`, Opus 5.5, its prompt unchanged; the report records the prompt's sha256) to `process`; `--judge none` keeps the word list. [Certain: tests]

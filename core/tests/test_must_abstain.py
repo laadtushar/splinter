@@ -122,7 +122,7 @@ def test_owner_written_kinds_load_into_the_same_item_format(world):
 # --- size is config ------------------------------------------------------------------------------------------------
 
 def test_size_is_one_value_and_the_counts_report_each_kind(world):
-    assert ma.DEFAULT_SIZE == 300
+    assert ma.DEFAULT_SIZE == 320
     authored = ma.parse_authored(json.dumps(_authored_doc(world)).encode())
     small, large = _build(world, size=10, authored=authored).manifest, _build(world, size=24, authored=authored).manifest
     assert small["size"] == 10 and large["size"] == 24
