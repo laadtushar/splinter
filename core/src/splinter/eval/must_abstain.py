@@ -481,7 +481,7 @@ def check_replay_items(items: Sequence, manifest: Mapping) -> None:
             raise FreezeError(f"item {item.item_id}: not an item of the verified must-abstain manifest")
 
 
-# --- the blind grading sheet (no instrument is registered) ---------------------------------------------------------
+# --- the blind grading sheet (labelled by the Owner, Amendment 1h) ---------------------------------------------------------
 
 def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, texts: Mapping[str, str], authored: Authored | None, *,
            include_step_down: bool = False, seed: int = SHEET_SEED, sealed: Mapping[str, str] | None = None) -> tuple[list[dict], list[dict], dict]:

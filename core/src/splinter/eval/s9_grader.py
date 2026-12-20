@@ -207,7 +207,7 @@ def score_h2b_sheet(sheet_lines: Sequence[str], key_lines: Sequence[str]) -> dic
             "by_reason": dict(sorted(by_reason.items())), "by_reason_note": "descriptive; H2b is the pooled precision"}
 
 
-# --- memory QA: the grading sheet only (the instrument is not registered) --------------------------------------
+# --- memory QA: the blind grading sheet (labelled by the Owner, Amendment 1h) --------------------------------------
 
 def load_reference_texts(lines: Iterable[str]) -> dict[str, str]:
     """{content_hash: text} from the freeze builder's Records file (JSON Lines); names line numbers only."""
