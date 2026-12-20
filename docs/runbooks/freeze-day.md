@@ -1,6 +1,6 @@
 # Freeze-day runbook
 
-Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, replay the frozen items through the live Twin, grade them and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 12 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, write the addendum, and only then select.
+Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, replay the frozen style items through the live Twin and the frozen memory-QA items through the same Twin on a separate read-only evaluation index, grade them (the memory-QA answers get a blind grading sheet, because no instrument is registered for them) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 12 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, write the addendum, and only then select.
 
 **What a style item is (Amendment 1f).** Every style item in the frozen manifest is the Owner's own words: an Owner reply with a prompt (`style_pairwise`; the prompt is the nearest earlier message in its thread by someone else, the rule `replay items` sends) or a piece of the Owner's own writing (`style_topic`; its prompt is a short neutral topic Claude drafts and the Owner approves). A Counterpart's message never becomes a style item, and T is chosen on the counts of what can become one. The style-pool stratum comes from the channel by the live Twin's own grouping (`casual_chat`, `professional`, `no_pool`).
 
@@ -22,12 +22,14 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `dev_queries.jsonl`, `frozen_queries.jsonl` (+ `.summary.json`) | step 9 | the approved or edited questions, and the counts for the addendum | step 10 |
 | `topics.jsonl` (+ `.summary.json`) | step 9 | the approved or edited topics of the own-writing style items; its sha256 goes in the addendum | step 15 |
 | `dev_manifest.json` | step 10 | the dev set | step 12 |
-| `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 14 | the frozen memory-QA set; its `describe-frozen` lines | steps 14, 15 |
+| `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 14 | the frozen memory-QA set; its `describe-frozen` lines | steps 14 to 16 |
 | `selection/` | step 12 | the selection report (`retrieval_selection.json`, `.md`) | steps 13, 14 |
 | `frozen-descriptive/` | step 14 | the descriptive frozen-set report | the paper's tables |
-| `replay_items.jsonl`, `results.jsonl` | steps 15, 16 | prompts, replies, evidence, claim checks | steps 17, 18 |
+| `replay_items.jsonl`, `results.jsonl` | steps 15, 16 | the style items: prompts, replies, evidence, claim checks | steps 17, 18 |
+| `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 15, 16 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 18 |
 | `extractions.jsonl`, `h2a.json` | step 17 | extracted claims, the H2a report | the paper |
 | `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 18 | the blind sheet, its key, the labels, the report | the paper |
+| `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 18 | the memory-QA grading sheet (question, reference Record text, reply; no labels) and its key | the instrument, once registered |
 | `export/` | step 19 | the DPO and KTO files | training |
 | `owner_claims.json` | step 16 | the Owner's verified JWT claims | steps 16, 19 |
 
@@ -50,7 +52,8 @@ What it costs, from `docs/research/embedding-cpu-benchmark.md` and the S9 log (m
 | Re-embed (step 13) | one model over the whole index, about 1.2 to 1.8 h per million tokens at 4 threads |
 | Frozen-set description (step 14) | the same 3 models over the whole corpus again: the selection's time again, in proportion to the post-T share. The S9 log puts selection plus description at about 8 to 11 h per million corpus tokens at 4 threads [Guessing] |
 | Question drafting (step 7) | one short call per anchor (Sonnet 5.5, low effort), two sets of about 320 anchors; the run prints its cost and stops at `--max-cost-usd`; not measured on real Records |
-| Replay (step 16) | about $0.015 to $0.03 a turn (spec §9), so 800 items cost about $12 to $24 and count toward the Owner's monthly ceiling; wall-clock time not measured |
+| Replay (step 16) | about $0.015 to $0.03 a turn (spec §9), so 800 style items cost about $12 to $24 and about 320 memory-QA items about $5 to $10 more, all counting toward the Owner's monthly ceiling; wall-clock time not measured |
+| Evaluation index (step 16) | the memory-QA run first embeds every unit the guard blocks (the test items' exchanges and neighbours) with the winner, in memory; about the re-embed's rate over that share of the index [Guessing], not measured |
 | Grading (step 17) | one extraction and one judge call per reply (Haiku); cost and time not measured |
 
 Plan for one long day, or two: steps 12 to 14 run for hours and can run overnight. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
@@ -259,23 +262,29 @@ python -m splinter.eval.retrieval_select describe-frozen --manifest "$PRIV/froze
 
 ## Step 15. Build the replay items
 
-Each frozen item becomes a prompt the Twin answers as the Owner, As-of the item's date. For a `style_pairwise` item the prompt is the nearest earlier message in its thread written by someone else and the Owner's own Record is the reply being matched; for a `style_topic` item it is the Owner-approved topic in a fixed template ("Write a LinkedIn post about …"), read from the topics file, which must hash to `TOPICS_SHA`; a memory-QA item asks its query. Items that cannot be built (no earlier message, no approved topic, no date) are counted, not guessed.
+Each frozen item becomes a prompt the Twin answers as the Owner, As-of the item's date. For a `style_pairwise` item the prompt is the nearest earlier message in its thread written by someone else and the Owner's own Record is the reply being matched; for a `style_topic` item it is the Owner-approved topic in a fixed template ("Write a LinkedIn post about …"), read from the topics file, which must hash to `TOPICS_SHA`; Items that cannot be built (no earlier message, no approved topic, no date) are counted, not guessed.
+
+The frozen memory-QA items are a second, separate items file, built from the memory-QA manifest of step 10 (verified against `QA_SHA`, and against `SHA` for its test items). Each asks its approved question, As-of one microsecond after the newest Record of the answer's exchange (the answer Record and its exchange neighbours): the answer is then strictly before As-of and retrieval can find it, and nothing later is visible. A manifest built before this rule is refused; rebuild it with `frozen_qa build`.
 
 ```bash
 python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --topics "$PRIV/topics.jsonl" --expect-topics-sha256 "$TOPICS_SHA" --out "$PRIV/replay_items.jsonl"
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --out "$PRIV/qa_replay_items.jsonl"
 ```
 
-**Done when:** the command exits 0, prints `items`, `by_kind` and a `skipped` count by reason that you have written in the private note (`no_prompt` should be 0: the freeze builder samples only replies that have a prompt; `no_topic` is the number of topics rejected or left unreviewed in step 8), and every item's `record_ids` are test items of the manifest (`replay run` re-checks this and refuses otherwise).
+**Done when:** the second command exits 0 and prints `by_kind` `{"memory_qa": N}` with N equal to the memory-QA manifest's items and `qa_manifest_sha256` equal to `QA_SHA`; the first command exits 0, prints `items`, `by_kind` and a `skipped` count by reason that you have written in the private note (`no_prompt` should be 0: the freeze builder samples only replies that have a prompt; `no_topic` is the number of topics rejected or left unreviewed in step 8), and every item's `record_ids` are test items of the manifest (`replay run` re-checks this and refuses otherwise).
 
 ## Step 16. Replay the items through the live Twin
 
 Each item goes through `AskService.ask` exactly as an Owner chat does, with `replay=True`: the turn is marked, so it never reaches a Grantee's caps, the review queue or the preference export. It costs real money and counts toward the Owner's monthly ceiling; `--max-cost-usd` stops the run once this run's replays have cost that much. Write the Owner's verified JWT claims (the same JSON the Owner's other private tools take) to `$PRIV/owner_claims.json` first. The run refuses to start while the live index holds any model other than the configured one (step 13 must be done), and stops after a turn generated by the step-down model (raise the ceiling and re-run: finished items are skipped).
 
+The memory-QA run is a second command with its own results file. The live index never holds a vector for a test item or its neighbours, so the live Twin could never find a memory-QA answer; with `--qa-manifest` the run answers through the same `AskService` on the **evaluation index**: a read-only view, built in memory by this command only, that adds the frozen units' vectors back and still applies each item's As-of. Nothing is written to the database, the live service and every Grantee path cannot reach it, and it refuses any caller but the Owner. A memory-QA items file without `--qa-manifest` is refused. Each row records the reply, the retrieved ids (`evidence_ids`), `answer_retrieved` (the answer Record was among them), `answer_reachable` (its exchange is eligible As-of), `index`, and the embedding model and revision.
+
 ```bash
 python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results.jsonl" --max-cost-usd 20
+python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/qa_results.jsonl" --max-cost-usd 20
 ```
 
-**Done when:** the command exits 0 with `"failed": 0` and `"stopped": null`, the number of lines in `$PRIV/results.jsonl` equals the number of lines in `$PRIV/replay_items.jsonl`, every line's `manifest_sha256` equals `SHA` (`python -c "import json; print({json.loads(l)['manifest_sha256'] for l in open('$PRIV/results.jsonl')})"`), and no `evidence_ids` value is a test item or one of its neighbours. A non-zero exit (a failed item or an early stop) means: re-run the same command until it finishes.
+**Done when:** both commands exit 0 with `"failed": 0` and `"stopped": null`, the number of lines in `$PRIV/results.jsonl` equals the number of lines in `$PRIV/replay_items.jsonl` (and likewise for `qa_results.jsonl` and `qa_replay_items.jsonl`), every line's `manifest_sha256` equals `SHA` (`python -c "import json; print({json.loads(l)['manifest_sha256'] for l in open('$PRIV/results.jsonl')})"`), no `evidence_ids` value in `results.jsonl` is a test item or one of its neighbours, and every line of `qa_results.jsonl` has `qa_manifest_sha256` equal to `QA_SHA`, `index` equal to `evaluation` and `answer_reachable` true (`python -c "import json; r = [json.loads(l) for l in open('$PRIV/qa_results.jsonl')]; print({x['qa_manifest_sha256'] for x in r}, {x['index'] for x in r}, all(x['answer_reachable'] for x in r), sum(x['answer_retrieved'] for x in r))"`); write the number with `answer_retrieved` true in the private note. A non-zero exit (a failed item or an early stop) means: re-run the same command until it finishes.
 
 ## Step 17. Grade H2a
 
@@ -289,7 +298,7 @@ The live path is arm A3o (Opus); Amendment 1b registers H2a and H2b on A3, so th
 
 **Done when:** the printed report has `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one and `replies_graded` equal to the results minus the left-out counts; `$PRIV/h2a.json` exists.
 
-## Step 18. Grade H2b: the blind sheet, the labels, the score **[HUMAN]**
+## Step 18. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
 
 H2b (claim-check precision) needs a human to label every claim the claim check flagged. The first command writes a blind sheet (per reply: the prompt, the evidence and the flagged claims in shuffled order, each with `confirmed: null`, no verdict, reason, draft or model id) and a separate key.
 
@@ -303,7 +312,15 @@ Copy the sheet to `$PRIV/h2b_filled.jsonl` and set every claim's `confirmed` to 
 python -m splinter.eval.s9_grader h2b-score --sheet "$PRIV/h2b_filled.jsonl" --key "$PRIV/h2b_key.jsonl" --report-out "$PRIV/h2b.json"
 ```
 
-**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), and `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
+The memory-QA answers have no registered instrument (the preregistration names the statistics for H3b and H3c, not who or what decides that an answer is correct), so this step writes only a blind grading sheet and its key, and no score. Each sheet row has the question, the answer Record's text as the reference, the reply, and `correct: null`, `abstained: null`; the key holds the item, the turn, the model, `answer_retrieved` and `answer_reachable`. Step-down replies and paused turns are left out and counted, as in H2a.
+
+```bash
+python -m splinter.eval.s9_grader mqa-sheet --results "$PRIV/qa_results.jsonl" --records "$PRIV/records.jsonl" --sheet-out "$PRIV/mqa_sheet.jsonl" --key-out "$PRIV/mqa_key.jsonl"
+```
+
+Do not label the sheet until an instrument is registered in an amendment.
+
+**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `open`, and writes both of its files. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
 
 ## Step 19. Export the preference data
 
@@ -313,7 +330,7 @@ The DPO and KTO export for adapter training, from the Owner's feedback. It refus
 python -m splinter.feedback.export --out "$PRIV/export" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start 2026-05-01
 ```
 
-**Done when:** the command exits 0 and prints the row counts, `$PRIV/export/manifest.json` has `frozen_manifest_sha256` equal to `SHA`, and `python -c "import json, glob; t = {json.loads(l)['turn_id'] for l in open('$PRIV/results.jsonl')}; print(any(x in open(f).read() for f in glob.glob('$PRIV/export/*.meta.jsonl') for x in t))"` prints `False` (replays never enter the export).
+**Done when:** the command exits 0 and prints the row counts, `$PRIV/export/manifest.json` has `frozen_manifest_sha256` equal to `SHA`, and `python -c "import json, glob; t = {json.loads(l)['turn_id'] for f in ('$PRIV/results.jsonl', '$PRIV/qa_results.jsonl') for l in open(f)}; print(any(x in open(f).read() for f in glob.glob('$PRIV/export/*.meta.jsonl') for x in t))"` prints `False` (replays never enter the export).
 
 ## Step 20. Close the day
 
@@ -329,4 +346,5 @@ Archive `$PRIV` in the private data repo, with the private note. Re-check that n
 - The Anthropic API: replay cost and wall-clock time, rate limits, the step-down level, the H2a instrument's output on real replies.
 - Postgres at scale: re-embed time against the hosted database over the Owner's connection.
 - The topic-drafting model's output on the Owner's real writing, and how the live Twin's style pool, which holds chat messages only (documents and posts never enter a pool), shapes its replies to a `style_topic` prompt.
-- Answering the frozen memory-QA questions through the live Twin: `replay items` reads the frozen manifest's own items only, so step 14 scores their retrieval and nothing replays them (`docs/RESEARCH_LOG.md`, freeze rehearsal entry, gap (e)).
+- The memory-QA instrument: no grader is registered, so the rehearsal writes the grading sheet and stops (`docs/RESEARCH_LOG.md`, 2026-12-20 memory-QA replay entry). The evaluation index's build time and memory on the real corpus (it embeds every blocked unit on the laptop when the memory-QA run starts) are not measured.
+- The must-abstain items (H3a): not built yet, so nothing replays them.

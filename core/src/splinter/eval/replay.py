@@ -5,6 +5,15 @@
   python -m splinter.eval.replay run --manifest m.json --expect-sha256 <sha> --items items.jsonl \
       --owner-id <uuid> --claims-json owner_claims.json --out results.jsonl [--max-cost-usd 20]
 
+The frozen memory-QA items (`frozen_qa build`) replay the same way, from their own verified manifest, on the
+evaluation index (`store.evaluation`):
+
+  python -m splinter.eval.replay items --manifest m.json --expect-sha256 <sha> --qa-manifest qa.json \
+      --expect-qa-sha256 <qa sha> --out qa_items.jsonl
+  python -m splinter.eval.replay run --manifest m.json --expect-sha256 <sha> --qa-manifest qa.json \
+      --expect-qa-sha256 <qa sha> --items qa_items.jsonl --owner-id <uuid> --claims-json owner_claims.json \
+      --out qa_results.jsonl [--max-cost-usd 20]
+
 Each item goes through `AskService.ask` exactly as an Owner chat does (expansion, retrieval with the frozen set
 loaded, style pool, generation, claim check, name swap, one `twin_turn`), as the Owner, As-of the item's date, in a
 new conversation of its own, with `replay=True`. That marks the turn (`twin_turn.replay`), so:
@@ -18,6 +27,17 @@ ids], relationship?, kind?}. Every item must name test items of the verified fro
 A `style_topic` item (the Owner's own writing, Amendment 1f) is prompted by its Owner-approved topic, read from the
 private topics file `questions apply` writes for the topic prompt kind; the file must hash to the sha256 published in
 the freeze addendum (`--expect-topics-sha256`), and `items` refuses a manifest with style_topic items and no topics file.
+
+Memory-QA items (preregistration §3, Memory QA; H3b, H3c). The live store hides every frozen test item and its
+exchange neighbours from retrieval, and a frozen memory-QA item asks about exactly such a Record, so these items run on
+the evaluation index: the live pipeline unchanged (`AskService.ask`, `replay=True`, as the Owner), with a record store
+that also sees the frozen set, still As-of filtered per item, Owner-only and never built by the live service. Each
+item asks its Owner-approved question As-of the item's `as_of`, one microsecond after the answer's exchange
+(`testset.answerable_as_of`). `run --qa-manifest` checks every item against the verified memory-QA manifest; a
+memory-QA item in a run without it is refused (on the live index its answer cannot be found). Style items keep the
+live index. Each memory-QA row adds `index` ("evaluation"), `answer_retrieved` (the answer Record was among the Records
+shown to the generator), `answer_reachable` (its exchange is retrievable As-of on this index, whatever the ranking
+did) and `qa_manifest_sha256`; a results file of another memory-QA manifest, or of style items, is refused.
 
 Results (JSON Lines, append-only, one line per item as it finishes, private: they hold reply and evidence text):
 {item_id, run_id, manifest_sha256, code_version, embed_model, embed_revision, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
@@ -47,7 +67,7 @@ from typing import Any, Protocol, TextIO
 
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
 from .frozen import FreezeError, is_sha256, load_verified
-from .testset import STYLE_TOPIC_KIND, nearest_prompt
+from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, nearest_prompt
 
 
 class ReplayInputError(ValueError):
@@ -224,17 +244,26 @@ class TwinReplayBackend:
         svc, cfg = self.ask, self.ask.config
         rel = item.relationship if item.relationship in set(cfg.relationship_classes.values()) else None
         res = svc.ask(self.caller, None, item.prompt_message, item.as_of, relationship=rel, replay=True)
+        answer: dict[str, Any] = {}
         with svc.database.session() as conn:
             records, turns = svc.database.owner_stores(conn, cfg.owner_id, svc.embedder, svc.frozen)
             turn = turns.replayed_turn(self.caller, res.turn_id) if res.turn_id else None
             lines = records.load_records(self.caller, res.evidence_ids, item.as_of) if res.evidence_ids else []
+            evaluation = hasattr(records, "reachable")  # the evaluation index (`store.evaluation`), memory-QA runs only
+            if item.kind == MEMORY_QA_KIND:
+                wanted = sorted({bytes.fromhex(i) for i in item.record_ids})
+                answer = {"index": "evaluation" if evaluation else "live",
+                          # the pipeline showed the generator the answer Record ...
+                          "answer_retrieved": bool(set(wanted) & {bytes(i) for i in res.evidence_ids}),
+                          # ... and could have: its exchange is wholly before As-of and visible on this index
+                          "answer_reachable": bool(records.reachable(self.caller, wanted, item.as_of)) if evaluation else False}
         if res.turn_id is None or turn is None or not turn.replay:
             raise RuntimeError("the replayed turn was not written as a replay")
         final_draft = max((c["draft"] for c in res.claim_checks), default=0)
         from ..store.embedding import served_pair
 
         embed_model, embed_revision = served_pair(cfg, svc.embedder)  # the pair that retrieved, beside the generator's model_id
-        return {"embed_model": embed_model, "embed_revision": embed_revision, "turn_id": res.turn_id, "conversation_id": res.conversation_id, "model_id": turn.model_id, "step_down": turn.step_down,
+        return answer | {"embed_model": embed_model, "embed_revision": embed_revision, "turn_id": res.turn_id, "conversation_id": res.conversation_id, "model_id": turn.model_id, "step_down": turn.step_down,
                 "guard_outcome": turn.guard_outcome, "blocked": res.blocked, "cost_usd": turn.cost_usd, "reply_text": res.reply,
                 "evidence_ids": [bytes(i).hex() for i in res.evidence_ids], "evidence_lines": [render_record_line(ln, cfg) for ln in lines],
                 "claims": [c for c in res.claim_checks if c["draft"] == final_draft], "claim_checks": list(res.claim_checks)}
@@ -266,12 +295,15 @@ def load_results(lines: Iterable[str]) -> list[dict]:
 
 def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBackend, manifest_sha256: str,
                run_id: str | None = None, code_version: str | None = None, max_cost_usd: float | None = None,
-               stop_on_step_down: bool = True, log: TextIO | None = None) -> ReplaySummary:
-    """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd)."""
+               stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None) -> ReplaySummary:
+    """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd). A memory-QA run
+    passes its memory-QA manifest's sha256; every row then carries it, and a results file of another one is refused."""
     log = log if log is not None else sys.stderr
     existing = load_results(out_path.read_text(encoding="utf-8").splitlines()) if out_path.exists() else []
     if any(r["manifest_sha256"] != manifest_sha256 for r in existing):
         raise ReplayMismatch("the results file holds replays of another frozen manifest; use a new --out file")
+    if any(r.get("qa_manifest_sha256") != qa_manifest_sha256 for r in existing):
+        raise ReplayMismatch("the results file holds replays of another memory-QA manifest (or of style items); use a new --out file")
     done = {r["item_id"] for r in existing}
     if hasattr(backend, "preflight"):
         backend.preflight()
@@ -297,6 +329,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                    "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result
             if item.kind is not None:
                 row["kind"] = item.kind
+            if qa_manifest_sha256 is not None:
+                row["qa_manifest_sha256"] = qa_manifest_sha256
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
             f.flush()
             os.fsync(f.fileno())
@@ -310,10 +344,36 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     return ReplaySummary(len(items), skipped, replayed, failed, round(spent, 6), stopped)
 
 
+# --- memory-QA items -----------------------------------------------------------------------------------------------
+
+LIVE_QA_REFUSED = ("memory-QA items replay on the evaluation index only (on the live index the frozen set hides every "
+                   "answer): give --qa-manifest and --expect-qa-sha256")
+
+
+def qa_replay_items(qa_manifest: Mapping) -> list[dict]:
+    """The replay items of a verified frozen memory-QA manifest (`frozen_qa.load_verified_frozen_qa`): each asks its
+    Owner-approved question As-of the item's `as_of` (`testset.answerable_as_of`: just after the answer's exchange)."""
+    items, skipped = build_items(qa_manifest, [])
+    if any(skipped.values()):
+        raise ReplayInputError(f"memory-QA items that cannot be replayed: {skipped}")
+    return items
+
+
+def check_qa_items(items: Sequence[ReplayItem], qa_manifest: Mapping) -> None:
+    """Every item is an item of the verified memory-QA manifest, unchanged: same id, Records, question and As-of."""
+    by_id = {it["item_id"]: it for it in qa_manifest["items"]}
+    for item in items:
+        m = by_id.get(item.item_id)
+        if (m is None or item.kind != MEMORY_QA_KIND or list(item.record_ids) != list(m["record_ids"])
+                or item.prompt_message != m["query"].strip() or item.as_of != datetime.fromisoformat(m["as_of"])):
+            raise FreezeError(f"item {item.item_id}: not an item of the verified memory-QA manifest")
+
+
 # --- CLI ---------------------------------------------------------------------------------------------------------
 
-def _build_service(owner_id: str, frozen):
-    """The Owner's AskService exactly as `twin.serve.build_app` builds it (needs the db, serve and bench extras)."""
+def _build_service(owner_id: str, frozen, *, evaluation_caller=None):
+    """The Owner's AskService exactly as `twin.serve.build_app` builds it (needs the db, serve and bench extras). With
+    `evaluation_caller` (the memory-QA run) its database is the evaluation index (`store.evaluation`), for that Owner."""
     import anthropic
 
     from ..store.database import Database
@@ -327,7 +387,13 @@ def _build_service(owner_id: str, frozen):
 
     config = OwnerConfig.load(owner_id)
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
-    return AskService(config=config, database=Database(os.environ["DATABASE_URL"]), embedder=embedder_for(config),
+    if evaluation_caller is None:
+        database = Database(os.environ["DATABASE_URL"])
+    else:
+        from ..store.evaluation import EvaluationDatabase
+
+        database = EvaluationDatabase(os.environ["DATABASE_URL"], caller=evaluation_caller)
+    return AskService(config=config, database=database, embedder=embedder_for(config),
                       expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                       checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen,
                       mailer=mailer_from_env(os.environ, friend_chat=False),  # replays are real spend: the alerts apply
@@ -342,7 +408,10 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         p.add_argument("--manifest", required=True)
         p.add_argument("--expect-sha256", required=True, help="the manifest sha256 published in the freeze addendum")
         p.add_argument("--out", required=True, type=Path, help="private output file (refused inside the public repo)")
-    sub.choices["items"].add_argument("--records", required=True, help="private Records, JSON Lines")
+        p.add_argument("--qa-manifest", type=Path, help="the frozen memory-QA manifest (`frozen_qa build`): replay its items, "
+                                                         "on the evaluation index")
+        p.add_argument("--expect-qa-sha256", help="the memory-QA manifest sha256 published in the freeze addendum")
+    sub.choices["items"].add_argument("--records", help="private Records, JSON Lines (style items; not with --qa-manifest)")
     sub.choices["items"].add_argument("--topics", type=Path, help="the approved topics of the style_topic items (`questions apply`, topic kind)")
     sub.choices["items"].add_argument("--expect-topics-sha256", help="the topics file's sha256 published in the freeze addendum")
     run = sub.choices["run"]
@@ -354,27 +423,49 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     try:
         refuse_public_repo(args.out)
         v = load_verified(args.manifest, args.expect_sha256)
+        qa = None
+        if args.qa_manifest is not None or args.expect_qa_sha256 is not None:
+            from .frozen_qa import load_verified_frozen_qa  # standard library only, like this module
+
+            qa = load_verified_frozen_qa(args.qa_manifest, args.expect_qa_sha256, v)
         if args.cmd == "items":
-            rows = [json.loads(line) for line in Path(args.records).read_text(encoding="utf-8").splitlines() if line.strip()]
-            n_topic = sum(it.get("kind") == STYLE_TOPIC_KIND for it in v.manifest["items"])
-            if n_topic and args.topics is None:
-                raise FreezeError(f"the manifest holds {n_topic} style_topic item(s): give --topics and --expect-topics-sha256")
-            topics = load_topics(args.topics, v.manifest, args.expect_topics_sha256) if args.topics is not None else None
-            items, skipped = build_items(v.manifest, rows, topics)
+            if qa is not None:
+                if args.records is not None or args.topics is not None:
+                    raise ReplayInputError("--qa-manifest builds memory-QA items only: give no --records or --topics")
+                items, skipped = qa_replay_items(qa.manifest), dict.fromkeys(("no_record", "no_prompt", "no_as_of", "no_topic"), 0)
+            else:
+                if args.records is None:
+                    raise ReplayInputError("give --records (style items) or --qa-manifest (memory-QA items)")
+                rows = [json.loads(line) for line in Path(args.records).read_text(encoding="utf-8").splitlines() if line.strip()]
+                n_topic = sum(it.get("kind") == STYLE_TOPIC_KIND for it in v.manifest["items"])
+                if n_topic and args.topics is None:
+                    raise FreezeError(f"the manifest holds {n_topic} style_topic item(s): give --topics and --expect-topics-sha256")
+                topics = load_topics(args.topics, v.manifest, args.expect_topics_sha256) if args.topics is not None else None
+                items, skipped = build_items(v.manifest, rows, topics)
             with args.out.open("x", encoding="utf-8") as f:
                 for it in items:
                     f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
             by_kind: dict[str, int] = {}
             for it in items:
                 by_kind[str(it.get("kind"))] = by_kind.get(str(it.get("kind")), 0) + 1
-            print(json.dumps({"items": len(items), "skipped": skipped, "by_kind": by_kind}, sort_keys=True))
+            report = {"items": len(items), "skipped": skipped, "by_kind": by_kind}
+            if qa is not None:
+                report["qa_manifest_sha256"] = qa.sha256
+            print(json.dumps(report, sort_keys=True))
             return 0
         items = load_items(Path(args.items).read_text(encoding="utf-8").splitlines(), v.frozen)
+        if qa is not None:
+            check_qa_items(items, qa.manifest)
+        elif any(i.kind == MEMORY_QA_KIND for i in items):
+            raise FreezeError(LIVE_QA_REFUSED)
         from ..twin.caller import OwnerCaller
 
         caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
-        backend = (backend_factory or (lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen), caller)))()
-        summary = replay_all(items, args.out, backend=backend, manifest_sha256=v.sha256, max_cost_usd=args.max_cost_usd)
+        evaluation_caller = caller if qa is not None else None
+        backend = (backend_factory or (lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller),
+                                                                 caller)))()
+        summary = replay_all(items, args.out, backend=backend, manifest_sha256=v.sha256, max_cost_usd=args.max_cost_usd,
+                             qa_manifest_sha256=qa.sha256 if qa is not None else None)
     except (FreezeError, ReplayInputError, ReplayMismatch, IndexNotReady, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
