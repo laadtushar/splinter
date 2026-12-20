@@ -37,3 +37,4 @@ sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
 [embedding]
 model = "BAAI/bge-m3"
 targets = ["unit", "record"]
+# revision = ""  # the selection report's Hub commit for `model` (40 hex); the deployed service (SPLINTER_REQUIRE_EMBEDDING_PIN=1) refuses to start without it
