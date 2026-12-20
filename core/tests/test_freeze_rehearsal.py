@@ -1019,8 +1019,15 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     for var in ("ABSTAIN_SHA", "ABSTAIN_SEED", "ABSTAIN_SIZE"):
         assert re.search(rf"^export {var}=", text, flags=re.M), var
     assert re.search(rf"^export ABSTAIN_SIZE={must_abstain.DEFAULT_SIZE}\b", text, flags=re.M)  # the runbook's size is the code's default
-    abstain = [c[3] for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
-    assert abstain == ["items", "run"]
+    abstain = [c for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
+    assert [c[3] for c in abstain] == ["items", "run", "run"]
+    # the Twin's run, then arm A1 (H3a's comparison) on the same items file, and the sheet takes both results files
+    twin_run, a1_run = abstain[1], abstain[2]
+    assert "--arm" not in twin_run and a1_run[a1_run.index("--arm") + 1] == "A1"
+    assert twin_run[twin_run.index("--items") + 1] == a1_run[a1_run.index("--items") + 1]
+    sheet = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "sheet"])
+    results = [sheet[i + 1] for i, t in enumerate(sheet) if t == "--results"]
+    assert results == [twin_run[twin_run.index("--out") + 1], a1_run[a1_run.index("--out") + 1]]
     build = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "build"])
     assert {"--dev-manifest", "--authored", "--size", "--seed"} <= set(build)
     assert at[("splinter.eval.replay", "run")] < at[("splinter.eval.must_abstain", "sheet")]
