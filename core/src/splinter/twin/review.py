@@ -36,6 +36,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from ..eval.testset import FrozenTestSet
+from ..store.postgres import DEFAULT_FACET
 from ..store.review import Correction, TurnRow
 from .budget import Budget
 from .caller import Caller, OwnerCaller
@@ -55,7 +56,6 @@ LEAK_SCAN = 300
 DEFAULT_LIMIT, MAX_LIMIT = 50, 100
 MAX_TEXT_CHARS = 4000
 MAX_REASON_CHARS = 1000
-DEFAULT_FACET = "general"
 _FACET = re.compile(r"[a-z0-9_-]{1,40}")
 
 

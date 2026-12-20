@@ -24,7 +24,7 @@ from .session import as_caller
 if TYPE_CHECKING:
     from psycopg import Connection
 
-DEFAULT_FACET = "general"
+DEFAULT_FACET = "general"  # the Facet a Record gets when none is given; the review service reuses it
 LEG_DEPTH = 50  # candidates each search leg (FTS, trigram, dense) contributes to the fusion
 TRGM_WORD_SIMILARITY = 0.3
 STYLE_PAGE = 200  # style candidates fetched per page; pages continue until enough survive the filters
