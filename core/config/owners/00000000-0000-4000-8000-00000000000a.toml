@@ -40,6 +40,8 @@ sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
 [embedding]
 model = "BAAI/bge-m3"  # S9: set from the selection report's winner, then run `python -m splinter.store.embedding --swap`
 targets = ["unit"]
+# revision = ""  # the selection report's Hub commit for `model` (40 hex). Unset is fine in dev; the deployed service (SPLINTER_REQUIRE_EMBEDDING_PIN=1)
+#   refuses to start without it, and `python -m splinter.store.embedding --check-pin --selection-report <json>` checks it.
 # hosting = "self_hosted"  # the default. "api" is refused unless both settings below are present (spec #65 S9
 #   acceptance 4, Open question 7), and no API embedding client exists: the guard only keeps the door shut.
 # api_terms_settled = ""  # where the Owner recorded that the provider's terms question is settled

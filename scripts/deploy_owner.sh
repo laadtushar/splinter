@@ -54,7 +54,8 @@ fi
 
 config_dir=/etc/splinter/owners
 # Env values may hold commas (a list of origins), so gcloud is told to split on "|" instead (`gcloud topic escaping`).
-env_pairs=("SPLINTER_OWNER_ID=$OWNER_ID" "SPLINTER_OWNER_CONFIG_DIR=$config_dir" "SUPABASE_URL=$SUPABASE_URL")
+env_pairs=("SPLINTER_OWNER_ID=$OWNER_ID" "SPLINTER_OWNER_CONFIG_DIR=$config_dir" "SUPABASE_URL=$SUPABASE_URL"
+          "SPLINTER_REQUIRE_EMBEDDING_PIN=1")  # the service refuses to start on an unpinned embedding model (store.embedding)
 secret_pairs=("DATABASE_URL=${DATABASE_URL_SECRET}:latest" "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY_SECRET}:latest"
               "${config_dir}/${OWNER_ID}.toml=${OWNER_CONFIG_SECRET}:latest")
 [[ -z "${SUPABASE_JWT_SECRET_SECRET:-}" ]] || secret_pairs+=("SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET_SECRET}:latest")
