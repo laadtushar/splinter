@@ -818,3 +818,9 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION [Certain: tests]: `--coverage OUT.json` (also printed) holds per source_kind the parsed count, the first and last month, the count per month and the written, Vault and dropped counts, plus how many chats and records were excluded. It holds no text, name, handle, thread or exclusion reason, is written mode 600 and a path in the public repo is refused before parsing.
 - DECISION [Certain: tests]: the Google Takeout mail export is read as it stands: `--source gmail --input "All mail Including Spam and Trash.mbox"` (a test uses that file name; spam and trash labels are skipped by the parser). No parser was added for any other Takeout product.
 - Not changed: Privacy still routes sensitive Records by the word list; the Claude judge of 2026-12-06 is not wired into the CLI. Tests: `test_ingestion_cli.py`, synthetic. Nothing run on real data.
+
+## 2026-12-20 — Paper draft: every section written, data-dependent results as placeholders
+
+- DECISION: the paper draft lives in `docs/research/paper-draft.md`, written end to end from the method, pre-registration, related-work, ADR and log documents; every result, count and date that waits on data is a `[PLACEHOLDER]` naming what it waits on. [Certain]
+- DECISION: where the draft and `preregistration-draft.md` disagree, the pre-registration governs; a change to the design is made there first and copied into the draft in the same PR. [Certain]
+- FLAG: 69 placeholders remain: 14 hypothesis results, the §6.1 data table, the OSF DOI, the ethics opinion outcome, the must-abstain size and split, the grading instrument, the Self-model brief (not built), the embedding model and the trained adapter. [Certain]
