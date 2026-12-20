@@ -379,6 +379,7 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None):
     from ..store.database import Database
     from ..store.embedding import embedder_for
     from ..twin.ask import AskService
+    from ..twin.brief import brief_from_env
     from ..twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
     from ..twin.config import OwnerConfig
     from ..twin.expand import HaikuQueryExpander
@@ -397,7 +398,8 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None):
                       expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                       checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen,
                       mailer=mailer_from_env(os.environ, friend_chat=False),  # replays are real spend: the alerts apply
-                      budget_settings=lambda: OwnerConfig.load_budget(config.owner_id))
+                      budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),
+                      brief=brief_from_env(os.environ))  # SPLINTER_SELF_MODEL_BRIEF(+_SHA256): the sealed brief, as `serve` reads it
 
 
 def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:

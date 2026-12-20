@@ -12,6 +12,8 @@ step's valid input and that the fingerprints chain:
                     Owner's decisions (filled here: approve, edit, reject, leave one blank), `apply`
                                                                              -> two queries files, one topics file + summaries
   4 build           `devset build` and `frozen_qa build`                     -> dev sha256 and memory-QA sha256, both name the frozen sha256
+ 4b brief           `self_model_brief build` (FakeAnthropic)                 -> the sealed Self-model brief's sha256 (BRIEF_SHA), built from
+                    the Owner's own pre-T Records only; the addendum publishes it, and the replay's service reads it
   5 select          3 models x 3 units on the dev set (tiny fake embedders)  -> report names both sha256
   6 embedding       set `[embedding] model` to the winner, re-embed --swap   -> live index is one model, frozen rows out
   7 describe-frozen `frozen_qa items`, then the frozen-set comparison        -> names the selection report's sha256
@@ -45,11 +47,13 @@ for _extra, _hint in (("numpy", "db"), ("psycopg", "db"), ("starlette", "serve")
     pytest.importorskip(_extra, reason=f"the freeze-day rehearsal needs the `{_hint}` extra: pip install -e '.[dev,db,serve]'")
 
 from splinter.eval import devset, freeze_input, frozen_qa, questions, replay as rp, retrieval_select as rs, s9_grader as grader, strata, testset
+from splinter.eval import self_model_brief
 from splinter.eval.frozen import load_verified
 from splinter.eval.testset import FrozenTestSet, manifest_hash
 from splinter.ingestion.model import content_hash
 
 from test_retrieval_select import factory
+from test_self_model_brief import FakeBrief
 from twin_ask_fixtures import FakeAnthropic
 from twin_fixtures import CLASS_1, CLASS_2, CONFIG_DIR, OWNER_A, PERSON_1, PERSON_2, FakeEmbedder
 
@@ -246,6 +250,13 @@ def early(tmp_path_factory):
                                         "--expect-qa-sha256", w.qa_sha, "--out", w.qa_items])
     assert rc == 0, err
     w.step4i = last_json(out)
+    # 4b: the Self-model brief, built from the Owner's pre-T text and sealed (the addendum's BRIEF_SHA)
+    w.brief, w.brief_client = priv / "self_model_brief.txt", FakeBrief()
+    rc, out, err = run(self_model_brief.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha,
+                                               "--max-cost-usd", 2, "--out", w.brief], client=w.brief_client)
+    assert rc == 0, err
+    w.step4b = last_json(out)
+    w.brief_sha = w.step4b["brief_sha256"]
     # 5
     w.selection = priv / "selection"
     rc, out, err = run(rs.main, ["select", "--manifest", w.manifest, "--expect-sha256", w.sha, "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha,
@@ -299,6 +310,25 @@ def test_freeze_input_refuses_what_the_chain_could_not_use_and_never_overwrites(
     assert rc == 2 and not err.startswith("Traceback")  # an earlier output is never overwritten
     rc, _, err = run(freeze_input.main, ["--records", early.ingested, "--owner-id", OWNER_A, "--candidates-out", tmp_path / "same", "--corpus-out", tmp_path / "same"])
     assert rc == 2 and "two files" in err
+
+
+def test_the_self_model_brief_is_built_from_the_owners_pre_t_text_and_chains_to_the_frozen_sha(early):
+    meta = json.loads(self_model_brief.meta_path(early.brief).read_text(encoding="utf-8"))
+    assert meta["frozen_manifest_sha256"] == early.sha and meta["t"] == T == early.step4b["t"] and meta["brief_sha256"] == early.brief_sha
+    assert stat.S_IMODE(early.brief.stat().st_mode) == 0o600
+    sent = "\n".join(c["messages"][0]["content"] for c in early.brief_client.calls)
+    blocked = FrozenTestSet.load(early.manifest)
+    owner_pre = {h: r for h, r in early.rows.items() if r["author"] == "owner" and r["event_date"][:7] < T}
+    owner_post = {h: r for h, r in early.rows.items() if r["author"] == "owner" and r["event_date"][:7] >= T}
+    assert owner_pre and owner_post
+    assert not any(r["text"] in sent for r in owner_post.values())  # nothing at or after T was sent
+    assert not any(r["text"] in sent for r in early.rows.values() if r["author"] != "owner")  # no Counterpart message either
+    assert not any(early.rows[h]["text"] in sent for h in blocked.ids | blocked.context_ids if h in early.rows)  # nor a test item or its exchange
+    assert any(r["text"] in sent for h, r in owner_pre.items() if not blocked.blocks(h))
+    assert meta["inputs"]["excluded"]["at_or_after_t"] == len(owner_post) + sum(
+        1 for r in early.rows.values() if r["author"] != "owner" and r["event_date"][:7] >= T)
+    rc, out, err = run(self_model_brief.main, ["verify", "--brief", early.brief, "--expect-sha256", early.brief_sha])
+    assert rc == 0 and last_json(out)["frozen_manifest_sha256"] == early.sha
 
 
 def test_the_freeze_builder_refuses_the_raw_ingestion_file_and_says_what_to_run(early, capsys):
@@ -527,6 +557,8 @@ def test_every_step_refuses_to_write_inside_the_public_repo(early, tmp_path):
         (questions.main, ["topic-anchors", "--manifest", early.manifest, "--expect-sha256", early.sha, "--out", inside / "ta.jsonl"]),
         (questions.main, ["apply", "--review", early.topics.filled, "--drafts", early.topics.drafts, "--out", inside / "t.jsonl"]),
         (grader.main, ["h2b-sheet", "--results", early.records, "--sheet-out", inside / "s.jsonl", "--key-out", tmp_path / "k.jsonl"]),
+        (self_model_brief.main, ["build", "--records", early.records, "--manifest", early.manifest, "--expect-sha256", early.sha, "--max-cost-usd", 2,
+                                 "--out", inside / "b.txt"], dict(client=early.brief_client)),
     ]
     for main, argv, *kw in attempts:
         rc, _, err = run(main, argv, **(kw[0] if kw else {}))
@@ -963,14 +995,16 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     modules = {_module_and_args(c)[0] for c in cmds}
     # the chain's ten steps (and step 0) are all in the runbook, each through its own CLI
     assert {"splinter.eval.freeze_input", "splinter.eval.testset", "splinter.eval.devset", "splinter.eval.retrieval_select", "splinter.store.embedding",
-            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa"} <= modules
+            "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa",
+            "splinter.eval.self_model_brief"} <= modules
     subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
     assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
             ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
             ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
             ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
-            ("splinter.eval.questions", "topic-anchors")} <= subcommands
+            ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.self_model_brief", "build"),
+            ("splinter.eval.self_model_brief", "verify")} <= subcommands
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)
@@ -984,7 +1018,8 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     at = {c: i for i, c in reversed(list(enumerate(cmds)))}  # first occurrence
     order = [("splinter.eval.testset", ""), ("splinter.eval.devset", "anchors"), ("splinter.eval.frozen_qa", "anchors"),
              ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
-             ("splinter.eval.devset", "build"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.retrieval_select", "select"),
+             ("splinter.eval.devset", "build"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.self_model_brief", "build"),
+             ("splinter.eval.retrieval_select", "select"),
              ("splinter.eval.frozen_qa", "items"), ("splinter.eval.retrieval_select", "describe-frozen")]
     pos = [at[c] for c in order]
     assert pos == sorted(pos), order
@@ -994,7 +1029,11 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     select = next(i for i, t in enumerate(titles) if t.lower().startswith("choose the embedding model"))
     owner_review = next(i for i, t in enumerate(titles) if "review" in t.lower())
     build = next(i for i, t in enumerate(titles) if "manifests" in t.lower())
-    assert owner_review < build < addendum < select  # the addendum is written before the selection runs
+    brief = next(i for i, t in enumerate(titles) if "self-model brief" in t.lower())
+    assert owner_review < build < brief < addendum < select  # the brief is sealed before the addendum, the addendum before the selection
+    replay_run = next(i for i, t in enumerate(titles) if t.lower().startswith("replay the items"))
+    assert brief < replay_run  # and so before any replay
+    assert "BRIEF_SHA" in text and "SPLINTER_SELF_MODEL_BRIEF_SHA256" in text and re.search(r"^export BRIEF_SHA=", text, flags=re.M)
     assert "[HUMAN]" in titles[owner_review] and "[HUMAN]" in titles[addendum]
     assert "--max-cost-usd" in text and "MQA_SEED" in text and "--mqa-seed" not in text and "ANTHROPIC_API_KEY" in text
     assert "sk-ant" not in text and not re.search(r"ANTHROPIC_API_KEY=(?!\.\.\.)\S", text)  # never a key, only its name

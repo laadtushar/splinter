@@ -1,6 +1,6 @@
 # Freeze-day runbook
 
-Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, replay the frozen style items through the live Twin and the frozen memory-QA items through the same Twin on a separate read-only evaluation index, grade them (the memory-QA answers get a blind grading sheet, because no instrument is registered for them) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 12 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, write the addendum, and only then select.
+Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, build and seal the Self-model brief, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, replay the frozen style items through the live Twin and the frozen memory-QA items through the same Twin on a separate read-only evaluation index, grade them (the memory-QA answers get a blind grading sheet, because no instrument is registered for them) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 13 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, build the brief (it needs the frozen manifest, and its hash goes in the addendum), write the addendum, and only then select.
 
 **What a style item is (Amendment 1f).** Every style item in the frozen manifest is the Owner's own words: an Owner reply with a prompt (`style_pairwise`; the prompt is the nearest earlier message in its thread by someone else, the rule `replay items` sends) or a piece of the Owner's own writing (`style_topic`; its prompt is a short neutral topic Claude drafts and the Owner approves). A Counterpart's message never becomes a style item, and T is chosen on the counts of what can become one. The style-pool stratum comes from the channel by the live Twin's own grouping (`casual_chat`, `professional`, `no_pool`).
 
@@ -8,30 +8,31 @@ Follow this on the day the held-out test set is frozen and the S9 pipeline runs 
 
 Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/research/preregistration-draft.md` (§3 for the sampling and the guard, §7 for the timeline, Amendment 1e for where the embedding model is chosen). The decisions behind each tool are in `docs/RESEARCH_LOG.md` (the S9 and dev-set entries of 2026-12-19).
 
-**Who does what.** Steps 4, 8, 11 and 18 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
+**Who does what.** Steps 4, 8, 12 and 19 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
 
-**Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the two prompt sha256 values (questions, topics), the model, the counts and the seeds, in the freeze addendum (step 11). Nothing in `$PRIV` is committed to this repo.
+**Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
 
 | File in `$PRIV` | Written by | Holds | Read by |
 |---|---|---|---|
-| `records.jsonl`, `corpus.jsonl` | step 3 | every Record, with strata | steps 4 to 16 |
-| `frozen.json` | step 5 | the frozen manifest (ids and strata) | steps 6 to 19 |
+| `records.jsonl`, `corpus.jsonl` | step 3 | every Record, with strata | steps 4 to 17 |
+| `frozen.json` | step 5 | the frozen manifest (ids and strata) | steps 6 to 20 |
 | `dev_anchors.jsonl`, `frozen_anchors.jsonl`, `topic_anchors.jsonl` | step 6 | the drawn Record ids and strata, no text | step 7 |
 | `dev_drafts.jsonl`, `frozen_drafts.jsonl`, `topic_drafts.jsonl` | step 7 | the drafted questions or topics, prompt kind and sha256, model, tokens, cost | steps 8, 9 |
 | `dev_review.csv`, `frozen_review.csv`, `topic_review.csv` (+ `.README.txt`) | steps 7, 8 | the Owner's review files: Record text, draft, decision | step 9 |
 | `dev_queries.jsonl`, `frozen_queries.jsonl` (+ `.summary.json`) | step 9 | the approved or edited questions, and the counts for the addendum | step 10 |
-| `topics.jsonl` (+ `.summary.json`) | step 9 | the approved or edited topics of the own-writing style items; its sha256 goes in the addendum | step 15 |
-| `dev_manifest.json` | step 10 | the dev set | step 12 |
-| `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 14 | the frozen memory-QA set; its `describe-frozen` lines | steps 14 to 16 |
-| `selection/` | step 12 | the selection report (`retrieval_selection.json`, `.md`) | steps 13, 14 |
-| `frozen-descriptive/` | step 14 | the descriptive frozen-set report | the paper's tables |
-| `replay_items.jsonl`, `results.jsonl` | steps 15, 16 | the style items: prompts, replies, evidence, claim checks | steps 17, 18 |
-| `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 15, 16 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 18 |
-| `extractions.jsonl`, `h2a.json` | step 17 | extracted claims, the H2a report | the paper |
-| `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 18 | the blind sheet, its key, the labels, the report | the paper |
-| `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 18 | the memory-QA grading sheet (question, reference Record text, reply; no labels) and its key | the instrument, once registered |
-| `export/` | step 19 | the DPO and KTO files | training |
-| `owner_claims.json` | step 16 | the Owner's verified JWT claims | steps 16, 19 |
+| `topics.jsonl` (+ `.summary.json`) | step 9 | the approved or edited topics of the own-writing style items; its sha256 goes in the addendum | step 16 |
+| `dev_manifest.json` | step 10 | the dev set | step 13 |
+| `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 15 | the frozen memory-QA set; its `describe-frozen` lines | steps 15 to 17 |
+| `self_model_brief.txt`, `self_model_brief.txt.meta.json` | step 11 | the sealed Self-model brief (text, mode 600) and its counts, hashes, cutoff and spend | steps 12, 17 |
+| `selection/` | step 13 | the selection report (`retrieval_selection.json`, `.md`) | steps 14, 15 |
+| `frozen-descriptive/` | step 15 | the descriptive frozen-set report | the paper's tables |
+| `replay_items.jsonl`, `results.jsonl` | steps 16, 17 | the style items: prompts, replies, evidence, claim checks | steps 18, 19 |
+| `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 16, 17 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 19 |
+| `extractions.jsonl`, `h2a.json` | step 18 | extracted claims, the H2a report | the paper |
+| `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 19 | the blind sheet, its key, the labels, the report | the paper |
+| `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; no labels) and its key | the instrument, once registered |
+| `export/` | step 20 | the DPO and KTO files | training |
+| `owner_claims.json` | step 17 | the Owner's verified JWT claims | steps 17, 20 |
 
 ## Step 1. Set up the laptop
 
@@ -46,19 +47,19 @@ What it costs, from `docs/research/embedding-cpu-benchmark.md` and the S9 log (m
 
 | | Estimate |
 |---|---|
-| Disk | Hugging Face caches of 1.12 GiB (`Qwen/Qwen3-Embedding-0.6B`), 4.25 GiB (`BAAI/bge-m3`) and 1.06 GiB (`intfloat/multilingual-e5-large-instruct`): about 6.4 GiB for all three, plus about 1 GiB for the private files. **Keep the winner's cache until step 13 is done** (see its note). |
+| Disk | Hugging Face caches of 1.12 GiB (`Qwen/Qwen3-Embedding-0.6B`), 4.25 GiB (`BAAI/bge-m3`) and 1.06 GiB (`intfloat/multilingual-e5-large-instruct`): about 6.4 GiB for all three, plus about 1 GiB for the private files. **Keep the winner's cache until step 14 is done** (see its note). |
 | Memory | 2.4 to 3.8 GiB peak per model at 2 to 4 threads, one model at a time |
-| Selection (step 12) | the bench embeds the pre-T corpus for each of three models, twice (messages, exchanges): about 1.2 to 1.8 h per model per million corpus tokens at 4 threads (2 to 3 h at 2), **4 to 5.5 h for all three** |
-| Re-embed (step 13) | one model over the whole index, about 1.2 to 1.8 h per million tokens at 4 threads |
-| Frozen-set description (step 14) | the same 3 models over the whole corpus again: the selection's time again, in proportion to the post-T share. The S9 log puts selection plus description at about 8 to 11 h per million corpus tokens at 4 threads [Guessing] |
+| Selection (step 13) | the bench embeds the pre-T corpus for each of three models, twice (messages, exchanges): about 1.2 to 1.8 h per model per million corpus tokens at 4 threads (2 to 3 h at 2), **4 to 5.5 h for all three** |
+| Re-embed (step 14) | one model over the whole index, about 1.2 to 1.8 h per million tokens at 4 threads |
+| Frozen-set description (step 15) | the same 3 models over the whole corpus again: the selection's time again, in proportion to the post-T share. The S9 log puts selection plus description at about 8 to 11 h per million corpus tokens at 4 threads [Guessing] |
 | Question drafting (step 7) | one short call per anchor (Sonnet 5.5, low effort), two sets of about 320 anchors; the run prints its cost and stops at `--max-cost-usd`; not measured on real Records |
-| Replay (step 16) | about $0.015 to $0.03 a turn (spec §9), so 800 style items cost about $12 to $24 and about 320 memory-QA items about $5 to $10 more, all counting toward the Owner's monthly ceiling; wall-clock time not measured |
-| Evaluation index (step 16) | the memory-QA run first embeds every unit the guard blocks (the test items' exchanges and neighbours) with the winner, in memory; about the re-embed's rate over that share of the index [Guessing], not measured |
-| Grading (step 17) | one extraction and one judge call per reply (Haiku); cost and time not measured |
+| Replay (step 17) | about $0.015 to $0.03 a turn (spec §9), so 800 style items cost about $12 to $24 and about 320 memory-QA items about $5 to $10 more, all counting toward the Owner's monthly ceiling; wall-clock time not measured |
+| Evaluation index (step 17) | the memory-QA run first embeds every unit the guard blocks (the test items' exchanges and neighbours) with the winner, in memory; about the re-embed's rate over that share of the index [Guessing], not measured |
+| Grading (step 18) | one extraction and one judge call per reply (Haiku); cost and time not measured |
 
-Plan for one long day, or two: steps 12 to 14 run for hours and can run overnight. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
+Plan for one long day, or two: steps 13 to 15 run for hours and can run overnight. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
 
-The first run of a model downloads it, so steps 12 and 14 need the network once. After step 12 has downloaded the models, set `HF_HUB_OFFLINE=1` for the rest (step 2 shows where).
+The first run of a model downloads it, so steps 13 and 15 need the network once. After step 13 has downloaded the models, set `HF_HUB_OFFLINE=1` for the rest (step 2 shows where).
 
 **Done when:** `python -c "import psycopg, anthropic, sentence_transformers, numpy; print('ok')"` prints `ok`, `df -h "$HOME"` shows more than 12 GiB free, and `python -m splinter.eval.testset --help` prints the usage.
 
@@ -79,13 +80,14 @@ export SHA=PASTE_THE_FROZEN_SHA256_FROM_STEP_5
 export DEV_SHA=PASTE_THE_DEV_SHA256_FROM_STEP_10
 export QA_SHA=PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10
 export TOPICS_SHA=PASTE_THE_TOPICS_FILE_SHA256_FROM_STEP_9
+export BRIEF_SHA=PASTE_THE_SELF_MODEL_BRIEF_SHA256_FROM_STEP_11
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_12
 export SPLINTER_REQUIRE_EMBEDDING_PIN=1   # the re-embed, the replay and the live service refuse an unpinned embedding model
 mkdir -p "$PRIV"
 # the service connection (the role the Twin runs as; row-level security sees the Owner) and the Owner's own admin connection:
 #   export DATABASE_URL=...                 (read by the replay, the grader and the export)
-#   export SPLINTER_ADMIN_DATABASE_URL=...  (read by the re-embed in step 13 only)
-#   export ANTHROPIC_API_KEY=...            (read by question and topic drafting in step 7, the replay and the H2a grader)
+#   export SPLINTER_ADMIN_DATABASE_URL=...  (read by the re-embed in step 14 only)
+#   export ANTHROPIC_API_KEY=...            (read by question and topic drafting in step 7, the Self-model brief in step 11, the replay and the H2a grader)
 ```
 
 Replace `OWNER_ID` with the Owner's id, `CLASS_1` and `CLASS_2` with relationship classes of the Owner's config (step 4) and pick your own seeds (the three above are examples; write the ones you use in the addendum). Use three different seeds: `SEED` for the freeze, `DEV_SEED` for the dev anchors and `MQA_SEED` for the frozen memory-QA anchors.
@@ -125,7 +127,7 @@ python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/fro
 chmod a-w "$PRIV/frozen.json"
 ```
 
-Copy the printed `manifest sha256 = …` into `SHA` (step 2's script), the private note and, in step 11, the addendum, with the printed number of items of each kind (`style_pairwise`, `style_topic`). A test item's whole exchange (the other Records of its retrieval unit, eligible or not) is listed in its `context_ids` and leaves retrieval, style pools and exports with it.
+Copy the printed `manifest sha256 = …` into `SHA` (step 2's script), the private note and, in step 12, the addendum, with the printed number of items of each kind (`style_pairwise`, `style_topic`). A test item's whole exchange (the other Records of its retrieval unit, eligible or not) is listed in its `context_ids` and leaves retrieval, style pools and exports with it.
 
 **Done when:** `sha256sum "$PRIV/frozen.json"` prints the same value as `SHA` (the manifest is stored in canonical form, so the file's hash is the published hash), and `T` in the file equals the T from step 4 (`python -c "import json; print(json.load(open('$PRIV/frozen.json'))['t'])"`).
 
@@ -186,9 +188,9 @@ python -m splinter.eval.questions apply --review "$PRIV/frozen_review.csv" --dra
 python -m splinter.eval.questions apply --review "$PRIV/topic_review.csv" --drafts "$PRIV/topic_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/topics.jsonl"
 ```
 
-The third writes `{record_id, topic, decision}` lines and prints `out_sha256`, the topics file's sha256: copy it into `TOPICS_SHA` (step 2's script). The file is private and never published; its sha256 goes in the addendum, and step 15 refuses a topics file that does not hash to it.
+The third writes `{record_id, topic, decision}` lines and prints `out_sha256`, the topics file's sha256: copy it into `TOPICS_SHA` (step 2's script). The file is private and never published; its sha256 goes in the addendum, and step 16 refuses a topics file that does not hash to it.
 
-**Done when:** all three commands exit 0 and print `approved`, `edited`, `rejected`, `unreviewed` and `invalid` that add up to `review_rows`, `invalid` is 0 or a number you can explain, and the printed `queries` is the number of verified questions you expected for each question set (the plan is 320 each; fewer widens the intervals, it does not change the rule) and, for the topics, the number of own-writing items that will be replayed (a rejected topic drops its item from the replay, counted as `no_topic` in step 15). `TOPICS_SHA` equals `sha256sum "$PRIV/topics.jsonl"`. Copy each `.summary.json`'s counts into the private note: the addendum publishes them.
+**Done when:** all three commands exit 0 and print `approved`, `edited`, `rejected`, `unreviewed` and `invalid` that add up to `review_rows`, `invalid` is 0 or a number you can explain, and the printed `queries` is the number of verified questions you expected for each question set (the plan is 320 each; fewer widens the intervals, it does not change the rule) and, for the topics, the number of own-writing items that will be replayed (a rejected topic drops its item from the replay, counted as `no_topic` in step 16). `TOPICS_SHA` equals `sha256sum "$PRIV/topics.jsonl"`. Copy each `.summary.json`'s counts into the private note: the addendum publishes them.
 
 ## Step 10. Build both manifests
 
@@ -203,13 +205,29 @@ Copy `dev_manifest_sha256` into `DEV_SHA` and `frozen_qa_manifest_sha256` into `
 
 **Done when:** both printed `frozen_manifest_sha256` values equal `SHA`, each `items` is the number of verified questions of that set, `no_query` is the anchors less `items`, `sha256sum "$PRIV/dev_manifest.json"` equals `DEV_SHA` and `sha256sum "$PRIV/frozen_qa_manifest.json"` equals `QA_SHA`. A wrong `SHA`, or a questions file that names no anchor of the draw, exits 2 and writes nothing.
 
-## Step 11. Fill the freeze addendum **[HUMAN]**
+## Step 11. Build and seal the Self-model brief
 
-Before the selection runs (and before any tuning, `preregistration-draft.md` §7 steps 3 and 4), write the dated freeze addendum from `docs/research/freeze-addendum-template.md` and commit it to the preregistration. Fill in: the date and `git rev-parse HEAD`; T and the counts table from step 4; the **frozen manifest's sha256** (`SHA`) and seed (`SEED`); the **frozen memory-QA manifest's sha256** (`QA_SHA`) and seed (`MQA_SEED`); the **dev manifest's sha256** (`DEV_SHA`) and seed (`DEV_SEED`); the **topics file's sha256** (`TOPICS_SHA`); the number of items of each kind in the frozen manifest and the frame line of step 4; the number of items and the `no_query` count of each question set; the question-drafting **prompt sha256** and the **topic prompt sha256** (the values the `.summary.json` files hold, which must equal the ones in the template), the model, the overlap rules, the drafting cost and the cap of each file; the counts table of `questions apply` (anchors, drafted, approved, edited, rejected, unreviewed, invalid, share edited, final items) for each question set and for the topics; the flags of steps 3, 4 and 5 as run; and the arm configurations §7 lists. Publish only those values: no Record id, no question, no text, no stratum smaller than the counts table.
+Arm A1 is "Persona prompt (Self-model brief), no retrieval", and the full Twin carries the same brief (`preregistration-draft.md` §2, arm table; Owner decision 2026-12-20, issue #110). The brief is the Owner's dispositions in a few hundred words: values, how they decide, if-then patterns and manner. It is built **once, now**, from the Owner's own text and answers dated before T only, and sealed by the sha256 of its text, so that every arm that carries it carries the same words and nothing written after T has shaped them. It states no fact about the Owner's life (the Twin's wrapper tells the model so, and the claim check still needs a Record for every fact).
 
-**Done when:** the addendum is committed with all four sha256 values (frozen, frozen memory QA, dev, topics) and all three seeds, its date is earlier than every file in `$PRIV/selection/` (the selection has not run), and `git log -1 --format=%H` of that commit is in the private note.
+What may enter: the Owner's own Records (messages, documents, posts, and elicitation answers, which are the Owner's Records dated when written) that are dated before T (`month < T`), quotable, not Vault, and not a frozen test item or in a test item's exchange (§3 point 3: the guard covers Self-model extraction). The command selects them from the whole corpus and prints how many each rule left out; the builder then refuses, with an error, any Record dated at or after T that reaches it. Elicitation answers written after T (Amendment 1g writes them after both vignette waves) are therefore never in the brief. It goes through the Twin's Claude client and price table, stops before any call that could pass `--max-cost-usd` and writes nothing if it stops or a call fails. Run the dry run first: it prints the counts, the number of calls and the worst-case cost, and makes no call.
 
-## Step 12. Choose the embedding model on the dev set
+```bash
+python -m splinter.eval.self_model_brief build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --max-cost-usd 5 --out "$PRIV/self_model_brief.txt" --dry-run
+python -m splinter.eval.self_model_brief build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --max-cost-usd 5 --out "$PRIV/self_model_brief.txt"
+python -m splinter.eval.self_model_brief verify --brief "$PRIV/self_model_brief.txt" --expect-sha256 "$BRIEF_SHA"
+```
+
+Copy the printed `brief_sha256` of the second command into `BRIEF_SHA` (step 2's script) and the private note. **Read the brief once** (`$PRIV/self_model_brief.txt`): it is the Owner's own description, and the Owner should be the one to see it before it is registered. If it names a person or holds a fact, do not edit it by hand (an edit is a different hash and an unrecorded step): fix the cause and build again to a new `--out`. The replay (step 17) and the live service read it from `SPLINTER_SELF_MODEL_BRIEF="$PRIV/self_model_brief.txt"` and `SPLINTER_SELF_MODEL_BRIEF_SHA256="$BRIEF_SHA"`: set both in the shell that runs step 17; a missing file, loose permissions or a different hash stops the run.
+
+**Done when:** the second command exits 0 and prints `brief_sha256`, `t` equal to T and `records` equal to the dry run's; `$PRIV/self_model_brief.txt` and its `.meta.json` are mode 600 (`stat -c %a`); the `verify` command exits 0 with `BRIEF_SHA` and prints the same `frozen_manifest_sha256` as `SHA`; the meta file's `inputs.excluded.at_or_after_t` is the number of Records dated at or after T; and `BRIEF_SHA` is in the private note.
+
+## Step 12. Fill the freeze addendum **[HUMAN]**
+
+Before the selection runs (and before any tuning, `preregistration-draft.md` §7 steps 3 and 4), write the dated freeze addendum from `docs/research/freeze-addendum-template.md` and commit it to the preregistration. Fill in: the date and `git rev-parse HEAD`; T and the counts table from step 4; the **frozen manifest's sha256** (`SHA`) and seed (`SEED`); the **frozen memory-QA manifest's sha256** (`QA_SHA`) and seed (`MQA_SEED`); the **dev manifest's sha256** (`DEV_SHA`) and seed (`DEV_SEED`); the **topics file's sha256** (`TOPICS_SHA`); the **Self-model brief's sha256** (`BRIEF_SHA`, step 11) with its prompt sha256 and spend; the number of items of each kind in the frozen manifest and the frame line of step 4; the number of items and the `no_query` count of each question set; the question-drafting **prompt sha256** and the **topic prompt sha256** (the values the `.summary.json` files hold, which must equal the ones in the template), the model, the overlap rules, the drafting cost and the cap of each file; the counts table of `questions apply` (anchors, drafted, approved, edited, rejected, unreviewed, invalid, share edited, final items) for each question set and for the topics; the flags of steps 3, 4 and 5 as run; and the arm configurations §7 lists. Publish only those values: no Record id, no question, no text, no stratum smaller than the counts table.
+
+**Done when:** the addendum is committed with all five sha256 values (frozen, frozen memory QA, dev, topics, brief) and all three seeds, its date is earlier than every file in `$PRIV/selection/` (the selection has not run), and `git log -1 --format=%H` of that commit is in the private note.
+
+## Step 13. Choose the embedding model on the dev set
 
 This is the step that chooses. It reads the frozen manifest only to prove the dev set is disjoint from it (every dev item, its Record and their exchange neighbours must be dated before T and not blocked), cuts the corpus to Records before T that the frozen set does not block, then scores 3 models × 3 units (about 4 to 5.5 hours). Any overlap, a wrong sha256 or a Record with no date refuses the run before a model loads. `--threads 4` is for a 4-core laptop; use 2 if you need the machine meanwhile.
 
@@ -227,7 +245,7 @@ Put the revision in `WINNER_REVISION`, set `export HF_HUB_OFFLINE=1`, and write 
 
 **Done when:** the command exits 0 and prints `"status": "result"` with `frozen_manifest_sha256` equal to `SHA` and `dev_manifest_sha256` equal to `DEV_SHA`; `retrieval_selection.json` lists nine cells with paired intervals; and `winner.selected_on` is `dev`.
 
-## Step 13. Set the model and re-embed
+## Step 14. Set the model and re-embed
 
 Edit the Owner's private config: set `model` under `[embedding]` to the winner (the report's `decision.embed_model`) **and `revision` to `WINNER_REVISION`** (the report's revision for that model; both lines are the same pair the selection scored; `targets` stays `["unit"]` unless the report says the winning unit is not the deployed one, in which case stop and read it). Then re-embed with the frozen manifest and swap. The job embeds every exchange unit of the index into a staging table, never leaves two models in the live column, clears the vectors of every unit that holds a test item or a neighbour (the freeze guard), and swaps in one transaction. It uses the Owner's own admin connection. Commit-per-batch: if it stops, run the same command again.
 
@@ -247,7 +265,7 @@ DATABASE_URL="$SPLINTER_ADMIN_DATABASE_URL" python -m splinter.store.embedding -
 
 **Done when:** `--check-pin` prints `"pin": "matches"`; the re-embed prints `"swapped"` above 0 on the first run, `"revision"` equal to `WINNER_REVISION`, `"frozen_manifest_sha256"` equal to `SHA`, and `live_models` with exactly one key, the winner; a second run prints `"embedded": 0`, `"staged": 0`, `"swapped": 0`; and `psql "$SPLINTER_ADMIN_DATABASE_URL" -At -c "select distinct embed_model from records.unit where embedding is not null"` prints the winner and nothing else.
 
-## Step 14. Describe the frozen set
+## Step 15. Describe the frozen set
 
 The same 3 × 3 on the frozen set, over the whole index (post-T Records included, `preregistration-draft.md` §3 point 4). It is **descriptive** and decides nothing: the code runs only after the selection report exists, checks it was made beside this manifest, stamps its output "DESCRIPTIVE, NOT USED FOR SELECTION" and copies the dev run's winner into it. It reuses the selection's pinned revisions.
 
@@ -260,7 +278,7 @@ python -m splinter.eval.retrieval_select describe-frozen --manifest "$PRIV/froze
 
 **Done when:** `frozen_qa items` exits 0 and prints `qa_manifest_sha256` equal to `QA_SHA` and `items` equal to the memory-QA manifest's items; `describe-frozen` exits 0 and prints `"status": "descriptive"` with `frozen_manifest_sha256` equal to `SHA` and `dev_manifest_sha256` equal to `DEV_SHA`, and no `winner` key; `retrieval_frozen_descriptive.json` holds `selection.selection_report_sha256` equal to `sha256sum "$PRIV/selection/retrieval_selection.json"`.
 
-## Step 15. Build the replay items
+## Step 16. Build the replay items
 
 Each frozen item becomes a prompt the Twin answers as the Owner, As-of the item's date. For a `style_pairwise` item the prompt is the nearest earlier message in its thread written by someone else and the Owner's own Record is the reply being matched; for a `style_topic` item it is the Owner-approved topic in a fixed template ("Write a LinkedIn post about …"), read from the topics file, which must hash to `TOPICS_SHA`; Items that cannot be built (no earlier message, no approved topic, no date) are counted, not guessed.
 
@@ -273,9 +291,9 @@ python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha
 
 **Done when:** the second command exits 0 and prints `by_kind` `{"memory_qa": N}` with N equal to the memory-QA manifest's items and `qa_manifest_sha256` equal to `QA_SHA`; the first command exits 0, prints `items`, `by_kind` and a `skipped` count by reason that you have written in the private note (`no_prompt` should be 0: the freeze builder samples only replies that have a prompt; `no_topic` is the number of topics rejected or left unreviewed in step 8), and every item's `record_ids` are test items of the manifest (`replay run` re-checks this and refuses otherwise).
 
-## Step 16. Replay the items through the live Twin
+## Step 17. Replay the items through the live Twin
 
-Each item goes through `AskService.ask` exactly as an Owner chat does, with `replay=True`: the turn is marked, so it never reaches a Grantee's caps, the review queue or the preference export. It costs real money and counts toward the Owner's monthly ceiling; `--max-cost-usd` stops the run once this run's replays have cost that much. Write the Owner's verified JWT claims (the same JSON the Owner's other private tools take) to `$PRIV/owner_claims.json` first. The run refuses to start while the live index holds any model other than the configured one (step 13 must be done), and stops after a turn generated by the step-down model (raise the ceiling and re-run: finished items are skipped).
+Each item goes through `AskService.ask` exactly as an Owner chat does, with `replay=True`: the turn is marked, so it never reaches a Grantee's caps, the review queue or the preference export. It costs real money and counts toward the Owner's monthly ceiling; `--max-cost-usd` stops the run once this run's replays have cost that much. Write the Owner's verified JWT claims (the same JSON the Owner's other private tools take) to `$PRIV/owner_claims.json` first. The run refuses to start while the live index holds any model other than the configured one (step 14 must be done), and stops after a turn generated by the step-down model (raise the ceiling and re-run: finished items are skipped).
 
 The memory-QA run is a second command with its own results file. The live index never holds a vector for a test item or its neighbours, so the live Twin could never find a memory-QA answer; with `--qa-manifest` the run answers through the same `AskService` on the **evaluation index**: a read-only view, built in memory by this command only, that adds the frozen units' vectors back and still applies each item's As-of. Nothing is written to the database, the live service and every Grantee path cannot reach it, and it refuses any caller but the Owner. A memory-QA items file without `--qa-manifest` is refused. Each row records the reply, the retrieved ids (`evidence_ids`), `answer_retrieved` (the answer Record was among them), `answer_reachable` (its exchange is eligible As-of), `index`, and the embedding model and revision.
 
@@ -286,7 +304,7 @@ python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha25
 
 **Done when:** both commands exit 0 with `"failed": 0` and `"stopped": null`, the number of lines in `$PRIV/results.jsonl` equals the number of lines in `$PRIV/replay_items.jsonl` (and likewise for `qa_results.jsonl` and `qa_replay_items.jsonl`), every line's `manifest_sha256` equals `SHA` (`python -c "import json; print({json.loads(l)['manifest_sha256'] for l in open('$PRIV/results.jsonl')})"`), no `evidence_ids` value in `results.jsonl` is a test item or one of its neighbours, and every line of `qa_results.jsonl` has `qa_manifest_sha256` equal to `QA_SHA`, `index` equal to `evaluation` and `answer_reachable` true (`python -c "import json; r = [json.loads(l) for l in open('$PRIV/qa_results.jsonl')]; print({x['qa_manifest_sha256'] for x in r}, {x['index'] for x in r}, all(x['answer_reachable'] for x in r), sum(x['answer_retrieved'] for x in r))"`); write the number with `answer_retrieved` true in the private note. A non-zero exit (a failed item or an early stop) means: re-run the same command until it finishes.
 
-## Step 17. Grade H2a
+## Step 18. Grade H2a
 
 H2a (the ungrounded-fact rate) runs the registered instrument: a blinded extractor, then the evidence judge, on every replayed reply against the evidence the pipeline showed the generator. The instrument's sha256 is pinned in the code; a different instrument refuses to run. Replies from the step-down model and paused turns are left out and counted. Extraction is resumable (append per reply). Exit code 1 means the pre-registered pass rule is not met, not that the command failed: read the report.
 
@@ -298,7 +316,7 @@ The live path is arm A3o (Opus); Amendment 1b registers H2a and H2b on A3, so th
 
 **Done when:** the printed report has `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one and `replies_graded` equal to the results minus the left-out counts; `$PRIV/h2a.json` exists.
 
-## Step 18. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
+## Step 19. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
 
 H2b (claim-check precision) needs a human to label every claim the claim check flagged. The first command writes a blind sheet (per reply: the prompt, the evidence and the flagged claims in shuffled order, each with `confirmed: null`, no verdict, reason, draft or model id) and a separate key.
 
@@ -322,7 +340,7 @@ Do not label the sheet until an instrument is registered in an amendment.
 
 **Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `open`, and writes both of its files. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
 
-## Step 19. Export the preference data
+## Step 20. Export the preference data
 
 The DPO and KTO export for adapter training, from the Owner's feedback. It refuses a frozen manifest that does not hash to the published value, excludes every test item and neighbour, every replayed turn and everything dated at or after T (the validation window ends at T by default), and refuses an `--out` inside the public repo. `--validation-start` is the first day of the validation window: the Owner's choice, written in the addendum for step 4b.
 
@@ -332,7 +350,7 @@ python -m splinter.feedback.export --out "$PRIV/export" --frozen "$PRIV/frozen.j
 
 **Done when:** the command exits 0 and prints the row counts, `$PRIV/export/manifest.json` has `frozen_manifest_sha256` equal to `SHA`, and `python -c "import json, glob; t = {json.loads(l)['turn_id'] for f in ('$PRIV/results.jsonl', '$PRIV/qa_results.jsonl') for l in open(f)}; print(any(x in open(f).read() for f in glob.glob('$PRIV/export/*.meta.jsonl') for x in t))"` prints `False` (replays never enter the export).
 
-## Step 20. Close the day
+## Step 21. Close the day
 
 Archive `$PRIV` in the private data repo, with the private note. Re-check that nothing from `$PRIV` is in this repo: `cd` into your clone of this repo and run `git status --short` (nothing under `core/`, `docs/` or `data/` that you did not write on purpose) and the leak guard (`python3 scripts/leak_guard.py`). Then update the tracking issue and `docs/RESEARCH_LOG.md` with: T, the counts, `SHA`, `DEV_SHA`, `QA_SHA`, the seeds, the selection's winner and revision, and what was skipped.
 

@@ -1,0 +1,8 @@
+Below is a description of how {owner_name} tends to think, decide and respond, written only from {owner_name}'s own messages and answers dated before {cutoff}. It is a guide to their dispositions and manner, not a source of facts.
+
+- Never state anything in it as a fact about {owner_name}'s life, plans, people or past: the Records in the evidence are the only support for a fact, and a fact they do not cover stays unknown.
+- Use it to choose what {owner_name} would lean towards, how they would weigh it and how they would put it. Where it is silent or the Records contradict it, follow the Records.
+
+<self_model_brief>
+{brief}
+</self_model_brief>

@@ -103,7 +103,7 @@ flowchart TB
 - 🔒 **The Vault is never retrievable under a Grant.** Your secrets shape patterns, never answers.
 - 🎙️ **Voice is swappable.** The Twin calls it through an OpenAI-compatible API, so the base model can change without touching anything else.
 
-> **Built so far:** this is the target design. Today the Twin generates through the Anthropic API (`twin/generate.py`: Opus 5.5, stepping down to Sonnet 5.5 at the cost ceiling), the leak flag runs in the core (`twin/leak.py`), and the Voice server, Self-model, Decision models, Facts/Episodes, Agency and `/v1/decide-action` are not built. The [Status](#status) table says what exists.
+> **Built so far:** this is the target design. Today the Twin generates through the Anthropic API (`twin/generate.py`: Opus 5.5, stepping down to Sonnet 5.5 at the cost ceiling), the leak flag runs in the core (`twin/leak.py`), and the Voice server, the Self-model beyond its sealed brief, Decision models, Facts/Episodes, Agency and `/v1/decide-action` are not built. The [Status](#status) table says what exists.
 
 ## How a reply is made
 
@@ -132,7 +132,7 @@ sequenceDiagram
     W-->>F: "Probably not, Fridays are rough for me 🙃"
 ```
 
-As built today, steps 5 to 9 differ: there is no Self-model brief or Voice server yet. The core retrieves Records, generates with the Anthropic API, checks every claim against the retrieved Records and runs the leak flag itself before replying.
+As built today, steps 5 to 9 differ: there is no Voice server yet, and the Self-model brief is a sealed text built once from the Owner's pre-T writing (`python -m splinter.eval.self_model_brief`) and read by the Twin from a file, not a live call to a Self-model service. The core retrieves Records, generates with the Anthropic API, checks every claim against the retrieved Records and runs the leak flag itself before replying.
 
 ## Privacy by construction
 
@@ -217,7 +217,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Phase | Modules | Outcome | State |
 |---|---|---|---|
 | **1. Data foundation** | Ingestion, Privacy, Record store | The Owner's messages processed safely and stored with their dates | 🔨 parsers and Privacy built and run on real exports; the Record store is built and tested but holds no real Records yet |
-| **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | 🔨 Evaluation instruments built (frozen test set builder, memory-QA, replay, decision-arm scorer); Self-model not built beyond the learner seam |
+| **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | 🔨 Evaluation instruments built (frozen test set builder, memory-QA, replay, decision-arm scorer); Self-model not built beyond the learner seam and the sealed brief |
 | **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on our own GPU | 🔨 EXP-001 data split |
 | **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | 🔨 v0 built and tested (Owner chat, claim check, review queue); not deployed |
 | **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | 🔨 friend gate, sign-in, Grants CLI, notice and withdrawal built; not deployed; opens only once the frozen test set exists |
@@ -245,7 +245,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Twin conversation v0 (ask, claim check, leak flag, style pool, cost ceiling, feedback, Owner review queue) and web chat | ✅ built and tested; not deployed |
 | Access (Grants, friend gate, sign-in hook, Grant CLI, notice, withdrawal) | ✅ built and tested; not deployed; no Grants UI (Grants are made with the CLI) |
 | Evaluation (frozen test set builder, memory-QA, replay, H2a grader, decision-arm scorer) | ✅ built; not yet run, since no frozen set or vignette answers exist |
-| Self-model (Signatures, Decision ledger, Decision models) | ⏳ planned; only the learner seam and learned-profile adapter exist |
+| Self-model (Signatures, Decision ledger, Decision models) | 🔨 the brief is built and tested, not run on real data: a sealed, hashed text of the Owner's dispositions, built by `python -m splinter.eval.self_model_brief` from their own pre-T text only, carried by the Twin and by arm A1 and hash-recorded on each turn; Signatures, the Decision ledger and Decision models are planned; the learner seam and learned-profile adapter exist |
 | Voice (style LoRA, vLLM serving) | ⏳ planned; replies are generated through the Anthropic API for now |
 | Agency | ⏳ planned |
 
