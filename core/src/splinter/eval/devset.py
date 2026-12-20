@@ -13,8 +13,9 @@ A dev item is the same thing as a frozen memory-QA item, drawn from the other si
   frozen manifest's own floor and the same upward pooling (`testset.pool_cells`);
 * the same item: `testset.memory_qa_item` ({kind "memory_qa", item_id, query, as_of, strata, record_ids, context_ids}),
   one relevant Record per item, its exchange neighbours (`testset.exchange_context`) listed as the frozen items' are;
-* the same question source: a question per anchor, drafted and Owner-verified as the frozen memory-QA questions are
-  (preregistration §3, "Memory QA"), given as JSON Lines {record_id, query}.
+* the same question source: a question per anchor, drafted by Claude and approved, edited or rejected by the Owner with
+  `eval.questions`, the tool the frozen memory-QA questions (`eval.frozen_qa`) use too (preregistration §3, "Memory QA"),
+  given as JSON Lines {record_id, query}.
 
 A Record is a dev anchor only if all of these hold, so no dev item and no Record it needs touches the frozen set or T:
 its month is before T (`testset.month_of(c) < t`, the freeze builder's own test); `FrozenTestSet.blocks` is false for
@@ -35,8 +36,8 @@ Guessing on q, which no run has measured.] `testset.sample` lifts every group to
 
 `anchors` lists the drawn Records (ids and strata, no text) for the questions to be written; `build` draws the same
 anchors again (same seed, same Records) and writes the canonical dev manifest, which records the frozen manifest's
-sha256, T, the seed and the sizes, and prints its own sha256. Every output goes outside the public repo
-(`refuse_public_repo`) and is never overwritten. Standard library only.
+sha256, T, the seed and the sizes, and prints its own sha256, which goes into the freeze addendum. Every output goes
+outside the public repo (`refuse_public_repo`), mode 600, and is never overwritten. Standard library only.
 """
 
 from __future__ import annotations
@@ -283,12 +284,9 @@ def load_queries(path: Path) -> dict[str, str]:
 
 
 def _write_new(path: Path, data: bytes) -> None:
-    from ..feedback.export import refuse_public_repo
+    from .questions import write_private  # outside the public repo, mode 600, never overwrites
 
-    refuse_public_repo(path.parent)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("xb") as f:  # never overwrites
-        f.write(data)
+    write_private(path, data)
 
 
 def write_anchors(s: DevSample, path: Path) -> None:
