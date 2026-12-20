@@ -791,6 +791,17 @@ The paper's Method and Related Work sections are written from this file.
 - `python -m splinter.ingestion --source elicitation` runs the import through Privacy; it takes no `--owner-address` or `--exclude` and refuses them.
 - Nothing administered yet: no counts to report.
 
+## 2026-12-20 — Decision-arm scorer: H9 to H10a scored as registered, blind to the answers
+
+- Builds Amendment 1g items 9 and 10's scoring: `python -m splinter.eval.decisions seal` hashes every arm's reply file, and `score` re-hashes them and refuses to open the Owner's answers if a file changed or an arm was added after sealing (the registered blind join). The seal's sha256 goes in the report.
+- DECISION [Certain: tests]: H9 (E3 > E0), H9a (E3 > Clen) and H10 (W1 > E3, falsified when significant) are exact one-sided McNemar tests on the stable items, Holm-adjusted together with H10a at .05. Checked against scipy's binomial test.
+- DECISION [Likely]: H10a cannot be scored until the memory-QA answered-or-abstained instrument is registered (Amendment 1f item 5), so it enters the Holm family with p = 1. This can only make the other three adjusted p-values larger; it is not a deviation. An arm the tests need that has no reply file is handled the same way.
+- DECISION [Likely]: normalised accuracy (H5's statistic, reported per arm) is accuracy against wave 1 divided by the Owner's retest agreement, as in Park et al. [S9], with the delta-method one-sided 95% lower bound `power.py` registered (±0.100 at n = 200, reproduced by a test). Which wave defines "correct" for H5b's and H6's McNemar tests is still the open item that Amendment 1g item 10 flags; this scorer does not settle it.
+- Also reported without a test, as item 9 lists: the paired steps E1−E0, E2−E1, E3−E2 and W2−E3, and every arm − Cø, with seeded bootstrap intervals; the seen and unseen subsets; the all-items sensitivity run (mean over the two waves, seeded sign-flip permutation); the riskier-choice share against the Owner's; self-agreement over samples against the retest agreement; format-break and repetition shares; and, where a laptop arm gives p(A), the probability on the Owner's option, log loss, Brier score and 10-bin calibration error.
+- The report holds counts, rates and p-values only, never an item id, item text or an answer, and is refused inside the public repo. A smoke run on the real 200-item file with made-up answers and replies took 8 s.
+- Not built: the replays that produce each arm's reply file (E1 to W2 need the elicited Records, the profile adapter and the W1 adapter).
+- Tests: `test_eval_decisions.py` (14, synthetic).
+
 ## 2026-12-20 — Staleness sweep: every status line checked against the code
 
 - Four read-only audits (README and runbooks, module designs, research notes, ethics and provenance) compared each "planned", "not built" and "once it exists" claim with `core/src`, `supabase/migrations`, `web` and this log; 93 stale claims were found.
