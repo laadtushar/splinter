@@ -182,7 +182,7 @@ Friend chat stays off until the test set is frozen (spec §12 item 3); until the
 
 **Done when:** `select count(*), count(embedding) from records.unit where owner_id = '<OWNER_ID>'` shows the units and the embedded ones equal, `select distinct embed_model from records.record` is the config's model id, and an Owner chat (sign in as the Owner on the web app, ask a question) returns a reply with evidence.
 
-### Step 12b. Measure the database size
+## Step 12b. Measure the database size
 
 Spec §12 item 2 says to measure the size after the import and act at 70% of Supabase Free's 500 MB. From `core/` (`pip install -e 'core[db]'`), with the Owner's admin connection:
 
@@ -190,19 +190,7 @@ Spec §12 item 2 says to measure the size after the import and act at 70% of Sup
 SPLINTER_ADMIN_DATABASE_URL=<admin url> python -m splinter.store.dbsize
 ```
 
-It prints numbers only (the database, `records`, `access` and `twin` in bytes, the limit, the fraction used) and exits 2 at or over 0.70 (`--threshold`, and `--limit-mb` if the plan changes). At 70%, stop adding embeddings and either drop to exchange units only (the config's `embed_targets`) or move to a paid plan; run it again after any later import.
-
-**Done when:** it exits 0 and `used_fraction` is under 0.7.
-
-### Step 12b. Measure the database size
-
-Spec §12 item 2 says to measure the size after the import and act at 70% of Supabase Free's 500 MB. From `core/` (`pip install -e 'core[db]'`), with the Owner's admin connection:
-
-```
-SPLINTER_ADMIN_DATABASE_URL=<admin url> python -m splinter.store.dbsize
-```
-
-It prints numbers only (the database, `records`, `access` and `twin` in bytes, the limit, the fraction used) and exits 2 at or over 0.70 (`--threshold`, and `--limit-mb` if the plan changes). At 70%, stop adding embeddings and either drop to exchange units only (the config's `embed_targets`) or move to a paid plan; run it again after any later import.
+It prints numbers only (the database, `records`, `access` and `twin` in bytes, the limit, the fraction used) and exits 2 at or over 0.70 (`--threshold`, and `--limit-mb` if the plan changes). At 70%, stop adding embeddings and keep the config's `[embedding] targets` at `["unit"]` (exchange units only, the default; drop `record` if it was added) or move to a paid plan; run it again after any later import.
 
 **Done when:** it exits 0 and `used_fraction` is under 0.7.
 
