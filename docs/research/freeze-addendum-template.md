@@ -2,14 +2,14 @@
 
 Fill-in template for the dated freeze addendum of `preregistration-draft.md` §7 step 3. Copy it into the registration's addendum (not into this repository with values: the values are written where the registration is posted). Write it **before any selection run**: no embedding model is chosen, and no tuning or scoring runs, until every field below is filled and the addendum is dated.
 
-Only hashes, counts, seeds, ids and dates go here. No Record text, no question or topic text, no Record id, no name: the manifests, the question files and the topics file stay private.
+Only hashes, counts, seeds, ids and dates go here. No Record text, no question or topic text, no Record id, no name: the manifests, the question files, the topics file and the must-abstain authoring file stay private.
 
 Order of the freeze day (§7 step 3; each step's output is an input of the next):
 
 1. Freeze: `testset` writes the frozen manifest and prints its sha256.
-2. Draw the dev anchors (`devset anchors`) and the frozen memory-QA anchors (`frozen_qa anchors`), and list the own-writing topic anchors (`questions topic-anchors`: every `style_topic` item, Amendment 1f).
-3. Draft and review questions for both sets and topics for the own-writing style items (`questions draft` with `--kind question` or `--kind topic`, `questions review`, the Owner's decisions, `questions apply`).
-4. Build both manifests (`devset build`, `frozen_qa build`); each prints its sha256.
+2. Draw the dev anchors (`devset anchors`) and the frozen memory-QA anchors (`frozen_qa anchors`), list the own-writing topic anchors (`questions topic-anchors`: every `style_topic` item, Amendment 1f), and write the must-abstain authoring template (`must_abstain template`).
+3. Draft and review questions for both sets and topics for the own-writing style items (`questions draft` with `--kind question` or `--kind topic`, `questions review`, the Owner's decisions, `questions apply`); the Owner writes and verifies the `historical_state` and `pre_knowledge` must-abstain items in the authoring file (`must_abstain check`).
+4. Build both manifests (`devset build`, `frozen_qa build`), then the must-abstain manifest from them (`must_abstain build`); each prints its sha256.
 5. Write this addendum with every hash, then date it.
 6. Only then select (`retrieval_select select`), and only after the selection report exists, run the descriptive frozen-set comparison.
 
@@ -37,8 +37,10 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 | **Frozen memory-QA manifest sha256** | `____` | `____` | `____` | `frozen_qa build` |
 | **Dev manifest sha256** (pre-T development set, Amendment 1e) | `____` | `____` | `____` | `devset build` |
 | **Topics file sha256** (the approved topics of the `style_topic` items, Amendment 1f) | `____` | none (every `style_topic` item) | `____` | `questions apply` (`out_sha256`) |
+| **Must-abstain manifest sha256** (H3a; ids, kinds, As-of and digests, no text) | `____` | `____` (`ABSTAIN_SEED`) | `____` | `must_abstain build` (`abstain_manifest_sha256`) |
+| **Must-abstain authoring file sha256** (the Owner's written items; `authored_sha256` in the manifest) | `____` | none | `____` verified | `must_abstain check` |
 
-Each derived manifest records the frozen manifest sha256 it was drawn beside; `retrieval_select` and `frozen_qa items` refuse a file whose recorded frozen sha256 or T differs. `replay items` refuses a topics file that does not hash to the topics file sha256 above, or that names a Record that is not a `style_topic` item of the frozen manifest.
+The must-abstain manifest also records the memory-QA, dev and authoring file sha256 values it was built from; `replay items --abstain-manifest` refuses an authoring file or a question that does not hash to them. Each derived manifest records the frozen manifest sha256 it was drawn beside; `retrieval_select` and `frozen_qa items` refuse a file whose recorded frozen sha256 or T differs. `replay items` refuses a topics file that does not hash to the topics file sha256 above, or that names a Record that is not a `style_topic` item of the frozen manifest.
 
 ## 4. Question drafting
 
@@ -67,11 +69,20 @@ Counts come from the `*.summary.json` file `questions apply` writes beside each 
 
 Mean lexical overlap of the final topics: `____`. A `style_topic` item whose topic was rejected or left unreviewed is not replayed (`replay items` counts it as `no_topic`): `____`.
 
+### Must-abstain items (H3a)
+
+- Size used (`must_abstain build --size`): `____` (default `300`, §3 as written; `320` if the Owner chose the answerable set's arithmetic, Amendment 1f item 4)
+- Items by As-of kind (`by_kind` as `build` prints it): `future_leak` `____`; `historical_state` `____`; `pre_knowledge` `____`; total `____`; shortfall against the size `____`
+- As-of rules (as at the git SHA above): `future_leak` asks an answerable anchor's approved question As-of its own Record's `event_date` (`answer_event_date`); the Owner-written kinds take the Owner's As-of, at or after T and at or before every source Record (`owner_written_not_after_sources`): `____` (confirm)
+- Future-leak anchors left out because they touch the dev set (`excluded.dev_overlap`, should be 0): `____`; Owner rows left blank: `____`
+- Grading: no instrument is registered for answered or abstained (Amendment 1f item 5); the replay writes a blind sheet only. Arm A1 (H3a's comparison) is not built: `____` (confirm, or name the amendment that registers both)
+
 ## 5. Seeds
 
 - Frozen sample and arm assignment: `____`
 - Frozen memory-QA anchor draw (`frozen_qa --seed`): `____`
 - Dev anchor draw (`devset --seed`): `____`
+- Must-abstain future-leak draw (`must_abstain build --seed`, `ABSTAIN_SEED`): `____`
 - Retrieval selection bootstrap (`retrieval_select.SEED`): `20261219` (or the value used: `____`)
 - Training seeds, if fixed at this point (Amendment 1): `____`
 
@@ -83,4 +94,4 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 
 ## 7. Statement
 
-The frozen manifest, the frozen memory-QA manifest, the dev manifest and the topics file named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
+The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file and the must-abstain manifest named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
