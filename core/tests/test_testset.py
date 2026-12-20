@@ -164,7 +164,7 @@ def synth_candidates(seed=0, spread_months=8) -> list[Candidate]:
             style_pool="grantee-own" if n % 2 == 0 else "casual-chat",
             quotable=(owner or cp["consent"] == "full"),
             vault_kinds=(m["label"],) if m["label"] and owner else (),
-            text=m["text"] + f" #{n}", thread=m["chat"], order=m["index"],
+            text=m["text"] + f" #{n}", thread=m["chat"], order=m["index"], author="owner" if owner else m["author"],
         ))
     return out
 
@@ -194,7 +194,7 @@ def fake_cands(spec: dict[tuple, int]) -> list[Candidate]:
         for _ in range(k):
             n += 1
             out.append(Candidate(f"{n:064x}", datetime(2025, 6, 1, tzinfo=timezone.utc), ch, rel, pool, True, (),
-                                 f"one two three {n}"))
+                                 f"one two three {n}", author="owner"))
     return out
 
 
@@ -362,7 +362,8 @@ def test_count_table_and_stratum_label():
 def test_guard_also_blocks_the_exchange_around_each_item(tmp_path):
     base = datetime(2025, 1, 1, tzinfo=timezone.utc)
     cands = [Candidate(f"{n:064x}", base + timedelta(hours=2 * n), "whatsapp", "friend", "casual-chat", True, (),
-                       f"five words in this message {n}", thread="t1", order=n) for n in range(2900)]
+                       f"five words in this message {n}", thread="t1", order=n, author="owner" if n % 2 else "Person-ffffffff")
+             for n in range(2900)]
     r = build_manifest(cands, seed=3, floor=5, total=50, min_tokens=1, last_month_complete=True)
     item = next(it for it in r.manifest["items"] if it["context_ids"])
     path = tmp_path / "m.json"

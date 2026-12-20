@@ -1,6 +1,7 @@
 """S9 eval runner: replay frozen-set items through the live Twin path and keep the results (spec #65 S9).
 
-  python -m splinter.eval.replay items --manifest m.json --expect-sha256 <sha> --records records.jsonl --out items.jsonl
+  python -m splinter.eval.replay items --manifest m.json --expect-sha256 <sha> --records records.jsonl \
+      --topics topics.jsonl --expect-topics-sha256 <sha> --out items.jsonl
   python -m splinter.eval.replay run --manifest m.json --expect-sha256 <sha> --items items.jsonl \
       --owner-id <uuid> --claims-json owner_claims.json --out results.jsonl [--max-cost-usd 20]
 
@@ -12,7 +13,11 @@ new conversation of its own, with `replay=True`. That marks the turn (`twin_turn
   * its cost is real and counts toward the Owner's monthly budget like any turn.
 
 Items (JSON Lines, private): {item_id, prompt_message, as_of (ISO 8601 with a zone), record_ids: [manifest test-item
-ids], relationship?}. Every item must name test items of the verified frozen manifest, or nothing runs.
+ids], relationship?, kind?}. Every item must name test items of the verified frozen manifest, or nothing runs.
+
+A `style_topic` item (the Owner's own writing, Amendment 1f) is prompted by its Owner-approved topic, read from the
+private topics file `questions apply` writes for the topic prompt kind; the file must hash to the sha256 published in
+the freeze addendum (`--expect-topics-sha256`), and `items` refuses a manifest with style_topic items and no topics file.
 
 Results (JSON Lines, append-only, one line per item as it finishes, private: they hold reply and evidence text):
 {item_id, run_id, manifest_sha256, code_version, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
@@ -29,18 +34,20 @@ Nothing is logged except item ids, counts and error class names.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
-from .frozen import FreezeError, load_verified
+from .frozen import FreezeError, is_sha256, load_verified
+from .testset import STYLE_TOPIC_KIND, nearest_prompt
 
 
 class ReplayInputError(ValueError):
@@ -63,6 +70,7 @@ class ReplayItem:
     as_of: datetime
     record_ids: tuple[str, ...]
     relationship: str | None = None
+    kind: str | None = None
 
 
 def _jsonl(lines: Iterable[str], what: str):
@@ -81,7 +89,8 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
         ok = (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("prompt_message"), str)
               and r["prompt_message"].strip() and isinstance(r.get("as_of"), str) and isinstance(r.get("record_ids"), list)
               and r["record_ids"] and all(isinstance(x, str) for x in r["record_ids"])
-              and (r.get("relationship") is None or isinstance(r.get("relationship"), str)))
+              and (r.get("relationship") is None or isinstance(r.get("relationship"), str))
+              and (r.get("kind") is None or isinstance(r.get("kind"), str)))
         if not ok:
             raise ReplayInputError(f"items line {no}: need item_id, prompt_message, as_of and record_ids (non-empty list)")
         try:
@@ -95,49 +104,91 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
         if r["item_id"] in seen:
             raise ReplayInputError(f"items line {no}: duplicate item_id")
         seen.add(r["item_id"])
-        items.append(ReplayItem(r["item_id"], r["prompt_message"], as_of, tuple(r["record_ids"]), r.get("relationship")))
+        items.append(ReplayItem(r["item_id"], r["prompt_message"], as_of, tuple(r["record_ids"]), r.get("relationship"), r.get("kind")))
     if not items:
         raise ReplayInputError("no items")
     return items
 
 
-def build_items(manifest: dict, records: Sequence[dict]) -> tuple[list[dict], dict[str, int]]:
+def topic_prompt(channel: str, topic: str) -> str:
+    """The message a `style_topic` item sends: the fixed replay template of the topic prompt kind, filled with the
+    item's channel and its Owner-approved topic (`questions.topic_prompt`, hashed into `TOPIC_PROMPT_SHA256`)."""
+    from .questions import topic_prompt as _fill
+
+    return _fill(channel, topic)
+
+
+def load_topics(path: Path, manifest: dict, expected_sha256: str | None) -> dict[str, str]:
+    """{record id: approved topic} from `questions apply`'s topics file, checked against the published sha256; every
+    line must name a `style_topic` item of the manifest."""
+    if not is_sha256(expected_sha256):
+        raise FreezeError("--topics needs --expect-topics-sha256: the topics file's sha256 from the freeze addendum")
+    data = Path(path).read_bytes()
+    got = hashlib.sha256(data).hexdigest()
+    if got != expected_sha256:
+        raise FreezeError(f"the topics file hashes to {got[:12]}..., not the published {expected_sha256[:12]}...: refusing to run")
+    topic_ids = {it["record_ids"][0] for it in manifest["items"] if it.get("kind") == STYLE_TOPIC_KIND and it.get("record_ids")}
+    out: dict[str, str] = {}
+    for no, r in _jsonl(data.decode("utf-8").splitlines(), "topics"):
+        if not (isinstance(r, dict) and isinstance(r.get("record_id"), str) and isinstance(r.get("topic"), str) and r["topic"].strip()):
+            raise ReplayInputError(f"topics line {no}: need record_id and topic")
+        if r["record_id"] not in topic_ids:
+            raise FreezeError(f"topics line {no}: names a Record that is not a style_topic item of the frozen manifest")
+        if r["record_id"] in out:
+            raise ReplayInputError(f"topics line {no}: a second topic for the same Record")
+        out[r["record_id"]] = r["topic"].strip()
+    return out
+
+
+def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, str] | None = None) -> tuple[list[dict], dict[str, int]]:
     """Replay items from the manifest and the private Records (JSON Lines rows with content_hash, event_date, thread,
     order, text and optionally author). Returns (items, counts of items skipped by reason).
 
     * an item with a `query` (memory QA) asks the query As-of the item's `as_of`;
+    * a `style_topic` item (the Owner's own writing, Amendment 1f) sends its Owner-approved topic (`topics`, record id
+      -> topic) in the fixed replay template, As-of the writing's own date; with no approved topic it is skipped;
     * otherwise (style pairwise) the item's Record is the Owner's real reply: the prompt is the nearest earlier
-      message in its thread written by someone else (any earlier message if the rows carry no author), and the
-      Twin answers As-of the reply's own date, so the reply itself is never retrievable."""
+      message in its thread written by someone else (`testset.nearest_prompt`, the rule the freeze builder samples by;
+      any earlier message if the rows carry no author), and the Twin answers As-of the reply's own date, so the reply
+      itself is never retrievable."""
     by_id = {r["content_hash"]: r for r in records}
     threads: dict[str, list[dict]] = {}
     for r in records:
         threads.setdefault(r.get("thread", ""), []).append(r)
-    for rows in threads.values():
-        rows.sort(key=lambda r: int(r.get("order", 0)))
-    out, skipped = [], {"no_record": 0, "no_prompt": 0, "no_as_of": 0}
+    topics = topics or {}
+    out, skipped = [], {"no_record": 0, "no_prompt": 0, "no_as_of": 0, "no_topic": 0}
     for n, it in enumerate(manifest["items"]):
         item_id = str(it.get("item_id", f"manifest:{n}"))
-        rel = (it.get("strata") or {}).get("relationship_class")
+        strata = it.get("strata") or {}
+        rel = strata.get("relationship_class")
         if isinstance(it.get("query"), str):
             if not it.get("as_of"):
                 skipped["no_as_of"] += 1
                 continue
             out.append({"item_id": item_id, "prompt_message": it["query"], "as_of": it["as_of"], "record_ids": list(it["record_ids"]),
-                        "relationship": rel})
+                        "relationship": rel, "kind": it.get("kind")})
             continue
         ref = by_id.get(it["record_ids"][0])
+        if it.get("kind") == STYLE_TOPIC_KIND:
+            topic = topics.get(it["record_ids"][0])
+            if ref is None:
+                skipped["no_record"] += 1
+            elif topic is None:
+                skipped["no_topic"] += 1
+            else:
+                channel = ref.get("channel") or ref.get("source_kind") or strata.get("channel", "")
+                out.append({"item_id": item_id, "prompt_message": topic_prompt(channel, topic), "as_of": ref["event_date"],
+                            "record_ids": list(it["record_ids"]), "relationship": rel, "kind": STYLE_TOPIC_KIND})
+            continue
         if ref is None or not ref.get("thread"):
             skipped["no_record"] += 1
             continue
-        earlier = [r for r in threads[ref["thread"]] if int(r.get("order", 0)) < int(ref.get("order", 0))]
-        if any("author" in r for r in earlier):
-            earlier = [r for r in earlier if r.get("author") not in (None, "owner")]
-        if not earlier:
+        prompt = nearest_prompt(int(ref.get("order", 0)), threads[ref["thread"]])
+        if prompt is None:
             skipped["no_prompt"] += 1
             continue
-        out.append({"item_id": item_id, "prompt_message": earlier[-1]["text"], "as_of": ref["event_date"],
-                    "record_ids": list(it["record_ids"]), "relationship": rel})
+        out.append({"item_id": item_id, "prompt_message": prompt["text"], "as_of": ref["event_date"],
+                    "record_ids": list(it["record_ids"]), "relationship": rel, "kind": it.get("kind")})
     return out, skipped
 
 
@@ -241,6 +292,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                 continue
             row = {"item_id": item.item_id, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
                    "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result
+            if item.kind is not None:
+                row["kind"] = item.kind
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
             f.flush()
             os.fsync(f.fileno())
@@ -287,6 +340,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         p.add_argument("--expect-sha256", required=True, help="the manifest sha256 published in the freeze addendum")
         p.add_argument("--out", required=True, type=Path, help="private output file (refused inside the public repo)")
     sub.choices["items"].add_argument("--records", required=True, help="private Records, JSON Lines")
+    sub.choices["items"].add_argument("--topics", type=Path, help="the approved topics of the style_topic items (`questions apply`, topic kind)")
+    sub.choices["items"].add_argument("--expect-topics-sha256", help="the topics file's sha256 published in the freeze addendum")
     run = sub.choices["run"]
     run.add_argument("--items", required=True)
     run.add_argument("--owner-id", required=True)
@@ -298,11 +353,18 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         v = load_verified(args.manifest, args.expect_sha256)
         if args.cmd == "items":
             rows = [json.loads(line) for line in Path(args.records).read_text(encoding="utf-8").splitlines() if line.strip()]
-            items, skipped = build_items(v.manifest, rows)
+            n_topic = sum(it.get("kind") == STYLE_TOPIC_KIND for it in v.manifest["items"])
+            if n_topic and args.topics is None:
+                raise FreezeError(f"the manifest holds {n_topic} style_topic item(s): give --topics and --expect-topics-sha256")
+            topics = load_topics(args.topics, v.manifest, args.expect_topics_sha256) if args.topics is not None else None
+            items, skipped = build_items(v.manifest, rows, topics)
             with args.out.open("x", encoding="utf-8") as f:
                 for it in items:
                     f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
-            print(json.dumps({"items": len(items), "skipped": skipped}, sort_keys=True))
+            by_kind: dict[str, int] = {}
+            for it in items:
+                by_kind[str(it.get("kind"))] = by_kind.get(str(it.get("kind")), 0) + 1
+            print(json.dumps({"items": len(items), "skipped": skipped, "by_kind": by_kind}, sort_keys=True))
             return 0
         items = load_items(Path(args.items).read_text(encoding="utf-8").splitlines(), v.frozen)
         from ..twin.caller import OwnerCaller
@@ -310,7 +372,7 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
         backend = (backend_factory or (lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen), caller)))()
         summary = replay_all(items, args.out, backend=backend, manifest_sha256=v.sha256, max_cost_usd=args.max_cost_usd)
-    except (FreezeError, ReplayInputError, ReplayMismatch, IndexNotReady, PublicRepoError, FileExistsError) as e:
+    except (FreezeError, ReplayInputError, ReplayMismatch, IndexNotReady, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps(asdict(summary), sort_keys=True))

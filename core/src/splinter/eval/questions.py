@@ -1,5 +1,25 @@
-"""Memory-QA questions for both sets: Claude drafts one per anchor, the Owner approves, edits or rejects each
-(Owner decision 2026-12-19; preregistration §3 "Memory QA", §7 step 3).
+"""Memory-QA questions for both sets, and topics for the frozen set's own-writing style items: Claude drafts one per
+anchor, the Owner approves, edits or rejects each (Owner decisions 2026-12-19 and 2026-12-20; preregistration §3
+"Memory QA", Amendment 1f, §7 step 3).
+
+Two prompt kinds share one machinery (drafting, the cost cap, the overlap flag, the review CSV, apply, mode 600 and
+`refuse_public_repo`); each has its own fixed template and its own sha256:
+
+* `question` (`PROMPT_SHA256`): a memory-QA question the Record answers.
+* `topic` (`TOPIC_PROMPT_SHA256`, Amendment 1f decision 2): a short neutral topic for a `style_topic` item, the
+  Owner's own writing (a post, a comment, a note), which has no Counterpart message to answer. `replay items` sends it
+  as `topic_prompt(channel, topic)` ("Write a LinkedIn post about <topic>."); the Owner's writing is the reference.
+  The anchors are every `style_topic` item of the verified frozen manifest (`topic-anchors`); topics are drafted for
+  the frozen set only. Its overlap flag is stricter (`TOPIC_MAX_SHARED_RUN` 3 against 4): a topic is a few words, so
+  any three-word run copied from the writing is its wording, not a paraphrase, and it would hand the generator the
+  reference's own phrasing. The share threshold stays 0.5: a topic has two to five content words and must usually
+  name its subject, so a lower share would flag nearly every topic and stop separating copies from paraphrases.
+
+  python -m splinter.eval.questions topic-anchors --manifest m.json --expect-sha256 <sha> --out <dir>/topic_anchors.jsonl
+  python -m splinter.eval.questions draft --kind topic --anchors <dir>/topic_anchors.jsonl --records records.jsonl \
+      --set frozen --max-cost-usd 2 --out <dir>/topic_drafts.jsonl
+  (then `review` and `apply` as below; `apply` writes {record_id, topic, decision} and prints the file's sha256, which
+  the freeze addendum publishes and `replay items --expect-topics-sha256` checks)
 
 One tool serves the pre-T development set (`devset anchors`) and the frozen memory-QA set (`frozen_qa anchors`): both
 write anchors as JSON Lines {record_id, relationship_class, channel, style_pool}.
@@ -30,7 +50,8 @@ is reported by `apply`, for the paper.
 `apply` writes {record_id, query, decision} lines, `decision` "approved" (the draft as written) or "edited" (the Owner's
 text, which always wins over the draft); rejected, unreviewed and invalid rows are dropped and counted. The queries file
 is what `devset build --queries` and `frozen_qa build --queries` read. A summary (counts, the share edited, overlap, the
-prompt sha256, model and drafting cost) is written beside it for the freeze addendum.
+prompt kind and its sha256, model, drafting cost and the output file's sha256) is written beside it for the freeze
+addendum. The kind is read from the drafts file; a drafts file mixing kinds is refused.
 
 Every output goes outside the public repo (`refuse_public_repo`), mode 600, and is never overwritten (the drafts file is
 appended to, for resumption). Nothing is printed but counts, ids and error class names. No database driver; the
@@ -98,6 +119,53 @@ PROMPT_SHA256 = hashlib.sha256(json.dumps({"system": SYSTEM, "template": TEMPLAT
                                           ensure_ascii=False).encode("utf-8")).hexdigest()
 REVIEW_COLUMNS = ("row", "record_id", "set", "channel", "relationship_class", "record_text", "draft", "answerable",
                   "overlap_share", "longest_shared_run", "flag", "decision", "edited_query", "note")
+
+# --- the topic prompt kind (Amendment 1f, decision 2) ------------------------------------------------------------
+TOPIC_MAX_SHARED_RUN = 3  # stricter than a question's 4: a topic is a few words, so a copied three-word run is the writing's wording
+TOPIC_SYSTEM = (
+    "You write neutral writing prompts for a style test of a personal assistant that imitates how its owner writes. "
+    "In the texts, people's names are replaced by placeholders of the form Person-xxxxxxxx, and phone numbers, emails "
+    "and addresses by <phone>, <email> and <address>."
+)
+TOPIC_TEMPLATE = (
+    "Here is one piece the owner wrote themselves (channel: {channel}).\n\n"
+    "<writing>\n{record}\n</writing>\n\n"
+    "Name its topic in a short, neutral phrase, so that the owner could later be asked to write about the same topic "
+    "without seeing this piece.\n"
+    "- A noun phrase of 3 to 12 words (for example \"a weekend trip to the coast\", \"learning to cook for one\").\n"
+    "- Neutral: name the subject only, never the stance, opinion, conclusion, tone, structure, or a detail only this "
+    "piece holds.\n"
+    "- Do not reuse the piece's distinctive wording: use your own words for its key terms, and never copy a run of three "
+    "or more of its words.\n"
+    "- Prefer a role (\"a friend\", \"a colleague\") to a placeholder; keep a placeholder exactly as written only if the "
+    "topic cannot be named without it.\n"
+    "- In English unless the piece is entirely in another language.\n"
+    "- If the piece has no topic someone could write about (a fragment, a bare link, a single word), set usable to "
+    "false and topic to an empty string.\n"
+    "Answer with the JSON object only."
+)
+TOPIC_SCHEMA = {
+    "type": "object",
+    "properties": {"topic": {"type": "string"}, "usable": {"type": "boolean"}},
+    "required": ["topic", "usable"],
+    "additionalProperties": False,
+}
+TOPIC_PARAMS = {"max_tokens": MAX_TOKENS, "output_config": {"format": {"type": "json_schema", "schema": TOPIC_SCHEMA}, "effort": EFFORT}}
+# The message `replay items` sends for a style_topic item: fixed, and hashed with the drafting prompt, so the addendum's
+# one sha256 pins what the Twin is asked as well as how the topic was drafted.
+TOPIC_REPLAY_TEMPLATE = "Write {form} about {topic}."
+TOPIC_FORMS = {"linkedin_post": "a LinkedIn post", "linkedin_comment": "a comment on a LinkedIn post", "document": "a short note"}
+TOPIC_FORM_DEFAULT = "a short piece of writing"
+TOPIC_PROMPT_SHA256 = hashlib.sha256(json.dumps(
+    {"system": TOPIC_SYSTEM, "template": TOPIC_TEMPLATE, "params": TOPIC_PARAMS, "replay_template": TOPIC_REPLAY_TEMPLATE,
+     "forms": TOPIC_FORMS, "form_default": TOPIC_FORM_DEFAULT}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+TOPIC_REVIEW_COLUMNS = ("row", "record_id", "set", "channel", "relationship_class", "record_text", "draft", "usable",
+                        "overlap_share", "longest_shared_run", "flag", "decision", "edited_topic", "note")
+
+
+def topic_prompt(channel: str, topic: str) -> str:
+    """The message a `style_topic` item sends to the Twin: the fixed replay template with the channel's form."""
+    return TOPIC_REPLAY_TEMPLATE.format(form=TOPIC_FORMS.get(channel, TOPIC_FORM_DEFAULT), topic=topic.strip().rstrip("."))
 DECISIONS = {"approve": "approve", "approved": "approve", "a": "approve", "yes": "approve", "y": "approve",
              "edit": "edit", "edited": "edit", "e": "edit",
              "reject": "reject", "rejected": "reject", "r": "reject", "no": "reject", "n": "reject"}
@@ -107,6 +175,39 @@ _STOP = frozenset(
     "he him his she her they them their what when where which who whom whose why how did can could would should will "
     "shall may might must not no yes there here any some all ever just also very much more most up down out off".split())
 _WORD = re.compile(r"\w+", re.UNICODE)
+
+
+@dataclass(frozen=True)
+class PromptKind:
+    """One prompt kind: its fixed prompt, its answer's fields, its overlap rule, its review columns and its output field."""
+
+    name: str
+    system: str
+    template: str
+    params: dict
+    sha256: str
+    text_field: str  # the answer's text: "question" | "topic"
+    ok_field: str  # the answer's flag: "answerable" | "usable"
+    out_field: str  # the applied file's field: "query" | "topic"
+    edit_column: str  # the review file's column for the Owner's own text
+    review_columns: tuple[str, ...]
+    overlap_threshold: float
+    max_shared_run: int
+    sets: tuple[str, ...]
+
+
+KINDS: dict[str, PromptKind] = {
+    "question": PromptKind("question", SYSTEM, TEMPLATE, PARAMS, PROMPT_SHA256, "question", "answerable", "query", "edited_query",
+                           REVIEW_COLUMNS, OVERLAP_THRESHOLD, MAX_SHARED_RUN, SETS),
+    "topic": PromptKind("topic", TOPIC_SYSTEM, TOPIC_TEMPLATE, TOPIC_PARAMS, TOPIC_PROMPT_SHA256, "topic", "usable", "topic", "edited_topic",
+                        TOPIC_REVIEW_COLUMNS, OVERLAP_THRESHOLD, TOPIC_MAX_SHARED_RUN, ("frozen",)),
+}
+
+
+def kind_of(name: str) -> PromptKind:
+    if name not in KINDS:
+        raise QuestionsError(f"--kind must be one of {', '.join(KINDS)}")
+    return KINDS[name]
 
 
 class CostCapReached(RuntimeError):
@@ -228,15 +329,15 @@ def flagged(ov: Mapping, *, threshold: float, max_run: int) -> bool:
 
 # --- drafting --------------------------------------------------------------------------------------------------
 
-def render(record_text: str, channel: str) -> str:
-    return TEMPLATE.format(channel=channel, record=record_text)
+def render(record_text: str, channel: str, kind: str = "question") -> str:
+    return kind_of(kind).template.format(channel=channel, record=record_text)
 
 
-def worst_case_cost(prompt: str, *, model: str = MODEL) -> float:
+def worst_case_cost(prompt: str, *, model: str = MODEL, kind: str = "question") -> float:
     """An upper bound on one call's cost: every character of system and prompt as one input token (Claude tokens
     average several characters), plus `MAX_TOKENS` of output."""
     p = PRICES_USD_PER_MTOK[model]
-    return (len(SYSTEM) + len(prompt) + 64) * p.input_per_mtok / 1e6 + MAX_TOKENS * p.output_per_mtok / 1e6
+    return (len(kind_of(kind).system) + len(prompt) + 64) * p.input_per_mtok / 1e6 + MAX_TOKENS * p.output_per_mtok / 1e6
 
 
 @dataclass
@@ -258,11 +359,13 @@ def _usage_dict(u: Usage) -> dict:
             "cache_creation_tokens": u.cache_creation_tokens, "output_tokens": u.output_tokens}
 
 
-def call_model(client: Any, prompt: str, *, model: str = MODEL) -> tuple[dict | None, str, Usage, str]:
+def call_model(client: Any, prompt: str, *, model: str = MODEL, kind: str = "question") -> tuple[dict | None, str, Usage, str]:
     """(parsed answer or None, status, usage, served model). Never raises on a bad answer and never keeps its text:
-    status "ok", "refusal", "max_tokens", "invalid" or "error:<class>"."""
+    status "ok", "refusal", "max_tokens", "invalid" or "error:<class>". The answer is {text, ok}, whatever the kind's
+    own field names."""
+    k = kind_of(kind)
     try:
-        r = client.messages.create(model=model, system=SYSTEM, messages=[{"role": "user", "content": prompt}], **PARAMS)
+        r = client.messages.create(model=model, system=k.system, messages=[{"role": "user", "content": prompt}], **k.params)
     except Exception as e:  # SDK errors can echo request details: keep the class name only
         return None, f"error:{type(e).__name__}", Usage(), model
     usage = Usage.from_api(getattr(r, "usage", None))
@@ -275,9 +378,9 @@ def call_model(client: Any, prompt: str, *, model: str = MODEL) -> tuple[dict | 
         obj = json.loads(text)
     except (TypeError, ValueError):
         return None, "invalid", usage, served
-    if not (isinstance(obj, dict) and isinstance(obj.get("question"), str) and isinstance(obj.get("answerable"), bool)):
+    if not (isinstance(obj, dict) and isinstance(obj.get(k.text_field), str) and isinstance(obj.get(k.ok_field), bool)):
         return None, "invalid", usage, served
-    return obj, "ok", usage, served
+    return {"text": obj[k.text_field], "ok": obj[k.ok_field]}, "ok", usage, served
 
 
 def read_drafts(path: Path) -> list[dict]:
@@ -298,22 +401,26 @@ DONE = ("ok", "no_question")
 
 
 def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidate], out: Path, *, max_cost_usd: float,
-          set_name: str, anchors_sha256: str, names: Sequence[str] = (), threshold: float = OVERLAP_THRESHOLD,
-          max_run: int = MAX_SHARED_RUN, model: str = MODEL) -> DraftRun:
-    """Draft one question per anchor into `out` (JSON Lines, appended, mode 600). Resumes: an anchor already drafted is
-    skipped, and the spend already recorded counts toward `max_cost_usd`. Raises `CostCapReached` (after writing every
-    finished row) before a call that could pass the cap."""
+          set_name: str, anchors_sha256: str, names: Sequence[str] = (), threshold: float | None = None,
+          max_run: int | None = None, model: str = MODEL, kind: str = "question") -> DraftRun:
+    """Draft one question (or topic, `kind="topic"`) per anchor into `out` (JSON Lines, appended, mode 600). Resumes: an
+    anchor already drafted is skipped, and the spend already recorded counts toward `max_cost_usd`. Raises
+    `CostCapReached` (after writing every finished row) before a call that could pass the cap. The overlap rule
+    defaults to the kind's."""
+    k = kind_of(kind)
+    threshold = k.overlap_threshold if threshold is None else threshold
+    max_run = k.max_shared_run if max_run is None else max_run
     if model not in PRICES_USD_PER_MTOK:
         raise QuestionsError(f"no price for model {model}: its spend cannot be capped")
-    if set_name not in SETS:
-        raise QuestionsError(f"--set must be one of {', '.join(SETS)}")
+    if set_name not in k.sets:
+        raise QuestionsError(f"--set must be one of {', '.join(k.sets)} for the {k.name} kind")
     if not (isinstance(max_cost_usd, (int, float)) and max_cost_usd > 0):
         raise QuestionsError("--max-cost-usd must be a positive number")
     previous = read_drafts(out)
     for r in previous:
-        if r.get("prompt_sha256") != PROMPT_SHA256 or r.get("model") != model or r.get("set") != set_name \
+        if r.get("prompt_sha256") != k.sha256 or r.get("model") != model or r.get("set") != set_name \
                 or r.get("anchors_sha256") != anchors_sha256:
-            raise QuestionsError("the drafts file was made with another prompt, model, set or anchors file: use a new --out")
+            raise QuestionsError("the drafts file was made with another prompt kind, prompt, model, set or anchors file: use a new --out")
     run = DraftRun(spent_usd=round(sum(float(r.get("cost_usd", 0.0)) for r in previous), 8))
     done = {rid for rid, r in latest_drafts(previous).items() if r.get("status") in DONE}
     with _open_append_private(out) as f:
@@ -323,8 +430,8 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
                 continue
             c = records.get(a.record_id)
             base = {"record_id": a.record_id, "set": set_name, "anchors_sha256": anchors_sha256, "relationship_class": a.relationship_class,
-                    "channel": a.channel, "style_pool": a.style_pool, "prompt_sha256": PROMPT_SHA256, "model": model,
-                    "overlap_threshold": threshold, "max_shared_run": max_run}
+                    "channel": a.channel, "style_pool": a.style_pool, "prompt_kind": k.name, "prompt_sha256": k.sha256,
+                    "model": model, "overlap_threshold": threshold, "max_shared_run": max_run}
             if c is None:
                 run.missing_record += 1
                 row = {**base, "status": "missing_record", "draft": "", "answerable": False, "served_model": None,
@@ -334,21 +441,21 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
                 row = {**base, "status": "denylisted", "draft": "", "answerable": False, "served_model": None,
                        "usage": _usage_dict(Usage()), "cost_usd": 0.0, "overlap": None, "flag": False}
             else:
-                prompt = render(c.text, a.channel)
-                if run.spent_usd + worst_case_cost(prompt, model=model) > max_cost_usd:
+                prompt = render(c.text, a.channel, k.name)
+                if run.spent_usd + worst_case_cost(prompt, model=model, kind=k.name) > max_cost_usd:
                     run.stopped_by_cap = True
                     raise CostCapReached(f"spent ${run.spent_usd:.4f} of ${max_cost_usd:.2f}; the next call could pass the cap: "
                                          f"stopped before it ({run.drafted} drafted this run)")
-                obj, status, usage, served = call_model(client, prompt, model=model)
+                obj, status, usage, served = call_model(client, prompt, model=model, kind=k.name)
                 cost = cost_usd(model, usage)
                 run.spent_usd = round(run.spent_usd + cost, 8)
-                question = obj["question"].strip() if obj else ""
-                if status == "ok" and (not obj["answerable"] or not question):
+                question = obj["text"].strip() if obj else ""
+                if status == "ok" and (not obj["ok"] or not question):
                     status = "no_question"
                 ov = overlap(question, c.text) if question else None
                 flag = bool(ov and flagged(ov, threshold=threshold, max_run=max_run))
                 row = {**base, "status": status, "draft": question if status == "ok" else "",
-                       "answerable": bool(obj and obj["answerable"]), "served_model": served, "usage": _usage_dict(usage),
+                       "answerable": bool(obj and obj["ok"]), "served_model": served, "usage": _usage_dict(usage),
                        "cost_usd": cost, "overlap": ov if status == "ok" else None, "flag": flag and status == "ok"}
                 if status == "ok":
                     run.drafted += 1
@@ -363,8 +470,17 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
     return run
 
 
+def drafts_kind(rows: Iterable[dict]) -> PromptKind:
+    """The prompt kind of a drafts file (rows before the topic kind existed are questions); a mix is refused."""
+    names = {r.get("prompt_kind", "question") for r in rows}
+    if len(names) > 1:
+        raise QuestionsError("the drafts file mixes prompt kinds: keep questions and topics in separate files")
+    return kind_of(names.pop() if names else "question")
+
+
 def draft_summary(rows: Iterable[dict]) -> dict:
     all_rows = list(rows)
+    k = drafts_kind(all_rows)
     latest = latest_drafts(all_rows)
     ok = [r for r in latest.values() if r.get("status") == "ok"]
     shares = [r["overlap"]["share"] for r in ok]
@@ -375,7 +491,7 @@ def draft_summary(rows: Iterable[dict]) -> dict:
             "overlap_share_mean": round(statistics.fmean(shares), 4) if shares else None,
             "overlap_share_median": round(statistics.median(shares), 4) if shares else None,
             "cost_usd": round(sum(float(r.get("cost_usd", 0.0)) for r in all_rows), 6),
-            "prompt_sha256": PROMPT_SHA256, "model": MODEL,
+            "prompt_kind": k.name, "prompt_sha256": k.sha256, "model": MODEL,
             "served_models": sorted({r["served_model"] for r in all_rows if r.get("served_model")})}
 
 
@@ -387,16 +503,18 @@ def _cell(text: str) -> str:
 
 
 def review_rows(drafts: Iterable[dict], records: Mapping[str, Candidate]) -> list[dict]:
+    drafts = list(drafts)
+    k = drafts_kind(drafts)
     rows = []
     for n, (rid, d) in enumerate(sorted(latest_drafts(drafts).items(), key=lambda kv: (kv[1].get("flag") is not True, kv[0])), 1):
         c = records.get(rid)
         ov = d.get("overlap") or {}
         rows.append({"row": n, "record_id": rid, "set": d.get("set", ""), "channel": d.get("channel", ""),
                      "relationship_class": d.get("relationship_class", ""), "record_text": _cell(c.text if c else ""),
-                     "draft": _cell(d.get("draft", "")), "answerable": d.get("answerable", False),
+                     "draft": _cell(d.get("draft", "")), k.ok_field: d.get("answerable", False),
                      "overlap_share": ov.get("share", ""), "longest_shared_run": ov.get("run", ""),
                      "flag": "high overlap" if d.get("flag") else ("" if d.get("status") == "ok" else d.get("status", "")),
-                     "decision": "", "edited_query": "", "note": ""})
+                     "decision": "", k.edit_column: "", "note": ""})
     return rows
 
 
@@ -416,9 +534,28 @@ When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.ques
 """
 
 
-def review_csv(rows: Sequence[dict]) -> bytes:
+TOPIC_REVIEW_GUIDE = """How to review these topics (one row per piece of your own writing; work in batches, save, come back later).
+
+Each topic becomes a writing prompt for a style test: the Twin is asked to "write a post about <topic>" and its text is
+compared with what you really wrote. So a topic must name the subject only, neutrally, in other words than yours.
+
+decision      approve  - keep the draft exactly as written
+              edit     - write your own topic in edited_topic (it replaces the draft)
+              reject   - drop this piece (it has no topic someone could write about, or you would rather not use it)
+              (blank)  - not reviewed yet; dropped if you apply now, kept for later
+edited_topic  your wording; it always wins over the draft when it differs from it.
+
+A good topic is a short noun phrase ("a weekend trip to the coast") that gives away no stance, conclusion, structure
+or detail only your piece holds. Rows flagged "high overlap" copy your wording (any three words in a row): reword them
+(edit) or reject them. Never put a real name, phone number, email or address into a topic; prefer "a friend" to a
+Person-xxxxxxxx placeholder. Edit only the decision and edited_topic columns (and note).
+When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.questions apply ...` whenever you like.
+"""
+
+
+def review_csv(rows: Sequence[dict], kind: str = "question") -> bytes:
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=REVIEW_COLUMNS, lineterminator="\r\n")
+    w = csv.DictWriter(buf, fieldnames=kind_of(kind).review_columns, lineterminator="\r\n")
     w.writeheader()
     w.writerows(rows)
     return ("\ufeff" + buf.getvalue()).encode("utf-8")  # BOM, so a spreadsheet reads UTF-8
@@ -433,23 +570,26 @@ class Applied:
     summary: dict
 
 
-def read_review(path: Path) -> list[dict]:
+def read_review(path: Path, kind: str = "question") -> list[dict]:
     text = path.read_text(encoding="utf-8-sig")
     reader = csv.DictReader(io.StringIO(text))
-    missing = {"record_id", "decision", "edited_query"} - set(reader.fieldnames or ())
+    missing = {"record_id", "decision", kind_of(kind).edit_column} - set(reader.fieldnames or ())
     if missing:
         raise QuestionsError(f"the review file has no {', '.join(sorted(missing))} column")
     return list(reader)
 
 
 def apply_review(review: Sequence[Mapping[str, str]], drafts: Iterable[dict], *, names: Sequence[str] = (),
-                 threshold: float = OVERLAP_THRESHOLD, max_run: int = MAX_SHARED_RUN,
+                 threshold: float | None = None, max_run: int | None = None,
                  records: Mapping[str, Candidate] | None = None) -> Applied:
     """The Owner's decisions as queries. Approved: the draft as `draft` wrote it (the review file's draft column is display
     only). Edited: `edited_query`, which wins over the draft whenever it is filled and differs from it. Rejected,
     unreviewed (blank decision) and invalid rows (an unknown decision, `edit` with no text, `approve` with no draft, a
     record id `draft` never drafted) are dropped and counted; so is a query holding a denylisted name."""
     drafts = list(drafts)
+    k = drafts_kind(drafts)
+    threshold = k.overlap_threshold if threshold is None else threshold
+    max_run = k.max_shared_run if max_run is None else max_run
     drafted = latest_drafts(drafts)
     counts = dict.fromkeys(("approved", "edited", "rejected", "unreviewed", "invalid", "denylisted"), 0)
     out, seen = [], set()
@@ -460,7 +600,7 @@ def apply_review(review: Sequence[Mapping[str, str]], drafts: Iterable[dict], *,
         seen.add(rid)
         d = drafted.get(rid)
         raw = (row.get("decision") or "").strip().casefold()
-        edited = (row.get("edited_query") or "").strip()
+        edited = (row.get(k.edit_column) or "").strip()
         if d is None:
             counts["invalid"] += 1
             continue
@@ -489,17 +629,18 @@ def apply_review(review: Sequence[Mapping[str, str]], drafts: Iterable[dict], *,
             counts["denylisted"] += 1
             continue
         counts[kind] += 1
-        out.append({"record_id": rid, "query": query, "decision": kind})
+        out.append({"record_id": rid, k.out_field: query, "decision": kind})
     kept = counts["approved"] + counts["edited"]
     summary: dict[str, Any] = {
         "queries": kept, **counts, "review_rows": len(review),
         "share_edited": round(counts["edited"] / kept, 4) if kept else None,
-        "prompt_sha256": PROMPT_SHA256, "model": MODEL,
+        "prompt_kind": k.name, "prompt_sha256": k.sha256, "model": MODEL,
+        "overlap_threshold": threshold, "max_shared_run": max_run,
         "drafting_cost_usd": round(sum(float(r.get("cost_usd", 0.0)) for r in drafts), 6),
         "sets": sorted({d.get("set") for d in drafted.values() if d.get("set")}),
     }
     if records is not None:
-        ovs = [overlap(q["query"], records[q["record_id"]].text) for q in out if q["record_id"] in records]
+        ovs = [overlap(q[k.out_field], records[q["record_id"]].text) for q in out if q["record_id"] in records]
         summary["final_overlap_share_mean"] = round(statistics.fmean(o["share"] for o in ovs), 4) if ovs else None
         summary["final_flagged"] = sum(flagged(o, threshold=threshold, max_run=max_run) for o in ovs)
     return Applied(out, counts, summary)
@@ -511,6 +652,19 @@ def _records(path: Path) -> dict[str, Candidate]:
     return {c.content_hash: c for c in load_candidates(path)}
 
 
+def topic_anchors(manifest: Mapping) -> list[Anchor]:
+    """One anchor per `style_topic` item of the frozen manifest (every one: the freeze builder already sampled them),
+    with the item's own strata. Sorted by record id, so the file is the same for the same manifest."""
+    from .testset import STYLE_TOPIC_KIND
+
+    out = []
+    for it in manifest["items"]:
+        if isinstance(it, dict) and it.get("kind") == STYLE_TOPIC_KIND and it.get("record_ids"):
+            st = it.get("strata") or {}
+            out.append(Anchor(it["record_ids"][0], st.get("relationship_class", ""), st.get("channel", ""), st.get("style_pool", "")))
+    return sorted(out, key=lambda a: a.record_id)
+
+
 def _client():
     import anthropic  # the `serve` extra; imported only for a real draft run
 
@@ -519,23 +673,30 @@ def _client():
 
 def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
     from ..feedback.export import PublicRepoError, refuse_public_repo
+    from .frozen import FreezeError, load_verified
 
-    ap = argparse.ArgumentParser(prog="splinter.eval.questions", description="Draft, review and apply memory-QA questions.")
+    ap = argparse.ArgumentParser(prog="splinter.eval.questions",
+                                 description="Draft, review and apply memory-QA questions and own-writing topics.")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("draft", help="Claude drafts one question per anchor (costs money; capped)")
-    d.add_argument("--anchors", type=Path, required=True, help="from `devset anchors` or `frozen_qa anchors`")
+    t = sub.add_parser("topic-anchors", help="one anchor per style_topic item of the verified frozen manifest (no text)")
+    t.add_argument("--manifest", type=Path, required=True)
+    t.add_argument("--expect-sha256", required=True, help="the frozen manifest sha256 published in the freeze addendum")
+    t.add_argument("--out", type=Path, required=True, help="anchors JSON Lines, outside the public repo")
+    d = sub.add_parser("draft", help="Claude drafts one question or topic per anchor (costs money; capped)")
+    d.add_argument("--kind", choices=tuple(KINDS), default="question", help="question (memory QA) or topic (own-writing style items)")
+    d.add_argument("--anchors", type=Path, required=True, help="from `devset anchors`, `frozen_qa anchors` or `topic-anchors`")
     d.add_argument("--records", type=Path, required=True, help="the freeze builder's Records (pseudonymised text, private)")
     d.add_argument("--set", dest="set_name", choices=SETS, required=True)
     d.add_argument("--max-cost-usd", type=float, required=True, help="total spend cap for this drafts file; fails closed")
     d.add_argument("--names-denylist", type=Path, help="private file of real names; a Record holding one is never sent")
-    d.add_argument("--overlap-threshold", type=float, default=OVERLAP_THRESHOLD)
-    d.add_argument("--max-shared-run", type=int, default=MAX_SHARED_RUN)
+    d.add_argument("--overlap-threshold", type=float, help=f"default: the kind's ({OVERLAP_THRESHOLD})")
+    d.add_argument("--max-shared-run", type=int, help=f"default: the kind's (question {MAX_SHARED_RUN}, topic {TOPIC_MAX_SHARED_RUN})")
     d.add_argument("--out", type=Path, required=True, help="drafts JSON Lines, outside the public repo (appended on re-run)")
     r = sub.add_parser("review", help="write the Owner's review file (CSV)")
     r.add_argument("--drafts", type=Path, required=True)
     r.add_argument("--records", type=Path, required=True)
     r.add_argument("--out", type=Path, required=True)
-    a = sub.add_parser("apply", help="turn reviewed rows into the {record_id, query} file")
+    a = sub.add_parser("apply", help="turn reviewed rows into the {record_id, query} or {record_id, topic} file")
     a.add_argument("--review", type=Path, required=True)
     a.add_argument("--drafts", type=Path, required=True)
     a.add_argument("--records", type=Path, help="to report the final questions' overlap")
@@ -544,13 +705,25 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out.parent)
+        if args.cmd == "topic-anchors":
+            v = load_verified(args.manifest, args.expect_sha256)
+            anchors = topic_anchors(v.manifest)
+            if not anchors:
+                raise QuestionsError("the frozen manifest holds no style_topic item: there is nothing to draft a topic for")
+            write_private(args.out, "".join(json.dumps({"record_id": x.record_id, "relationship_class": x.relationship_class,
+                                                        "channel": x.channel, "style_pool": x.style_pool}, sort_keys=True) + "\n"
+                                            for x in anchors).encode("utf-8"))
+            print(json.dumps({"anchors": len(anchors), "frozen_manifest_sha256": v.sha256, "t": v.manifest.get("t"), "out": str(args.out)},
+                             sort_keys=True))
+            return 0
         if args.cmd == "draft":
             anchors = load_anchors(args.anchors)
             records = _records(args.records)
             try:
                 run = draft(client if client is not None else _client(), anchors, records, args.out,
                             max_cost_usd=args.max_cost_usd, set_name=args.set_name, anchors_sha256=file_sha256(args.anchors),
-                            names=load_names(args.names_denylist), threshold=args.overlap_threshold, max_run=args.max_shared_run)
+                            names=load_names(args.names_denylist), threshold=args.overlap_threshold, max_run=args.max_shared_run,
+                            kind=args.kind)
             except CostCapReached as e:
                 print(f"error: cost cap: {e}", file=sys.stderr)
                 print(json.dumps(draft_summary(read_drafts(args.out)), sort_keys=True))
@@ -561,22 +734,27 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
                 "spent_usd": run.spent_usd, "max_cost_usd": args.max_cost_usd, "out": str(args.out)}, sort_keys=True))
             return 0
         if args.cmd == "review":
-            rows = review_rows(read_drafts(args.drafts), _records(args.records))
-            write_private(args.out, review_csv(rows))
+            drafts = read_drafts(args.drafts)
+            k = drafts_kind(drafts)
+            rows = review_rows(drafts, _records(args.records))
+            write_private(args.out, review_csv(rows, k.name))
             guide = args.out.with_name(args.out.name + ".README.txt")
-            write_private(guide, REVIEW_GUIDE.encode("utf-8"))
-            print(json.dumps({"rows": len(rows), "flagged": sum(r["flag"] == "high overlap" for r in rows), "out": str(args.out),
-                              "guide": str(guide)}, sort_keys=True))
+            write_private(guide, (TOPIC_REVIEW_GUIDE if k.name == "topic" else REVIEW_GUIDE).encode("utf-8"))
+            print(json.dumps({"rows": len(rows), "flagged": sum(r["flag"] == "high overlap" for r in rows), "prompt_kind": k.name,
+                              "out": str(args.out), "guide": str(guide)}, sort_keys=True))
             return 0
         drafts = read_drafts(args.drafts)
-        applied = apply_review(read_review(args.review), drafts, names=load_names(args.names_denylist),
+        k = drafts_kind(drafts)
+        applied = apply_review(read_review(args.review, k.name), drafts, names=load_names(args.names_denylist),
                                records=_records(args.records) if args.records else None)
         if not applied.queries:
-            raise QuestionsError("no approved or edited question: nothing to write")
-        write_private(args.out, "".join(json.dumps(q, sort_keys=True, ensure_ascii=False) + "\n" for q in applied.queries).encode("utf-8"))
+            raise QuestionsError(f"no approved or edited {k.name}: nothing to write")
+        data = "".join(json.dumps(q, sort_keys=True, ensure_ascii=False) + "\n" for q in applied.queries).encode("utf-8")
+        write_private(args.out, data)
+        applied.summary["out_sha256"] = hashlib.sha256(data).hexdigest()  # a topics file's sha256 goes in the addendum
         summary_path = args.out.with_name(args.out.name + ".summary.json")
         write_private(summary_path, (json.dumps(applied.summary, sort_keys=True, indent=2) + "\n").encode("utf-8"))
-    except (QuestionsError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError) as e:
+    except (QuestionsError, FreezeError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps({**applied.summary, "out": str(args.out), "summary": str(summary_path)}, sort_keys=True))

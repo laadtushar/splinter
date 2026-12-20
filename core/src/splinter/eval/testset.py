@@ -1,9 +1,16 @@
 """Freeze the Twin's held-out test set: T rule, stratified sample, manifest and its sha256.
 
 Implements `docs/research/preregistration-draft.md` §3 ("Sampling from post-T Records",
-"Exclusions", "Storage and guard", "Choosing T by rule, not by value", D7):
+"Exclusions", "Storage and guard", "Choosing T by rule, not by value", D7) and Amendment 1f:
 
-1. `choose_t` picks T from counts only (month -> stratum -> eligible Records). It takes no text.
+0. `style_frame` is the sampling frame: the Records that can become style items. A style item is the Owner's own
+   words (§3, "Style pairwise": prompt = a real Counterpart message, reference = the Owner's real reply). So a Record
+   is in the frame only if it passes `eligible` and is Owner-authored, and then either it is the Owner's own writing
+   (relationship class `strata.OWN_WRITING`: a `style_topic` item, whose prompt is an Owner-approved topic) or it has a
+   prompt: the nearest earlier message in its thread by someone else (`nearest_prompt`, the rule `replay items` uses;
+   a `style_pairwise` item). A Counterpart's message never becomes a style item. Memory-QA anchors (`devset`,
+   `frozen_qa`) keep `eligible` alone: any quotable Record.
+1. `choose_t` picks T from counts only (month -> stratum -> Records of the frame). It takes no text.
 2. `sample` draws a seeded, stratified, proportional sample with a floor per cell; cells below
    the floor are pooled upward (style pool, then channel; never across relationship classes) and reported.
 3. `build_manifest` writes a canonical manifest (kind, strata, Record `content_hash` ids, the
@@ -15,9 +22,10 @@ Run it on private data (the repo never holds a real manifest):
   python -m splinter.eval.testset --records records.jsonl --out manifest.json --seed N
 
 Input is JSON Lines, one Record per line: content_hash (hex), event_date (ISO 8601), channel (or
-source_kind), relationship_class, style_pool, quotable, vault_kinds (list), text, and optionally
-thread and order (needed to exclude the exchange around each test item). `quotable` and
-`vault_kinds` are the flags Privacy already sets (`RecordOut.quotable`, `VaultItem.kinds`).
+source_kind), relationship_class, style_pool, quotable, vault_kinds (list), text, author, and optionally
+thread and order (needed to find a reply's prompt and to exclude the exchange around each test item). `quotable` and
+`vault_kinds` are the flags Privacy already sets (`RecordOut.quotable`, `VaultItem.kinds`); `author` is "owner" for
+the Owner's own Records (`python -m splinter.eval.freeze_input` writes every field).
 """
 
 from __future__ import annotations
@@ -35,9 +43,13 @@ from pathlib import Path
 from ..privacy.process import RecordOut
 from .retrieval_bench import Record as _ThreadRecord
 from .retrieval_bench import build_units
+from .strata import OWN_WRITING, OWNER
 
 KIND = "style_pairwise"
+STYLE_TOPIC_KIND = "style_topic"  # Amendment 1f: the Owner's own writing, prompted by an Owner-approved topic
+STYLE_KINDS = (KIND, STYLE_TOPIC_KIND)
 MEMORY_QA_KIND = "memory_qa"  # the item kind `retrieval_select` and `replay` read a query from
+MANIFEST_VERSION = 3  # 3: item kinds style_pairwise and style_topic, the frame's counts (Amendment 1f)
 WILDCARD = "*"
 Cell = tuple[str, str, str]  # relationship class, channel, style pool ("*" once pooled)
 
@@ -57,11 +69,12 @@ class Candidate:
     text: str
     thread: str = ""  # with `order`, places the Record in its thread so exchange units can be rebuilt
     order: int = 0
+    author: str = ""  # "owner" for the Owner's own Records; only those become style items
 
     @classmethod
     def from_record_out(cls, r: RecordOut, relationship_class: str, style_pool: str) -> Candidate:
         return cls(r.content_hash.hex(), r.event_date, r.source_kind, relationship_class, style_pool,
-                   r.quotable, (), r.text)
+                   r.quotable, (), r.text, author=r.author)
 
 
 def stratum_of(c: Candidate) -> str:
@@ -80,6 +93,64 @@ def eligible(candidates: Iterable[Candidate], *, min_tokens: int = 3) -> list[Ca
         seen.add(c.content_hash)
         out.append(c)
     return out
+
+
+def nearest_prompt(order: int, thread: Iterable[Mapping | Candidate]) -> Mapping | Candidate | None:
+    """The message a reply at `order` answers: the nearest earlier message of its thread written by someone other than
+    the Owner, or, if no earlier message carries an author, the nearest earlier message. One rule for the freeze
+    builder (a reply with no prompt is not in the style frame) and `replay items` (the prompt it sends). `thread` holds
+    the thread's Records, as Candidates or as JSON rows with `order` and optionally `author`."""
+    def get(r, key, default=None):
+        return r.get(key, default) if isinstance(r, Mapping) else getattr(r, key, default)
+
+    earlier = sorted((r for r in thread if int(get(r, "order", 0)) < order), key=lambda r: int(get(r, "order", 0)))
+    if any(get(r, "author") for r in earlier):
+        earlier = [r for r in earlier if get(r, "author") not in (None, "", OWNER)]
+    return earlier[-1] if earlier else None
+
+
+FRAME_EXCLUSIONS = ("ineligible_or_duplicate", "not_owner", "no_prompt")
+
+
+@dataclass(frozen=True)
+class StyleFrame:
+    """The Records that can become style items (`items`), the kind each would be, and what was left out, by rule."""
+
+    items: list[Candidate]
+    kinds: dict[str, str]  # content_hash -> style_pairwise | style_topic
+    excluded: dict[str, int]
+
+    def counts(self) -> dict:
+        by_kind = {k: sum(v == k for v in self.kinds.values()) for k in STYLE_KINDS}
+        return {"in_frame": len(self.items), "by_kind": by_kind, "excluded": dict(self.excluded)}
+
+
+def style_frame(candidates: Iterable[Candidate], *, min_tokens: int = 3) -> StyleFrame:
+    """Amendment 1f, decisions 1 and 2: `eligible` Records that are Owner-authored and either the Owner's own writing
+    (a `style_topic` item) or have a prompt by `nearest_prompt` (a `style_pairwise` item). The prompt is looked for
+    among every Record given, eligible or not, as `replay items` looks for it. `choose_t` counts this frame and
+    `sample` draws from it, so T is judged on what can become an item."""
+    everything = list(candidates)
+    threads: dict[str, list[Candidate]] = defaultdict(list)
+    for c in everything:
+        if c.thread:
+            threads[c.thread].append(c)
+    pool = eligible(everything, min_tokens=min_tokens)
+    excluded = dict.fromkeys(FRAME_EXCLUSIONS, 0)
+    excluded["ineligible_or_duplicate"] = len(everything) - len(pool)
+    items, kinds = [], {}
+    for c in pool:
+        if c.author != OWNER:
+            excluded["not_owner"] += 1
+        elif c.relationship_class == OWN_WRITING:
+            items.append(c)
+            kinds[c.content_hash] = STYLE_TOPIC_KIND
+        elif c.thread and nearest_prompt(c.order, threads[c.thread]) is not None:
+            items.append(c)
+            kinds[c.content_hash] = KIND
+        else:
+            excluded["no_prompt"] += 1
+    return StyleFrame(items, kinds, excluded)
 
 
 def month_of(c: Candidate) -> str:
@@ -289,19 +360,23 @@ def build_manifest(
     last_month_complete: bool = False,
     required: Collection[str] = (),
 ) -> Frozen:
-    """Exclude, choose T from counts, sample post-T Records, and return manifest + sha256.
-    Raises ValueError when no T qualifies."""
+    """Build the style frame (`style_frame`), choose T from its counts, sample post-T Records of the frame, and return
+    manifest + sha256. Each item's kind is its Record's: `style_pairwise` (an Owner reply with a prompt) or
+    `style_topic` (the Owner's own writing). Raises ValueError when no Record is Owner-authored or no T qualifies."""
     candidates = list(candidates)
-    pool = eligible(candidates, min_tokens=min_tokens)
-    tr = choose_t(count_table(pool), floor=floor, min_months_after=min_months_after,
+    frame = style_frame(candidates, min_tokens=min_tokens)
+    if not any(c.author == OWNER for c in candidates):
+        raise ValueError("no Owner-authored Record (author \"owner\"): a style item is the Owner's own words; "
+                         "make the Records file with `python -m splinter.eval.freeze_input`")
+    tr = choose_t(count_table(frame.items), floor=floor, min_months_after=min_months_after,
                   last_month_complete=last_month_complete, required=required)
     if tr.t is None:
         raise ValueError(f"no T qualifies: {tr.reason}")
-    post = [c for c in pool if month_of(c) >= tr.t]
+    post = [c for c in frame.items if month_of(c) >= tr.t]
     s = sample(post, total=total, floor=floor, seed=seed)
     context = exchange_context(candidates)
     manifest = {
-        "version": 2,
+        "version": MANIFEST_VERSION,
         "t": tr.t,
         "seed": seed,
         "floor": floor,
@@ -311,7 +386,9 @@ def build_manifest(
         "min_months_after": min_months_after,
         "last_month_complete": last_month_complete,
         "pooled": s.pooled,
-        "items": [manifest_item(KIND, k, [i], context.get(i, []), arm_seed=seed) for k, ids in s.picked.items() for i in ids],
+        "frame": frame.counts(),
+        "items": [manifest_item(frame.kinds[i], k, [i], context.get(i, []), arm_seed=seed)
+                  for k, ids in s.picked.items() for i in ids],
     }
     return Frozen(manifest, manifest_hash(manifest))
 
@@ -384,10 +461,10 @@ def load_candidates(path: str | Path) -> list[Candidate]:
                 out.append(Candidate(
                     r["content_hash"], datetime.fromisoformat(r["event_date"]), r.get("channel") or r["source_kind"],
                     r["relationship_class"], r["style_pool"], bool(r["quotable"]), tuple(r.get("vault_kinds") or ()),
-                    r["text"], r.get("thread", ""), int(r.get("order", 0))))
+                    r["text"], r.get("thread", ""), int(r.get("order", 0)), str(r.get("author") or "")))
             except (KeyError, TypeError, ValueError):
                 raise ValueError(f"records line {no}: not a freeze-builder Record (content_hash, event_date, channel, relationship_class, "
-                                 "style_pool, quotable, text, thread, order); make the file with `python -m splinter.eval.freeze_input`") from None
+                                 "style_pool, quotable, text, thread, order, author); make the file with `python -m splinter.eval.freeze_input`") from None
     return out
 
 
@@ -426,12 +503,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         everything = load_candidates(args.records)
     except (ValueError, OSError) as e:
         ap.exit(2, f"error: {e}\n")
-    pool = eligible(everything, min_tokens=args.min_tokens)
-    table = count_table(pool)
+    frame = style_frame(everything, min_tokens=args.min_tokens)  # the Records that can become style items (Amendment 1f)
+    table = count_table(frame.items)
     tr = choose_t(table, floor=args.floor, min_months_after=args.min_months_after,
                   last_month_complete=args.last_month_complete, required=args.require)
     if args.counts_only:
         print(format_counts(table, tr))
+        print("frame " + json.dumps(frame.counts(), sort_keys=True))
         return
     if args.out is None or args.seed is None:
         ap.error("--out and --seed are required unless --counts-only")
@@ -441,7 +519,9 @@ def main(argv: Sequence[str] | None = None) -> None:
                             min_months_after=args.min_months_after, last_month_complete=args.last_month_complete,
                             required=args.require)
     args.out.write_bytes(canonical_bytes(frozen.manifest))
+    by_kind = {k: sum(it["kind"] == k for it in frozen.manifest["items"]) for k in STYLE_KINDS}
     print(f"T = {frozen.manifest['t']}  items = {len(frozen.manifest['items'])}  "
+          f"({', '.join(f'{k} {n}' for k, n in by_kind.items())})  "
           f"pooled cells = {len(frozen.manifest['pooled'])}\nmanifest sha256 = {frozen.sha256}")
 
 

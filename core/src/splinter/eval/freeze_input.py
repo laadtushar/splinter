@@ -5,23 +5,29 @@ event_date, author, thread, text, quotable, trainable, content_hash). Neither S9
 
 * the freeze builder and the dev set (`testset`, `devset`, `replay items`) read **candidates**: `content_hash`,
   `event_date`, `channel`, `relationship_class`, `style_pool`, `quotable`, `vault_kinds`, `text`, `thread`, `order`
-  (and `author`, which `replay items` uses to pick the prompt a style item answers);
+  and `author` (the freeze builder samples style items among the Owner's own Records and finds each reply's prompt by
+  it, as `replay items` does);
 * `retrieval_select` reads the **corpus**: `retrieval_bench.Record` lines, `id` (= content_hash), `thread`, `author`,
   `text`, `order`, plus `event_date` and `ts` so the dev run can cut the corpus at T.
 
   python -m splinter.eval.freeze_input --records <ingestion records.jsonl> --owner-id <uuid> \
-      --candidates-out <private dir>/records.jsonl --corpus-out <private dir>/corpus.jsonl [--style-pool own]
+      --candidates-out <private dir>/records.jsonl --corpus-out <private dir>/corpus.jsonl
 
 Rules, all deterministic and stated here so the freeze addendum can cite them:
 
-* `relationship_class`: the Owner's config (`[relationship_classes]`, Pseudonym -> class): the class of the Record's
-  thread if that is a Pseudonym of the map, else of its first author that is. A Record with neither gets
-  `unclassified` and is counted in the printed summary; it still joins a stratum of its own.
+* `relationship_class`: first, the Owner's own writing (Amendment 1f, decision 2): an Owner-authored Record of an
+  Owner-only kind (a document, a LinkedIn post or comment; `strata.is_own_writing`) gets `own_writing`, the registered
+  class "the Owner's own writing", which the config cannot name (no Pseudonym maps to it). Otherwise the Owner's config
+  (`[relationship_classes]`, Pseudonym -> class): the class of the Record's thread if that is a Pseudonym of the map,
+  else of its first author that is. A Record with neither gets `unclassified` and is counted in the printed summary;
+  it still joins a stratum of its own.
 * `channel` is the Record's `source_kind`.
-* `style_pool` is the constant given by `--style-pool` (default `own`): the pool a Record belongs to is chosen when a
-  Twin answers, not stored on the Record, so the freeze builder's third stratum is one value until the Owner decides
-  otherwise. [Guessing: the preregistration (§3, "Sampling from post-T Records") names three pools (the Grantee's own
-  thread, the channel top-up, casual chat) but nothing derives them from a stored Record.]
+* `style_pool` is derived from the channel by a fixed rule (Amendment 1f, decision 3; `strata.style_pool_of`): the
+  channel type the live Twin's style pool groups the channel into (`twin.stylepool.CHANNEL_KINDS`, shared, not
+  copied): `casual_chat`, `professional`, or `no_pool` for a channel that never enters a pool. It approximates the
+  per-conversation pool the live Twin picks; its limits are in `eval/strata.py`.
+* `author` is kept: the freeze builder makes style items of the Owner's own Records only, and finds each reply's
+  prompt by it (Amendment 1f, decision 1).
 * `vault_kinds` is empty: Vault items are written to `--vault-out` by ingestion and never reach `records.jsonl`.
 * `order` is the Record's rank in its thread by (event_date, content_hash): the order the store cuts exchange units in
   (`PostgresRecordStore._rebuild_units`), so the manifest's `context_ids` name the units the index really holds.
@@ -42,6 +48,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
+from .strata import OWN_WRITING, OWNER, is_own_writing, style_pool_of
 
 UNCLASSIFIED = "unclassified"
 REQUIRED = ("content_hash", "event_date", "source_kind", "author", "thread", "text", "quotable")
@@ -79,12 +86,14 @@ def load_ingested(path: Path) -> list[dict]:
 
 
 def relationship_of_row(row: Mapping, classes: Mapping[str, str]) -> str:
+    if is_own_writing(row["source_kind"], row["author"]):
+        return OWN_WRITING
     if row["thread"] in classes:
         return classes[row["thread"]]
     return classes.get(row["author"], UNCLASSIFIED)
 
 
-def convert(rows: Sequence[Mapping], classes: Mapping[str, str], *, style_pool: str = "own") -> tuple[list[dict], list[dict], dict]:
+def convert(rows: Sequence[Mapping], classes: Mapping[str, str]) -> tuple[list[dict], list[dict], dict]:
     """(candidate rows, corpus rows, counts). Counts hold no text."""
     by_thread: dict[str, list[Mapping]] = {}
     for r in rows:
@@ -93,10 +102,13 @@ def convert(rows: Sequence[Mapping], classes: Mapping[str, str], *, style_pool: 
     for rs in by_thread.values():
         for n, r in enumerate(sorted(rs, key=lambda r: (datetime.fromisoformat(r["event_date"]), r["content_hash"]))):
             order[r["content_hash"]] = n
-    cands, corpus, per_class = [], [], Counter()
+    cands, corpus, per_class, per_pool, owner = [], [], Counter(), Counter(), 0
     for r in rows:
         rel = relationship_of_row(r, classes)
+        style_pool = style_pool_of(r["source_kind"])
         per_class[rel] += 1
+        per_pool[style_pool] += 1
+        owner += r["author"] == OWNER
         h, when = r["content_hash"], datetime.fromisoformat(r["event_date"])
         cands.append({"content_hash": h, "event_date": r["event_date"], "channel": r["source_kind"], "relationship_class": rel,
                       "style_pool": style_pool, "quotable": bool(r["quotable"]), "vault_kinds": [], "text": r["text"],
@@ -104,7 +116,8 @@ def convert(rows: Sequence[Mapping], classes: Mapping[str, str], *, style_pool: 
         corpus.append({"id": h, "thread": r["thread"], "author": r["author"], "text": r["text"], "order": order[h],
                        "event_date": r["event_date"], "ts": when.timestamp()})
     return cands, corpus, {"records": len(rows), "by_relationship_class": dict(sorted(per_class.items())),
-                           "unclassified": per_class.get(UNCLASSIFIED, 0), "threads": len(by_thread), "style_pool": style_pool}
+                           "unclassified": per_class.get(UNCLASSIFIED, 0), "own_writing": per_class.get(OWN_WRITING, 0),
+                           "by_style_pool": dict(sorted(per_pool.items())), "owner_authored": owner, "threads": len(by_thread)}
 
 
 def _write_new(path: Path, rows: Sequence[dict]) -> None:
@@ -122,7 +135,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--owner-id", required=True, help="the Owner whose config maps Pseudonyms to relationship classes")
     ap.add_argument("--candidates-out", type=Path, required=True, help="the freeze builder's input; outside the public repo, never overwritten")
     ap.add_argument("--corpus-out", type=Path, required=True, help="retrieval_select's --corpus; outside the public repo, never overwritten")
-    ap.add_argument("--style-pool", default="own", help="the style-pool stratum every Record gets (default: own)")
     args = ap.parse_args(argv)
     try:
         from ..twin.config import OwnerConfig
@@ -131,8 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         refuse_public_repo(args.corpus_out.parent)
         if args.candidates_out.resolve() == args.corpus_out.resolve():
             raise RecordsError("--candidates-out and --corpus-out must be two files")
-        cands, corpus, counts = convert(load_ingested(args.records), OwnerConfig.load(args.owner_id).relationship_classes,
-                                        style_pool=args.style_pool)
+        cands, corpus, counts = convert(load_ingested(args.records), OwnerConfig.load(args.owner_id).relationship_classes)
         _write_new(args.candidates_out, cands)
         _write_new(args.corpus_out, corpus)
     except (RecordsError, PublicRepoError, FileExistsError, OSError) as e:

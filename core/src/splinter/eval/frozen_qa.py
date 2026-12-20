@@ -4,7 +4,9 @@
 The freeze builder (`testset.build_manifest`) writes style items only. §3 plans memory-QA items "generated from post-T
 Records, Owner verifies", drawn by the same stratified sampler. This module draws them from the frozen manifest's own
 test items, so the frozen manifest's bytes and sha256 do not change, and every memory-QA item is already a Record the
-frozen set blocks from tuning, retrieval for training, style pools and exports:
+frozen set blocks from tuning, retrieval for training, style pools and exports. Since Amendment 1f the test items are
+the Owner's own Records (replies with a prompt, and own writing), so frozen memory-QA anchors are too; the dev set's
+anchors (`devset`) are any quotable pre-T Record. This module adds no authorship rule of its own:
 
 * the pool: every single-Record test item of the frozen manifest that is not already a memory-QA item, read back from
   the freeze builder's own Records file (a test item missing from it refuses the run: it is not the freeze input);

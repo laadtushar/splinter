@@ -3,11 +3,14 @@
 Every step has its own unit tests; this runs them in the Owner's order and checks that each step's output is the next
 step's valid input and that the fingerprints chain:
 
-  0 freeze_input    ingestion records.jsonl -> candidates + corpus (the bridge the rehearsal found missing)
-  1 testset         freeze the manifest                                      -> frozen sha256 (the addendum's)
-  2 anchors         `devset anchors` and `frozen_qa anchors`                 -> two anchor files, no text
-  3 questions       `questions draft` (FakeAnthropic, both sets), `review` (the CSV), the Owner's decisions (filled here:
-                    approve, edit, reject, leave one blank), `apply`           -> two queries files + summaries
+  0 freeze_input    ingestion records.jsonl -> candidates + corpus (the bridge the rehearsal found missing); the style
+                    pool from the channel, the Owner's own writing as its own class (Amendment 1f)
+  1 testset         freeze the manifest: style items are the Owner's own words only (replies with a prompt, and
+                    own-writing `style_topic` items); no Counterpart message is ever one -> frozen sha256 (the addendum's)
+  2 anchors         `devset anchors`, `frozen_qa anchors`, `questions topic-anchors` -> three anchor files, no text
+  3 questions       `questions draft` (FakeAnthropic: both question sets and the topics), `review` (the CSV), the
+                    Owner's decisions (filled here: approve, edit, reject, leave one blank), `apply`
+                                                                             -> two queries files, one topics file + summaries
   4 build           `devset build` and `frozen_qa build`                     -> dev sha256 and memory-QA sha256, both name the frozen sha256
   5 select          3 models x 3 units on the dev set (tiny fake embedders)  -> report names both sha256
   6 embedding       set `[embedding] model` to the winner, re-embed --swap   -> live index is one model, frozen rows out
@@ -39,7 +42,7 @@ import pytest
 for _extra, _hint in (("numpy", "db"), ("psycopg", "db"), ("starlette", "serve"), ("jwt", "serve"), ("anthropic", "serve")):
     pytest.importorskip(_extra, reason=f"the freeze-day rehearsal needs the `{_hint}` extra: pip install -e '.[dev,db,serve]'")
 
-from splinter.eval import devset, freeze_input, frozen_qa, questions, replay as rp, retrieval_select as rs, s9_grader as grader, testset
+from splinter.eval import devset, freeze_input, frozen_qa, questions, replay as rp, retrieval_select as rs, s9_grader as grader, strata, testset
 from splinter.eval.frozen import load_verified
 from splinter.eval.testset import FrozenTestSet, manifest_hash
 from splinter.ingestion.model import content_hash
@@ -59,19 +62,23 @@ WINNER_MODELS = rs.S9_MODELS  # the real model ids; the embedders behind them ar
 
 # --- the synthetic Owner's records ---------------------------------------------------------------------------
 
+OWN = strata.OWN_WRITING
+
+
 def make_world():
     """Two one-to-one threads (the config's first two Pseudonyms, so the Owner under test is either A or B), twelve months
     of 2026, three exchanges a month (a counterpart message, the Owner's reply five minutes later, and for the first
     thread's third exchange a reaction too short to be eligible), plus one exchange that spans T (23:58 on 30 September
-    and 00:03 on 1 October). Returns (ingestion rows, {content_hash: exchange key})."""
+    and 00:03 on 1 October), plus three LinkedIn posts by the Owner a month (the Owner's own writing, Amendment 1f).
+    Returns (ingestion rows, {content_hash: exchange key})."""
     rows, burst, n = [], {}, 0
 
-    def add(thread, author, when, text, key, quotable=True):
+    def add(thread, author, when, text, key, quotable=True, kind="whatsapp"):
         nonlocal n
         n += 1
         text = text.format(n=n)
-        h = content_hash("whatsapp", thread, author, when, text)
-        rows.append({"source_kind": "whatsapp", "event_date": when.isoformat(), "author": author, "thread": thread, "text": text,
+        h = content_hash(kind, thread, author, when, text)
+        rows.append({"source_kind": kind, "event_date": when.isoformat(), "author": author, "thread": thread, "text": text,
                      "quotable": quotable, "trainable": author == "owner", "content_hash": h.hex()})
         burst[h.hex()] = key
 
@@ -88,6 +95,11 @@ def make_world():
     add(PERSON_1, PERSON_1, datetime(2026, 9, 30, 23, 58, tzinfo=UTC), "spanning exchange question zq{n} before the cutoff", span)
     add(PERSON_1, "owner", datetime(2026, 10, 1, 0, 3, tzinfo=UTC), "spanning exchange answer zq{n} after the cutoff", span)
     add(PERSON_2, PERSON_2, datetime(2026, 5, 20, 9, 0, tzinfo=UTC), "private words zq{n} that may not be quoted", (PERSON_2, "nq", 0), quotable=False)
+    for month in range(1, 13):
+        for b in range(3):
+            post = f"linkedin-post-{month}-{b}"
+            add(post, "owner", datetime(2026, month, 5 + b * 9, 18, 0, tzinfo=UTC),
+                "harbour notes zq{n} on rowing a small boat through the winter fog", ("post", month, b), kind="linkedin_post")
     return rows, burst
 
 
@@ -116,36 +128,42 @@ def last_json(text: str) -> dict:
     return json.loads(text.strip().splitlines()[-1])
 
 
-def _fill_review(review: Path, filled: Path) -> dict:
+EDITED = {"question": "which plans did we settle for the weekend", "topic": "time spent on the water in bad weather"}
+
+
+def _fill_review(review: Path, filled: Path, kind: str = "question") -> dict:
     """The Owner's part, done by a script: approve most rows, edit one, reject one, leave one blank. Returns the counts."""
+    k = questions.KINDS[kind]
     rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
-    assert len(rows) >= 5 and tuple(rows[0]) == questions.REVIEW_COLUMNS
+    assert len(rows) >= 5 and tuple(rows[0]) == k.review_columns
     for r in rows:
         r["decision"] = "approve"
-    rows[0]["decision"], rows[0]["edited_query"] = "edit", "which plans did we settle for the weekend"
+    rows[0]["decision"], rows[0][k.edit_column] = "edit", EDITED[kind]
     rows[1]["decision"] = "reject"
     rows[2]["decision"] = ""  # the Owner has not got to this one yet
     with filled.open("w", encoding="utf-8", newline="") as f:
-        wr = csv.DictWriter(f, fieldnames=questions.REVIEW_COLUMNS)
+        wr = csv.DictWriter(f, fieldnames=k.review_columns)
         wr.writeheader()
         wr.writerows(rows)
     return {"rows": len(rows), "approved": len(rows) - 3, "edited": 1, "rejected": 1, "unreviewed": 1}
 
 
-def _question_stage(w, name: str, anchors: Path) -> SimpleNamespace:
+def _question_stage(w, name: str, anchors: Path, kind: str = "question") -> SimpleNamespace:
     """Step 3 for one set: draft, review, (the Owner), apply. Every output is outside the repo and mode 600."""
     priv = w.priv
-    fake = FakeAnthropic(question=lambda kw: {"question": f"which plan was settled in note {len(fake.calls)}", "answerable": True})
+    fake = FakeAnthropic(question=lambda kw: {"question": f"which plan was settled in note {len(fake.calls)}", "answerable": True},
+                         topic=lambda kw: {"topic": f"seasonal outdoor pastimes, number {len(fake.calls)}", "usable": True})
     q = SimpleNamespace(drafts=priv / f"{name}_drafts.jsonl", review=priv / f"{name}_review.csv", filled=priv / f"{name}_review_filled.csv",
-                        queries=priv / f"{name}_queries.jsonl", fake=fake)
-    rc, out, err = run(questions.main, ["draft", "--anchors", anchors, "--records", w.records, "--set", name, "--max-cost-usd", 2, "--out", q.drafts],
-                       client=fake)
+                        queries=priv / f"{name}_queries.jsonl" if kind == "question" else priv / f"{name}.jsonl", fake=fake, kind=kind)
+    set_name = "frozen" if kind == "topic" else name
+    rc, out, err = run(questions.main, ["draft", "--kind", kind, "--anchors", anchors, "--records", w.records, "--set", set_name,
+                                        "--max-cost-usd", 2, "--out", q.drafts], client=fake)
     assert rc == 0, err
     q.draft = last_json(out)
     rc, out, err = run(questions.main, ["review", "--drafts", q.drafts, "--records", w.records, "--out", q.review])
     assert rc == 0, err
     q.review_out = last_json(out)
-    q.filled_counts = _fill_review(q.review, q.filled)
+    q.filled_counts = _fill_review(q.review, q.filled, kind)
     rc, out, err = run(questions.main, ["apply", "--review", q.filled, "--drafts", q.drafts, "--records", w.records, "--out", q.queries])
     assert rc == 0, err
     q.apply = last_json(out)
@@ -177,7 +195,7 @@ def early(tmp_path_factory):
     w.manifest = priv / "frozen.json"
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
-                      "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2])
+                      "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2, "--require", OWN])
     w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     # 2: both anchor sets, no text
     w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
@@ -189,11 +207,17 @@ def early(tmp_path_factory):
                                         "--size", 40, "--out", w.frozen_anchors])
     assert rc == 0, err
     w.step2f = last_json(out)
+    w.topic_anchors = priv / "topic_anchors.jsonl"  # one per style_topic item of the frozen manifest (Amendment 1f)
+    rc, out, err = run(questions.main, ["topic-anchors", "--manifest", w.manifest, "--expect-sha256", w.sha, "--out", w.topic_anchors])
+    assert rc == 0, err
+    w.step2t = last_json(out)
     # 3: draft with FakeAnthropic (no network, no key), the CSV for the Owner, the Owner's decisions (filled here), apply
     w.qfiles = {}
     for name, anchors in (("dev", w.anchors), ("frozen", w.frozen_anchors)):
         w.qfiles[name] = qs = _question_stage(w, name, anchors)
     w.queries = w.qfiles["dev"].queries
+    w.topics = _question_stage(w, "topics", w.topic_anchors, kind="topic")
+    w.topics_sha = w.topics.apply["out_sha256"]
     # 4
     w.dev = priv / "dev_manifest.json"
     rc, out, err = run(devset.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
@@ -225,7 +249,11 @@ def early(tmp_path_factory):
 
 def test_freeze_input_turns_the_ingestion_output_into_the_two_files_the_chain_reads(early):
     assert early.step0["records"] == len(early.rows) and early.step0["unclassified"] == 0
-    assert set(early.step0["by_relationship_class"]) == {CLASS_1, CLASS_2}
+    assert set(early.step0["by_relationship_class"]) == {CLASS_1, CLASS_2, OWN}
+    posts = [h for h, r in early.rows.items() if r["source_kind"] == "linkedin_post"]
+    assert early.step0["own_writing"] == len(posts) == 36
+    # the style pool comes from the channel by the live Twin's grouping (Amendment 1f, decision 3), not one constant
+    assert early.step0["by_style_pool"] == {"casual_chat": len(early.rows) - len(posts), "no_pool": len(posts)}
     cands = {c.content_hash: c for c in testset.load_candidates(early.records)}  # the freeze builder reads it
     corpus = {r["id"]: r for r in read_jsonl(early.corpus)}  # retrieval_select's corpus format
     assert set(cands) == set(corpus) == set(early.rows)
@@ -234,6 +262,9 @@ def test_freeze_input_turns_the_ingestion_output_into_the_two_files_the_chain_re
     by_thread: dict[str, list] = {}
     for c in cands.values():
         by_thread.setdefault(c.thread, []).append(c)
+    for c in cands.values():
+        assert c.style_pool == strata.style_pool_of(c.channel) and c.author == early.rows[c.content_hash]["author"]
+        assert (c.relationship_class == OWN) == (c.channel == "linkedin_post")
     for rs_ in by_thread.values():  # `order` is the store's order: (event_date, content_hash)
         assert [c.content_hash for c in sorted(rs_, key=lambda c: c.order)] == [c.content_hash for c in sorted(rs_, key=lambda c: (c.event_date, c.content_hash))]
 
@@ -281,6 +312,38 @@ def test_the_frozen_manifest_is_what_the_addendum_publishes(early):
     assert any(frozen.blocks(h) for h in ineligible)  # at least one reaction sits in a test item's exchange
 
 
+def test_style_items_are_the_owners_own_words_and_never_a_counterparts(early):
+    """Amendment 1f: decision 1 (a style item's Record is an Owner reply with a prompt), decision 2 (own writing becomes
+    `style_topic`), decision 3 (the pool stratum is the channel's)."""
+    m = json.loads(early.manifest.read_text(encoding="utf-8"))
+    assert m["version"] == testset.MANIFEST_VERSION
+    kinds = {it["kind"] for it in m["items"]}
+    assert kinds == {testset.KIND, testset.STYLE_TOPIC_KIND}
+    counterpart = {h for h, r in early.rows.items() if r["author"] != "owner"}
+    assert counterpart and not counterpart & {i for it in m["items"] for i in it["record_ids"]}  # never a Counterpart's message
+    records = read_jsonl(early.records)
+    threads: dict[str, list] = {}
+    for r in records:
+        threads.setdefault(r["thread"], []).append(r)
+    for it in m["items"]:
+        (rid,) = it["record_ids"]
+        row = early.rows[rid]
+        assert row["author"] == "owner"
+        assert it["strata"]["style_pool"] == strata.style_pool_of(row["source_kind"]) or it["strata"]["style_pool"] == "*"
+        if it["kind"] == testset.STYLE_TOPIC_KIND:
+            assert row["source_kind"] == "linkedin_post" and it["strata"]["relationship_class"] == OWN
+        else:
+            prompt = testset.nearest_prompt(next(r["order"] for r in records if r["content_hash"] == rid), threads[row["thread"]])
+            assert prompt is not None and prompt["author"] != "owner"  # the Counterpart message `replay items` will send
+    frame = m["frame"]
+    assert frame["excluded"]["not_owner"] > 0 and frame["by_kind"][testset.STYLE_TOPIC_KIND] == 36
+    # T was judged on the frame: the counts table counts only Records that can become items
+    cands = testset.load_candidates(early.records)
+    table = testset.count_table(testset.style_frame(cands, min_tokens=3).items)
+    assert sum(n for row in table.values() for n in row.values()) == frame["in_frame"]
+    assert testset.choose_t(table, floor=FLOOR, last_month_complete=True, required=(CLASS_1, CLASS_2, OWN)).t == m["t"] == T
+
+
 def test_the_dev_anchors_and_dev_manifest_chain_to_the_frozen_manifest(early):
     assert early.step2["frozen_manifest_sha256"] == early.sha and early.step2["t"] == T
     anchors = read_jsonl(early.anchors)
@@ -321,8 +384,62 @@ def test_the_question_tools_chain_both_sets_to_their_manifests(early):
         assert not {q["record_id"] for q in queries} - {a["record_id"] for a in anchors[name]}
         for p in (files.drafts, files.review, files.queries, Path(str(files.queries) + ".summary.json")):
             assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
-    for p in (early.anchors, early.frozen_anchors, early.dev, early.qa, early.qa_items):
+    for p in (early.anchors, early.frozen_anchors, early.dev, early.qa, early.qa_items, early.topic_anchors):
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+
+
+def test_own_writing_gets_owner_approved_topics_that_replay_items_sends(early, tmp_path):
+    """Amendment 1f, decision 2: topic-anchors -> draft (topic kind) -> review -> the Owner's decisions -> apply -> replay items."""
+    m = json.loads(early.manifest.read_text(encoding="utf-8"))
+    topic_items = [it for it in m["items"] if it["kind"] == testset.STYLE_TOPIC_KIND]
+    anchors = read_jsonl(early.topic_anchors)
+    assert early.step2t["frozen_manifest_sha256"] == early.sha and early.step2t["anchors"] == len(topic_items) == len(anchors) >= 5
+    assert {a["record_id"] for a in anchors} == {it["record_ids"][0] for it in topic_items} and all("text" not in a for a in anchors)
+    t = early.topics
+    n = len(anchors)
+    assert t.draft["prompt_kind"] == "topic" and t.draft["prompt_sha256"] == questions.TOPIC_PROMPT_SHA256 != questions.PROMPT_SHA256
+    assert t.draft["status"]["ok"] == n and len(t.fake.of("topic")) == n and t.fake.of("question") == []
+    assert all("<writing>" in c["messages"][0]["content"] for c in t.fake.of("topic"))
+    assert t.review_out["rows"] == n and t.review_out["prompt_kind"] == "topic"
+    c = t.filled_counts
+    assert (t.apply["approved"], t.apply["edited"], t.apply["rejected"], t.apply["unreviewed"]) == (c["approved"], c["edited"], c["rejected"], c["unreviewed"])
+    assert t.apply["prompt_kind"] == "topic" and t.apply["max_shared_run"] == questions.TOPIC_MAX_SHARED_RUN
+    topics = read_jsonl(t.queries)
+    assert len(topics) == n - 2 and all(set(x) == {"record_id", "topic", "decision"} for x in topics)
+    assert early.topics_sha == hashlib.sha256(t.queries.read_bytes()).hexdigest()  # the sha256 the addendum publishes
+    assert any(x["topic"] == EDITED["topic"] for x in topics)  # the Owner's wording wins
+    for p in (t.drafts, t.review, t.queries, Path(str(t.queries) + ".summary.json")):
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+    items = tmp_path / "items.jsonl"
+    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                                 "--topics", t.queries, "--expect-topics-sha256", early.topics_sha, "--out", items])
+    assert rc == 0, err
+    built = read_jsonl(items)
+    by_rid = {b["record_ids"][0]: b for b in built}
+    approved = {x["record_id"]: x["topic"] for x in topics}
+    for it in topic_items:
+        rid = it["record_ids"][0]
+        if rid in approved:
+            b = by_rid[rid]
+            assert b["kind"] == testset.STYLE_TOPIC_KIND and b["prompt_message"] == questions.topic_prompt("linkedin_post", approved[rid])
+            assert b["prompt_message"].startswith("Write a LinkedIn post about ") and b["as_of"] == early.rows[rid]["event_date"]
+        else:
+            assert rid not in by_rid  # rejected or unreviewed: no prompt is guessed
+    assert last_json(out)["skipped"]["no_topic"] == len(topic_items) - len(approved)
+    assert not {early.rows[b["record_ids"][0]]["author"] for b in built} - {"owner"}  # every replayed style item is the Owner's
+    # refusals: no topics file, a wrong topics sha256, a topics file naming a Record that is no style_topic item
+    rc, _, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", tmp_path / "a"])
+    assert rc == 2 and "--topics" in err and not (tmp_path / "a").exists()
+    rc, _, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                               "--topics", t.queries, "--expect-topics-sha256", "0" * 64, "--out", tmp_path / "b"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "b").exists()
+    pairwise = next(it["record_ids"][0] for it in m["items"] if it["kind"] == testset.KIND)
+    stray = jsonl(tmp_path / "stray.jsonl", [{"record_id": pairwise, "topic": "a subject", "decision": "approved"}])
+    rc, _, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                               "--topics", stray, "--expect-topics-sha256", hashlib.sha256(stray.read_bytes()).hexdigest(), "--out", tmp_path / "c"])
+    assert rc == 2 and "not a style_topic item" in err and pairwise not in err
+    rc, _, err = run(questions.main, ["topic-anchors", "--manifest", early.manifest, "--expect-sha256", "1" * 64, "--out", tmp_path / "ta"])
+    assert rc == 2 and "refusing to run" in err and not (tmp_path / "ta").exists()
 
 
 def test_the_frozen_memory_qa_manifest_carries_the_frozen_sha_and_feeds_describe_frozen(early):
@@ -397,6 +514,8 @@ def test_every_step_refuses_to_write_inside_the_public_repo(early, tmp_path):
         (frozen_qa.main, ["anchors", *base, "--out", inside / "fa.jsonl"]),
         (questions.main, ["review", "--drafts", early.qfiles["dev"].drafts, "--records", early.records, "--out", inside / "r.csv"]),
         (questions.main, ["apply", "--review", early.qfiles["dev"].filled, "--drafts", early.qfiles["dev"].drafts, "--out", inside / "q.jsonl"]),
+        (questions.main, ["topic-anchors", "--manifest", early.manifest, "--expect-sha256", early.sha, "--out", inside / "ta.jsonl"]),
+        (questions.main, ["apply", "--review", early.topics.filled, "--drafts", early.topics.drafts, "--out", inside / "t.jsonl"]),
         (grader.main, ["h2b-sheet", "--results", early.records, "--sheet-out", inside / "s.jsonl", "--key-out", tmp_path / "k.jsonl"]),
     ]
     for main, argv, *kw in attempts:
@@ -483,7 +602,8 @@ def test_replay_items_refuses_a_wrong_sha_and_run_refuses_another_freezes_result
     rc, _, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", "0" * 64, "--records", early.records, "--out", tmp_path / "i.jsonl"])
     assert rc == 2 and "refusing to run" in err
     items = tmp_path / "items.jsonl"
-    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", items])
+    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                                 "--topics", early.topics.queries, "--expect-topics-sha256", early.topics_sha, "--out", items])
     assert rc == 0, err
     built = last_json(out)
     assert built["items"] > 0
@@ -588,10 +708,11 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
 
     # 8. replay: items from the manifest and the Records, then each item through the live AskService (`_build_service`, Anthropic faked)
     items = priv / "replay_items.jsonl"
-    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--out", items])
+    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                                 "--topics", early.topics.queries, "--expect-topics-sha256", early.topics_sha, "--out", items])
     assert rc == 0, err
     n_items = last_json(out)["items"]
-    assert n_items > 0
+    assert n_items > 0 and last_json(out)["by_kind"][testset.STYLE_TOPIC_KIND] > 0  # own-writing items replay from their topics
     unsupported = "I sailed across the bay on a paper boat"
 
     def cite_first(kw):
@@ -768,7 +889,8 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
             ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
             ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
             ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
-            ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply")} <= subcommands
+            ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
+            ("splinter.eval.questions", "topic-anchors")} <= subcommands
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)
@@ -781,7 +903,7 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     cmds = [(m, a[0] if a and not a[0].startswith("-") else "") for m, a in map(_module_and_args, _commands(text))]
     at = {c: i for i, c in reversed(list(enumerate(cmds)))}  # first occurrence
     order = [("splinter.eval.testset", ""), ("splinter.eval.devset", "anchors"), ("splinter.eval.frozen_qa", "anchors"),
-             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
+             ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
              ("splinter.eval.devset", "build"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.retrieval_select", "select"),
              ("splinter.eval.frozen_qa", "items"), ("splinter.eval.retrieval_select", "describe-frozen")]
     pos = [at[c] for c in order]
@@ -796,8 +918,12 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     assert "[HUMAN]" in titles[owner_review] and "[HUMAN]" in titles[addendum]
     assert "--max-cost-usd" in text and "MQA_SEED" in text and "--mqa-seed" not in text and "ANTHROPIC_API_KEY" in text
     assert "sk-ant" not in text and not re.search(r"ANTHROPIC_API_KEY=(?!\.\.\.)\S", text)  # never a key, only its name
-    for var in ("MQA_SEED", "QA_SHA", "DEV_SHA", "SHA"):
+    for var in ("MQA_SEED", "QA_SHA", "DEV_SHA", "SHA", "TOPICS_SHA"):
         assert re.search(rf"^export {var}=", text, flags=re.M), var
+    # Amendment 1f: own writing is a required class, topics are drafted with their own prompt kind, and replay checks their sha256
+    assert '--require "own_writing"' in text and "--kind topic" in text and '--expect-topics-sha256 "$TOPICS_SHA"' in text
+    replay_items = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.replay", "items"])
+    assert "--topics" in replay_items and "--expect-topics-sha256" in replay_items
 
 
 def test_the_runbook_writes_every_output_under_the_private_directory_and_pins_each_manifest_by_sha256(monkeypatch):

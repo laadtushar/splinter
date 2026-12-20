@@ -2,13 +2,13 @@
 
 Fill-in template for the dated freeze addendum of `preregistration-draft.md` §7 step 3. Copy it into the registration's addendum (not into this repository with values: the values are written where the registration is posted). Write it **before any selection run**: no embedding model is chosen, and no tuning or scoring runs, until every field below is filled and the addendum is dated.
 
-Only hashes, counts, seeds, ids and dates go here. No Record text, no question text, no Record id, no name: the manifests and the question files stay private.
+Only hashes, counts, seeds, ids and dates go here. No Record text, no question or topic text, no Record id, no name: the manifests, the question files and the topics file stay private.
 
 Order of the freeze day (§7 step 3; each step's output is an input of the next):
 
 1. Freeze: `testset` writes the frozen manifest and prints its sha256.
-2. Draw the dev anchors (`devset anchors`) and the frozen memory-QA anchors (`frozen_qa anchors`).
-3. Draft and review questions for both sets (`questions draft`, `questions review`, the Owner's decisions, `questions apply`).
+2. Draw the dev anchors (`devset anchors`) and the frozen memory-QA anchors (`frozen_qa anchors`), and list the own-writing topic anchors (`questions topic-anchors`: every `style_topic` item, Amendment 1f).
+3. Draft and review questions for both sets and topics for the own-writing style items (`questions draft` with `--kind question` or `--kind topic`, `questions review`, the Owner's decisions, `questions apply`).
 4. Build both manifests (`devset build`, `frozen_qa build`); each prints its sha256.
 5. Write this addendum with every hash, then date it.
 6. Only then select (`retrieval_select select`), and only after the selection report exists, run the descriptive frozen-set comparison.
@@ -24,7 +24,10 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 - Counts table (month × stratum, counts only) sha256 or attached: `____`
 - **Frozen manifest sha256** (printed by `python -m splinter.eval.testset ... --out`): `____`
 - Seed of the frozen sample and arm assignment (`--seed`): `____`
-- Items in the frozen manifest: `____`; pooled cells: `____`
+- Items in the frozen manifest: `____` (`style_pairwise`, the Owner's replies: `____`; `style_topic`, the Owner's own writing: `____`); pooled cells: `____`
+- Style frame (Amendment 1f; the `frame` line `testset --counts-only` prints, over all Records): in frame `____`; left out as ineligible or duplicate `____`, not the Owner's (`not_owner`) `____`, Owner messages with no prompt (`no_prompt`) `____`
+- Style-pool rule: the channel's live pool type (`casual_chat`, `professional`, `no_pool`; `core/src/splinter/eval/strata.py`), as at the git SHA above: `____` (confirm)
+- Own-writing rule: Owner-authored `document`, `linkedin_post`, `linkedin_comment` Records form the class `own_writing` (same file): `____` (confirm)
 
 ## 3. Hashes of the sets built beside it
 
@@ -33,8 +36,9 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 | **Frozen manifest sha256** (as in §2) | `____` | `____` | `____` | `testset` |
 | **Frozen memory-QA manifest sha256** | `____` | `____` | `____` | `frozen_qa build` |
 | **Dev manifest sha256** (pre-T development set, Amendment 1e) | `____` | `____` | `____` | `devset build` |
+| **Topics file sha256** (the approved topics of the `style_topic` items, Amendment 1f) | `____` | none (every `style_topic` item) | `____` | `questions apply` (`out_sha256`) |
 
-Each derived manifest records the frozen manifest sha256 it was drawn beside; `retrieval_select` and `frozen_qa items` refuse a file whose recorded frozen sha256 or T differs.
+Each derived manifest records the frozen manifest sha256 it was drawn beside; `retrieval_select` and `frozen_qa items` refuse a file whose recorded frozen sha256 or T differs. `replay items` refuses a topics file that does not hash to the topics file sha256 above, or that names a Record that is not a `style_topic` item of the frozen manifest.
 
 ## 4. Question drafting
 
@@ -49,6 +53,19 @@ Each derived manifest records the frozen manifest sha256 it was drawn beside; `r
 | Frozen memory QA | `__` | `__` | `__` | `__` | `__` | `__` | `__` | `__` | `__` | `__` |
 
 Counts come from the `*.summary.json` file `questions apply` writes beside each queries file, and from the `no_query` field of each manifest. Mean lexical overlap of the final questions (dev / frozen): `____` / `____`.
+
+### Topics for the own-writing style items (Amendment 1f)
+
+- Model: `claude-sonnet-5-5` (served model, if any differs: `____`)
+- **Topic prompt sha256** (`questions.TOPIC_PROMPT_SHA256`; the drafting prompt, its output schema, request settings and the replay template "Write {form} about {topic}." with its forms): `852282c9374cf314f9108ac363532903aaec143ee1b8286fe42bb01eebe585b3` (confirm it matches the topic drafts file: `____`)
+- Overlap flag rule: share of content words ≥ `0.5`, or a shared run of ≥ `3` words (stricter than the questions' 4; if changed, the values used: `____`)
+- Drafting cost, USD: `____`; cap used (`--max-cost-usd`): `____`
+
+| Anchors (`style_topic` items) | Drafted | No topic | Approved as drafted | Edited by the Owner | Rejected | Unreviewed | Invalid | Share edited | Topics kept |
+|---|---|---|---|---|---|---|---|---|---|
+| `__` | `__` | `__` | `__` | `__` | `__` | `__` | `__` | `__` | `__` |
+
+Mean lexical overlap of the final topics: `____`. A `style_topic` item whose topic was rejected or left unreviewed is not replayed (`replay items` counts it as `no_topic`): `____`.
 
 ## 5. Seeds
 
@@ -66,4 +83,4 @@ Counts come from the `*.summary.json` file `questions apply` writes beside each 
 
 ## 7. Statement
 
-The frozen manifest, the frozen memory-QA manifest and the dev manifest named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
+The frozen manifest, the frozen memory-QA manifest, the dev manifest and the topics file named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
