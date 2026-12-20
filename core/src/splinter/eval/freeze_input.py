@@ -1,0 +1,146 @@
+"""Step 0 of freeze day: turn the ingestion output into the two files the S9 chain reads (spec #65 S9).
+
+The ingestion CLI (`python -m splinter.ingestion`) writes Records as JSON Lines of `RecordOut` fields (source_kind,
+event_date, author, thread, text, quotable, trainable, content_hash). Neither S9 reader takes that shape as it is:
+
+* the freeze builder and the dev set (`testset`, `devset`, `replay items`) read **candidates**: `content_hash`,
+  `event_date`, `channel`, `relationship_class`, `style_pool`, `quotable`, `vault_kinds`, `text`, `thread`, `order`
+  (and `author`, which `replay items` uses to pick the prompt a style item answers);
+* `retrieval_select` reads the **corpus**: `retrieval_bench.Record` lines, `id` (= content_hash), `thread`, `author`,
+  `text`, `order`, plus `event_date` and `ts` so the dev run can cut the corpus at T.
+
+  python -m splinter.eval.freeze_input --records <ingestion records.jsonl> --owner-id <uuid> \
+      --candidates-out <private dir>/records.jsonl --corpus-out <private dir>/corpus.jsonl [--style-pool own]
+
+Rules, all deterministic and stated here so the freeze addendum can cite them:
+
+* `relationship_class`: the Owner's config (`[relationship_classes]`, Pseudonym -> class): the class of the Record's
+  thread if that is a Pseudonym of the map, else of its first author that is. A Record with neither gets
+  `unclassified` and is counted in the printed summary; it still joins a stratum of its own.
+* `channel` is the Record's `source_kind`.
+* `style_pool` is the constant given by `--style-pool` (default `own`): the pool a Record belongs to is chosen when a
+  Twin answers, not stored on the Record, so the freeze builder's third stratum is one value until the Owner decides
+  otherwise. [Guessing: the preregistration (§3, "Sampling from post-T Records") names three pools (the Grantee's own
+  thread, the channel top-up, casual chat) but nothing derives them from a stored Record.]
+* `vault_kinds` is empty: Vault items are written to `--vault-out` by ingestion and never reach `records.jsonl`.
+* `order` is the Record's rank in its thread by (event_date, content_hash): the order the store cuts exchange units in
+  (`PostgresRecordStore._rebuild_units`), so the manifest's `context_ids` name the units the index really holds.
+* `ts` is the event_date's epoch seconds, as the store's units use it.
+
+Both outputs hold Record text, so they go outside the public repo (`refuse_public_repo`) and are never overwritten.
+Standard library only, besides the Owner's config.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from pathlib import Path
+
+from ..feedback.export import PublicRepoError, refuse_public_repo
+
+UNCLASSIFIED = "unclassified"
+REQUIRED = ("content_hash", "event_date", "source_kind", "author", "thread", "text", "quotable")
+
+
+class RecordsError(ValueError):
+    """A malformed ingestion line; names the line number only, never its content."""
+
+
+def load_ingested(path: Path) -> list[dict]:
+    rows, seen = [], set()
+    for no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not raw.strip():
+            continue
+        try:
+            r = json.loads(raw)
+        except ValueError:
+            raise RecordsError(f"records line {no}: not JSON") from None
+        if not isinstance(r, dict) or any(k not in r for k in REQUIRED):
+            raise RecordsError(f"records line {no}: need {', '.join(REQUIRED)} (the ingestion CLI's output)")
+        try:
+            when = datetime.fromisoformat(r["event_date"])
+            bytes.fromhex(r["content_hash"])
+        except (TypeError, ValueError):
+            raise RecordsError(f"records line {no}: event_date or content_hash is malformed") from None
+        if when.tzinfo is None:
+            raise RecordsError(f"records line {no}: event_date needs a time zone (a replay's As-of date must have one)")
+        if r["content_hash"] in seen:
+            raise RecordsError(f"records line {no}: duplicate content_hash")
+        seen.add(r["content_hash"])
+        rows.append(r)
+    if not rows:
+        raise RecordsError("no Records")
+    return rows
+
+
+def relationship_of_row(row: Mapping, classes: Mapping[str, str]) -> str:
+    if row["thread"] in classes:
+        return classes[row["thread"]]
+    return classes.get(row["author"], UNCLASSIFIED)
+
+
+def convert(rows: Sequence[Mapping], classes: Mapping[str, str], *, style_pool: str = "own") -> tuple[list[dict], list[dict], dict]:
+    """(candidate rows, corpus rows, counts). Counts hold no text."""
+    by_thread: dict[str, list[Mapping]] = {}
+    for r in rows:
+        by_thread.setdefault(r["thread"], []).append(r)
+    order: dict[str, int] = {}
+    for rs in by_thread.values():
+        for n, r in enumerate(sorted(rs, key=lambda r: (datetime.fromisoformat(r["event_date"]), r["content_hash"]))):
+            order[r["content_hash"]] = n
+    cands, corpus, per_class = [], [], Counter()
+    for r in rows:
+        rel = relationship_of_row(r, classes)
+        per_class[rel] += 1
+        h, when = r["content_hash"], datetime.fromisoformat(r["event_date"])
+        cands.append({"content_hash": h, "event_date": r["event_date"], "channel": r["source_kind"], "relationship_class": rel,
+                      "style_pool": style_pool, "quotable": bool(r["quotable"]), "vault_kinds": [], "text": r["text"],
+                      "thread": r["thread"], "order": order[h], "author": r["author"]})
+        corpus.append({"id": h, "thread": r["thread"], "author": r["author"], "text": r["text"], "order": order[h],
+                       "event_date": r["event_date"], "ts": when.timestamp()})
+    return cands, corpus, {"records": len(rows), "by_relationship_class": dict(sorted(per_class.items())),
+                           "unclassified": per_class.get(UNCLASSIFIED, 0), "threads": len(by_thread), "style_pool": style_pool}
+
+
+def _write_new(path: Path, rows: Sequence[dict]) -> None:
+    refuse_public_repo(path.parent)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as f:  # never overwrites
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="splinter.eval.freeze_input",
+                                 description="Convert the ingestion CLI's records.jsonl into the S9 candidates and corpus files.")
+    ap.add_argument("--records", type=Path, required=True, help="the ingestion CLI's --out file (private)")
+    ap.add_argument("--owner-id", required=True, help="the Owner whose config maps Pseudonyms to relationship classes")
+    ap.add_argument("--candidates-out", type=Path, required=True, help="the freeze builder's input; outside the public repo, never overwritten")
+    ap.add_argument("--corpus-out", type=Path, required=True, help="retrieval_select's --corpus; outside the public repo, never overwritten")
+    ap.add_argument("--style-pool", default="own", help="the style-pool stratum every Record gets (default: own)")
+    args = ap.parse_args(argv)
+    try:
+        from ..twin.config import OwnerConfig
+
+        refuse_public_repo(args.candidates_out.parent)
+        refuse_public_repo(args.corpus_out.parent)
+        if args.candidates_out.resolve() == args.corpus_out.resolve():
+            raise RecordsError("--candidates-out and --corpus-out must be two files")
+        cands, corpus, counts = convert(load_ingested(args.records), OwnerConfig.load(args.owner_id).relationship_classes,
+                                        style_pool=args.style_pool)
+        _write_new(args.candidates_out, cands)
+        _write_new(args.corpus_out, corpus)
+    except (RecordsError, PublicRepoError, FileExistsError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(counts, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -210,8 +210,8 @@ def reembed(conn: Connection, config, *, embedder_factory=default_embedder, froz
             "cleared": report.cleared, "swapped": swapped, "live_models": live_models(conn, config.owner_id, config.embed_targets)}
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """python -m splinter.store.embedding --owner-id <uuid> [--frozen manifest.json] [--swap]
+def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder) -> int:
+    """python -m splinter.store.embedding --owner-id <uuid> [--frozen manifest.json --expect-sha256 <sha>] [--swap]
 
     Reads the Owner's config (`SPLINTER_OWNER_CONFIG_DIR`) for the model and targets and `DATABASE_URL` (the
     service connection that loads Records) for the database. Prints counts only."""
@@ -227,17 +227,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="splinter.store.embedding", description="embed or re-embed one Owner's index with the configured model")
     ap.add_argument("--owner-id", required=True)
     ap.add_argument("--frozen", help="the frozen test-set manifest (required for friend mode)")
+    ap.add_argument("--expect-sha256", help="the manifest sha256 published in the freeze addendum: the manifest is refused unless it hashes to this")
     ap.add_argument("--mode", choices=("owner", "friend"), default="owner")
     ap.add_argument("--swap", action="store_true", help="after embedding, make the staged vectors live (refused if incomplete)")
     args = ap.parse_args(argv)
+    from ..eval.frozen import FreezeError, load_verified
+
     config = OwnerConfig.load(args.owner_id)
-    frozen = FrozenTestSet.load(args.frozen) if args.frozen else None
     try:
+        if args.expect_sha256 and not args.frozen:
+            raise FreezeError("--expect-sha256 needs --frozen")
+        try:
+            frozen = (load_verified(args.frozen, args.expect_sha256).frozen if args.expect_sha256
+                      else FrozenTestSet.load(args.frozen) if args.frozen else None)
+        except (OSError, ValueError, KeyError) as e:
+            raise FreezeError(f"the frozen manifest cannot be loaded ({type(e).__name__})") from None
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
-            out = reembed(conn, config, frozen=frozen, mode=args.mode, swap=args.swap)
-    except (IncompleteReembed, FreezeNotLoaded, ApiEmbeddingsRefused) as e:
+            out = reembed(conn, config, embedder_factory=embedder_factory, frozen=frozen, mode=args.mode, swap=args.swap)
+    except (IncompleteReembed, FreezeNotLoaded, ApiEmbeddingsRefused, FreezeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    if frozen is not None:
+        out["frozen_manifest_sha256"] = frozen.sha256
     print(json.dumps(out, sort_keys=True))
     return 0
 

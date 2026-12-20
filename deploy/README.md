@@ -186,7 +186,7 @@ Supabase Free keeps no backups. Add the GitHub Actions secrets `SUPABASE_DB_URL`
 
 ## Step 14. Open friend chat and invite the first Grantee
 
-Only after the test set is frozen (its manifest is committed in the private data repo). Add the secrets for the manifest, the Vault index and its key, and redeploy with the friend-chat settings:
+Only after the test set is frozen (its manifest is committed in the private data repo; the freeze, the embedding-model selection and the replay are `docs/runbooks/freeze-day.md`). Add the secrets for the manifest, the Vault index and its key, and redeploy with the friend-chat settings:
 
 ```
 FROZEN_MANIFEST_SECRET=twin-<short>-frozen VAULT_INDEX_SECRET=twin-<short>-vault VAULT_INDEX_KEY_SECRET=twin-<short>-vault-key \

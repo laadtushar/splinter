@@ -372,16 +372,22 @@ class FrozenTestSet:
 # --- CLI -------------------------------------------------------------------------------------------------
 
 def load_candidates(path: str | Path) -> list[Candidate]:
+    """The freeze builder's input. A line that is not one (the ingestion CLI's raw `records.jsonl` has no relationship
+    class or style pool) names its line number only; `python -m splinter.eval.freeze_input` makes the file from it."""
     out = []
     with Path(path).open(encoding="utf-8") as f:
-        for line in f:
+        for no, line in enumerate(f, start=1):
             if not line.strip():
                 continue
-            r = json.loads(line)
-            out.append(Candidate(
-                r["content_hash"], datetime.fromisoformat(r["event_date"]), r.get("channel") or r["source_kind"],
-                r["relationship_class"], r["style_pool"], bool(r["quotable"]), tuple(r.get("vault_kinds") or ()),
-                r["text"], r.get("thread", ""), int(r.get("order", 0))))
+            try:
+                r = json.loads(line)
+                out.append(Candidate(
+                    r["content_hash"], datetime.fromisoformat(r["event_date"]), r.get("channel") or r["source_kind"],
+                    r["relationship_class"], r["style_pool"], bool(r["quotable"]), tuple(r.get("vault_kinds") or ()),
+                    r["text"], r.get("thread", ""), int(r.get("order", 0))))
+            except (KeyError, TypeError, ValueError):
+                raise ValueError(f"records line {no}: not a freeze-builder Record (content_hash, event_date, channel, relationship_class, "
+                                 "style_pool, quotable, text, thread, order); make the file with `python -m splinter.eval.freeze_input`") from None
     return out
 
 
@@ -409,7 +415,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--require", action="append", default=[], metavar="CLASS",
                     help="a relationship class that must reach the floor after T (repeatable; the registered list)")
     args = ap.parse_args(argv)
-    pool = eligible(load_candidates(args.records), min_tokens=args.min_tokens)
+    if args.out is not None:
+        from ..feedback.export import PublicRepoError, refuse_public_repo
+
+        try:
+            refuse_public_repo(args.out.parent)  # the manifest is private: never inside the public repo
+        except PublicRepoError as e:
+            ap.exit(2, f"error: {e}\n")
+    try:
+        everything = load_candidates(args.records)
+    except (ValueError, OSError) as e:
+        ap.exit(2, f"error: {e}\n")
+    pool = eligible(everything, min_tokens=args.min_tokens)
     table = count_table(pool)
     tr = choose_t(table, floor=args.floor, min_months_after=args.min_months_after,
                   last_month_complete=args.last_month_complete, required=args.require)
@@ -418,7 +435,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.out is None or args.seed is None:
         ap.error("--out and --seed are required unless --counts-only")
-    frozen = build_manifest(pool, seed=args.seed, floor=args.floor, total=args.total, min_tokens=args.min_tokens,
+    # every Record, not only the eligible ones: a reaction-length or non-quotable Record in a test item's exchange unit
+    # belongs in its `context_ids` (the unit is cut over every Record, as `devset` and the store cut it)
+    frozen = build_manifest(everything, seed=args.seed, floor=args.floor, total=args.total, min_tokens=args.min_tokens,
                             min_months_after=args.min_months_after, last_month_complete=args.last_month_complete,
                             required=args.require)
     args.out.write_bytes(canonical_bytes(frozen.manifest))

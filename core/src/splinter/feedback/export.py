@@ -156,6 +156,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Export TRL DPO and KTO preference files from Twin feedback (private data repo only)")
     ap.add_argument("--out", type=Path, required=True, help="output directory, outside the public repo")
     ap.add_argument("--frozen", type=Path, required=True, help="the frozen test set manifest (private)")
+    ap.add_argument("--expect-sha256", help="the manifest sha256 published in the freeze addendum: the export refuses a manifest that hashes to anything else")
     ap.add_argument("--owner-id", required=True)
     ap.add_argument("--claims-json", required=True, help="file holding the Owner's verified JWT claims, so row-level security applies")
     ap.add_argument("--validation-start", required=True, type=_when, help="first instant of the validation window (ISO 8601; UTC if no zone)")
@@ -172,6 +173,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             t = json.loads(a.frozen.read_text(encoding="utf-8")).get("t")
         except (OSError, ValueError, KeyError) as e:
             raise FrozenSetNotLoaded(f"cannot load the frozen manifest {a.frozen}: {type(e).__name__}") from None
+        if a.expect_sha256 and frozen.sha256 != a.expect_sha256:
+            raise FrozenSetNotLoaded(f"the manifest hashes to {frozen.sha256[:12]}..., not the published {a.expect_sha256[:12]}...: refusing to export")
         end = a.validation_end or (_first_of_month(t) if t else None)
         if end is None:
             ap.error("--validation-end is required when the manifest has no T")
