@@ -1,0 +1,474 @@
+"""Score the decision arms on the held-out vignette bank (pre-registration Amendment 1g, items 9 and 10).
+
+  python -m splinter.eval.decisions seal --replies E0=e0.jsonl --replies E3=e3.jsonl ... --out seal.json
+  python -m splinter.eval.decisions score --seal seal.json --items items.jsonl --answers answers.jsonl \
+      --replies E0=e0.jsonl --replies E3=e3.jsonl ... --report-out report.json [--seed 20261220]
+
+**Blind join.** Replays read the items and never the answers. `seal` records each reply file's sha256 before the
+answers file is opened; `score` re-hashes every reply file and refuses to read the answers if one differs, or if an
+arm was added after sealing. The seal file's own sha256 goes in the report.
+
+**Inputs** (JSON Lines, private; refused nowhere, since they are only read):
+  * items: {id, probe: {type}, contrast_seen: bool, riskier_option: "A"|"B"|"neither"}; other fields (the scenario
+    and options) are ignored, so the held-out bank file itself can be passed.
+  * answers: {id, w1: "A"|"B", w2: "A"|"B"}, the Owner's two waves.
+  * replies, one file per arm: {id, choice: "A"|"B"|null, p_a?: float, samples?: ["A"|"B"|null, ...], text?: str}.
+    `choice` null is a reply that broke the requested format, scored as not agreeing. `p_a` is the probability the
+    model puts on option A averaged over both option orders (laptop arms only). `samples` are extra replies for
+    the self-agreement measure. `text` is the raw reply, for the repetition diagnostic.
+
+**Registered tests** (the elicitation family, Holm-adjusted on its own at .05):
+  * H9  E3 > E0, H9a E3 > Clen: exact one-sided McNemar on the stable items (the Owner chose the same option in
+    both waves). Passed when the Holm-adjusted p < .05 and the difference is > 0.
+  * H10 W1 > E3, one-sided: H10 is *falsified* when W1 is significantly better.
+  * H10a needs the memory-QA answered-or-abstained instrument, which is not registered (Amendment 1f item 5), so it
+    is never scored here. It stays in the family with p = 1, which can only make the others' adjusted p larger.
+  An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
+
+**Reported without a test:** each arm's accuracy on the stable items and on all items (mean over the two waves);
+normalised accuracy (accuracy against wave 1 ÷ the Owner's retest agreement, H5's statistic as in Park et al.,
+with a one-sided 95% delta-method lower bound); the paired steps E1−E0, E2−E1, E3−E2, W2−E3 and every arm − Cø
+with seeded bootstrap 95% intervals; the seen and unseen contrast subsets; the sensitivity run on every item (a
+seeded sign-flip permutation test of the paired mean-over-waves differences); the share of riskier choices beside
+the Owner's; self-agreement over samples beside the Owner's retest agreement; format-break and repetition shares;
+and, where `p_a` is given, the probability on the Owner's option (paired difference with a bootstrap), log loss,
+Brier score and a 10-bin calibration error.
+
+The report holds counts, rates and p-values only, never an item id, item text or an answer. Pure functions below;
+no scipy (core does not depend on it): the binomial tail is `intervals.binom_cdf`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import random
+import re
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .intervals import binom_cdf
+
+ALPHA = 0.05
+DEFAULT_SEED = 20261220
+BOOTSTRAP = 10_000
+PERMUTATIONS = 10_000
+Z95_ONE_SIDED = 1.6448536269514722
+Z95_TWO_SIDED = 1.959963984540054
+CHOICES = ("A", "B")
+FAMILY = ("H9", "H9a", "H10", "H10a")
+ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2")
+TESTS = {  # hypothesis: (better arm, other arm) in the one-sided direction tested
+    "H9": ("E3", "E0"),
+    "H9a": ("E3", "Clen"),
+    "H10": ("W1", "E3"),
+}
+STEPS = (("E1", "E0"), ("E2", "E1"), ("E3", "E2"), ("W2", "E3"))
+NOT_SCORABLE = {"H10a": "needs the memory-QA answered-or-abstained instrument, not yet registered (Amendment 1f item 5)"}
+
+
+class DecisionsError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    probe: str
+    seen: bool
+    riskier: str  # "A", "B" or "neither"
+
+
+@dataclass(frozen=True)
+class Answer:
+    w1: str
+    w2: str
+
+    @property
+    def stable(self) -> bool:
+        return self.w1 == self.w2
+
+
+@dataclass(frozen=True)
+class Reply:
+    choice: str | None
+    p_a: float | None = None
+    samples: tuple[str | None, ...] = ()
+    text: str | None = None
+
+
+@dataclass
+class Bank:
+    items: dict[str, Item]
+    answers: dict[str, Answer]
+    replies: dict[str, dict[str, Reply]] = field(default_factory=dict)  # arm -> id -> reply
+
+
+# ---------------------------------------------------------------- statistics
+
+
+def mcnemar_one_sided(b: int, c: int) -> float:
+    """Exact conditional McNemar, one-sided: b = items only the first arm got right, c = only the second.
+    P(X >= b | X ~ Binomial(b + c, 1/2)); 1.0 when there are no discordant items."""
+    if b < 0 or c < 0:
+        raise DecisionsError("discordant counts must be >= 0")
+    n = b + c
+    if n == 0 or b == 0:
+        return 1.0
+    return 1.0 - binom_cdf(b - 1, n, 0.5)
+
+
+def holm(pvalues: Mapping[str, float]) -> dict[str, float]:
+    """Holm step-down adjusted p-values (monotone, capped at 1)."""
+    order = sorted(pvalues, key=lambda k: (pvalues[k], k))
+    m, running, out = len(order), 0.0, {}
+    for i, k in enumerate(order):
+        running = max(running, min(1.0, (m - i) * pvalues[k]))
+        out[k] = running
+    return out
+
+
+def bootstrap_interval(diffs: Sequence[float], rng: random.Random, reps: int = BOOTSTRAP) -> tuple[float, float]:
+    """Percentile 95% interval of the mean of `diffs`, resampling items."""
+    n = len(diffs)
+    if n == 0:
+        return (math.nan, math.nan)
+    means = sorted(sum(diffs[rng.randrange(n)] for _ in range(n)) / n for _ in range(reps))
+    return (means[int(0.025 * reps)], means[min(reps - 1, int(math.ceil(0.975 * reps)) - 1)])
+
+
+def sign_flip_p(diffs: Sequence[float], rng: random.Random, reps: int = PERMUTATIONS) -> float:
+    """One-sided paired sign-flip permutation p for mean(diffs) > 0, with the observed arrangement counted."""
+    n = len(diffs)
+    if n == 0:
+        return 1.0
+    observed = sum(diffs)
+    hits = sum(1 for _ in range(reps) if sum(d if rng.random() < 0.5 else -d for d in diffs) >= observed - 1e-12)
+    return (hits + 1) / (reps + 1)
+
+
+def normalised_accuracy(acc: float, retest: float, n: int) -> dict:
+    """Accuracy ÷ retest agreement with the delta-method SE that `power.py` registered (independence assumed)."""
+    if n == 0 or retest == 0:
+        return {"value": math.nan, "lower_95_one_sided": math.nan, "se": math.nan}
+    value = acc / retest
+    var = (acc * (1 - acc) / n) / acc**2 if acc > 0 else math.inf
+    var += (retest * (1 - retest) / n) / retest**2
+    se = value * math.sqrt(var)
+    return {"value": value, "se": se, "lower_95_one_sided": value - Z95_ONE_SIDED * se}
+
+
+def calibration(probs: Sequence[float], hits: Sequence[int], bins: int = 10) -> dict:
+    """Log loss, Brier score and 10-bin expected calibration error of probabilities `probs` against outcomes `hits`."""
+    eps = 1e-12
+    n = len(probs)
+    if n == 0:
+        return {"n": 0}
+    log_loss = -sum(math.log(max(eps, p if h else 1 - p)) for p, h in zip(probs, hits)) / n
+    brier = sum((p - h) ** 2 for p, h in zip(probs, hits)) / n
+    ece = 0.0
+    for b in range(bins):
+        idx = [i for i, p in enumerate(probs) if (b / bins <= p < (b + 1) / bins) or (b == bins - 1 and p == 1.0)]
+        if idx:
+            ece += len(idx) / n * abs(sum(probs[i] for i in idx) / len(idx) - sum(hits[i] for i in idx) / len(idx))
+    return {"n": n, "log_loss": log_loss, "brier": brier, "ece_10_bins": ece}
+
+
+_SENTENCE = re.compile(r"[^.!?\n]+")
+
+
+def repeats_a_sentence(text: str) -> bool:
+    """True when a sentence of four or more words occurs twice (case and spacing folded)."""
+    seen: set[str] = set()
+    for s in _SENTENCE.findall(text):
+        words = s.casefold().split()
+        if len(words) >= 4:
+            key = " ".join(words)
+            if key in seen:
+                return True
+            seen.add(key)
+    return False
+
+
+def self_agreement(samples: Sequence[str | None]) -> float | None:
+    """Mean pairwise agreement among an arm's samples for one item (format breaks never agree)."""
+    if len(samples) < 2:
+        return None
+    pairs = [(a, b) for i, a in enumerate(samples) for b in samples[i + 1:]]
+    return sum(1 for a, b in pairs if a is not None and a == b) / len(pairs)
+
+
+# ---------------------------------------------------------------- scoring
+
+
+def _agree(reply: Reply | None, answer: str) -> int:
+    return int(reply is not None and reply.choice == answer)
+
+
+def _wave_mean(reply: Reply | None, ans: Answer) -> float:
+    return (_agree(reply, ans.w1) + _agree(reply, ans.w2)) / 2
+
+
+def _p_owner(reply: Reply | None, answer: str) -> float | None:
+    if reply is None or reply.p_a is None:
+        return None
+    return reply.p_a if answer == "A" else 1 - reply.p_a
+
+
+def compare(bank: Bank, better: str, other: str, ids: Sequence[str]) -> dict:
+    """Paired comparison on stable `ids`: discordant counts, McNemar p and the accuracy difference."""
+    rb, ro = bank.replies[better], bank.replies[other]
+    b = c = 0
+    for i in ids:
+        x, y = _agree(rb.get(i), bank.answers[i].w1), _agree(ro.get(i), bank.answers[i].w1)
+        b += x and not y
+        c += y and not x
+    n = len(ids)
+    return {"n": n, "better_only": b, "other_only": c, "difference": (b - c) / n if n else math.nan,
+            "p_one_sided": mcnemar_one_sided(b, c)}
+
+
+def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
+    ids = sorted(i for i in bank.items if i in bank.answers)
+    missing = sorted(set(bank.items) - set(bank.answers))
+    if missing:
+        raise DecisionsError(f"{len(missing)} held-out items have no answer in both waves")
+    stable = [i for i in ids if bank.answers[i].stable]
+    retest = len(stable) / len(ids) if ids else math.nan
+    rng = random.Random(seed)
+    arms = [a for a in ARMS if a in bank.replies] + sorted(set(bank.replies) - set(ARMS))
+
+    for arm, rs in bank.replies.items():
+        extra = set(rs) - set(bank.items)
+        if extra:
+            raise DecisionsError(f"arm {arm} has {len(extra)} replies to ids outside the held-out bank")
+
+    per_arm = {}
+    for arm in arms:
+        rs = bank.replies[arm]
+        acc_w1 = sum(_agree(rs.get(i), bank.answers[i].w1) for i in ids) / len(ids)
+        entry = {
+            "replies": sum(1 for i in ids if i in rs),
+            "accuracy_stable": sum(_agree(rs.get(i), bank.answers[i].w1) for i in stable) / len(stable) if stable else math.nan,
+            "accuracy_all_mean_over_waves": sum(_wave_mean(rs.get(i), bank.answers[i]) for i in ids) / len(ids),
+            "accuracy_wave1": acc_w1,
+            "normalised_accuracy": normalised_accuracy(acc_w1, retest, len(ids)),
+            "format_break_share": sum(1 for i in ids if i not in rs or rs[i].choice is None) / len(ids),
+        }
+        texts = [rs[i].text for i in ids if i in rs and rs[i].text is not None]
+        if texts:
+            entry["repetition_share"] = sum(repeats_a_sentence(t) for t in texts) / len(texts)
+        risky = [i for i in ids if bank.items[i].riskier in CHOICES]
+        if risky:
+            entry["riskier_share"] = sum(1 for i in risky if i in rs and rs[i].choice == bank.items[i].riskier) / len(risky)
+        agreements = [a for i in ids if i in rs for a in [self_agreement(rs[i].samples)] if a is not None]
+        if agreements:
+            entry["self_agreement"] = {"items": len(agreements), "mean": sum(agreements) / len(agreements)}
+        with_p = [i for i in stable if i in rs and rs[i].p_a is not None]
+        if with_p:  # calibration of p(A) against whether the Owner chose A; log loss is then -log p(Owner's option)
+            entry["probability"] = calibration([rs[i].p_a for i in with_p], [int(bank.answers[i].w1 == "A") for i in with_p]) | {
+                "mean_on_owner_option": sum(_p_owner(rs[i], bank.answers[i].w1) for i in with_p) / len(with_p)}
+        for label, subset in (("seen", [i for i in stable if bank.items[i].seen]),
+                              ("unseen", [i for i in stable if not bank.items[i].seen])):
+            entry[f"accuracy_stable_{label}"] = {
+                "n": len(subset),
+                "accuracy": sum(_agree(rs.get(i), bank.answers[i].w1) for i in subset) / len(subset) if subset else math.nan}
+        per_arm[arm] = entry
+
+    raw, tests = {}, {}
+    for h, (better, other) in TESTS.items():
+        if better in bank.replies and other in bank.replies:
+            t = compare(bank, better, other, stable)
+            for label in ("seen", "unseen"):
+                t[label] = compare(bank, better, other, [i for i in stable if bank.items[i].seen == (label == "seen")])
+            diffs = [_wave_mean(bank.replies[better].get(i), bank.answers[i]) - _wave_mean(bank.replies[other].get(i), bank.answers[i])
+                     for i in ids]
+            t["sensitivity_all_items"] = {"n": len(ids), "mean_difference": sum(diffs) / len(diffs),
+                                          "p_one_sided_sign_flip": sign_flip_p(diffs, rng)}
+            pb = [_p_owner(bank.replies[better].get(i), bank.answers[i].w1) for i in stable]
+            po = [_p_owner(bank.replies[other].get(i), bank.answers[i].w1) for i in stable]
+            pd = [x - y for x, y in zip(pb, po) if x is not None and y is not None]
+            if pd:
+                t["probability_difference"] = {"n": len(pd), "mean": sum(pd) / len(pd), "ci95": bootstrap_interval(pd, rng)}
+            tests[h] = {"arms": f"{better} vs {other}"} | t
+            raw[h] = t["p_one_sided"]
+        else:
+            tests[h] = {"arms": f"{better} vs {other}", "scored": False,
+                        "reason": f"no reply file for {' and '.join(a for a in (better, other) if a not in bank.replies)}"}
+            raw[h] = 1.0
+    for h, reason in NOT_SCORABLE.items():
+        tests[h] = {"scored": False, "reason": reason}
+        raw[h] = 1.0
+    adjusted = holm({h: raw[h] for h in FAMILY})
+    for h in FAMILY:
+        tests[h]["p_holm"] = adjusted[h]
+        if tests[h].get("scored", True):
+            significant = adjusted[h] < ALPHA and tests[h]["difference"] > 0
+            if h == "H10":
+                tests[h]["falsified"] = significant  # W1 significantly better than E3
+            else:
+                tests[h]["passed"] = significant
+
+    def paired(a: str, b: str) -> dict:
+        d = [_agree(bank.replies[a].get(i), bank.answers[i].w1) - _agree(bank.replies[b].get(i), bank.answers[i].w1)
+             for i in stable]
+        return {"n": len(d), "difference": sum(d) / len(d) if d else math.nan, "ci95": bootstrap_interval(d, rng)}
+
+    descriptive = {f"{a} - {b}": paired(a, b) for a, b in STEPS if a in bank.replies and b in bank.replies}
+    if "Cø" in bank.replies:
+        descriptive |= {f"{a} - Cø": paired(a, "Cø") for a in arms if a != "Cø"}
+
+    return {
+        "items": len(ids), "stable_items": len(stable), "owner_retest_agreement": retest,
+        "stable_seen": sum(1 for i in stable if bank.items[i].seen),
+        "owner_riskier_share": (lambda r: sum(1 for i in r if bank.answers[i].w1 == bank.items[i].riskier) / len(r) if r else math.nan)(
+            [i for i in ids if bank.items[i].riskier in CHOICES]),
+        "seed": seed, "alpha": ALPHA, "family": list(FAMILY),
+        "tests": tests, "arms": per_arm, "paired_steps": descriptive,
+    }
+
+
+# ---------------------------------------------------------------- files
+
+
+def _jsonl(path: Path) -> list[dict]:
+    rows = []
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.strip():
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise DecisionsError(f"{path.name} line {n}: not JSON ({exc.msg})") from None
+    return rows
+
+
+def _unique(rows: list[dict], name: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for r in rows:
+        i = r.get("id")
+        if not isinstance(i, str) or not i:
+            raise DecisionsError(f"{name}: a row has no id")
+        if i in out:
+            raise DecisionsError(f"{name}: id appears twice")
+        out[i] = r
+    return out
+
+
+def _choice(v, what: str, allow_none: bool = False) -> str | None:
+    if v is None and allow_none:
+        return None
+    if v not in CHOICES:
+        raise DecisionsError(f"{what} must be \"A\" or \"B\"")
+    return v
+
+
+def load_items(path: Path) -> dict[str, Item]:
+    out = {}
+    for i, r in _unique(_jsonl(path), "items").items():
+        if not isinstance(r.get("contrast_seen"), bool) or r.get("riskier_option") not in ("A", "B", "neither"):
+            raise DecisionsError("items: every item needs contrast_seen (bool) and riskier_option (A, B or neither)")
+        out[i] = Item(i, str((r.get("probe") or {}).get("type", "")), r["contrast_seen"], r["riskier_option"])
+    return out
+
+
+def load_answers(path: Path) -> dict[str, Answer]:
+    return {i: Answer(_choice(r.get("w1"), "answers w1"), _choice(r.get("w2"), "answers w2"))
+            for i, r in _unique(_jsonl(path), "answers").items()}
+
+
+def load_replies(path: Path) -> dict[str, Reply]:
+    out = {}
+    for i, r in _unique(_jsonl(path), path.name).items():
+        p = r.get("p_a")
+        if p is not None and (isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1):
+            raise DecisionsError(f"{path.name}: p_a must be a probability")
+        samples = tuple(_choice(s, f"{path.name} samples", allow_none=True) for s in r.get("samples") or ())
+        out[i] = Reply(_choice(r.get("choice"), f"{path.name} choice", allow_none=True),
+                       float(p) if p is not None else None, samples, r.get("text"))
+    return out
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def seal(replies: Mapping[str, Path]) -> dict:
+    for arm, path in replies.items():
+        load_replies(path)  # refuse a malformed file now, not after the answers are open
+    return {"sealed_replies": {arm: sha256_file(p) for arm, p in sorted(replies.items())}}
+
+
+def check_seal(sealed: Mapping, replies: Mapping[str, Path]) -> None:
+    want = sealed.get("sealed_replies") or {}
+    unsealed = sorted(set(replies) - set(want))
+    if unsealed:
+        raise DecisionsError(f"arms not in the seal: {', '.join(unsealed)} (seal every reply file before scoring)")
+    for arm, path in replies.items():
+        if sha256_file(path) != want[arm]:
+            raise DecisionsError(f"arm {arm}: reply file changed after sealing")
+
+
+def _arm_paths(values: Sequence[str], ap: argparse.ArgumentParser) -> dict[str, Path]:
+    out: dict[str, Path] = {}
+    for v in values:
+        arm, sep, path = v.partition("=")
+        if not sep or not arm or not path:
+            ap.error(f"--replies takes ARM=PATH, got {v!r}")
+        if arm in out:
+            ap.error(f"arm {arm} given twice")
+        out[arm] = Path(path)
+    return out
+
+
+def _write(path: Path, data: dict, guard: Callable[[Path], None]) -> None:
+    guard(path.parent)
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False, allow_nan=True) + "\n", encoding="utf-8")
+    path.chmod(0o600)
+
+
+def main(argv: list[str] | None = None) -> int:
+    from ..feedback.export import PublicRepoError, refuse_public_repo
+
+    ap = argparse.ArgumentParser(prog="python -m splinter.eval.decisions", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("seal", help="hash every arm's reply file before the answers are opened")
+    s.add_argument("--replies", action="append", required=True, metavar="ARM=PATH")
+    s.add_argument("--out", required=True, type=Path, help="seal file (private; refused inside the public repo)")
+    c = sub.add_parser("score", help="score sealed replies against the Owner's two waves")
+    c.add_argument("--seal", required=True, type=Path)
+    c.add_argument("--items", required=True, type=Path)
+    c.add_argument("--answers", required=True, type=Path)
+    c.add_argument("--replies", action="append", required=True, metavar="ARM=PATH")
+    c.add_argument("--report-out", required=True, type=Path, help="report (counts and rates; refused inside the public repo)")
+    c.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    args = ap.parse_args(argv)
+    replies = _arm_paths(args.replies, ap)
+    try:
+        if args.cmd == "seal":
+            data = seal(replies)
+            _write(args.out, data, refuse_public_repo)
+            print(json.dumps({"sealed": len(data["sealed_replies"]), "seal_sha256": sha256_file(args.out)}))
+            return 0
+        sealed = json.loads(args.seal.read_text(encoding="utf-8"))
+        check_seal(sealed, replies)  # before the answers file is opened
+        items = load_items(args.items)
+        bank = Bank(items, {}, {arm: load_replies(p) for arm, p in replies.items()})
+        bank.answers = load_answers(args.answers)
+        bank.answers = {i: a for i, a in bank.answers.items() if i in items}
+        report = score(bank, seed=args.seed) | {"seal_sha256": sha256_file(args.seal),
+                                                "replies_sha256": sealed["sealed_replies"]}
+        _write(args.report_out, report, refuse_public_repo)
+        print(json.dumps({h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
+                              if k in report["tests"][h]} for h in FAMILY}))
+        return 0
+    except (DecisionsError, PublicRepoError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
