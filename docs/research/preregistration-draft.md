@@ -227,6 +227,7 @@ Arms are in §2. "Twin" means the full Twin on the production path (ADR 0001, 00
 | H6b | S | The weight-level DPO/KTO adapter does **not** beat the best non-weight adapter (ADR 0001's prediction). | DPO significantly better (one-sided) |
 | H7 | S | ~~Opus 5.5 generation is detected less often than Sonnet 5.5.~~ **Restated (Amendment 1; A3s no longer exists), confirmed by the Owner (Amendment 1b):** A3o (Opus 5.5 generating) and A3 (fine-tuned 4B generating) differ in detection rate, **two-sided** (no direction is registered: no source says which is harder to detect). | Adjusted p ≥ .05 |
 | H8 | S | **Familiarity (Amendment 1, item 1).** Stranger accuracy on A0 and on A3 differs from 50%, and differs from Grantees' accuracy on the same Owner-written opinion prompts; both **two-sided**. A stranger accuracy below 50% is a result, not a failed test. | Adjusted two-sided p ≥ .05. No power analysis (at least 6 strangers; §4) |
+| H9, H9a, H10, H10a | S | **Elicitation (Amendment 1g, item 9).** Elicited answers read in context against the passive Twin, and an adapter trained on them against the same answers read; decisions only, their own Holm family. Stated and falsified in Amendment 1g. | See Amendment 1g |
 
 **D1 (H2a threshold), decided 2026-12-18.** An untagged-fact rate (since Amendment 1c, the ungrounded-fact rate) of at most 5% of factual claims passes. A tight bound costs more claims to grade; the project's "dodge in character" rule (ticket #41) is why the Twin should rarely assert ungrounded facts. [Guessing] that 5% is achievable: no pilot number exists.
 
@@ -326,7 +327,7 @@ Script: `docs/research/preregistration/power.py`, output `power-output.txt` (num
 | Two arms, paired accuracy (exact McNemar, power .8) | 5 pp difference | 20% / 30% discordant pairs | α .05: **658 / 975**; α .0125: 919 / 1,369 |
 | | 10 pp difference | same | α .05: **168 / 249**; α .0125: 229 / 344 |
 | Test-retest agreement (two waves ≈ 2 weeks apart) | ±7.5 pp at 80% | 95% Wilson | 107 vignettes; ±5 pp: 245. Half-width at n=100: 7.8 pp; n=150: 6.4; n=200: 5.5; n=300: 4.5 |
-| Normalised accuracy (H5) | .875 | n decisions = n vignettes | ±0.115 at 150; ±0.082 at 300 (delta method) |
+| Normalised accuracy (H5) | .875 | n decisions = n vignettes | ±0.115 at 150; ±0.100 at 200 (the registered bank, Amendment 1g); ±0.082 at 300 (delta method) |
 
 **Reading the table [Likely].** (1) Rater count matters more than trials per rater: with k=5 even unlimited trials cannot reach 80% power for a 60% accuracy, because rater-to-rater spread sets a floor. (2) With nine friends, H1 is powered for a large contrast (A0 .75 vs Twin .60, 30/rater/arm; the plan allocates 50, old 40: Amendment 1) but not for a 10 pp one (280). Nine friends alone also cannot confirm a Twin accuracy of 60% against chance within Holm. (3) Adapter comparisons (H6) need about 170–250 decision items for 10 pp and 660–975 for 5 pp: the vignette bank cannot settle small differences, so H6 is labelled secondary and reported with CIs. (4) If the Owner can give only ~100 vignettes, H5 has a half-width near ±.14.
 

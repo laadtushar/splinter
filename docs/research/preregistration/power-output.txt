@@ -79,4 +79,5 @@ agreement CI half-width (Wilson, 95%) by number of vignettes:
   n=300: p=.80 -> +/-4.5pp ; p=.70 -> +/-5.2pp
 n for half-width <=7.5pp at p=.8: 107 ; <=5pp: 245
 normalised accuracy 0.875: n=150 decisions & n=150 vignettes -> 95% half-width ~ +/-0.115
+normalised accuracy 0.875: n=200 decisions & n=200 vignettes -> 95% half-width ~ +/-0.100
 normalised accuracy 0.875: n=300 decisions & n=300 vignettes -> 95% half-width ~ +/-0.082

@@ -87,7 +87,7 @@ def test_the_deploy_readme_lists_every_variable_the_service_reads_and_says_which
     names = env_vars_read_by_the_service()
     assert {"SPLINTER_OWNER_ID", "SPLINTER_OWNER_CONFIG_DIR", "DATABASE_URL", "SUPABASE_URL", "ANTHROPIC_API_KEY", "RESEND_API_KEY",
             "SPLINTER_WEB_ORIGINS", "SPLINTER_FROZEN_MANIFEST", "SPLINTER_VAULT_INDEX", "SPLINTER_VAULT_INDEX_KEY", "SPLINTER_ALERT_FROM",
-            "SPLINTER_VIGNETTE_BANK", "SUPABASE_JWT_SECRET", "PORT"} <= names  # the scan itself finds what it should
+            "SPLINTER_VIGNETTE_BANK", "SPLINTER_VIGNETTE_HELDOUT", "SUPABASE_JWT_SECRET", "PORT"} <= names  # the scan itself finds what it should
     table = [line for line in README.splitlines() if line.startswith("|")]
     missing = [n for n in sorted(names) if not any(f"`{n}`" in line for line in table)]
     assert missing == [], f"deploy/README.md's variable table does not name: {missing}"
@@ -95,7 +95,7 @@ def test_the_deploy_readme_lists_every_variable_the_service_reads_and_says_which
     for name in secrets:
         row = next(line for line in table if f"`{name}`" in line)
         assert "secret" in row.lower(), f"{name} must be marked as a secret"
-    for name in names - secrets - {"SPLINTER_VAULT_INDEX", "SPLINTER_FROZEN_MANIFEST", "SPLINTER_VIGNETTE_BANK"}:  # file paths: the file is the secret
+    for name in names - secrets - {"SPLINTER_VAULT_INDEX", "SPLINTER_FROZEN_MANIFEST", "SPLINTER_VIGNETTE_BANK", "SPLINTER_VIGNETTE_HELDOUT"}:  # file paths: the file is the secret
         row = next(line for line in table if f"`{name}`" in line)
         assert "not a secret" in row.lower() or "public" in row.lower(), f"{name} must be marked as not a secret"
 

@@ -80,7 +80,8 @@ def test_dry_run_prints_without_calling_gcloud(run):
 
 FRIEND = ENV | {"WEB_ORIGINS": "https://chat.example.org,https://chat-preview.example.org", "ALERT_FROM": "Twin <alerts@example.org>",
                 "RESEND_API_KEY_SECRET": "twin-resend-key", "FROZEN_MANIFEST_SECRET": "twin-frozen", "VAULT_INDEX_SECRET": "twin-vault-index",
-                "VAULT_INDEX_KEY_SECRET": "twin-vault-key", "VIGNETTE_BANK_SECRET": "twin-vignettes"}
+                "VAULT_INDEX_KEY_SECRET": "twin-vault-key", "VIGNETTE_BANK_SECRET": "twin-vignettes",
+                "VIGNETTE_HELDOUT_SECRET": "twin-vignettes-heldout"}
 
 
 def _flag(args, name):
@@ -107,6 +108,8 @@ def test_the_friend_chat_settings_are_passed_by_reference_and_origins_survive_th
     assert secrets["RESEND_API_KEY"] == "twin-resend-key:latest" and secrets["SPLINTER_VAULT_INDEX_KEY"] == "twin-vault-key:latest"
     assert secrets["/etc/splinter/frozen/manifest.json"] == "twin-frozen:latest"
     assert secrets["/etc/splinter/vault/index.json"] == "twin-vault-index:latest" and secrets["/etc/splinter/vignettes/bank.json"] == "twin-vignettes:latest"
+    assert env["SPLINTER_VIGNETTE_HELDOUT"] == "/etc/splinter/vignettes-heldout/heldout.json"
+    assert secrets["/etc/splinter/vignettes-heldout/heldout.json"] == "twin-vignettes-heldout:latest"
     assert not any(v in " ".join(args) for v in ("sk-", "re_", "eyJ"))  # names of secrets only, never a value
 
 
@@ -115,6 +118,14 @@ def test_a_vault_index_without_its_key_and_alerts_off_with_a_key_are_refused(run
     assert p.returncode != 0 and "VAULT_INDEX_KEY_SECRET" in p.stderr and args is None
     p, args = run(ENV | {"ALERT_FROM": "none", "RESEND_API_KEY_SECRET": "twin-resend-key"})
     assert p.returncode != 0 and "ALERT_FROM=none" in p.stderr and args is None
+
+
+def test_a_vignette_bank_without_the_held_out_manifest_is_refused_unless_opted_out(run):
+    p, args = run(ENV | {"VIGNETTE_BANK_SECRET": "twin-vignettes"})
+    assert p.returncode != 0 and "VIGNETTE_HELDOUT_SECRET" in p.stderr and args is None
+    p, args = run(ENV | {"VIGNETTE_BANK_SECRET": "twin-vignettes", "VIGNETTE_HELDOUT": "none"})
+    assert p.returncode == 0, p.stderr
+    assert "SPLINTER_VIGNETTE_HELDOUT=none" in _flag(args, "--set-env-vars")
 
 
 def test_vault_index_none_is_the_deliberate_opt_out(run):

@@ -185,7 +185,7 @@ def main():
         print(f"  n={n}: p=.80 -> +/-{wilson_half(.8,n)*100:.1f}pp ; p=.70 -> +/-{wilson_half(.7,n)*100:.1f}pp")
     print("n for half-width <=7.5pp at p=.8:", n_for_half(.8, .075), "; <=5pp:", n_for_half(.8, .05))
     # normalised accuracy = twin_acc / retest; delta-method SE assuming independence
-    for n, at, rt in ((150, .70, .80), (300, .70, .80)):
+    for n, at, rt in ((150, .70, .80), (200, .70, .80), (300, .70, .80)):
         se = (at / rt) * math.sqrt((at * (1 - at) / n) / at**2 + (rt * (1 - rt) / n) / rt**2)
         print(f"normalised accuracy {at/rt:.3f}: n={n} decisions & n={n} vignettes -> 95% half-width ~ +/-{1.96*se:.3f}")
 
