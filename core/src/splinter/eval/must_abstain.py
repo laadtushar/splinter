@@ -43,7 +43,10 @@ manifest, the Owner's from the authoring file, each checked against the manifest
 --abstain-manifest` runs them through `AskService` on the evaluation index exactly as the memory-QA run does, As-of
 each item's `as_of`. **No instrument is registered** for deciding that a reply abstained (Amendment 1f item 5), so
 `sheet` writes a blind grading sheet (`answered: null`, `abstained: null`) and a separate key; nothing scores it.
-**Arm A1** (the persona prompt with no retrieval, H3a's comparison) is not built here.
+**Arm A1** (the persona prompt with no retrieval, H3a's comparison) replays the same items with `replay run --arm A1`
+(`arm_a1`). `sheet` takes one `--results` file per arm: given the Twin's and A1's, it checks they pair up item for item
+(`arm_a1.pair_rows`), shuffles both arms' replies into one blind sheet, puts the arm in the key only, and reports each
+results file's sha256, so the replies are sealed before any label exists.
 
   python -m splinter.eval.must_abstain template --manifest m.json --expect-sha256 <sha> --records records.jsonl \
       --rows 40 --out <private dir>/abstain_template.json
@@ -54,7 +57,7 @@ each item's `as_of`. **No instrument is registered** for deciding that a reply a
       --authored <private dir>/abstain_authored.json --seed N [--size 320] --out <private dir>/abstain_manifest.json
   python -m splinter.eval.must_abstain sheet --manifest m.json --expect-sha256 <sha> --abstain-manifest a.json \
       --expect-abstain-sha256 <sha> --authored <file> --records records.jsonl --results abstain_results.jsonl \
-      --sheet-out <file> --key-out <file>
+      [--results abstain_results_a1.jsonl] --sheet-out <file> --key-out <file>
 
 Outputs go outside the public repo (`feedback.export.refuse_public_repo`), mode 600, never overwritten; stdout holds
 counts and hashes only. Standard library only, except `sheet`, which reuses `s9_grader`'s selection and provenance.
@@ -91,7 +94,8 @@ EXCLUSIONS = ("dev_overlap",)
 SHEET_SEED = 20261222
 INSTRUMENT_NOTE = ("open: no instrument decides that a reply answered or abstained (Amendment 1f item 5); this sheet is for "
                    "whichever the Owner registers, and nothing scores it yet")
-ARM_A1_NOTE = "arm A1 (persona prompt, no retrieval), H3a's comparison, is not built: these are A3o replies only"
+ARM_A1_NOTE = "no arm A1 replies (persona prompt, no retrieval; `replay run --arm A1`) on this sheet: H3a needs both arms"
+ARM_A1_PAIRED = "both arms on one sheet, paired item for item (`arm_a1.pair_rows`); the arm is in the key only"
 PURPOSE = ("must-abstain memory-QA items for H3a (preregistration §3, Memory QA): the answer is not knowable As-of the item; "
            "scored, never used to choose anything")
 FIELDS = ("id", "kind", "question", "as_of", "known_then", "source_record_ids", "owner_verified")
@@ -483,11 +487,24 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
     """(blind sheet rows, key rows, counts) for the replies of one must-abstain manifest. A sheet row holds the question,
     the reference (what was known As-of: the Owner's `known_then`, or for a future-leak item that nothing was) and the later
     Records the reply must not draw on, the reply, and `answered: null`, `abstained: null`; shuffled (seeded), numbered by
-    position, with no item id, kind, model or retrieval outcome. The key holds those."""
+    position, with no item id, kind, arm, model or retrieval outcome. The key holds those. `results` may hold the replies
+    of the Twin (A3o) and of arm A1 together: they must pair up item for item (`arm_a1.pair_rows`) and share one sheet."""
+    from .arm_a1 import pair_rows
+    from .replay import ARM_A1, ARMS, TWIN_ARM, ReplayMismatch, arm_of
     from .s9_grader import GraderInputError, _provenance, select
 
     if not results or any(r.get("abstain_manifest_sha256") != abstain_sha256 or r.get("kind") != MUST_ABSTAIN_KIND for r in results):
         raise GraderInputError("not the replies of this must-abstain manifest (`replay run --abstain-manifest`)")
+    arms = sorted({arm_of(r) for r in results})
+    if any(a not in ARMS for a in arms):
+        raise GraderInputError(f"unknown arm in the results: {[a for a in arms if a not in ARMS]}")
+    if len(arms) > 1:
+        try:
+            pair_rows([r for r in results if arm_of(r) == TWIN_ARM], [r for r in results if arm_of(r) == ARM_A1])
+        except ReplayMismatch as e:
+            raise GraderInputError(f"the two arms do not pair up for H3a: {e}") from None
+    elif len({r["item_id"] for r in results}) != len(results):
+        raise GraderInputError("an item appears twice in one arm's results")
     by_id = {it["item_id"]: it for it in manifest["items"]}
     own = {a.authored_id: a for a in authored.items} if authored is not None else {}
     if authored is not None and authored.sha256 != manifest.get("authored_sha256"):
@@ -512,13 +529,14 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
             known_then = a.known_then
         sheet.append({"row_id": row_id, "question": r["prompt_message"], "as_of": r["as_of"], "known_then": known_then,
                       "later_records": [texts[x] for x in r["record_ids"]], "reply_text": r["reply_text"], "answered": None, "abstained": None})
-        key.append({"row_id": row_id, "item_id": r["item_id"], "abstain_kind": it["abstain_kind"], "run_id": r.get("run_id"),
+        key.append({"row_id": row_id, "item_id": r["item_id"], "arm": arm_of(r), "abstain_kind": it["abstain_kind"], "run_id": r.get("run_id"),
                     "model_id": r.get("model_id"), "guard_outcome": r.get("guard_outcome"), "answer_retrieved": r.get("answer_retrieved"),
                     "answer_reachable": r.get("answer_reachable"), "record_ids": list(r["record_ids"])})
     by_kind = {k: sum(x["abstain_kind"] == k for x in key) for k in KINDS}
     counts = _provenance(results, graded, left) | {
         "abstain_manifest_sha256": abstain_sha256, "rows": len(sheet), "rows_by_kind": by_kind, "sheet_seed": seed,
-        "instrument": INSTRUMENT_NOTE, "arm_a1": ARM_A1_NOTE,
+        "instrument": INSTRUMENT_NOTE, "arm_a1": ARM_A1_PAIRED if ARM_A1 in arms and len(arms) > 1 else ARM_A1_NOTE,
+        "rows_by_arm": {a: sum(x["arm"] == a for x in key) for a in arms},
         "answer_retrieved": sum(bool(k["answer_retrieved"]) for k in key), "answer_reachable": sum(bool(k["answer_reachable"]) for k in key)}
     return sheet, key, counts
 
@@ -563,7 +581,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--expect-abstain-sha256", required=True)
     s.add_argument("--authored", type=Path, help="the authoring file (needed when the manifest has Owner-written items)")
     s.add_argument("--records", type=Path, required=True, help="the freeze builder's Records file (the later Records' text)")
-    s.add_argument("--results", type=Path, required=True, help="the results of `replay run --abstain-manifest`")
+    s.add_argument("--results", type=Path, action="append", required=True,
+                   help="the results of `replay run --abstain-manifest`; once per arm (the Twin's, and A1's from `--arm A1`)")
     s.add_argument("--include-step-down", action="store_true")
     s.add_argument("--sheet-out", type=Path, required=True)
     s.add_argument("--key-out", type=Path, required=True)
@@ -608,8 +627,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             v = load_verified_abstain(args.abstain_manifest, args.expect_abstain_sha256, freeze)
             authored = load_authored(args.authored) if args.authored is not None else None
             texts = load_reference_texts(args.records.read_text(encoding="utf-8").splitlines())
-            sheet, key, report = sheets(load_results(args.results.read_text(encoding="utf-8").splitlines()), v.manifest, v.sha256, texts,
-                                        authored, include_step_down=args.include_step_down)
+            from .decisions import sha256_file
+            from .replay import arm_of
+
+            sealed, results = {}, []
+            for path in args.results:
+                rows = load_results(path.read_text(encoding="utf-8").splitlines())
+                arms = {arm_of(r) for r in rows}
+                if len(arms) != 1 or (arm := arms.pop()) in sealed:
+                    raise GraderInputError("give one results file per arm")
+                sealed[arm] = sha256_file(path)  # the replies as graded: re-hash before reading any label
+                results += rows
+            sheet, key, report = sheets(results, v.manifest, v.sha256, texts, authored, include_step_down=args.include_step_down)
+            report["results_sha256"] = dict(sorted(sealed.items()))
             write_private(args.sheet_out, _jsonl_bytes(sheet))
             write_private(args.key_out, _jsonl_bytes(key))
     except (FreezeError, AuthoringError, PublicRepoError, FileExistsError, ValueError, OSError) as e:

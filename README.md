@@ -244,7 +244,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Record store (Postgres + pgvector, row-level security, As-of retrieval, embedding job) | ✅ built and tested on synthetic data; not deployed, no real Records loaded |
 | Twin conversation v0 (ask, claim check, leak flag, style pool, cost ceiling, feedback, Owner review queue) and web chat | ✅ built and tested; not deployed |
 | Access (Grants, friend gate, sign-in hook, Grant CLI, notice, withdrawal) | ✅ built and tested; not deployed; no Grants UI (Grants are made with the CLI) |
-| Evaluation (frozen test set builder, memory-QA, must-abstain items for H3a, replay, H2a grader, decision-arm scorer) | ✅ built; not yet run, since no frozen set or vignette answers exist; the Owner's historical-state and pre-knowledge items are not written and arm A1 (H3a's comparison) is not built |
+| Evaluation (frozen test set builder, memory-QA, must-abstain items for H3a, replay, H2a grader, decision-arm scorer) | ✅ built; not yet run, since no frozen set or vignette answers exist; the Owner's historical-state and pre-knowledge items are not written; arm A1 (H3a's comparison: the Twin's persona prompt, no retrieval) replays the same items, without the Self-model brief, which is not built |
 | Self-model (Signatures, Decision ledger, Decision models) | ⏳ planned; only the learner seam and learned-profile adapter exist |
 | Voice (style LoRA, vLLM serving) | ⏳ planned; replies are generated through the Anthropic API for now |
 | Agency | ⏳ planned |
