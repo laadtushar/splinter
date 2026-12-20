@@ -1,6 +1,6 @@
 # Ingestion
 
-> **Status (2026-12-20):** Built: `ingest(path, *, owner_handles, tz, seen_hashes, write, is_excluded, parsers) -> ImportReport` (core/src/splinter/ingestion/ingest.py), six parsers (core/src/splinter/ingestion/parsers/) and the CLI `python -m splinter.ingestion`. Not built: web upload, Drive ids, staging tables, voice-note and MemryLab-export parsers. The CLI runs all six parsers; the chat sources need a per-chat `--exclude` file (`chat_exclusions.py`) and `--coverage` writes a counts-only date report. The text below is the 2026-12-05 design except where marked "Now:".
+> **Status (2026-12-20):** Built: `ingest(path, *, owner_handles, tz, seen_hashes, write, is_excluded, parsers) -> ImportReport` (core/src/splinter/ingestion/ingest.py), six parsers (core/src/splinter/ingestion/parsers/) and the CLI `python -m splinter.ingestion`. Not built: web upload, Drive ids, staging tables, voice-note and MemryLab-export parsers. The CLI runs all six parsers; the chat sources need a per-chat `--exclude` file (`chat_exclusions.py`) and `--coverage` writes a counts-only date report; `--judge claude|none` chooses Claude's sensitivity judge (spend-capped, failing closed) or the word list. The text below is the 2026-12-05 design except where marked "Now:".
 
 ## Functional Responsibilities
 - Accept an uploaded export (zip or folder) or a Drive file id, detect its Source format, and parse it into RawRecords (FR-1.1, 1.2). Now: a file path given to the `splinter.ingestion` CLI (`--source gmail|elicitation`); no web upload or Drive id.

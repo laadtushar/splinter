@@ -20,7 +20,7 @@ TZ = "Europe/London"
 CHAT = ("whatsapp", "instagram", "linkedin")
 
 
-def _run(tmp_path: Path, *argv: str) -> tuple[int, list[dict]]:
+def _run(tmp_path: Path, *argv: str, client=None) -> tuple[int, list[dict]]:
     key = tmp_path / "pseudonym.key"
     key.write_bytes(b"k" * 32)
     out = tmp_path / "records.jsonl"
@@ -28,7 +28,9 @@ def _run(tmp_path: Path, *argv: str) -> tuple[int, list[dict]]:
     source = argv[argv.index("--source") + 1] if "--source" in argv else None
     if source in CHAT and "--counterpart-consent" not in argv:  # the consent flag is required; most tests state context-only
         argv += ["--counterpart-consent", "context-only"]
-    code = main([*argv, "--out", str(out), "--key-file", str(key)])
+    if "--judge" not in argv:  # the judge choice is required; most tests run the word list
+        argv += ["--judge", "none"]
+    code = main([*argv, "--out", str(out), "--key-file", str(key)], client=client)
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()] if out.exists() else []
     return code, rows
 
@@ -106,9 +108,9 @@ def test_gmail_takeout_mbox_path_is_read_as_is(tmp_path):
 def test_chat_source_without_exclude_is_refused(tmp_path, source):
     with pytest.raises(SystemExit) as exc:
         main(["--source", source, "--input", str(tmp_path), "--owner-handle", "X", "--tz", TZ, "--out", str(tmp_path / "o"),
-              "--key-file", str(tmp_path / "k")] if source != "linkedin" else
+              "--key-file", str(tmp_path / "k"), "--judge", "none"] if source != "linkedin" else
              ["--source", source, "--input", str(tmp_path), "--owner-handle", "X", "--out", str(tmp_path / "o"),
-              "--key-file", str(tmp_path / "k")])
+              "--key-file", str(tmp_path / "k"), "--judge", "none"])
     assert exc.value.code == 2 and not (tmp_path / "o").exists()
 
 
@@ -173,7 +175,7 @@ def test_entries_for_other_sources_are_ignored_but_must_be_valid(tmp_path):
 ])
 def test_flags_that_do_not_apply_are_refused(tmp_path, argv):
     with pytest.raises(SystemExit) as exc:
-        main([*argv, "--input", str(tmp_path), "--out", str(tmp_path / "o"), "--key-file", str(tmp_path / "k")])
+        main([*argv, "--input", str(tmp_path), "--out", str(tmp_path / "o"), "--key-file", str(tmp_path / "k"), "--judge", "none"])
     assert exc.value.code == 2 and not (tmp_path / "o").exists()
 
 
@@ -195,9 +197,12 @@ def test_coverage_report_shape_mode_and_no_text(tmp_path, capsys):
     assert code == 0
     assert stat.S_IMODE(cov.stat().st_mode) == 0o600
     d = json.loads(cov.read_text())
-    assert set(d) == {"source", "chats", "chats_excluded", "records_excluded", "source_kinds"}
+    assert set(d) == {"source", "chats", "chats_excluded", "records_excluded", "judge", "source_kinds"}
+    assert d["judge"] == {"mode": "none"}
     k = d["source_kinds"]["instagram"]
-    assert set(k) == {"parsed", "first_month", "last_month", "months", "written", "vault", "dropped_by_consent", "dropped_by_rule"}
+    assert set(k) == {"parsed", "first_month", "last_month", "months", "written", "vault", "dropped_by_consent", "dropped_by_rule",
+                      "judged", "judge_flagged"}
+    assert (k["judged"], k["judge_flagged"]) == (0, 0)
     assert k["parsed"] == sum(k["months"].values()) and k["first_month"] <= k["last_month"]
     assert k["written"] == len(rows)
     blob = cov.read_text() + capsys.readouterr().out
@@ -226,7 +231,7 @@ def test_chat_source_without_counterpart_consent_is_refused(tmp_path, source):
     zone = ["--tz", TZ] if source != "linkedin" else []
     with pytest.raises(SystemExit) as exc:
         main(["--source", source, "--input", str(tmp_path), "--owner-handle", "X", *zone, "--exclude", _excl(tmp_path, ""),
-              "--out", str(tmp_path / "o"), "--key-file", str(tmp_path / "k")])
+              "--out", str(tmp_path / "o"), "--key-file", str(tmp_path / "k"), "--judge", "none"])
     assert exc.value.code == 2 and not (tmp_path / "o").exists()
 
 
@@ -238,5 +243,5 @@ def test_record_outputs_inside_public_repo_are_refused(tmp_path, flag):
     out = inside if flag == "--out" else tmp_path / "o"
     extra = ["--vault-out", str(inside)] if flag == "--vault-out" else []
     with pytest.raises(SystemExit) as exc:
-        main(["--source", "documents", "--input", str(tmp_path), "--out", str(out), *extra, "--key-file", str(key)])
+        main(["--source", "documents", "--input", str(tmp_path), "--out", str(out), *extra, "--key-file", str(key), "--judge", "none"])
     assert exc.value.code == 2 and not inside.exists() and not (tmp_path / "o").exists()

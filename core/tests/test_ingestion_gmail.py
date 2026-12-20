@@ -309,7 +309,7 @@ def _run(tmp_path: Path, mbox: Path, *extra: str) -> tuple[int, list[dict]]:
     exclude.write_text("employer.example.org\n")
     out = tmp_path / "records.jsonl"
     code = main(["--source", "gmail", "--input", str(mbox), "--owner-address", OWNER, "--owner-address", OWNER2,
-                 "--exclude", str(exclude), "--out", str(out), "--key-file", str(key), *extra])
+                 "--exclude", str(exclude), "--out", str(out), "--key-file", str(key), "--judge", "none", *extra])
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()] if out.exists() else []
     return code, rows
 
@@ -344,5 +344,5 @@ def test_cli_is_repeatable_and_requires_exclusions(tmp_path):
     assert first == second and first[0]["content_hash"]
     with pytest.raises(SystemExit) as exc:
         main(["--source", "gmail", "--input", str(mbox), "--owner-address", OWNER, "--out", str(tmp_path / "x.jsonl"),
-              "--key-file", str(tmp_path / "pseudonym.key")])
+              "--key-file", str(tmp_path / "pseudonym.key"), "--judge", "none"])
     assert exc.value.code == 2 and not (tmp_path / "x.jsonl").exists()
