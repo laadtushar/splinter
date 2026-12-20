@@ -98,10 +98,10 @@ def test_cli_writes_owner_records_and_refuses_gmail_only_flags(tmp_path):
     key = tmp_path / "pseudonym.key"
     key.write_bytes(b"k" * 32)
     out = tmp_path / "records.jsonl"
-    assert main(["--source", "elicitation", "--input", str(folder), "--out", str(out), "--key-file", str(key)]) == 0
+    assert main(["--source", "elicitation", "--input", str(folder), "--out", str(out), "--key-file", str(key), "--judge", "none"]) == 0
     rows = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 2 and {r["counterparts"] == [] and r["author"] == "owner" and r["source_kind"] == "elicitation" for r in rows} == {True}
     assert rows[0]["text"].startswith('Asked how well "Enjoy synthetic puzzles."')
     with pytest.raises(SystemExit):
         main(["--source", "elicitation", "--input", str(folder), "--out", str(out), "--key-file", str(key),
-              "--owner-address", "a@example.com"])
+              "--judge", "none", "--owner-address", "a@example.com"])

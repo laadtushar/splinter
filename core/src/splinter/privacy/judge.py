@@ -16,11 +16,14 @@ by Pseudonyms or placeholders. Speakers appear as "owner" or a Pseudonym.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
 from .sensitive import KINDS_ORDER, Kind
 
 Turn = tuple[str, str]
@@ -52,7 +55,72 @@ SCHEMA: dict[str, Any] = {
 }
 
 
-def claude_judge(client: Any, *, model: str = "claude-opus-5-5", chunk: int = 50,
+MODEL = "claude-opus-5-5"
+"""The model that produced the 2026-12-06 reference labels and the one `claude_judge` measured with."""
+
+MAX_TOKENS = 16000
+
+
+def prompt_sha256() -> str:
+    """sha256 of the judge's fixed prompt (system text and answer schema), so a run's report can say which prompt
+    judged it without holding any of its text."""
+    return hashlib.sha256((SYSTEM + "\n" + json.dumps(SCHEMA, sort_keys=True)).encode("utf-8")).hexdigest()
+
+
+class CostCapReached(RuntimeError):
+    """The next judge request could take total spend past the cap: it was not sent."""
+
+
+class CappedClient:
+    """Wraps an `anthropic.Anthropic()` so the judge's spend cannot pass `max_cost_usd` (fails closed).
+
+    Before each request it adds the request's worst case (every character of system, messages and output
+    config as one input token, plus `max_tokens` of output, the bound `eval/questions.py` uses) to the spend so
+    far and to the worst case of requests still in flight; if that could pass the cap, it raises
+    `CostCapReached` and sends nothing. After each request it adds the billed cost (`twin.pricing`). A model
+    with no price is refused, since its spend cannot be capped. Safe for `claude_judge(workers > 1)`."""
+
+    def __init__(self, client: Any, *, max_cost_usd: float):
+        if not (isinstance(max_cost_usd, (int, float)) and max_cost_usd > 0):
+            raise ValueError("max_cost_usd must be a positive number")
+        self._client, self.max_cost_usd = client, float(max_cost_usd)
+        self.spent_usd, self.calls = 0.0, 0
+        self._in_flight = 0.0
+        self._lock = threading.Lock()
+        self.messages = self  # `client.messages.create(...)`, as the SDK spells it
+
+    @staticmethod
+    def worst_case_usd(model: str, *, max_tokens: int, system: str = "", messages: Sequence[dict] = (),
+                       output_config: Any = None, **_: Any) -> float:
+        p = PRICES_USD_PER_MTOK[model]
+        chars = len(system) + sum(len(m["content"]) if isinstance(m.get("content"), str) else len(json.dumps(m.get("content")))
+                                  for m in messages)
+        chars += len(json.dumps(output_config)) if output_config is not None else 0
+        return (chars + 64) * p.input_per_mtok / 1e6 + max_tokens * p.output_per_mtok / 1e6
+
+    def create(self, **kw: Any) -> Any:
+        model = kw.get("model")
+        if model not in PRICES_USD_PER_MTOK:
+            raise CostCapReached(f"no price for model {model}: its spend cannot be capped")
+        worst = self.worst_case_usd(**kw)
+        with self._lock:
+            if self.spent_usd + self._in_flight + worst > self.max_cost_usd:
+                raise CostCapReached(f"spent ${self.spent_usd:.4f} of ${self.max_cost_usd:.2f}; the next request could "
+                                     f"pass the cap (worst case ${worst:.4f}): not sent")
+            self._in_flight += worst
+        try:
+            r = self._client.messages.create(**kw)
+        finally:
+            with self._lock:
+                self._in_flight -= worst
+        cost = cost_usd(model, Usage.from_api(getattr(r, "usage", None)))
+        with self._lock:
+            self.spent_usd = round(self.spent_usd + cost, 8)
+            self.calls += 1
+        return r
+
+
+def claude_judge(client: Any, *, model: str = MODEL, chunk: int = 50,
                  before: int = 10, after: int = 5, max_chars: int = 1500, workers: int = 1) -> Judge:
     """A Judge backed by the Claude API. `client` is an `anthropic.Anthropic()`; passing one
     is the Owner's choice to send these (already pseudonymised) messages to Anthropic.
@@ -72,7 +140,7 @@ def claude_judge(client: Any, *, model: str = "claude-opus-5-5", chunk: int = 50
             lines.append(f"[{j}] {speaker}{tag}: {text[:max_chars]}")
         body = f"Label messages {start} to {end - 1}.\n\n" + "\n".join(lines)
         r = client.messages.create(
-            model=model, max_tokens=16000, system=SYSTEM,
+            model=model, max_tokens=MAX_TOKENS, system=SYSTEM,
             output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
             messages=[{"role": "user", "content": body}])
         if r.stop_reason != "end_turn":
