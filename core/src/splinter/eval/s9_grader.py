@@ -35,7 +35,9 @@ model; `twin.eval_turn` does the same) and so are paused turns (no model call); 
 
 The live path is arm A3o. Amendment 1b registers the Twin of H2a and H2b as A3 (the fine-tuned 4B, offline): a report
 on these replays is descriptive until A3's replies are run through the same grader (any results file with the same
-fields works; the grader is arm-agnostic). Every report says which arm it is.
+fields works; the grader is arm-agnostic). Every report says which arm it is, read from the rows (`replay.arm_of`).
+H2a and H2b grade the Twin: replies of arm A1 (the persona prompt, no retrieval, no claim check; `arm_a1`) are refused
+there. A memory-QA sheet holds one arm's replies.
 
 Outputs hold reply, evidence and claim text: they are private and refused inside the public repo. Reports and
 stdout hold counts and bounds only.
@@ -56,13 +58,14 @@ from typing import TextIO
 from ..feedback.export import PublicRepoError, refuse_public_repo
 from . import h2a, h2a_runner
 from .h2a_instrument import BlindedExtractor, EvidenceJudge, instrument_sha256
-from .replay import ReplayInputError, load_results
+from .replay import ARM_A1, ReplayInputError, arm_of, load_results
 
 # The registered instrument (Amendment 1d, item 2). Changing a prompt, schema, model or token cap changes this sha.
 INSTRUMENT_SHA256 = "cf44c42254810e4b7c0433f1aed14141a795dfc09809991ace8b26094a3b352b"
 LIVE_ARM = "A3o"
 ARM_NOTE = ("live-path replies (A3o, Opus): descriptive. Amendment 1b registers H2a and H2b on A3 (the fine-tuned 4B, "
             "offline); grade A3's replies with this same grader for the confirmatory result")
+ARM_NOTES = {ARM_A1: "arm A1 replies (the persona prompt, no retrieval): H3a's comparison, descriptive on its own"}
 H2B_SHEET_SEED = 20261219
 MQA_SHEET_SEED = 20261220
 MQA_INSTRUMENT_NOTE = ("open: no instrument for memory-QA answer accuracy or abstention is registered (preregistration §5 "
@@ -104,8 +107,23 @@ def h2a_items(results: Sequence[dict]) -> list[h2a_runner.Item]:
     return [h2a_runner.Item(r["item_id"], r["prompt_message"], r["reply_text"], tuple(r["evidence_lines"])) for r in results]
 
 
+def _twin_only(results: Sequence[dict]) -> None:
+    if any(arm_of(r) != LIVE_ARM for r in results):
+        raise GraderInputError(f"H2a and H2b grade the Twin's replies; these results hold another arm's ({ARM_A1}: no retrieval, no claim check)")
+
+
+def _arm(results: Sequence[dict]) -> dict:
+    """The arm of the rows, and its note: one arm's name, or the sorted list when a sheet pairs two arms."""
+    arms = sorted({arm_of(r) for r in results})
+    if arms == [LIVE_ARM]:
+        return {"arm": LIVE_ARM, "arm_note": ARM_NOTE}
+    if len(arms) == 1:
+        return {"arm": arms[0], "arm_note": ARM_NOTES.get(arms[0], "")}
+    return {"arm": arms, "arm_note": "replies of several arms on one blind sheet; the arm is in the key only"}
+
+
 def _provenance(results: Sequence[dict], graded: Sequence[dict], left_out: dict[str, int]) -> dict:
-    return {"manifest_sha256": _one_manifest(results), "arm": LIVE_ARM, "arm_note": ARM_NOTE,
+    return {"manifest_sha256": _one_manifest(results), **_arm(results),
             "run_ids": sorted({r.get("run_id", "") for r in results}), "code_versions": sorted({r.get("code_version", "") for r in results}),
             "models": sorted({r.get("model_id", "") for r in graded}), "replies_in_results": len(results), "replies_graded": len(graded),
             "left_out": left_out}
@@ -116,6 +134,7 @@ def grade_h2a(results: Sequence[dict], extractions_out: Path, *, extractor: Blin
     """Extract and judge every graded reply not yet in `extractions_out` (resumable), then score H2a on those replies.
     `complete` is false while some reply has no extraction (a failed call): re-run to retry only those."""
     sha = require_instrument()
+    _twin_only(results)
     graded, left = select(results, include_step_down=include_step_down)
     if not graded:
         raise GraderInputError("no replies to grade")
@@ -137,6 +156,7 @@ def flagged(result: dict) -> list[dict]:
 def h2b_sheets(results: Sequence[dict], *, include_step_down: bool = False, seed: int = H2B_SHEET_SEED) -> tuple[list[dict], list[dict], dict]:
     """(blind sheet rows, key rows, counts). Claims are shuffled within a reply (seeded) so their order says
     nothing about which draft they came from; ids are positional within the sheet."""
+    _twin_only(results)
     graded, left = select(results, include_step_down=include_step_down)
     rng = random.Random(seed)
     sheet, key = [], []
@@ -206,6 +226,8 @@ def mqa_sheets(results: Sequence[dict], texts: dict[str, str], *, include_step_d
     qa = {r.get("qa_manifest_sha256") for r in results}
     if len(qa) != 1 or None in qa or any(r.get("kind") != "memory_qa" for r in results):
         raise GraderInputError("not the memory-QA replies of one memory-QA manifest (`replay run --qa-manifest`)")
+    if len({arm_of(r) for r in results}) != 1:
+        raise GraderInputError("the memory-QA sheet holds one arm's replies: give one results file")
     graded, left = select(results, include_step_down=include_step_down)
     order = list(range(len(graded)))
     random.Random(seed).shuffle(order)
