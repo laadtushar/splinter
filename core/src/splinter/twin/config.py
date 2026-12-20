@@ -71,6 +71,9 @@ class OwnerConfig:
     # Embeddings: the model id is data, so changing it is a config change (spec S0 item 7)
     embed_model: str = DEFAULT_EMBED_MODEL
     embed_targets: tuple[str, ...] = ("unit",)  # spec §12 item 2: exchange units only at first
+    # `[embedding] revision`: the Hugging Face commit the selection report pinned for `embed_model`. '' = unpinned, which a
+    # strict service (`SPLINTER_REQUIRE_EMBEDDING_PIN=1`, set by the Cloud Run deploy) refuses (`store.embedding.embedder_for`).
+    embed_revision: str = ""
     # Untagged-fact switch (spec S2, off by default): one extra independent claim-extraction call per
     # reply. Turn it on when the eval grader's rate on its sample exceeds the registered threshold.
     extract_untagged_claims: bool = False
@@ -159,6 +162,7 @@ class OwnerConfig:
             prompt_sha256=need("prompts", "sha256"),
             embed_model=embed.get("model", DEFAULT_EMBED_MODEL),
             embed_targets=tuple(embed.get("targets", ("unit",))),
+            embed_revision=str(embed.get("revision", "")),
             extract_untagged_claims=raw.get("guard", {}).get("extract_untagged_claims", False),
             conversation_ceiling_usd=float(budget.get("conversation_ceiling_usd", DEFAULT_CONVERSATION_CEILING_USD)),
             alert_email=str(budget.get("alert_email", "")),
@@ -207,6 +211,8 @@ class OwnerConfig:
             problems.append("guard.extract_untagged_claims must be true or false")
         if not self.embed_model:
             problems.append("embedding.model is empty")
+        if self.embed_revision and (len(self.embed_revision) != 40 or set(self.embed_revision) - set("0123456789abcdef")):
+            problems.append("embedding.revision must be a 40-character lowercase hex Hub commit (the selection report's revision), not a branch or tag")
         if self.embed_hosting not in EMBED_HOSTINGS:
             problems.append(f"embedding.hosting must be one of {', '.join(EMBED_HOSTINGS)}")
         elif self.embed_hosting == "api":

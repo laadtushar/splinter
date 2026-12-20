@@ -21,6 +21,7 @@ Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.s
 | Variable | Needed | Secret? | What it is |
 |---|---|---|---|
 | `SPLINTER_OWNER_ID` | always | not a secret | The Owner's UUID. One service serves one Owner. |
+| `SPLINTER_REQUIRE_EMBEDDING_PIN` | always (`scripts/deploy_owner.sh` sets it to `1`) | not a secret | With `1` the service **refuses to start** unless the Owner's config sets `[embedding] revision`, the Hub commit the model selection pinned: an unpinned model would break the research claim that the model selected is the model that serves. Unset in dev and tests. |
 | `SPLINTER_OWNER_CONFIG_DIR` | always | not a secret | Directory holding `<OWNER_ID>.toml`, the private config (default in the image: `/etc/splinter/owners`). The file itself is mounted from a secret. |
 | `DATABASE_URL` | always | secret | Connection string of the `twin_core` login role (step 4), never the `postgres` role or a service-role key. |
 | `SUPABASE_URL` | always | not a secret (public) | `https://<ref>.supabase.co`. Tokens are checked against its signing keys and issuer. |
@@ -39,7 +40,7 @@ With friend chat on (`SPLINTER_FROZEN_MANIFEST` set) the service **refuses to st
 
 ## Step 1. Write the Owner's private config
 
-Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the notice version and template (it must contain `{contact}` and say that this is an AI, the study purpose, what is stored, how to complain and withdraw), the prompt version and its sha256, the embedding model. Do not commit it.
+Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the notice version and template (it must contain `{contact}` and say that this is an AI, the study purpose, what is stored, how to complain and withdraw), the prompt version and its sha256, and the embedding model **and its revision** (`[embedding] model = "..."` and `revision = "<40-hex Hub commit>"`, both from the S9 selection report; the deployed service refuses to start without the revision, and `python -m splinter.store.embedding --owner-id <OWNER_ID> --check-pin --selection-report <retrieval_selection.json>` checks the pair against the report). Do not commit it.
 
 **Done when:** `SPLINTER_OWNER_CONFIG_DIR=<private dir> python -c "from splinter.twin.config import OwnerConfig as C; c = C.load('<OWNER_ID>'); print(c.owner_id, c.notice_version, c.monthly_ceiling_usd)"` (run from `core/` with `pip install -e .`) prints the id, the notice version and the ceiling, and no `OwnerConfigError`.
 
