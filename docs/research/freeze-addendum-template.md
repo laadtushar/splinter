@@ -77,7 +77,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Items by As-of kind (`by_kind` as `build` prints it): `future_leak` `____`; `historical_state` `____`; `pre_knowledge` `____`; total `____`; shortfall against the size `____`
 - As-of rules (as at the git SHA above): `future_leak` asks an answerable anchor's approved question As-of its own Record's `event_date` (`answer_event_date`); the Owner-written kinds take the Owner's As-of, at or after T and at or before every source Record (`owner_written_not_after_sources`): `____` (confirm)
 - Future-leak anchors left out because they touch the dev set (`excluded.dev_overlap`, should be 0): `____`; Owner rows left blank: `____`
-- Grading: no instrument is registered for answered or abstained (Amendment 1f item 5); the replay writes a blind sheet only, with both arms' replies (the Twin's and A1's) shuffled together and each results file's sha256 printed (`results_sha256`): `____` (confirm, or name the amendment that registers the instrument)
+- Grading: the Owner labels every reply blind to arm as ABSTAIN, CORRECT or WRONG (Amendment 1h); the replay writes a blind sheet only, with both arms' replies (the Twin's and A1's) shuffled together and each results file's sha256 printed (`results_sha256`): `____` (confirm); labels sha256 recorded before the key is joined: `____`; intra-rater κ (answerable, must-abstain): `____`, `____`
 - Arm A1 (H3a's comparison, `replay run --arm A1`): the Twin's generation model and persona `system` template (its sha256 in §7) plus the sealed Self-model brief (`BRIEF_SHA`, §5; recorded on each turn as `params.self_model_brief_sha256`), with no retrieval, style pool or claim check: `____` (confirm)
 
 ## 5. Self-model brief (issue #110)
