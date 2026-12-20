@@ -15,8 +15,10 @@ step's valid input and that the fingerprints chain:
   5 select          3 models x 3 units on the dev set (tiny fake embedders)  -> report names both sha256
   6 embedding       set `[embedding] model` to the winner, re-embed --swap   -> live index is one model, frozen rows out
   7 describe-frozen `frozen_qa items`, then the frozen-set comparison        -> names the selection report's sha256
-  8 replay items/run through the live AskService on Postgres, FakeAnthropic  -> every row names the frozen sha256
-  9 s9_grader       h2a (fake client) and h2b-sheet
+  8 replay items/run through the live AskService on Postgres, FakeAnthropic  -> every row names the frozen sha256; the
+                    frozen memory-QA items (`--qa-manifest`) on the evaluation index -> each answer Record is retrievable
+                    As-of its item, and the live index still holds no vector of a test item
+  9 s9_grader       h2a (fake client), h2b-sheet, and the memory-QA grading sheet (mqa-sheet; no score: instrument open)
  10 export          the preference export with --frozen                      -> manifest names the frozen sha256
 
 Each stage boundary also has a refusal (missing manifest, wrong sha256, overlap, another manifest's file, public repo).
@@ -153,7 +155,13 @@ def _fill_review(review: Path, filled: Path, kind: str = "question") -> dict:
 def _question_stage(w, name: str, anchors: Path, kind: str = "question") -> SimpleNamespace:
     """Step 3 for one set: draft, review, (the Owner), apply. Every output is outside the repo and mode 600."""
     priv = w.priv
-    fake = FakeAnthropic(question=lambda kw: {"question": f"which plan was settled in note {len(fake.calls)}", "answerable": True},
+    def question(kw):
+        if name == "frozen":  # a question that names the answer's distinctive word, so its replay can be checked to find it
+            token = re.search(r"zq\d+", kw["messages"][0]["content"])
+            return {"question": f"{token.group(0)} meant what", "answerable": True}
+        return {"question": f"which plan was settled in note {len(fake.calls)}", "answerable": True}
+
+    fake = FakeAnthropic(question=question,
                          topic=lambda kw: {"topic": f"seasonal outdoor pastimes, number {len(fake.calls)}", "usable": True})
     q = SimpleNamespace(drafts=priv / f"{name}_drafts.jsonl", review=priv / f"{name}_review.csv", filled=priv / f"{name}_review_filled.csv",
                         queries=priv / f"{name}_queries.jsonl" if kind == "question" else priv / f"{name}.jsonl", fake=fake, kind=kind)
@@ -774,6 +782,42 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     mid = embed_mix(db_url, psycopg)  # the preflight: a half-swapped index is refused
     assert mid == {winner}
 
+    # 8b. the frozen memory-QA items: items from the verified memory-QA manifest, then the same pipeline on the evaluation index
+    qa_manifest = json.loads(early.qa.read_text(encoding="utf-8"))
+    qa_args = ["--qa-manifest", early.qa, "--expect-qa-sha256", early.qa_sha]
+    qa_items = priv / "qa_replay_items.jsonl"
+    rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, *qa_args, "--out", qa_items])
+    assert rc == 0, err
+    n_qa = last_json(out)["items"]
+    assert n_qa == len(qa_manifest["items"]) > 0 and last_json(out)["by_kind"] == {"memory_qa": n_qa} and last_json(out)["qa_manifest_sha256"] == early.qa_sha
+    for it in qa_manifest["items"]:  # As-of is one microsecond after the newest Record of the answer's exchange
+        dates = [datetime.fromisoformat(early.rows[h]["event_date"]) for h in it["record_ids"] + it["context_ids"]]
+        assert datetime.fromisoformat(it["as_of"]) == max(dates) + timedelta(microseconds=1)
+    live_qa = [*run_args[:6], qa_items, *run_args[7:-3], priv / "qa_live.jsonl"]
+    rc, _, err = run(rp.main, live_qa)
+    assert rc == 2 and "evaluation index" in err and not (priv / "qa_live.jsonl").exists()  # the live index cannot find an answer: refused
+    qa_results = priv / "qa_results.jsonl"
+    qa_run = [*live_qa[:-2], *qa_args, "--out", qa_results, "--max-cost-usd", 20]
+    rc, out, err = run(rp.main, qa_run)
+    assert rc == 0, err
+    assert last_json(out)["replayed"] == n_qa and last_json(out)["failed"] == 0
+    qa_rows = rp.load_results(qa_results.read_text(encoding="utf-8").splitlines())
+    assert {r["manifest_sha256"] for r in qa_rows} == {early.sha} and {r["qa_manifest_sha256"] for r in qa_rows} == {early.qa_sha}
+    assert {(r["embed_model"], r["embed_revision"]) for r in qa_rows} == {(winner, REVISION)} and {r["index"] for r in qa_rows} == {"evaluation"}
+    assert all(r["answer_reachable"] for r in qa_rows)  # every answer Record's exchange is retrievable As-of its item
+    named = [r for r in qa_rows if any(re.search(rf"\b{re.escape(t)}\b", early.rows[r["record_ids"][0]]["text"])
+                                       for t in re.findall(r"zq\d+", r["prompt_message"]))]
+    assert named and all(r["answer_retrieved"] and r["record_ids"][0] in r["evidence_ids"] for r in named)  # ... and is retrieved
+    assert all(set(r["evidence_ids"]) & (frozen.ids | frozen.context_ids) for r in named)  # the evaluation index shows the frozen set
+    with psycopg.connect(db_url, autocommit=True) as c:  # ... and the live index is unchanged: still no vector on a test item
+        leaked = [bytes(i).hex() for (ids,) in c.execute("select record_ids from records.unit where embedding is not null") for i in ids
+                  if frozen.blocks(bytes(i).hex())]
+        assert leaked == [] and c.execute("select count(*) from records.embedding_stage").fetchone() == (0,)
+    rc, out, _ = run(rp.main, qa_run)  # resumable like the style run
+    assert rc == 0 and last_json(out)["skipped"] == n_qa and last_json(out)["replayed"] == 0
+    rc, _, err = run(rp.main, [*qa_run[:-4], "--out", results, "--max-cost-usd", 20])
+    assert rc == 2 and "another memory-QA manifest" in err  # a style results file is never mixed with memory-QA rows
+
     # 9. grade: h2a through the registered instrument with a fake client; h2b's blind sheet and key
     from test_s9_grader import FakeClient
 
@@ -794,6 +838,14 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     jsonl(priv / "h2b_filled.jsonl", sheet_rows)
     rc, out, err = run(grader.main, ["h2b-score", "--sheet", priv / "h2b_filled.jsonl", "--key", priv / "h2b_key.jsonl"])
     assert rc in (0, 1) and "h2b" in last_json(out), err
+    # the memory-QA grading sheet: blind rows for whichever instrument the Owner chooses (none is registered), and a key
+    rc, out, err = run(grader.main, ["mqa-sheet", "--results", qa_results, "--records", early.records, "--sheet-out", priv / "mqa_sheet.jsonl",
+                                     "--key-out", priv / "mqa_key.jsonl"])
+    assert rc == 0, err
+    mqa = last_json(out)
+    assert mqa["qa_manifest_sha256"] == early.qa_sha and mqa["manifest_sha256"] == early.sha and mqa["rows"] == n_qa
+    assert mqa["answer_reachable"] == n_qa and mqa["instrument"].startswith("open")
+    assert all(r["correct"] is None and r["abstained"] is None for r in read_jsonl(priv / "mqa_sheet.jsonl"))
 
     # 10. the preference export with --frozen: replays never enter it; its manifest names the frozen sha256
     svc_client = FakeAnthropic()
@@ -812,7 +864,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert manifest["rows"]["kto"]["train"] + manifest["rows"]["kto"]["validation"] >= 1
     exported = "".join((out_dir / f).read_text(encoding="utf-8") for f in manifest["files"] if f.endswith(".meta.jsonl"))
     assert live in exported  # the live chat's thumb is a training row ...
-    assert not any(r["turn_id"] in exported for r in rows)  # ... and no replayed turn is
+    assert not any(r["turn_id"] in exported for r in rows + qa_rows)  # ... and no replayed turn is, memory-QA ones included
 
 
 def embed_mix(db_url, psycopg) -> set[str]:
@@ -952,6 +1004,11 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     assert '--require "own_writing"' in text and "--kind topic" in text and '--expect-topics-sha256 "$TOPICS_SHA"' in text
     replay_items = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.replay", "items"])
     assert "--topics" in replay_items and "--expect-topics-sha256" in replay_items
+    # the frozen memory-QA items replay too (items, then run on the evaluation index, then their blind sheet), each pinned by QA_SHA
+    replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay"]
+    qa = [c[3] for c in replays if "--qa-manifest" in c and c[c.index("--expect-qa-sha256") + 1] == "PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10"]
+    assert qa == ["items", "run"]
+    assert at[("splinter.eval.replay", "items")] < at[("splinter.eval.replay", "run")] < at[("splinter.eval.s9_grader", "mqa-sheet")]
 
 
 def test_the_runbook_writes_every_output_under_the_private_directory_and_pins_each_manifest_by_sha256(monkeypatch):

@@ -15,7 +15,10 @@ anchors (`devset`) are any quotable pre-T Record. This module adds no authorship
 * the sampler: `testset.sample` (relationship class x channel x style pool, proportional, the manifest's own floor,
   the same upward pooling), with its own seed;
 * the item: `testset.memory_qa_item`, the format `retrieval_select` and `replay` read and the dev set uses; its
-  exchange neighbours are the manifest item's own `context_ids`.
+  exchange neighbours are the manifest item's own `context_ids`;
+* the As-of: `testset.answerable_as_of`, one microsecond after the newest Record of the answer's exchange (the anchor
+  and its `context_ids`), so the replay (`replay run --qa-manifest`, on the evaluation index) can retrieve the answer.
+  A neighbour missing from the Records file refuses the draw, as a missing test item does.
 
 So `retrieval_select describe-frozen --items` and `replay items` accept every item (each names only test items of the
 manifest). Anchors are written in the shape `devset anchors` writes, so one question tool (`eval.questions`) serves
@@ -29,7 +32,8 @@ both sets.
       --qa-manifest <private dir>/frozen_qa_manifest.json --expect-qa-sha256 <sha> --out <private dir>/frozen_qa_items.jsonl
 
 `build` prints the memory-QA manifest's sha256, which goes into the freeze addendum beside the frozen manifest's and the
-dev manifest's. `items` writes the `{item_id, query, relevant}` lines `retrieval_select describe-frozen --items` reads.
+dev manifest's. `items` writes the `{item_id, query, relevant}` lines `retrieval_select describe-frozen --items` reads;
+`replay items --qa-manifest` writes the replay items of the same verified manifest.
 Outputs go outside the public repo (`refuse_public_repo`), mode 600, never overwritten. Standard library only.
 """
 
@@ -46,6 +50,7 @@ from pathlib import Path
 from .devset import frozen_t, load_queries, strata_mix, write_anchors
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
+    ANSWERABLE_AS_OF_RULE,
     MEMORY_QA_KIND,
     Candidate,
     Cell,
@@ -53,6 +58,7 @@ from .testset import (
     canonical_bytes,
     eligible,
     load_candidates,
+    answerable_as_of,
     manifest_hash,
     memory_qa_item,
     month_of,
@@ -60,7 +66,7 @@ from .testset import (
 )
 
 FROZEN_QA_KIND = "frozen_memory_qa"
-FROZEN_QA_VERSION = 1
+FROZEN_QA_VERSION = 2  # 2: As-of is one microsecond after the answer's exchange (`testset.answerable_as_of`), 2026-12-20
 DEFAULT_SIZE = 320  # §3/§4: 245 for +-5 pp at 80% accuracy, x1.3 for clustering by source exchange = 319, as the dev set
 PURPOSE = ("frozen memory-QA items: answerable questions on the frozen manifest's own test items (preregistration §3, "
            "Memory QA); scored, never used to choose anything")
@@ -83,6 +89,7 @@ class FrozenQASample:
     by_id: dict[str, Candidate]
     context: dict[str, list[str]]
     frozen_mix: dict[str, int]
+    as_of: dict[str, str]  # record id -> the item's As-of (`testset.answerable_as_of`), ISO 8601
 
     def anchors(self) -> list[tuple[Cell, str]]:
         return [(key, rid) for key in sorted(self.picked) for rid in self.picked[key]]
@@ -112,6 +119,8 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
     tests = manifest_test_records(m)
     if not tests:
         raise ValueError("the frozen manifest has no single-Record test item to draw memory-QA anchors from")
+    candidates = list(candidates)
+    dates = {c.content_hash: c.event_date for c in candidates}
     found = [c for c in candidates if c.content_hash in tests]
     missing = len(tests) - len({c.content_hash for c in found})
     if missing:
@@ -132,8 +141,13 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
     frozen_mix: dict[str, int] = {}
     for c in kept:
         frozen_mix[c.relationship_class] = frozen_mix.get(c.relationship_class, 0) + 1
+    missing_neighbours = {n for ids in s.picked.values() for rid in ids for n in tests[rid] if n not in dates}
+    if missing_neighbours:
+        raise FreezeError(f"{len(missing_neighbours)} exchange neighbour(s) of the drawn test items are not in the Records file: "
+                          "give the freeze builder's own input")
+    as_of = {rid: answerable_as_of(dates[rid], [dates[n] for n in tests[rid]]).isoformat() for ids in s.picked.values() for rid in ids}
     return FrozenQASample(t, freeze.sha256, seed, size, floor, min_tokens, s.picked, s.pooled, excluded, len(kept),
-                          len(tests), {c.content_hash: c for c in kept}, tests, dict(sorted(frozen_mix.items())))
+                          len(tests), {c.content_hash: c for c in kept}, tests, dict(sorted(frozen_mix.items())), as_of)
 
 
 def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> Frozen:
@@ -146,7 +160,7 @@ def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> F
             no_query += 1
             continue
         items.append(memory_qa_item(key, rid, s.context.get(rid, []), item_id=f"mqa:{len(items) + 1:04d}", query=q.strip(),
-                                    as_of=s.by_id[rid].event_date.isoformat()))
+                                    as_of=s.as_of[rid]))
     if not items:
         raise ValueError("no memory-QA anchor has a question")
     anchor_ids = {rid for _, rid in s.anchors()}
@@ -155,6 +169,7 @@ def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> F
         "kind": FROZEN_QA_KIND,
         "purpose": PURPOSE,
         "t": s.t,
+        "as_of_rule": ANSWERABLE_AS_OF_RULE,
         "frozen_manifest_sha256": s.frozen_sha256,
         "seed": s.seed,
         "size": s.size,
@@ -204,6 +219,9 @@ def load_verified_frozen_qa(path: str | Path | None, expected_sha256: str | None
     t = frozen_t(freeze.manifest)
     if manifest.get("t") != t:
         raise FreezeError("the memory-QA manifest's T differs from the frozen manifest's: refusing to run")
+    if manifest.get("as_of_rule") != ANSWERABLE_AS_OF_RULE:
+        raise FreezeError("the memory-QA manifest predates the answerable As-of rule (its items' As-of hides their answers): "
+                          "rebuild it with `frozen_qa build`")
     for n, it in enumerate(manifest["items"]):
         name = it.get("item_id", f"#{n}") if isinstance(it, dict) else f"#{n}"
         ok = (isinstance(it, dict) and it.get("kind") == MEMORY_QA_KIND and isinstance(it.get("query"), str) and it["query"].strip()

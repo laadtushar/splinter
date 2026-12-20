@@ -112,9 +112,7 @@ class PostgresRecordStore:
             raise PermissionError("caller belongs to a different Owner than this store")
         if as_of.tzinfo is None:
             raise ValueError("as_of must be timezone-aware")
-        ids = sorted({bytes(i) for i in record_ids})
-        if self.frozen is not None:
-            ids = [i for i in ids if not self.frozen.blocks(i)]
+        ids = [i for i in sorted({bytes(i) for i in record_ids}) if not self._hidden(i)]
         if not ids:
             return []
         with as_caller(self.conn, caller):
@@ -140,9 +138,7 @@ class PostgresRecordStore:
             return []
         params = {"owner": self.owner_id, "as_of": as_of, "n": LEG_DEPTH, "q": query}
         tokens = query_tokens(query)
-        qvec = None
-        if self.embedder is not None:
-            qvec = _literal(self.embedder.embed([query], query=True)[0])
+        qvec = self.embedder.embed([query], query=True)[0] if self.embedder is not None else None
         legs: list[list[bytes]] = []
         with as_caller(self.conn, caller):
             if tokens:
@@ -157,11 +153,7 @@ class PostgresRecordStore:
                         where {_BEFORE_AS_OF} and %(q)s <%% u.text
                         order by word_similarity(%(q)s, u.text) desc, u.id limit %(n)s""", params)])
             if qvec is not None:
-                legs.append([bytes(i) for (i,) in self.conn.execute(
-                    f"""select u.id from records.unit u
-                        where {_BEFORE_AS_OF} and u.embedding is not null and u.embed_model = %(model)s
-                        order by u.embedding <=> %(vec)s::extensions.halfvec limit %(n)s""",
-                    params | {"model": self.embedder.name, "vec": qvec})])
+                legs.append(self._dense_leg(params, qvec))
             found = sorted({i for leg in legs for i in leg})
             if not found:
                 return []
@@ -170,9 +162,8 @@ class PostgresRecordStore:
                 [self.owner_id, found])}
             # The test set stays out of every leg, not only the dense one: FTS and trigram search
             # read text, which the index build leaves in place for blocked exchanges.
-            if self.frozen is not None:
-                blocked = {u for u, (ids, _, _) in rows.items() if any(self.frozen.blocks(bytes(r)) for r in ids)}
-                legs = [[i for i in leg if i not in blocked] for leg in legs]
+            blocked = {u for u, (ids, _, _) in rows.items() if any(self._hidden(bytes(r)) for r in ids)}
+            legs = [[i for i in leg if i not in blocked] for leg in legs]
             candidates = sorted({i for leg in legs for i in leg})
             if not candidates:
                 return []
@@ -193,6 +184,21 @@ class PostgresRecordStore:
             if len(out) == k:
                 break
         return sorted(out, key=lambda u: (u.start_date, u.unit_id))
+
+    def _hidden(self, record_id: bytes) -> bool:
+        """Whether retrieval and `load_records` leave this Record out: the frozen set blocks it (a test item or its
+        exchange neighbour). Only the replay's evaluation index (`store.evaluation`) answers otherwise; style pools
+        (`style_candidates`) ask the frozen set directly and block in every store."""
+        return self.frozen is not None and self.frozen.blocks(record_id)
+
+    def _dense_leg(self, params: dict, qvec) -> list[bytes]:
+        """The cosine leg on the HNSW index: live vectors of the query embedder's model, exchanges eligible As-of.
+        Runs inside `retrieve`'s caller transaction."""
+        return [bytes(i) for (i,) in self.conn.execute(
+            f"""select u.id from records.unit u
+                where {_BEFORE_AS_OF} and u.embedding is not null and u.embed_model = %(model)s
+                order by u.embedding <=> %(vec)s::extensions.halfvec limit %(n)s""",
+            params | {"model": self.embedder.name, "vec": _literal(qvec)})]
 
     def index_models(self, caller: Caller) -> dict[str, int]:
         """{embed_model: exchange units with a live vector}, as `caller` (RLS applies). S9: an evaluation refuses an

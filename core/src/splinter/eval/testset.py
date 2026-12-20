@@ -37,7 +37,7 @@ import random
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..privacy.process import RecordOut
@@ -404,8 +404,30 @@ def manifest_item(kind: str, cell: Sequence[str], record_ids: Sequence[str], con
 def memory_qa_item(cell: Sequence[str], record_id: str, context_ids: Sequence[str], *, item_id: str, query: str,
                    as_of: str) -> dict:
     """A memory-QA item as `retrieval_select.frozen_items` and `replay.build_items` read it: {kind "memory_qa",
-    item_id, query, as_of, strata, record_ids (the relevant Record), context_ids}."""
+    item_id, query, as_of, strata, record_ids (the relevant Record), context_ids}. `as_of` is `answerable_as_of`'s."""
     return manifest_item(MEMORY_QA_KIND, cell, [record_id], context_ids, item_id=item_id, query=query, as_of=as_of)
+
+
+# The As-of rule of an answerable memory-QA item, recorded in both memory-QA manifests (`devset`, `frozen_qa`).
+ANSWERABLE_AS_OF_RULE = "exchange_end_plus_1us"
+AS_OF_STEP = timedelta(microseconds=1)  # timestamptz and datetime both resolve microseconds
+
+
+def answerable_as_of(record_date: datetime, neighbour_dates: Iterable[datetime] = ()) -> datetime:
+    """The As-of of an answerable memory-QA item: one microsecond after the newest Record of the exchange unit that holds
+    the answer (the answer Record and its `context_ids`, the unit the store retrieves).
+
+    The Twin's retrieval keeps an exchange only when every member is dated strictly before As-of
+    (`store.postgres._BEFORE_AS_OF`), so As-of at the answer Record's own date (the convention before 2026-12-20) hid
+    its answer from every replay: that is a future-leak item (preregistration §3: the answer exists only at or after
+    As-of), not an answerable one. One microsecond after the exchange's end is the earliest instant at which the whole
+    exchange is in the past, so the answer is retrievable while as little later data as possible is visible."""
+    return max([record_date, *neighbour_dates]) + AS_OF_STEP
+
+
+def newest_visible(as_of: datetime) -> datetime:
+    """The newest instant a retrieval As-of `as_of` can see (it keeps only Records strictly before As-of)."""
+    return as_of - AS_OF_STEP
 
 
 # --- guard -----------------------------------------------------------------------------------------------

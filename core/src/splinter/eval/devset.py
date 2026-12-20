@@ -13,6 +13,9 @@ A dev item is the same thing as a frozen memory-QA item, drawn from the other si
   frozen manifest's own floor and the same upward pooling (`testset.pool_cells`);
 * the same item: `testset.memory_qa_item` ({kind "memory_qa", item_id, query, as_of, strata, record_ids, context_ids}),
   one relevant Record per item, its exchange neighbours (`testset.exchange_context`) listed as the frozen items' are;
+* the same As-of: `testset.answerable_as_of`, one microsecond after the newest Record of the answer's exchange, so a
+  replay of the item can retrieve its answer (2026-12-20; the selection itself reads no As-of). Every Record of a dev
+  item's exchange is before T, so the newest instant its As-of can see is before T too;
 * the same question source: a question per anchor, drafted by Claude and approved, edited or rejected by the Owner with
   `eval.questions`, the tool the frozen memory-QA questions (`eval.frozen_qa`) use too (preregistration §3, "Memory QA"),
   given as JSON Lines {record_id, query}.
@@ -54,6 +57,7 @@ from pathlib import Path
 
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
+    ANSWERABLE_AS_OF_RULE,
     MEMORY_QA_KIND,
     Candidate,
     Cell,
@@ -64,13 +68,15 @@ from .testset import (
     exchange_context,
     load_candidates,
     manifest_hash,
+    answerable_as_of,
     memory_qa_item,
     month_of,
+    newest_visible,
     sample,
 )
 
 DEV_KIND = "dev_set"
-DEV_VERSION = 1
+DEV_VERSION = 2  # 2: As-of is one microsecond after the answer's exchange (`testset.answerable_as_of`), 2026-12-20
 DEFAULT_SIZE = 320
 PURPOSE = ("pre-T development set: chooses the live embedding model (preregistration §6 item 11, option (a), "
            "Owner decision 2026-12-19); never scored as a result")
@@ -136,6 +142,7 @@ class DevSample:
     by_id: dict[str, Candidate]
     context: dict[str, list[str]]
     frozen_mix: dict[str, int]
+    as_of: dict[str, str]  # record id -> the item's As-of (`testset.answerable_as_of`), ISO 8601
 
     def anchors(self) -> list[tuple[Cell, str]]:
         return [(key, rid) for key in sorted(self.picked) for rid in self.picked[key]]
@@ -151,13 +158,17 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
     m = freeze.manifest
     t = frozen_t(m)
     floor, min_tokens = int(m.get("floor", 20)), int(m.get("min_tokens", 3))
+    candidates = list(candidates)
+    dates = {c.content_hash: c.event_date for c in candidates}
     p = dev_pool(candidates, freeze.frozen, t, min_tokens=min_tokens)
     if not p.pool:
         raise ValueError("no Record qualifies for the dev set (before T, eligible, and clear of the frozen set)")
     s = sample(p.pool, total=size, floor=floor, seed=seed)
     frozen_mix = Counter(str((it.get("strata") or {}).get("relationship_class", "?")) for it in m["items"] if isinstance(it, dict))
+    as_of = {rid: answerable_as_of(dates[rid], [dates[n] for n in p.context.get(rid, []) if n in dates]).isoformat()
+             for ids in s.picked.values() for rid in ids}
     return DevSample(t, freeze.sha256, seed, size, floor, min_tokens, s.picked, s.pooled, p.excluded, len(p.pool),
-                     {c.content_hash: c for c in p.pool}, p.context, dict(sorted(frozen_mix.items())))
+                     {c.content_hash: c for c in p.pool}, p.context, dict(sorted(frozen_mix.items())), as_of)
 
 
 def _shares(counts: Mapping[str, int]) -> dict[str, float]:
@@ -184,7 +195,7 @@ def build_dev_manifest(s: DevSample, queries: Mapping[str, str]) -> Frozen:
             no_query += 1
             continue
         items.append(memory_qa_item(key, rid, s.context.get(rid, []), item_id=f"dev:{len(items) + 1:04d}", query=q.strip(),
-                                    as_of=s.by_id[rid].event_date.isoformat()))
+                                    as_of=s.as_of[rid]))
     if not items:
         raise ValueError("no dev anchor has a question: nothing to select on")
     anchor_ids = {rid for _, rid in s.anchors()}
@@ -193,6 +204,7 @@ def build_dev_manifest(s: DevSample, queries: Mapping[str, str]) -> Frozen:
         "kind": DEV_KIND,
         "purpose": PURPOSE,
         "t": s.t,
+        "as_of_rule": ANSWERABLE_AS_OF_RULE,
         "frozen_manifest_sha256": s.frozen_sha256,
         "seed": s.seed,
         "size": s.size,
@@ -235,7 +247,7 @@ def check_disjoint(manifest: Mapping, freeze: VerifiedFreeze) -> None:
             as_of = datetime.fromisoformat(it["as_of"])
         except (KeyError, TypeError, ValueError):
             raise FreezeError(f"dev item {name}: no ISO 8601 as_of") from None
-        if _month(as_of) >= t:
+        if _month(newest_visible(as_of)) >= t:  # what the item can see As-of is all before T
             raise FreezeError(f"dev item {name}: dated at or after T ({t}): refusing to run")
 
 

@@ -146,8 +146,10 @@ def test_load_verified_dev_fails_closed(world, tmp_path):
                  lambda m: m["items"][0].__setitem__("record_ids", [w.rid("z0")])):
         with pytest.raises(FreezeError, match="blocked by the frozen manifest"):
             devset.load_verified_dev(*tampered(edit), freeze)
-    with pytest.raises(FreezeError, match="at or after T"):
-        devset.load_verified_dev(*tampered(lambda m: m["items"][0].__setitem__("as_of", "2026-07-01T00:00:00")), freeze)
+    with pytest.raises(FreezeError, match="at or after T"):  # As-of one microsecond into T sees T's first instant
+        devset.load_verified_dev(*tampered(lambda m: m["items"][0].__setitem__("as_of", "2026-07-01T00:00:00.000001")), freeze)
+    # As-of exactly at T sees only what is strictly before T: the As-of of an exchange that ends in T's last pre-T microsecond
+    assert devset.load_verified_dev(*tampered(lambda m: m["items"][0].__setitem__("as_of", "2026-07-01T00:00:00")), freeze)
     with pytest.raises(FreezeError, match="T differs"):
         devset.load_verified_dev(*tampered(lambda m: m.__setitem__("t", "2026-08")), freeze)
 
