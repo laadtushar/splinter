@@ -88,6 +88,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Brief **prompt sha256** (`self_model_brief.PROMPT_SHA256`; both prompts, their output schemas, request settings, batch size and word cap): `e9a6dbaae7bd88efd07ad2d771cac1bb1af370bcdb3053fc7f5c3922b842341e` (confirm it matches the meta file's `prompt_sha256`: `____`)
 - Records read (Owner's own, dated before T, quotable, not Vault, outside the test-item guard): `____`; left out by rule (`inputs.excluded` of the meta file; at or after T, not the Owner's, not quotable, Vault, test item or exchange, denylisted, empty, duplicate): `____`; batches read / batches in all: `____` / `____`
 - Cost, USD: `____`; cap used (`--max-cost-usd`): `____`
+- The Owner's read (Amendment 1i item 4; accept or reject, never edit): builds made `____` (1 to 3); each rejection's reason category (privacy, gross error) and the rejected text's sha256: `____`; final verdict: `____` (accepted, or none accepted: no brief, a deviation)
 - Wrapper template (`core/src/splinter/twin/templates/brief.txt`) sha256 (`sha256sum`): `____`
 
 ## 6. Seeds
