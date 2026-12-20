@@ -2,13 +2,28 @@
 
     python -m splinter.ingestion --source gmail --input All-mail.mbox \\
         --owner-address me@example.com [--owner-address other@example.com] \\
-        --exclude exclusions.txt --out records.jsonl --key-file pseudonym.key [--vault-out vault.jsonl]
+        --exclude exclusions.txt --out records.jsonl --key-file pseudonym.key --judge none [--vault-out vault.jsonl]
 
 Raw text is read, passed through Privacy (`process`) and only then written, so the output holds
-Pseudonyms, never an address, phone number or contact name. Owner Records that the sensitive-topic
-word list matches go to `--vault-out` (or are counted and dropped when it is not given), never to
-`--out`. The pseudonym key must be the Owner's own, the same on every run (`--key-file`, or the
+Pseudonyms, never an address, phone number or contact name. Sensitive Owner Records go to `--vault-out`
+(or are counted and dropped when it is not given), never to `--out`; a Counterpart's are dropped. The
+pseudonym key must be the Owner's own, the same on every run (`--key-file`, or the
 SPLINTER_PSEUDONYM_KEY_FILE environment variable).
+
+Who decides what is sensitive is stated on every run, with no default (issue #103): `--judge none` uses the
+word list in `privacy/sensitive.py`; `--judge claude --judge-max-cost-usd USD` uses the context judge of
+docs/RESEARCH_LOG.md 2026-12-06 (`privacy/judge.py`, Claude Opus 5.5, its prompt unchanged), which then
+decides alone, as that log's second decision says. The judge reads each thread whole and is sent exactly what
+Privacy would hand it: text of the Owner and of consented Counterparts (`--counterpart-consent context-only`
+or `full`; with `none` only the Owner's), after credentials are dropped and names, phones, emails and
+addresses are replaced, the speaker given as "owner" or a Pseudonym; never a thread, chat or file name.
+Every thread is judged before anything is written. A judge failure (an API error, a truncated or malformed
+answer) or a request that could take the spend past the cap (its worst case is counted before it is sent)
+stops the run with exit code 3, writes no file and prints the counts judged so far; an error's own text is
+never printed. The key is the Anthropic SDK's own environment variable, never read or printed here.
+`--judge-workers N` sends N requests at once. The coverage report then also holds the judge's counts:
+messages and threads judged, messages flagged, requests, spend and cap, the prompt's sha256 and, per
+source_kind, messages judged and flagged.
 
 `--source gmail` Records carry `counterparts`, the Pseudonyms of the people the mail was written
 to. `--source elicitation` reads a folder holding `elicitation.jsonl` (the Owner's own answers to
@@ -16,7 +31,7 @@ questionnaires and interviews); its Records are the Owner's alone, so it takes n
 or `--exclude` and its Records carry no `counterparts`.
 
     python -m splinter.ingestion --source elicitation --input answers/ --out records.jsonl \\
-        --key-file pseudonym.key [--vault-out vault.jsonl]
+        --key-file pseudonym.key --judge none [--vault-out vault.jsonl]
 
 Chat and document sources (issue #48). `--source whatsapp|instagram|linkedin|documents` each pass the parser what it
 needs: `--owner-handle` (repeatable; the Owner's own name as the export writes it, required except for documents, where
@@ -24,7 +39,8 @@ it only labels the author), and `--tz` (an IANA zone, required for whatsapp and 
 LinkedIn and document dates carry their own zone, so `--tz` is refused for them).
 
     python -m splinter.ingestion --source instagram --input inbox/ --owner-handle "Owner A" --tz Europe/London \\
-        --exclude chat-exclusions.json --out records.jsonl --key-file pseudonym.key --coverage coverage.json
+        --exclude chat-exclusions.json --counterpart-consent context-only --out records.jsonl --key-file pseudonym.key \\
+        --judge claude --judge-max-cost-usd 10 --vault-out vault.jsonl --coverage coverage.json
 
 `--input` is one chat (a WhatsApp .txt or .zip, an Instagram thread folder) or a folder of them; the LinkedIn export
 folder and the documents folder (with `documents.json`) are one input each. Consent gate: the chat sources require
@@ -51,12 +67,16 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
+
 
 from ..feedback.export import PublicRepoError
 from ..privacy.detect import Contact, Detector
-from ..privacy.process import RecordOut, VaultItem, process
+from ..privacy.judge import MODEL as JUDGE_MODEL, CappedClient, CostCapReached, Judge, Turn, claude_judge, prompt_sha256
+from ..privacy.process import ConsentStatus, RecordOut, VaultItem, process
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
+from ..privacy.sensitive import Kind
 from .chat_exclusions import CHAT_SOURCES, ChatExclusions, ExclusionError, load_chat_exclusions
 from .coverage import Coverage, check_path, write_report
 from .ingest import ImportReport, UnknownFormat, ingest
@@ -90,7 +110,65 @@ def _units(source: str, parser, path: Path) -> list[tuple[str | None, Path]]:
     return []
 
 
-def main(argv: list[str] | None = None) -> int:
+def _client() -> Any:
+    import anthropic  # imported only for a judged run
+
+    return anthropic.Anthropic()  # the key comes from the SDK's default environment variable; never read or printed here
+
+
+def _noop(_: object) -> None:
+    pass
+
+
+def _judge_all(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser, consent: dict[str, ConsentStatus],
+               judge: Judge, cov: Coverage, stats: dict) -> dict[int, tuple[Kind, ...]]:
+    """The judge's verdict for every record Privacy keeps, by its index in `raw`, before anything is written.
+
+    Each record first goes through `process` with a judge that only records the (speaker, text) turn it is handed, so
+    the judge is sent exactly what `process` would send it: consented, credential-free, pseudonymised text, the
+    speaker "owner" or a Pseudonym. Turns are then judged a whole thread at a time, as `process` does. Raises on any
+    judge failure or on the spend cap; the caller writes nothing then."""
+    turns: dict[int, Turn] = {}
+    for i, r in enumerate(raw):
+        def capture(t, i=i):
+            turns[i] = t[0]
+            return [()]
+
+        process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=_noop, vault=_noop, judge=capture)
+    threads: dict[str, list[int]] = {}
+    for i in turns:
+        threads.setdefault(raw[i].thread_ref, []).append(i)
+    stats["messages_pending"] = len(turns)
+    verdicts: dict[int, tuple[Kind, ...]] = {}
+    for idx in threads.values():
+        found = judge([turns[i] for i in idx])
+        if len(found) != len(idx):
+            raise ValueError(f"judge returned {len(found)} verdicts for {len(idx)} messages")
+        for i, v in zip(idx, found):
+            verdicts[i] = tuple(v)
+            cov.judged(raw[i].source_kind, flagged=bool(v))
+        stats["threads_judged"] += 1
+        stats["messages_judged"] += len(idx)
+        stats["messages_flagged"] += sum(1 for v in found if v)
+        stats["messages_pending"] -= len(idx)
+    return verdicts
+
+
+def _verdict(verdicts: dict[int, tuple[Kind, ...]], i: int) -> Judge:
+    def judge(turns):
+        if len(turns) != 1 or i not in verdicts:
+            raise RuntimeError("a kept record has no judge verdict")  # cannot happen: the same `process` chose both
+        return [verdicts[i]]
+    return judge
+
+
+def _judge_line(stats: dict) -> str:
+    return (f"judge {stats['mode']} ({stats['model']}): {stats['messages_judged']} messages in {stats['threads_judged']} "
+            f"threads judged, {stats['messages_flagged']} flagged, {stats['messages_pending']} not judged; "
+            f"{stats['calls']} requests, ${stats['spent_usd']:.4f} of ${stats['max_cost_usd']:.2f}")
+
+
+def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m splinter.ingestion", description=__doc__.split("\n")[0])
     ap.add_argument("--source", required=True, choices=SOURCES)
     ap.add_argument("--input", required=True, type=Path)
@@ -107,6 +185,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--vault-out", type=Path)
     ap.add_argument("--coverage", type=Path, help="write the aggregate date-coverage report here (mode 600, outside the public repo)")
     ap.add_argument("--key-file", type=Path, default=os.environ.get("SPLINTER_PSEUDONYM_KEY_FILE"))
+    ap.add_argument("--judge", required=True, choices=("claude", "none"),
+                    help="who decides which Owner Records are sensitive: claude (the context judge reads each thread; sends "
+                    "consented, credential-free, pseudonymised text to Anthropic) or none (the word list); stated on every run")
+    ap.add_argument("--judge-max-cost-usd", type=float, help="spend cap for the judge on this run (required with --judge "
+                    "claude); a request that could pass it is not sent and nothing is written")
+    ap.add_argument("--judge-workers", type=int, default=None, help="judge requests at once (--judge claude; default 1)")
     args = ap.parse_args(argv)
 
     source = args.source
@@ -135,6 +219,13 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"--counterpart-consent applies only to whatsapp, instagram and linkedin, not {source}")
     if args.key_file is None:
         ap.error("--key-file (or SPLINTER_PSEUDONYM_KEY_FILE) is required")
+    if args.judge == "claude":
+        if args.judge_max_cost_usd is None or not args.judge_max_cost_usd > 0:
+            ap.error("--judge-max-cost-usd (a positive number) is required with --judge claude: the judge's spend is capped")
+        if args.judge_workers is not None and args.judge_workers < 1:
+            ap.error("--judge-workers must be at least 1")
+    elif args.judge_max_cost_usd is not None or args.judge_workers is not None:
+        ap.error("--judge-max-cost-usd and --judge-workers apply only with --judge claude")
     try:
         tz = ZoneInfo(args.tz) if args.tz else ZoneInfo("UTC")
     except (KeyError, ValueError, OSError):
@@ -152,6 +243,14 @@ def main(argv: list[str] | None = None) -> int:
             chat_exclusions = load_chat_exclusions(args.exclude, source)
         except ExclusionError as exc:
             print(f"error: {exc}", file=sys.stderr)
+            return 2
+
+    capped: CappedClient | None = None
+    if args.judge == "claude":
+        try:
+            capped = CappedClient(client if client is not None else _client(), max_cost_usd=args.judge_max_cost_usd)
+        except Exception as exc:  # SDK errors can echo configuration: keep the class name only
+            print(f"error: the Claude client could not start ({type(exc).__name__}); nothing written", file=sys.stderr)
             return 2
 
     pseudonyms = Pseudonymiser(Path(args.key_file).read_bytes())
@@ -211,11 +310,29 @@ def main(argv: list[str] | None = None) -> int:
     consent = {c.identity: args.counterpart_consent for c in contacts} if chat else {}
     detector = Detector(contacts)
     identity = {c.handle: c.identity for c in contacts}
+    verdicts: dict[int, tuple[Kind, ...]] | None = None
+    if capped is not None:
+        stats = {"mode": "claude", "model": JUDGE_MODEL, "prompt_sha256": prompt_sha256(), "threads_judged": 0,
+                 "messages_judged": 0, "messages_flagged": 0, "messages_pending": 0, "calls": 0, "spent_usd": 0.0,
+                 "max_cost_usd": args.judge_max_cost_usd}
+        judge = claude_judge(capped, model=JUDGE_MODEL, workers=args.judge_workers or 1)
+        try:
+            verdicts = _judge_all(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, judge=judge, cov=cov,
+                                  stats=stats)
+        except Exception as exc:  # fail closed: no verdict is guessed, nothing is written
+            stats["calls"], stats["spent_usd"] = capped.calls, capped.spent_usd
+            why = f"spend cap: {exc}" if isinstance(exc, CostCapReached) else f"judge failed ({type(exc).__name__})"
+            print(f"error: {why}; nothing written", file=sys.stderr)  # an API error's own text can quote the request
+            print(_judge_line(stats), file=sys.stderr)
+            return 3
+        stats["calls"], stats["spent_usd"] = capped.calls, capped.spent_usd
+        cov.judge = {k: stats[k] for k in ("mode", "model", "prompt_sha256", "threads_judged", "messages_judged",
+                                           "messages_flagged", "calls", "spent_usd", "max_cost_usd")}
     written = vaulted = 0
     vault_fh = args.vault_out.open("w", encoding="utf-8") if args.vault_out else None
     try:
         with args.out.open("w", encoding="utf-8") as out:
-            for r in raw:
+            for i, r in enumerate(raw):
                 cov.parsed(r.source_kind, r.event_date)
                 people = [pseudonyms.for_identity(identity.get(a, "contact:" + normalise_name(a))) for a in r.counterparts]
                 extra = {"counterparts": people}
@@ -227,7 +344,8 @@ def main(argv: list[str] | None = None) -> int:
                     if vault_fh:
                         vault_fh.write(_row(x, extra) + "\n")
 
-                rep = process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=write, vault=vault)
+                rep = process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=write, vault=vault,
+                              judge=None if verdicts is None else _verdict(verdicts, i))
                 written += rep.records_written
                 vaulted += rep.vault_items
                 cov.outcome(r.source_kind, written=rep.records_written, vault=rep.vault_items,

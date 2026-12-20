@@ -23,6 +23,13 @@ class Coverage:
         self.records_excluded = 0
         self._months: dict[str, Counter[str]] = defaultdict(Counter)
         self._outcome: dict[str, Counter[str]] = defaultdict(Counter)
+        # The sensitive-topic judge of the run, as counts only: "none" (the word list routes) or "claude".
+        self.judge: dict = {"mode": "none"}
+
+    def judged(self, kind: str, *, flagged: bool) -> None:
+        """One message the judge read (`flagged`: it named a sensitive kind)."""
+        self._outcome[kind]["judged"] += 1
+        self._outcome[kind]["judge_flagged"] += flagged
 
     def parsed(self, kind: str, when: datetime) -> None:
         self._months[kind][when.strftime("%Y-%m")] += 1
@@ -41,17 +48,23 @@ class Coverage:
             o = self._outcome[kind]
             kinds[kind] = {"parsed": sum(months.values()), "first_month": next(iter(months)), "last_month": list(months)[-1],
                            "months": months, "written": o["written"], "vault": o["vault"],
-                           "dropped_by_consent": o["dropped_by_consent"], "dropped_by_rule": o["dropped_by_rule"]}
+                           "dropped_by_consent": o["dropped_by_consent"], "dropped_by_rule": o["dropped_by_rule"],
+                           "judged": o["judged"], "judge_flagged": o["judge_flagged"]}
         return {"source": self.source, "chats": self.chats, "chats_excluded": self.chats_excluded,
-                "records_excluded": self.records_excluded, "source_kinds": kinds}
+                "records_excluded": self.records_excluded, "judge": dict(self.judge), "source_kinds": kinds}
 
     def lines(self) -> list[str]:
         d = self.as_dict()
         out = [f"coverage {d['source']}: chats {d['chats']}, chats excluded {d['chats_excluded']}, "
                f"records excluded {d['records_excluded']}"]
+        j = d["judge"]
+        if j["mode"] != "none":
+            out.append(f"  judge {j['mode']} ({j['model']}): {j['messages_judged']} messages in {j['threads_judged']} threads, "
+                       f"{j['messages_flagged']} flagged; {j['calls']} requests, ${j['spent_usd']:.4f} of ${j['max_cost_usd']:.2f}")
         for kind, k in d["source_kinds"].items():
             out.append(f"  {kind}: parsed {k['parsed']} from {k['first_month']} to {k['last_month']} over {len(k['months'])} months; "
-                       f"written {k['written']}, vault {k['vault']}, dropped {k['dropped_by_consent'] + k['dropped_by_rule']}")
+                       f"written {k['written']}, vault {k['vault']}, dropped {k['dropped_by_consent'] + k['dropped_by_rule']}"
+                       + (f"; judged {k['judged']}, flagged {k['judge_flagged']}" if j["mode"] != "none" else ""))
         return out
 
 
