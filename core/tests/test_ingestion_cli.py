@@ -17,12 +17,17 @@ from test_ingestion_whatsapp import IOS
 from splinter.ingestion.cli import main
 
 TZ = "Europe/London"
+CHAT = ("whatsapp", "instagram", "linkedin")
 
 
 def _run(tmp_path: Path, *argv: str) -> tuple[int, list[dict]]:
     key = tmp_path / "pseudonym.key"
     key.write_bytes(b"k" * 32)
     out = tmp_path / "records.jsonl"
+    argv = list(argv)
+    source = argv[argv.index("--source") + 1] if "--source" in argv else None
+    if source in CHAT and "--counterpart-consent" not in argv:  # the consent flag is required; most tests state context-only
+        argv += ["--counterpart-consent", "context-only"]
     code = main([*argv, "--out", str(out), "--key-file", str(key)])
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()] if out.exists() else []
     return code, rows
@@ -214,3 +219,24 @@ def test_coverage_inside_public_repo_is_refused_before_anything_is_written(tmp_p
     with pytest.raises(SystemExit) as exc:
         _run(tmp_path, "--source", "documents", "--input", str(tmp_path), "--coverage", str(inside))
     assert exc.value.code == 2 and not inside.exists() and not (tmp_path / "records.jsonl").exists()
+
+
+@pytest.mark.parametrize("source", ["whatsapp", "instagram", "linkedin"])
+def test_chat_source_without_counterpart_consent_is_refused(tmp_path, source):
+    zone = ["--tz", TZ] if source != "linkedin" else []
+    with pytest.raises(SystemExit) as exc:
+        main(["--source", source, "--input", str(tmp_path), "--owner-handle", "X", *zone, "--exclude", _excl(tmp_path, ""),
+              "--out", str(tmp_path / "o"), "--key-file", str(tmp_path / "k")])
+    assert exc.value.code == 2 and not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("flag", ["--out", "--vault-out"])
+def test_record_outputs_inside_public_repo_are_refused(tmp_path, flag):
+    inside = Path(__file__).resolve().parents[1] / "records-test-should-not-exist.jsonl"
+    key = tmp_path / "k"
+    key.write_bytes(b"k" * 32)
+    out = inside if flag == "--out" else tmp_path / "o"
+    extra = ["--vault-out", str(inside)] if flag == "--vault-out" else []
+    with pytest.raises(SystemExit) as exc:
+        main(["--source", "documents", "--input", str(tmp_path), "--out", str(out), *extra, "--key-file", str(key)])
+    assert exc.value.code == 2 and not inside.exists() and not (tmp_path / "o").exists()

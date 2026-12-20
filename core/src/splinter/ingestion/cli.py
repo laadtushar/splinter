@@ -32,8 +32,9 @@ folder and the documents folder (with `documents.json`) are one input each. Cons
 missing flag is refused). An excluded WhatsApp or Instagram chat is never opened; an excluded LinkedIn conversation is
 dropped before Privacy sees it; both are only counted. An entry that matches no chat is an error, so a misspelt name
 cannot import the chat it was meant to leave out. `documents` takes no `--exclude` (the Owner's own writing).
-Counterparts in the chats that stay are kept as `--counterpart-consent` says (default `context-only`: kept, pseudonymised,
-never quotable or trained on). Thread labels are replaced by Pseudonyms before Privacy runs, so no chat or file name is
+Counterparts in the chats that stay are kept as `--counterpart-consent` says, which a chat source must give (`none`,
+`context-only`: kept, pseudonymised, never quotable or trained on, or `full`). `--out`, `--vault-out` and `--coverage` are
+refused inside the public repo. Thread labels are replaced by Pseudonyms before Privacy runs, so no chat or file name is
 written.
 
 `--coverage OUT.json` (the report is always printed to stdout) writes, per source_kind, counts and the months between
@@ -101,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--exclude", type=Path, help="gmail: file of domains and addresses never imported; whatsapp, instagram, "
                     "linkedin: JSON file of chats left out (required; an empty file means none)")
     ap.add_argument("--counterpart-consent", choices=("none", "context-only", "full"), default=None,
-                    help="what the chats that stay allow of the other people's messages (default context-only)")
+                    help="what the chats that stay allow of the other people's messages (required for chat sources: consent is stated, never assumed)")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--vault-out", type=Path)
     ap.add_argument("--coverage", type=Path, help="write the aggregate date-coverage report here (mode 600, outside the public repo)")
@@ -128,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"--exclude is required for --source {source} (a JSON file of the chats left out; an empty file means none)")
     if not (gmail or chat) and args.exclude is not None:
         ap.error(f"--exclude applies only to gmail, whatsapp, instagram and linkedin, not {source}")
+    if chat and args.counterpart_consent is None:
+        ap.error(f"--counterpart-consent is required for --source {source} (none, context-only or full: what the Counterparts agreed to)")
     if not chat and args.counterpart_consent is not None:
         ap.error(f"--counterpart-consent applies only to whatsapp, instagram and linkedin, not {source}")
     if args.key_file is None:
@@ -136,11 +139,13 @@ def main(argv: list[str] | None = None) -> int:
         tz = ZoneInfo(args.tz) if args.tz else ZoneInfo("UTC")
     except (KeyError, ValueError, OSError):
         ap.error(f"--tz {args.tz!r} is not an IANA time zone")
-    if args.coverage is not None:
+    for flag, path in (("--out", args.out), ("--vault-out", args.vault_out), ("--coverage", args.coverage)):
+        if path is None:
+            continue
         try:
-            check_path(args.coverage)
+            check_path(path)
         except PublicRepoError as exc:
-            ap.error(str(exc))
+            ap.error(f"{flag}: {exc}")
     chat_exclusions: ChatExclusions | None = None
     if chat:
         try:
@@ -203,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     counterparts = sorted({r.author_handle for r in raw if r.author_role == "counterpart"}) if chat else []
     contacts = ([Contact(addr, aliases) for addr, aliases in sorted(recipient_contacts(args.input, owners).items())]
                 if gmail else [Contact(h) for h in counterparts])
-    consent = {c.identity: args.counterpart_consent or "context-only" for c in contacts} if chat else {}
+    consent = {c.identity: args.counterpart_consent for c in contacts} if chat else {}
     detector = Detector(contacts)
     identity = {c.handle: c.identity for c in contacts}
     written = vaulted = 0
