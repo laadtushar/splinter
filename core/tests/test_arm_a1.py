@@ -16,15 +16,17 @@ from pathlib import Path
 
 import pytest
 
-from splinter.eval import arm_a1, must_abstain as ma, replay as rp
-from splinter.eval.s9_grader import GraderInputError, grade_h2a, h2b_sheets, mqa_sheets
-from splinter.eval.testset import FrozenTestSet, manifest_hash
-from splinter.twin.ask import AskService
-from splinter.twin.caller import OwnerCaller
-from splinter.twin.generate import ClaudeGenerator
-from splinter.twin.prompts import BundledPromptTemplates, fill
-from twin_ask_fixtures import FakeAnthropic, config, contract
-from twin_fixtures import OWNER_A
+pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
+
+from splinter.eval import arm_a1, must_abstain as ma, replay as rp  # noqa: E402
+from splinter.eval.s9_grader import GraderInputError, grade_h2a, h2b_sheets, mqa_sheets  # noqa: E402
+from splinter.eval.testset import FrozenTestSet, manifest_hash  # noqa: E402
+from splinter.twin.ask import AskService  # noqa: E402
+from splinter.twin.caller import OwnerCaller  # noqa: E402
+from splinter.twin.generate import ClaudeGenerator  # noqa: E402
+from splinter.twin.prompts import BundledPromptTemplates, fill  # noqa: E402
+from twin_ask_fixtures import FakeAnthropic, config, contract  # noqa: E402
+from twin_fixtures import OWNER_A  # noqa: E402
 
 A, B, C = "aa" * 32, "bb" * 32, "cc" * 32
 FROZEN = FrozenTestSet([A, B], sha256="0" * 64, context_ids=[C])
