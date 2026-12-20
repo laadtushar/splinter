@@ -901,6 +901,13 @@ The paper's Method and Related Work sections are written from this file.
 - FLAG: the sheets still carry `answered`/`abstained` booleans, and nothing imports the labels or computes H3a to H3c and H10a. Building that is the next step. Until it lands, the runbook keeps its "do not label" line. [Certain]
 - FLAG: one grader, who is also the person whose memory is tested. The blind sheets and the intra-rater κ are the mitigations, and the paper reports it as a limitation. [Likely]
 
+## 2026-12-20 — Owner decisions: the Self-model brief's method and hash are registered (Amendment 1i)
+
+- DECISION (Owner): the brief's build method (inputs, the map-reduce on Claude Sonnet 5.5, the prompt sha256 `e9a6dbaa…`, the 700-word cap, the content filters and the spend cap) is registered as it was built in #110. BRIEF_SHA joins the hashes sealed in the freeze addendum (§7 step 3). No brief has been built from real data. [Certain]
+- DECISION (Owner): the Owner reads the brief before it is sealed and may accept it, or reject it for a privacy reason or a gross error. A rejection rebuilds with the same prompt and inputs, at most twice. If all three builds are rejected, no brief is used and that is reported as a deviation. The Owner never edits the text, because an edit would put deliberate self-description into the passive Twin and blur H9 (Amendment 1g). [Certain]
+- DECISION [Certain]: the freeze runbook's step 11 no longer says "fix the cause and build again", because a changed input or prompt after reading the output is the degree of freedom this amendment closes. It now gives the accept-or-reject rule. The addendum records the number of builds, each rejection's reason and its hash.
+- FLAG: rebuilding with the same prompt and inputs relies on the model's sampling to give a different text. Whether a rebuild differs enough to fix a privacy slip is unmeasured. [Guessing]
+
 ## 2026-12-20 — The memory-QA scorer: `mqa_score`, and the sheets now carry one `label`
 
 - Builds what Amendment 1h items 4 to 6 registered; no label, reply or key exists yet, so it is tested on invented sheets only. [Certain: tests]
