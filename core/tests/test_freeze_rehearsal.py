@@ -1162,7 +1162,7 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     # the chain's ten steps (and step 0) are all in the runbook, each through its own CLI
     assert {"splinter.eval.freeze_input", "splinter.eval.testset", "splinter.eval.devset", "splinter.eval.retrieval_select", "splinter.store.embedding",
             "splinter.eval.replay", "splinter.eval.s9_grader", "splinter.feedback.export", "splinter.eval.questions", "splinter.eval.frozen_qa",
-            "splinter.eval.must_abstain",
+            "splinter.eval.must_abstain", "splinter.eval.probes",
             "splinter.eval.self_model_brief"} <= modules
     subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
     assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
@@ -1172,7 +1172,9 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
             ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.must_abstain", "template"), ("splinter.eval.must_abstain", "check"),
             ("splinter.eval.must_abstain", "build"), ("splinter.eval.must_abstain", "sheet"),
-            ("splinter.eval.self_model_brief", "build"), ("splinter.eval.self_model_brief", "verify")} <= subcommands
+            ("splinter.eval.self_model_brief", "build"), ("splinter.eval.self_model_brief", "verify"),
+            ("splinter.eval.probes", "build"), ("splinter.eval.probes", "items"), ("splinter.eval.probes", "sheet"),
+            ("splinter.eval.probes", "score")} <= subcommands
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)

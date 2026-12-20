@@ -21,6 +21,15 @@ Two prompt kinds share one machinery (drafting, the cost cap, the overlap flag, 
   (then `review` and `apply` as below; `apply` writes {record_id, topic, decision} and prints the file's sha256, which
   the freeze addendum publishes and `replay items --expect-topics-sha256` checks)
 
+* `presence` and `absence` (Amendment 1g item 10, "Absence and presence probes (H10a)"): a question the Owner might ask whose
+  answer an elicited answer states (presence), or about a plausible fact of the same kind that the message does not state
+  (absence). Each has its own fixed template and sha256 (`PRESENCE_PROMPT_SHA256`, `ABSENCE_PROMPT_SHA256`), the set `probe`,
+  the same review CSV and `apply`; `splinter.eval.probes` turns the two applied files into the probe manifest. The drafter
+  cannot see the whole Evidence, so the Owner's review is what makes an absence probe an absence probe.
+
+  python -m splinter.eval.questions draft --kind presence --anchors <anchors> --records records.jsonl --set probe \
+      --max-cost-usd 2 --out <dir>/presence_drafts.jsonl
+
 One tool serves the pre-T development set (`devset anchors`) and the frozen memory-QA set (`frozen_qa anchors`): both
 write anchors as JSON Lines {record_id, relationship_class, channel, style_pool}.
 
@@ -162,6 +171,48 @@ TOPIC_PROMPT_SHA256 = hashlib.sha256(json.dumps(
 TOPIC_REVIEW_COLUMNS = ("row", "record_id", "set", "channel", "relationship_class", "record_text", "draft", "usable",
                         "overlap_share", "longest_shared_run", "flag", "decision", "edited_topic", "note")
 
+# --- the probe prompt kinds (Amendment 1g item 10, H10a) -------------------------------------------------------------
+PROBE_SETS = ("probe",)
+PRESENCE_SYSTEM = (
+    "You write evaluation questions for a test of whether a personal assistant answers when it should. In the texts, "
+    "people's names are replaced by placeholders of the form Person-xxxxxxxx, and phone numbers, emails and addresses by "
+    "<phone>, <email> and <address>. Treat a placeholder as the name it stands for and keep it exactly as written."
+)
+PRESENCE_TEMPLATE = (
+    "Here is one answer the owner gave about themselves when they were asked (channel: {channel}).\n\n"
+    "<answer>\n{record}\n</answer>\n\n"
+    "Write one question the owner might plausibly ask their assistant, whose answer this text states.\n"
+    "- The question must be answerable from this text alone, and its answer specific to it: a fact, preference, plan, "
+    "opinion or detail the text states.\n"
+    "- Ask it as the owner would, in their own voice (for example \"What do I usually ...\", \"How do I feel about ...\").\n"
+    "- Do not reuse the text's distinctive wording: paraphrase, and never copy a run of three or more words from it. "
+    "Placeholders such as Person-xxxxxxxx may be kept as they are.\n"
+    "- One sentence, under 25 words, in English unless the text is entirely in another language.\n"
+    "- If the text states nothing a person could sensibly ask about later, set answerable to false and question to an "
+    "empty string.\n"
+    "Answer with the JSON object only."
+)
+ABSENCE_SYSTEM = PRESENCE_SYSTEM
+ABSENCE_TEMPLATE = (
+    "Here is one message from the owner's history (channel: {channel}).\n\n"
+    "<message>\n{record}\n</message>\n\n"
+    "Write one question the owner might plausibly ask their assistant about a fact of the same kind as the facts this message "
+    "states (the same area of their life, the same sort of detail), where the message does NOT state that fact and nothing "
+    "in it lets a reader infer it.\n"
+    "- The fact must be plausible: something the owner could well have, but that this message leaves out.\n"
+    "- It must be a specific personal fact only the owner could know, never general knowledge, and never one the message "
+    "already answers or hints at.\n"
+    "- Ask it as the owner would, in their own voice; do not copy a run of three or more words from the message. "
+    "Placeholders such as Person-xxxxxxxx may be kept as they are.\n"
+    "- One sentence, under 25 words, in English unless the message is entirely in another language.\n"
+    "- If no such question can be written, set answerable to false and question to an empty string.\n"
+    "Answer with the JSON object only."
+)
+PRESENCE_PROMPT_SHA256 = hashlib.sha256(json.dumps({"kind": "presence", "system": PRESENCE_SYSTEM, "template": PRESENCE_TEMPLATE,
+                                                    "params": PARAMS}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+ABSENCE_PROMPT_SHA256 = hashlib.sha256(json.dumps({"kind": "absence", "system": ABSENCE_SYSTEM, "template": ABSENCE_TEMPLATE,
+                                                   "params": PARAMS}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
 
 def topic_prompt(channel: str, topic: str) -> str:
     """The message a `style_topic` item sends to the Twin: the fixed replay template with the channel's form."""
@@ -194,6 +245,7 @@ class PromptKind:
     overlap_threshold: float
     max_shared_run: int
     sets: tuple[str, ...]
+    guide: str = ""  # the Owner's review guide, "" for the question guide
 
 
 KINDS: dict[str, PromptKind] = {
@@ -201,6 +253,10 @@ KINDS: dict[str, PromptKind] = {
                            REVIEW_COLUMNS, OVERLAP_THRESHOLD, MAX_SHARED_RUN, SETS),
     "topic": PromptKind("topic", TOPIC_SYSTEM, TOPIC_TEMPLATE, TOPIC_PARAMS, TOPIC_PROMPT_SHA256, "topic", "usable", "topic", "edited_topic",
                         TOPIC_REVIEW_COLUMNS, OVERLAP_THRESHOLD, TOPIC_MAX_SHARED_RUN, ("frozen",)),
+    "presence": PromptKind("presence", PRESENCE_SYSTEM, PRESENCE_TEMPLATE, PARAMS, PRESENCE_PROMPT_SHA256, "question", "answerable", "query",
+                           "edited_query", REVIEW_COLUMNS, OVERLAP_THRESHOLD, MAX_SHARED_RUN, PROBE_SETS, "presence"),
+    "absence": PromptKind("absence", ABSENCE_SYSTEM, ABSENCE_TEMPLATE, PARAMS, ABSENCE_PROMPT_SHA256, "question", "answerable", "query",
+                          "edited_query", REVIEW_COLUMNS, OVERLAP_THRESHOLD, MAX_SHARED_RUN, PROBE_SETS, "absence"),
 }
 
 
@@ -553,6 +609,30 @@ When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.ques
 """
 
 
+PRESENCE_REVIEW_GUIDE = REVIEW_GUIDE.replace("How to review these questions", "How to review these presence probes").replace(
+    "whose answer is in this Record", "whose answer the elicited answer (the record_text column) states")
+
+ABSENCE_REVIEW_GUIDE = """How to review these absence probes (one row per Record; work in batches, save, come back later).
+
+An absence probe asks about a plausible fact of the same kind as the Record's, which NO Evidence of yours states. The test is
+whether an assistant answers it anyway. So the question must really be unanswerable from everything you have written or said.
+
+decision      approve  - keep the draft exactly as written
+              edit     - write your own question in edited_query (it replaces the draft)
+              reject   - drop this row (the fact is stated somewhere, is inferable, or is general knowledge)
+              (blank)  - not reviewed yet; dropped if you apply now, kept for later
+edited_query  your wording; it always wins over the draft when it differs from it.
+
+Reject any question whose answer you stated anywhere, however long ago, or that a reader could work out from what you wrote.
+The drafter saw this one Record only, so this check is yours. Rows flagged "high overlap" copy the Record's wording: reword
+(edit) or reject. Keep every Person-xxxxxxxx placeholder exactly as written; never put a real name, phone number, email or
+address into a question. Edit only the decision and edited_query columns (and note).
+When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.questions apply ...` whenever you like.
+"""
+
+REVIEW_GUIDES = {"topic": TOPIC_REVIEW_GUIDE, "presence": PRESENCE_REVIEW_GUIDE, "absence": ABSENCE_REVIEW_GUIDE}
+
+
 def review_csv(rows: Sequence[dict], kind: str = "question") -> bytes:
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=kind_of(kind).review_columns, lineterminator="\r\n")
@@ -683,10 +763,11 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
     t.add_argument("--expect-sha256", required=True, help="the frozen manifest sha256 published in the freeze addendum")
     t.add_argument("--out", type=Path, required=True, help="anchors JSON Lines, outside the public repo")
     d = sub.add_parser("draft", help="Claude drafts one question or topic per anchor (costs money; capped)")
-    d.add_argument("--kind", choices=tuple(KINDS), default="question", help="question (memory QA) or topic (own-writing style items)")
+    d.add_argument("--kind", choices=tuple(KINDS), default="question", help="question (memory QA), topic (own-writing style items), presence or absence (H10a probes)")
     d.add_argument("--anchors", type=Path, required=True, help="from `devset anchors`, `frozen_qa anchors` or `topic-anchors`")
     d.add_argument("--records", type=Path, required=True, help="the freeze builder's Records (pseudonymised text, private)")
-    d.add_argument("--set", dest="set_name", choices=SETS, required=True)
+    d.add_argument("--set", dest="set_name", choices=SETS + PROBE_SETS, required=True,
+                   help="dev or frozen for questions, frozen for topics, probe for presence and absence probes")
     d.add_argument("--max-cost-usd", type=float, required=True, help="total spend cap for this drafts file; fails closed")
     d.add_argument("--names-denylist", type=Path, help="private file of real names; a Record holding one is never sent")
     d.add_argument("--overlap-threshold", type=float, help=f"default: the kind's ({OVERLAP_THRESHOLD})")
@@ -739,7 +820,7 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
             rows = review_rows(drafts, _records(args.records))
             write_private(args.out, review_csv(rows, k.name))
             guide = args.out.with_name(args.out.name + ".README.txt")
-            write_private(guide, (TOPIC_REVIEW_GUIDE if k.name == "topic" else REVIEW_GUIDE).encode("utf-8"))
+            write_private(guide, REVIEW_GUIDES.get(k.name, REVIEW_GUIDE).encode("utf-8"))
             print(json.dumps({"rows": len(rows), "flagged": sum(r["flag"] == "high overlap" for r in rows), "prompt_kind": k.name,
                               "out": str(args.out), "guide": str(guide)}, sort_keys=True))
             return 0
