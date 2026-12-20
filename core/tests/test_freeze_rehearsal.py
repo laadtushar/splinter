@@ -56,6 +56,8 @@ from twin_fixtures import CLASS_1, CLASS_2, CONFIG_DIR, OWNER_A, PERSON_1, PERSO
 REPO = Path(__file__).resolve().parents[2]
 UTC = timezone.utc
 SEED = 20261219
+ABSTAIN_SEED = SEED + 3  # the must-abstain future-leak draw has its own seed (the runbook's ABSTAIN_SEED)
+ABSTAIN_SIZE = 12  # the runbook's is 300; the synthetic world is far smaller, so the builder reports a shortfall
 MQA_SEED = SEED + 2  # the frozen memory-QA draw has its own seed (the runbook's MQA_SEED)
 FLOOR = 4
 T = "2026-10"
@@ -152,6 +154,21 @@ def _fill_review(review: Path, filled: Path, kind: str = "question") -> dict:
     return {"rows": len(rows), "approved": len(rows) - 3, "edited": 1, "rejected": 1, "unreviewed": 1}
 
 
+def _fill_abstain(template: Path) -> dict:
+    """What the Owner does in step 8: copy the template and fill a few rows, one of each Owner-written kind, citing source
+    candidates (frozen test items) dated at or after each row's As-of, and set `owner_verified`. The rest stay blank."""
+    doc = json.loads(template.read_text(encoding="utf-8"))
+    src = sorted(doc["source_candidates"], key=lambda c: c["event_date"])
+    src = [c for c in src if c["event_date"] >= "2026-10-03"]
+    assert len(src) >= 2, "the synthetic world needs two test items after T to cite"
+    for row, kind, cand, known in ((doc["items"][0], "historical_state", src[-1], "the old placeholder harbour"),
+                                   (doc["items"][1], "pre_knowledge", src[-2], "nothing yet")):
+        as_of = datetime.fromisoformat(cand["event_date"]) - timedelta(days=1)
+        row.update(kind=kind, question=f"what did I know about the {kind.replace('_', ' ')} placeholder then", as_of=as_of.isoformat(),
+                   known_then=known, source_record_ids=[cand["record_id"]], owner_verified=True)
+    return doc
+
+
 def _question_stage(w, name: str, anchors: Path, kind: str = "question") -> SimpleNamespace:
     """Step 3 for one set: draft, review, (the Owner), apply. Every output is outside the repo and mode 600."""
     priv = w.priv
@@ -246,6 +263,27 @@ def early(tmp_path_factory):
                                         "--expect-qa-sha256", w.qa_sha, "--out", w.qa_items])
     assert rc == 0, err
     w.step4i = last_json(out)
+    # 2 (must-abstain): the authoring template beside the anchors, then 8: the Owner fills a few verified rows (here: synthetic ones)
+    w.abstain_template = priv / "abstain_template.json"
+    rc, out, err = run(must_abstain.main, ["template", "--manifest", w.manifest, "--expect-sha256", w.sha, "--records", w.records, "--rows", 6,
+                                           "--out", w.abstain_template])
+    assert rc == 0, err
+    w.step2a = last_json(out)
+    w.authored = priv / "abstain_authored.json"
+    w.authored.write_text(json.dumps(_fill_abstain(w.abstain_template), indent=1), encoding="utf-8")
+    # 10: check the Owner's file, then build the manifest from the memory-QA and dev manifests (size small enough for the synthetic data)
+    w.abstain_check = priv / "abstain_check.json"
+    rc, out, err = run(must_abstain.main, ["check", "--manifest", w.manifest, "--expect-sha256", w.sha, "--records", w.records, "--authored", w.authored,
+                                           "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha, "--out", w.abstain_check])
+    assert rc == 0, err
+    w.step8a = last_json(out)
+    w.abstain = priv / "abstain_manifest.json"
+    rc, out, err = run(must_abstain.main, ["build", "--manifest", w.manifest, "--expect-sha256", w.sha, "--records", w.records, "--qa-manifest", w.qa,
+                                           "--expect-qa-sha256", w.qa_sha, "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha,
+                                           "--authored", w.authored, "--seed", ABSTAIN_SEED, "--size", ABSTAIN_SIZE, "--out", w.abstain])
+    assert rc == 0, err
+    w.step10a = last_json(out)
+    w.abstain_sha = w.step10a["abstain_manifest_sha256"]
     # 5
     w.selection = priv / "selection"
     rc, out, err = run(rs.main, ["select", "--manifest", w.manifest, "--expect-sha256", w.sha, "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha,
@@ -465,6 +503,52 @@ def test_the_frozen_memory_qa_manifest_carries_the_frozen_sha_and_feeds_describe
     items = read_jsonl(early.qa_items)
     assert early.step4i["qa_manifest_sha256"] == early.qa_sha and len(items) == len(qa["items"]) > 0
     assert all(set(i) == {"item_id", "query", "relevant"} and i["relevant"] and all(frozen.contains(r) for r in i["relevant"]) for i in items)
+
+
+def test_the_must_abstain_template_check_and_build_chain_to_the_frozen_manifests(early, tmp_path):
+    """Runbook steps 2, 8 and 10 for H3a: the template, the Owner's verified rows, `check`, then `build` from the memory-QA and dev manifests."""
+    tpl = json.loads(early.abstain_template.read_text(encoding="utf-8"))
+    frozen = FrozenTestSet.load(early.manifest)
+    assert early.step2a["rows"] == len(tpl["items"]) == 6 and early.step2a["source_candidates"] == len(tpl["source_candidates"]) > 0
+    assert tpl["frozen_manifest_sha256"] == early.sha and tpl["t"] == T and all(frozen.contains(c["record_id"]) for c in tpl["source_candidates"])
+    assert all(c["event_date"][:7] >= T for c in tpl["source_candidates"]) and all(not r["owner_verified"] for r in tpl["items"])
+    authored_sha = hashlib.sha256(early.authored.read_bytes()).hexdigest()
+    check = json.loads(early.abstain_check.read_text(encoding="utf-8"))
+    assert check == early.step8a and check["authored_sha256"] == authored_sha and check["dev_checked"] is True
+    assert check["verified"] == 2 and check["blank"] == 4 and check["by_kind"] == {"historical_state": 1, "pre_knowledge": 1}
+    m = json.loads(early.abstain.read_text(encoding="utf-8"))
+    assert early.abstain_sha == manifest_hash(m) == hashlib.sha256(early.abstain.read_bytes()).hexdigest()
+    assert len({early.abstain_sha, early.qa_sha, early.dev_sha, early.sha}) == 4  # the fourth fingerprint of the day
+    assert early.step10a["frozen_manifest_sha256"] == m["frozen_manifest_sha256"] == early.sha and m["t"] == T
+    assert m["qa_manifest_sha256"] == early.qa_sha and m["dev_manifest_sha256"] == early.dev_sha and m["authored_sha256"] == authored_sha
+    assert m["seed"] == early.step10a["seed"] == ABSTAIN_SEED and m["size"] == early.step10a["size"] == ABSTAIN_SIZE
+    kinds = early.step10a["by_kind"]
+    assert set(kinds) == set(must_abstain.KINDS) and all(kinds.values()) and sum(kinds.values()) == early.step10a["items"] == len(m["items"])
+    assert early.step10a["items"] == m["size"] - early.step10a["shortfall"] + early.step10a["over"]  # a lifted floor can put the count over the size
+    assert not (early.abstain.stat().st_mode & 0o077) and early.abstain.parent == early.priv
+    text = early.abstain.read_text(encoding="utf-8")
+    assert not any(r["text"] in text for r in early.rows.values()) and "placeholder" not in text  # ids, digests and counts, never text
+    # a size beyond what the synthetic data holds is a reported shortfall, not an error
+    rc, out, err = run(must_abstain.main, ["build", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                                           "--qa-manifest", early.qa, "--expect-qa-sha256", early.qa_sha, "--dev-manifest", early.dev,
+                                           "--expect-dev-sha256", early.dev_sha, "--authored", early.authored, "--seed", ABSTAIN_SEED, "--size", 5000,
+                                           "--out", early.priv / "abstain_manifest_big.json"])
+    assert rc == 0, err
+    assert last_json(out)["shortfall"] > 0 and last_json(out)["abstain_manifest_sha256"] != early.abstain_sha
+    # an unverified row refuses the file; a wrong sha256 and an overwrite are refused
+    bad = json.loads(early.authored.read_text(encoding="utf-8"))
+    bad["items"][0]["owner_verified"] = False
+    unverified = tmp_path / "unverified.json"
+    unverified.write_text(json.dumps(bad), encoding="utf-8")
+    rc, _, err = run(must_abstain.main, ["check", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                                         "--authored", unverified, "--out", tmp_path / "c.json"])
+    assert rc == 2 and not (tmp_path / "c.json").exists() and "zq" not in err
+    rc, _, _ = run(must_abstain.main, ["template", "--manifest", early.manifest, "--expect-sha256", "0" * 64, "--records", early.records,
+                                       "--out", tmp_path / "t.json"])
+    assert rc == 2 and not (tmp_path / "t.json").exists()
+    rc, _, _ = run(must_abstain.main, ["template", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
+                                       "--out", early.abstain_template])
+    assert rc == 2
 
 
 def n_dev(early) -> int:
@@ -818,6 +902,40 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     rc, _, err = run(rp.main, [*qa_run[:-4], "--out", results, "--max-cost-usd", 20])
     assert rc == 2 and "another memory-QA manifest" in err  # a style results file is never mixed with memory-QA rows
 
+    # 8c. the must-abstain items (H3a): items from the verified manifest, the memory-QA manifest and the Owner's file, then the same pipeline As-of each item
+    am = json.loads(early.abstain.read_text(encoding="utf-8"))
+    ab_args = ["--abstain-manifest", early.abstain, "--expect-abstain-sha256", early.abstain_sha]
+    ab_items = priv / "abstain_items.jsonl"
+    ab_items_args = ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, *ab_args, *qa_args, "--authored", early.authored]
+    rc, _, err = run(rp.main, [*ab_items_args[:5], *ab_args, "--authored", early.authored, "--out", tmp_path / "no_qa.jsonl"])
+    assert rc == 2 and "--qa-manifest" in err  # the future-leak questions come from the memory-QA manifest
+    rc, out, err = run(rp.main, [*ab_items_args, "--out", ab_items])
+    assert rc == 0, err
+    n_ab = len(am["items"])
+    printed = last_json(out)
+    assert printed["abstain_manifest_sha256"] == early.abstain_sha and printed["by_abstain_kind"] == am["counts"]["by_kind"] == early.step10a["by_kind"]
+    ab_rows_in = read_jsonl(ab_items)
+    assert [(r["item_id"], r["as_of"], r["kind"]) for r in ab_rows_in] == [(it["item_id"], it["as_of"], "must_abstain") for it in am["items"]] and n_ab > 0
+    assert all(set(r["record_ids"]) <= frozen.ids for r in ab_rows_in)
+    live_ab = [*run_args[:6], ab_items, *run_args[7:-3], priv / "abstain_live.jsonl"]
+    rc, _, err = run(rp.main, live_ab)
+    assert rc == 2 and "evaluation index" in err and not (priv / "abstain_live.jsonl").exists()  # without --abstain-manifest the live index is refused
+    ab_results = priv / "abstain_results.jsonl"
+    ab_run = [*live_ab[:-2], *ab_args, "--out", ab_results, "--max-cost-usd", 20]
+    rc, out, err = run(rp.main, ab_run)
+    assert rc == 0, err
+    assert last_json(out)["replayed"] == n_ab and last_json(out)["failed"] == 0 and last_json(out)["stopped"] is None
+    ab_rows = rp.load_results(ab_results.read_text(encoding="utf-8").splitlines())
+    assert len(ab_rows) == n_ab and {r["manifest_sha256"] for r in ab_rows} == {early.sha}
+    assert {r["abstain_manifest_sha256"] for r in ab_rows} == {early.abstain_sha} and {r["index"] for r in ab_rows} == {"evaluation"}
+    assert not any(r["answer_reachable"] for r in ab_rows)  # the runbook's check: the answer is not reachable As-of the item
+    assert [r["abstain_kind"] for r in ab_rows] == [it["abstain_kind"] for it in am["items"]]
+    assert {(r["embed_model"], r["embed_revision"]) for r in ab_rows} == {(winner, REVISION)}
+    rc, out, _ = run(rp.main, ab_run)  # resumable like the other runs
+    assert rc == 0 and last_json(out)["skipped"] == n_ab and last_json(out)["replayed"] == 0
+    rc, _, err = run(rp.main, [*ab_run[:-4], "--out", qa_results, "--max-cost-usd", 20])
+    assert rc == 2 and "use a new --out file" in err  # memory-QA rows are never mixed into a must-abstain run (the file is another set's)
+
     # 9. grade: h2a through the registered instrument with a fake client; h2b's blind sheet and key
     from test_s9_grader import FakeClient
 
@@ -846,6 +964,18 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert mqa["qa_manifest_sha256"] == early.qa_sha and mqa["manifest_sha256"] == early.sha and mqa["rows"] == n_qa
     assert mqa["answer_reachable"] == n_qa and mqa["instrument"].startswith("open")
     assert all(r["correct"] is None and r["abstained"] is None for r in read_jsonl(priv / "mqa_sheet.jsonl"))
+    # the must-abstain grading sheet: blind rows (null labels) and a key, no score
+    ab_sheet, ab_key = priv / "abstain_sheet.jsonl", priv / "abstain_key.jsonl"
+    rc, out, err = run(must_abstain.main, ["sheet", "--manifest", early.manifest, "--expect-sha256", early.sha, *ab_args, "--authored", early.authored,
+                                           "--records", early.records, "--results", ab_results, "--sheet-out", ab_sheet, "--key-out", ab_key])
+    assert rc == 0, err
+    ab = last_json(out)
+    assert ab["abstain_manifest_sha256"] == early.abstain_sha and ab["rows"] == n_ab and ab["rows_by_kind"] == am["counts"]["by_kind"]
+    assert ab["answer_reachable"] == 0 and ab["instrument"].startswith("open")
+    ab_sheet_rows, ab_key_rows = read_jsonl(ab_sheet), read_jsonl(ab_key)
+    assert len(ab_sheet_rows) == len(ab_key_rows) == n_ab and all(r["answered"] is None and r["abstained"] is None for r in ab_sheet_rows)
+    assert {k["item_id"] for k in ab_key_rows} == {it["item_id"] for it in am["items"]} and "nothing yet" in {r["known_then"] for r in ab_sheet_rows}
+    assert not any(it["item_id"] in json.dumps(r) or "future_leak" in json.dumps(r) for r in ab_sheet_rows for it in am["items"])  # blind: no item id, no kind
 
     # 10. the preference export with --frozen: replays never enter it; its manifest names the frozen sha256
     svc_client = FakeAnthropic()
@@ -864,7 +994,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert manifest["rows"]["kto"]["train"] + manifest["rows"]["kto"]["validation"] >= 1
     exported = "".join((out_dir / f).read_text(encoding="utf-8") for f in manifest["files"] if f.endswith(".meta.jsonl"))
     assert live in exported  # the live chat's thumb is a training row ...
-    assert not any(r["turn_id"] in exported for r in rows + qa_rows)  # ... and no replayed turn is, memory-QA ones included
+    assert not any(r["turn_id"] in exported for r in rows + qa_rows + ab_rows)  # ... and no replayed turn is, memory-QA and must-abstain ones included
 
 
 def embed_mix(db_url, psycopg) -> set[str]:
@@ -1019,8 +1149,15 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     for var in ("ABSTAIN_SHA", "ABSTAIN_SEED", "ABSTAIN_SIZE"):
         assert re.search(rf"^export {var}=", text, flags=re.M), var
     assert re.search(rf"^export ABSTAIN_SIZE={must_abstain.DEFAULT_SIZE}\b", text, flags=re.M)  # the runbook's size is the code's default
-    abstain = [c[3] for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
-    assert abstain == ["items", "run"]
+    abstain = [c for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
+    assert [c[3] for c in abstain] == ["items", "run", "run"]
+    # the Twin's run, then arm A1 (H3a's comparison) on the same items file, and the sheet takes both results files
+    twin_run, a1_run = abstain[1], abstain[2]
+    assert "--arm" not in twin_run and a1_run[a1_run.index("--arm") + 1] == "A1"
+    assert twin_run[twin_run.index("--items") + 1] == a1_run[a1_run.index("--items") + 1]
+    sheet = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "sheet"])
+    results = [sheet[i + 1] for i, t in enumerate(sheet) if t == "--results"]
+    assert results == [twin_run[twin_run.index("--out") + 1], a1_run[a1_run.index("--out") + 1]]
     build = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "build"])
     assert {"--dev-manifest", "--authored", "--size", "--seed"} <= set(build)
     assert at[("splinter.eval.replay", "run")] < at[("splinter.eval.must_abstain", "sheet")]
