@@ -20,7 +20,7 @@ private topics file `questions apply` writes for the topic prompt kind; the file
 the freeze addendum (`--expect-topics-sha256`), and `items` refuses a manifest with style_topic items and no topics file.
 
 Results (JSON Lines, append-only, one line per item as it finishes, private: they hold reply and evidence text):
-{item_id, run_id, manifest_sha256, code_version, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
+{item_id, run_id, manifest_sha256, code_version, embed_model, embed_revision, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
 blocked, cost_usd, prompt_message, reply_text, evidence_ids, evidence_lines, claims, claim_checks}. `evidence_lines`
 are the Records the pipeline retrieved and showed the generator, rendered as the claim checker renders them (the H2a
 evidence, Amendment 1c item 1); `claim_checks` holds every claim-check verdict of both drafts (H2b's flags).
@@ -231,7 +231,10 @@ class TwinReplayBackend:
         if res.turn_id is None or turn is None or not turn.replay:
             raise RuntimeError("the replayed turn was not written as a replay")
         final_draft = max((c["draft"] for c in res.claim_checks), default=0)
-        return {"turn_id": res.turn_id, "conversation_id": res.conversation_id, "model_id": turn.model_id, "step_down": turn.step_down,
+        from ..store.embedding import served_pair
+
+        embed_model, embed_revision = served_pair(cfg, svc.embedder)  # the pair that retrieved, beside the generator's model_id
+        return {"embed_model": embed_model, "embed_revision": embed_revision, "turn_id": res.turn_id, "conversation_id": res.conversation_id, "model_id": turn.model_id, "step_down": turn.step_down,
                 "guard_outcome": turn.guard_outcome, "blocked": res.blocked, "cost_usd": turn.cost_usd, "reply_text": res.reply,
                 "evidence_ids": [bytes(i).hex() for i in res.evidence_ids], "evidence_lines": [render_record_line(ln, cfg) for ln in lines],
                 "claims": [c for c in res.claim_checks if c["draft"] == final_draft], "claim_checks": list(res.claim_checks)}

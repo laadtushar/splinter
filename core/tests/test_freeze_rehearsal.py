@@ -58,6 +58,8 @@ MQA_SEED = SEED + 2  # the frozen memory-QA draw has its own seed (the runbook's
 FLOOR = 4
 T = "2026-10"
 WINNER_MODELS = rs.S9_MODELS  # the real model ids; the embedders behind them are fakes
+REVISION = "c3" * 20  # the Hub commit the selection pins for every model (a fake sha)
+PIN_ARGS = [x for m in WINNER_MODELS for x in ("--revision", f"{m}={REVISION}")]
 
 
 # --- the synthetic Owner's records ---------------------------------------------------------------------------
@@ -239,7 +241,7 @@ def early(tmp_path_factory):
     # 5
     w.selection = priv / "selection"
     rc, out, err = run(rs.main, ["select", "--manifest", w.manifest, "--expect-sha256", w.sha, "--dev-manifest", w.dev, "--expect-dev-sha256", w.dev_sha,
-                                 "--corpus", w.corpus, "--out", w.selection, "--resamples", 200, "--threads", 2],
+                                 "--corpus", w.corpus, "--out", w.selection, "--resamples", 200, "--threads", 2, *PIN_ARGS],
                        embedder_factory=factory({}))
     assert rc == 0, err
     w.step5 = last_json(out)
@@ -650,6 +652,12 @@ def _db_world(db_url, early):
     return psycopg
 
 
+def _served(config):
+    e = FakeEmbedder(config.embed_model)
+    e.revision = config.embed_revision  # the live loader's embedder carries the revision it loaded
+    return e
+
+
 @DB
 def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypatch):
     pytest.importorskip("starlette", reason="the replay needs the `serve` extra: pip install -e '.[serve]'")
@@ -670,7 +678,16 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     text = toml.read_text(encoding="utf-8")
     edited = re.sub(r'(?m)^(\[embedding\][^\[]*?^model\s*=\s*)"[^"]*"', lambda m: m.group(1) + f'"{winner}"', text, count=1, flags=re.S)
     assert edited.count(winner) >= 1
-    toml.write_text(edited, encoding="utf-8")
+    toml.write_text(edited.replace(f'model = "{winner}"', f'model = "{winner}"\nrevision = "{REVISION}"', 1), encoding="utf-8")  # the pin goes with the model
+    report_path = early.selection / rs.JSON_NAME
+    rc, out, err = run(emb.main, ["--owner-id", OWNER_A, "--check-pin", "--selection-report", report_path])
+    assert rc == 0, err
+    assert last_json(out) == {"model": winner, "pin": "matches", "revision": REVISION}
+    toml.write_text(toml.read_text(encoding="utf-8").replace(REVISION, "d4" * 20), encoding="utf-8")  # a pin that is not the selection's is refused
+    rc, _, err = run(emb.main, ["--owner-id", OWNER_A, "--frozen", early.manifest, "--expect-sha256", early.sha, "--selection-report", report_path, "--swap"],
+                     embedder_factory=FakeEmbedder)
+    assert rc == 2 and "not the selection's" in err
+    toml.write_text(toml.read_text(encoding="utf-8").replace("d4" * 20, REVISION), encoding="utf-8")
     base = ["--owner-id", OWNER_A, "--frozen", early.manifest, "--expect-sha256", early.sha]
     rc, _, err = run(emb.main, [*base[:2], "--frozen", tmp_path / "missing.json", "--swap"], embedder_factory=FakeEmbedder)
     assert rc == 2 and "cannot be loaded" in err  # a missing manifest is refused
@@ -678,9 +695,18 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert rc == 2 and "refusing to run" in err  # a wrong sha256 is refused
     with psycopg.connect(db_url, autocommit=True) as c:
         before = c.execute("select count(*) from records.unit where embedding is not null").fetchone()[0]
-    rc, out, err = run(emb.main, [*base, "--swap"], embedder_factory=FakeEmbedder)
+    seen = []
+
+    def pinned(model, revision=None):  # a fake loader that records the revision it is asked for, and carries it like the real one
+        seen.append((model, revision))
+        e = FakeEmbedder(model)
+        e.revision = revision
+        return e
+
+    rc, out, err = run(emb.main, [*base, "--selection-report", report_path, "--swap"], embedder_factory=pinned)
     assert rc == 0, err
     step6 = last_json(out)
+    assert seen == [(winner, REVISION)] and step6["revision"] == REVISION  # loaded at the pin, and the output says so
     assert step6["frozen_manifest_sha256"] == early.sha and step6["model"] == winner
     assert step6["swapped"] > 0 and step6["cleared"] > 0 and step6["blocked"] > 0  # test items' units lost the vector they had before the freeze
     assert set(step6["live_models"]) == {winner}  # the live column is one model
@@ -691,7 +717,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
         leaked = [bytes(i).hex() for (ids,) in c.execute("select record_ids from records.unit where embedding is not null") for i in ids
                   if frozen.blocks(bytes(i).hex())]
         assert leaked == []  # no unit holding a test item or a neighbour has a vector
-    rc, out, _ = run(emb.main, [*base, "--swap"], embedder_factory=FakeEmbedder)
+    rc, out, _ = run(emb.main, [*base, "--swap"], embedder_factory=pinned)
     assert rc == 0 and last_json(out)["embedded"] == 0 and last_json(out)["staged"] == 0 and last_json(out)["swapped"] == 0  # idempotent
 
     # 7. describe the frozen set from `frozen_qa items`: the selection report's sha256 and the dev set's flow through
@@ -704,6 +730,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     selection_sha = hashlib.sha256((early.selection / rs.JSON_NAME).read_bytes()).hexdigest()
     assert described["status"] == rs.DESCRIPTIVE and described["decision"] is None
     assert described["frozen_manifest_sha256"] == early.sha and described["dev_manifest_sha256"] == early.dev_sha
+    assert [m["revision"] for m in described["models"]] == [REVISION] * len(WINNER_MODELS)  # describe-frozen reuses the selection's pins
     assert described["selection"]["selection_report_sha256"] == selection_sha and described["selection"]["winner"]["model"] == report["decision"]["winner"]["model"]
 
     # 8. replay: items from the manifest and the Records, then each item through the live AskService (`_build_service`, Anthropic faked)
@@ -722,7 +749,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     client = FakeAnthropic(gen=[contract("first", claims=[(unsupported, [])]), cite_first],
                            judge=lambda claim, lines: "supported" if any(claim in ln for ln in lines) else "unsupported")
     monkeypatch.setattr("anthropic.Anthropic", lambda *a, **k: client)
-    monkeypatch.setattr(emb, "embedder_for", lambda config: FakeEmbedder(config.embed_model))
+    monkeypatch.setattr(emb, "embedder_for", lambda config: _served(config))
     monkeypatch.setenv("SPLINTER_ALERT_FROM", "none")
     claims_json = priv / "owner_claims.json"
     claims_json.write_text(json.dumps(claims(OWNER_A)), encoding="utf-8")
@@ -735,6 +762,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert summary["replayed"] == n_items and summary["failed"] == 0 and summary["stopped"] is None and summary["cost_usd"] > 0
     rows = rp.load_results(results.read_text(encoding="utf-8").splitlines())
     assert len(rows) == n_items and {r["manifest_sha256"] for r in rows} == {early.sha}  # replay results -> manifest sha
+    assert {(r["embed_model"], r["embed_revision"]) for r in rows} == {(winner, REVISION)}  # replay used the selection's model and revision
     assert all(set(r["record_ids"]) <= frozen.ids for r in rows)
     assert all(not (set(r["evidence_ids"]) & {h for h in frozen.ids | frozen.context_ids}) for r in rows)  # no test item or neighbour was retrieved
     assert all(r["evidence_lines"] and r["claim_checks"] for r in rows) and any(r["guard_outcome"] == "regenerated" for r in rows)

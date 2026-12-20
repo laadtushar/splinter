@@ -77,6 +77,7 @@ export DEV_SHA=PASTE_THE_DEV_SHA256_FROM_STEP_10
 export QA_SHA=PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10
 export TOPICS_SHA=PASTE_THE_TOPICS_FILE_SHA256_FROM_STEP_9
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_12
+export SPLINTER_REQUIRE_EMBEDDING_PIN=1   # the re-embed, the replay and the live service refuse an unpinned embedding model
 mkdir -p "$PRIV"
 # the service connection (the role the Twin runs as; row-level security sees the Owner) and the Owner's own admin connection:
 #   export DATABASE_URL=...                 (read by the replay, the grader and the export)
@@ -225,15 +226,23 @@ Put the revision in `WINNER_REVISION`, set `export HF_HUB_OFFLINE=1`, and write 
 
 ## Step 13. Set the model and re-embed
 
-Edit the Owner's private config: set `model` under `[embedding]` to the winner (the report's `decision.embed_model`; `targets` stays `["unit"]` unless the report says the winning unit is not the deployed one, in which case stop and read it). Then re-embed with the frozen manifest and swap. The job embeds every exchange unit of the index into a staging table, never leaves two models in the live column, clears the vectors of every unit that holds a test item or a neighbour (the freeze guard), and swaps in one transaction. It uses the Owner's own admin connection. Commit-per-batch: if it stops, run the same command again.
+Edit the Owner's private config: set `model` under `[embedding]` to the winner (the report's `decision.embed_model`) **and `revision` to `WINNER_REVISION`** (the report's revision for that model; both lines are the same pair the selection scored; `targets` stays `["unit"]` unless the report says the winning unit is not the deployed one, in which case stop and read it). Then re-embed with the frozen manifest and swap. The job embeds every exchange unit of the index into a staging table, never leaves two models in the live column, clears the vectors of every unit that holds a test item or a neighbour (the freeze guard), and swaps in one transaction. It uses the Owner's own admin connection. Commit-per-batch: if it stops, run the same command again.
+
+First check that the config's pair is the report's winner. This needs no database and no model, and it exits 2 with a message if the model or the revision differs:
 
 ```bash
-DATABASE_URL="$SPLINTER_ADMIN_DATABASE_URL" python -m splinter.store.embedding --owner-id "$OWNER_ID" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --swap
+python -m splinter.store.embedding --owner-id "$OWNER_ID" --check-pin --selection-report "$PRIV/selection/retrieval_selection.json"
 ```
 
-**The revision matters.** This job and the live service load the model by name, so they use the revision in the local Hugging Face cache: the one step 12 downloaded and pinned, as long as the machine stays offline (`HF_HUB_OFFLINE=1`) and that cache was not deleted. Check it before you start: `ls "$HF_HOME/hub/models--<org>--<name>/snapshots"` (default `HF_HOME` is `~/.cache/huggingface`) lists exactly one directory, equal to `WINNER_REVISION`. If you deleted the cache to save disk, download the model again at the pinned revision first (`huggingface-cli download <model> --revision "$WINNER_REVISION"`).
+Then the re-embed. Given `--selection-report` it runs the same check first and refuses before any model loads or any row is written; the model then loads at exactly `[embedding] revision` (`revision=` in sentence-transformers), and the output records the pair it used (`"model"` and `"revision"`).
 
-**Done when:** the command prints `"swapped"` above 0 on the first run, `"frozen_manifest_sha256"` equal to `SHA`, and `live_models` with exactly one key, the winner; a second run prints `"embedded": 0`, `"staged": 0`, `"swapped": 0`; and `psql "$SPLINTER_ADMIN_DATABASE_URL" -At -c "select distinct embed_model from records.unit where embedding is not null"` prints the winner and nothing else.
+```bash
+DATABASE_URL="$SPLINTER_ADMIN_DATABASE_URL" python -m splinter.store.embedding --owner-id "$OWNER_ID" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --selection-report "$PRIV/selection/retrieval_selection.json" --swap
+```
+
+**The revision pin is the control; the offline cache is a second line.** The config's `revision` is what the job, the replay (`embed_model` and `embed_revision` on every result row) and the live service load, and with `SPLINTER_REQUIRE_EMBEDDING_PIN=1` (step 2) none of them starts without it. Keep `HF_HUB_OFFLINE=1` anyway, as defence in depth: the local Hugging Face cache then cannot serve anything the pin did not name. Before you start you may check `ls "$HF_HOME/hub/models--<org>--<name>/snapshots"` (default `HF_HOME` is `~/.cache/huggingface`) lists the directory `WINNER_REVISION`. If you deleted the cache to save disk, download the model again at the pinned revision first (`huggingface-cli download <model> --revision "$WINNER_REVISION"`).
+
+**Done when:** `--check-pin` prints `"pin": "matches"`; the re-embed prints `"swapped"` above 0 on the first run, `"revision"` equal to `WINNER_REVISION`, `"frozen_manifest_sha256"` equal to `SHA`, and `live_models` with exactly one key, the winner; a second run prints `"embedded": 0`, `"staged": 0`, `"swapped": 0`; and `psql "$SPLINTER_ADMIN_DATABASE_URL" -At -c "select distinct embed_model from records.unit where embedding is not null"` prints the winner and nothing else.
 
 ## Step 14. Describe the frozen set
 
