@@ -35,6 +35,9 @@ class UnknownModelPrice(KeyError):
     pass
 
 
+LOCAL_MODEL_PREFIX = "local:"  # a model run on the Owner's own hardware (`voice.generate`): it bills nothing
+
+
 @dataclass(frozen=True)
 class Usage:
     """Billable tokens of one model call. `input_tokens` excludes cached tokens (the API reports
@@ -57,6 +60,8 @@ class Usage:
 
 
 def cost_usd(model: str, usage: Usage) -> float:
+    if model.startswith(LOCAL_MODEL_PREFIX):
+        return 0.0
     try:
         p = PRICES_USD_PER_MTOK[model]
     except KeyError:

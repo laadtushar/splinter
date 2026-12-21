@@ -50,6 +50,15 @@ items, unchanged and As-of the same dates, through arm A1, the persona prompt wi
 comparison; its rows have the same fields. Every row carries `arm`; a row without one was written before arms were
 recorded and is A3o. A results file holds one arm: resuming it with the other arm is refused.
 
+`run --arm A3 --generator local --base-model PATH [--adapter PATH] [--decoding JSON] [--load-in-4bit]` replays the same
+items through the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`; offline, preregistration
+Amendment 1 item 4 and 1l): the same service, retrieval, As-of filter, brief, style pool and claim check, only the generator
+differs (`--generator local` alone implies `--arm A3`; `--arm A3` needs `--generator local`, and A3o and A1 refuse it). Its rows
+add `generator`: the model id and every parameter the A3 addendum records (adapter sha256, base model revision, seed, decoding
+settings, prompt template sha256). A results file holds one generator: resuming it with another adapter or decoding is refused.
+`--decoding` is a JSON object (or a path to one) laid over `DEFAULT_DECODING`. A local reply costs nothing (the Haiku claim
+check and the query expansion still do), and carries no claim tags: H2a counts claims with the blinded extractor.
+
 Results (JSON Lines, append-only, one line per item as it finishes, private: they hold reply and evidence text;
 created mode 600): {item_id, arm, run_id, manifest_sha256, code_version, embed_model, embed_revision, turn_id, conversation_id, as_of, model_id, step_down, guard_outcome,
 blocked, cost_usd, prompt_message, reply_text, evidence_ids, evidence_lines, claims, claim_checks}. `evidence_lines`
@@ -81,8 +90,9 @@ from .frozen import FreezeError, is_sha256, load_verified
 from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, nearest_prompt
 
 TWIN_ARM = "A3o"  # the live path, `s9_grader.LIVE_ARM`; a results row without `arm` is this one
+ARM_A3 = "A3"  # the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`), the registered arm
 ARM_A1 = "A1"  # the persona prompt, no retrieval (`arm_a1`)
-ARMS = (TWIN_ARM, ARM_A1)
+ARMS = (TWIN_ARM, ARM_A3, ARM_A1)
 MUST_ABSTAIN_KIND = "must_abstain"  # `must_abstain.MUST_ABSTAIN_KIND`: H3a's items, replayed on the evaluation index like memory QA
 EVALUATION_KINDS = (MEMORY_QA_KIND, MUST_ABSTAIN_KIND)
 
@@ -251,10 +261,19 @@ class TwinReplayBackend:
 
     arm = TWIN_ARM
 
-    def __init__(self, ask_service, caller):
+    def __init__(self, ask_service, caller, *, arm: str = TWIN_ARM):
+        """`arm` A3o (the service's Claude generator) or A3 (its generator must be a `LocalGenerator`: it has `provenance()`)."""
         if getattr(caller, "grant_id", None) is not None:
             raise ValueError("the replay runs as the Owner")
-        self.ask, self.caller = ask_service, caller
+        local = hasattr(ask_service.generator, "provenance")
+        if arm not in (TWIN_ARM, ARM_A3) or (arm == ARM_A3) != local:
+            raise ValueError(f"arm {arm} needs {'a local generator' if arm == ARM_A3 else 'the Claude generator'}")
+        self.ask, self.caller, self.arm = ask_service, caller, arm
+
+    def provenance(self) -> dict | None:
+        """The generator's recorded parameters (A3), None for the Claude generator."""
+        fn = getattr(self.ask.generator, "provenance", None)
+        return fn() if fn else None
 
     def preflight(self) -> None:
         """Refuse to start unless every live exchange vector is the configured embedder's (S9: no mixed models)."""
@@ -291,6 +310,8 @@ class TwinReplayBackend:
         from ..store.embedding import served_pair
 
         embed_model, embed_revision = served_pair(cfg, svc.embedder)  # the pair that retrieved, beside the generator's model_id
+        gen = self.provenance()
+        answer = answer | ({"generator": gen} if gen is not None else {})
         return answer | {"embed_model": embed_model, "embed_revision": embed_revision, "turn_id": res.turn_id, "conversation_id": res.conversation_id, "model_id": turn.model_id, "step_down": turn.step_down,
                 "guard_outcome": turn.guard_outcome, "blocked": res.blocked, "cost_usd": turn.cost_usd, "reply_text": res.reply,
                 "evidence_ids": [bytes(i).hex() for i in res.evidence_ids], "evidence_lines": [render_record_line(ln, cfg) for ln in lines],
@@ -342,6 +363,9 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
         raise ReplayMismatch("the results file holds replays of another must-abstain manifest (or of other items); use a new --out file")
     if any(arm_of(r) != arm for r in existing):
         raise ReplayMismatch(f"the results file holds replays of another arm, not {arm}; use a new --out file")
+    gen = backend.provenance() if hasattr(backend, "provenance") else None
+    if gen is not None and any(r.get("generator") != gen for r in existing):
+        raise ReplayMismatch("the results file holds replays of another generator (adapter, base model or decoding); use a new --out file")
     done = {r["item_id"] for r in existing}
     if hasattr(backend, "preflight"):
         backend.preflight()
@@ -415,9 +439,11 @@ def check_qa_items(items: Sequence[ReplayItem], qa_manifest: Mapping) -> None:
 
 # --- CLI ---------------------------------------------------------------------------------------------------------
 
-def _build_service(owner_id: str, frozen, *, evaluation_caller=None):
+def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=None):
     """The Owner's AskService exactly as `twin.serve.build_app` builds it (needs the db, serve and bench extras). With
-    `evaluation_caller` (the memory-QA run) its database is the evaluation index (`store.evaluation`), for that Owner."""
+    `evaluation_caller` (the memory-QA run) its database is the evaluation index (`store.evaluation`), for that Owner. With
+    `generator` (arm A3: a `voice.generate.LocalGenerator`) it generates instead of the Claude generator; the query expansion
+    and the claim check stay Claude's."""
     import anthropic
 
     from ..store.database import Database
@@ -439,11 +465,25 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None):
 
         database = EvaluationDatabase(os.environ["DATABASE_URL"], caller=evaluation_caller)
     return AskService(config=config, database=database, embedder=embedder_for(config),
-                      expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
+                      expander=HaikuQueryExpander(client), generator=generator or ClaudeGenerator(client, model=config.generation_model),
                       checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen,
                       mailer=mailer_from_env(os.environ, friend_chat=False),  # replays are real spend: the alerts apply
                       budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),
                       brief=brief_from_env(os.environ))  # SPLINTER_SELF_MODEL_BRIEF(+_SHA256): the sealed brief, as `serve` reads it
+
+
+def _load_decoding(arg: str | None) -> dict | None:
+    """`--decoding`: a JSON object, or the path of a file holding one."""
+    if arg is None:
+        return None
+    text = arg if arg.lstrip().startswith("{") else Path(arg).read_text(encoding="utf-8")
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        raise ReplayInputError("--decoding is not JSON") from None
+    if not isinstance(obj, dict):
+        raise ReplayInputError("--decoding must be a JSON object")
+    return obj
 
 
 def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
@@ -469,8 +509,16 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--owner-id", required=True)
     run.add_argument("--claims-json", required=True, help="the Owner's verified JWT claims (row-level security sees the Owner)")
     run.add_argument("--max-cost-usd", type=float, help="stop once this run's replays have cost this much")
-    run.add_argument("--arm", choices=ARMS, default=TWIN_ARM, help="A3o: the live Twin (default); A1: the persona prompt with "
-                                                                   "no retrieval (`arm_a1`), H3a's comparison, on the same items")
+    run.add_argument("--arm", choices=ARMS, help="A3o: the live Twin with Claude generating (default); A3: the Twin with the "
+                                                "fine-tuned 4B model generating (needs --generator local); A1: the persona prompt with "
+                                                "no retrieval (`arm_a1`), H3a's comparison, on the same items")
+    run.add_argument("--generator", choices=("claude", "local"), default="claude", help="who generates: Claude (default) or the "
+                     "local fine-tuned model (arm A3; --base-model needed)")
+    run.add_argument("--base-model", help="local generator: the base model's directory (Hugging Face snapshot)")
+    run.add_argument("--adapter", help="local generator: the LoRA adapter's directory (its sha256 is recorded in every row)")
+    run.add_argument("--decoding", help="local generator: JSON object (or a path to one) of decoding settings over the defaults: "
+                                        "temperature, top_p, max_new_tokens, seed")
+    run.add_argument("--load-in-4bit", action="store_true", help="local generator: load the base model in 4-bit")
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)
@@ -539,6 +587,15 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         from ..twin.caller import OwnerCaller
 
         caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
+        local = args.generator == "local"
+        if args.arm is None:
+            args.arm = ARM_A3 if local else TWIN_ARM
+        if (args.arm == ARM_A3) != local:
+            raise ReplayInputError("arm A3 needs --generator local (and --generator local runs arm A3 only)")
+        if local and args.base_model is None:
+            raise ReplayInputError("--generator local needs --base-model")
+        if not local and (args.load_in_4bit or any(x is not None for x in (args.base_model, args.adapter, args.decoding))):
+            raise ReplayInputError("--base-model, --adapter, --decoding and --load-in-4bit go with --generator local")
         if args.arm == ARM_A1:
             from .arm_a1 import PersonaReplayBackend
 
@@ -546,8 +603,17 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             default = lambda: PersonaReplayBackend(_build_service(args.owner_id, v.frozen), caller)  # noqa: E731
         else:
             evaluation_caller = caller if qa is not None or ab is not None else None
-            default = lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller),  # noqa: E731
-                                                caller)
+            generator = None
+            if local:
+                from ..voice.generate import LocalGenerator
+
+                try:
+                    generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding),
+                                               load_in_4bit=args.load_in_4bit)
+                except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
+                    raise ReplayInputError(str(e)) from None
+            default = lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller,  # noqa: E731
+                                                               generator=generator), caller, arm=args.arm)
         backend = (backend_factory or default)()
         if getattr(backend, "arm", TWIN_ARM) != args.arm:
             raise ReplayInputError(f"the backend is arm {getattr(backend, 'arm', TWIN_ARM)}, not --arm {args.arm}")
