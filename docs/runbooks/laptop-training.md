@@ -104,7 +104,7 @@ What to compare with (Modal A10, memory capped at 12 GiB, torch 2.7.1+cu128, syn
 | SFT speed | 701.5 train tokens/s (validation passes included, load excluded) | `stages.sft.tok_per_s` |
 | SFT validation loss, epoch 1 then 2 | 0.983 then 0.954 | `stages.sft.result.epochs` |
 | Model load | 8.4 s at 3.92 GiB | `stages.sft.load_s`, `load_peak_allocated_gib` |
-| DPO peak memory | 4.76 GiB on **short** pairs, a lower bound; full length was not measured | `stages.dpo.peak_allocated_gib` (full length), `dpo_max_pair_tokens`, `n_skipped_too_long` |
+| DPO peak memory | 9.13 GiB allocated, 10.01 GiB reserved, pairs up to 504 tokens (run 4) | `stages.dpo.peak_allocated_gib` (full length), `dpo_max_pair_tokens`, `n_skipped_too_long` |
 | Generation, one reply at a time | 10.1 tokens/s, peak 7.75 GiB | `stages.generate.result.tok_per_s`, `peak_allocated_gib` |
 | Generation, adapter merged, one reply at a time | 14.5 tokens/s (1.44×) | `stages.generate.result.merged_single.tok_per_s` |
 | Generation, adapter merged, 8 replies per batch | 102.6 tokens/s (10.2×) | `stages.generate.result.merged_batched.tok_per_s` |
