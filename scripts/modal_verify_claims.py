@@ -472,7 +472,7 @@ def check_stop_tokens(c):
             cut = [c.generate.cut_reply(x.text) for x in done]
             return {"n": len(done), "n_ended": sum(x.output_tokens < limit for x in done), "n_marker": sum(any(m in x.text for m in stops) for x in done),
                     "n_json": sum(t.startswith(("{", "```")) or '"reply_text"' in t for t in cut), "output_tokens": [x.output_tokens for x in done],
-                    "prompt_tokens": max(x.input_tokens for x in done), "replies": [t[:300] for t in cut]}
+                    "prompt_tokens": max(x.input_tokens for x in done), "replies": [t[:120] for t in cut]}
 
         def compare(prompts, tokens, singles):
             """Both ways twice, alternating, and the second pass is timed: the first pays for first-call costs."""
@@ -697,7 +697,9 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
         traceback.print_exc(file=sys.stderr)
     rec["wall_s"] = round(time.time() - t0, 1)
     rec["estimated_usd_at_a10_rates"] = base.estimate_usd(rec["wall_s"] + 40)  # + container start and imports
-    return to_jsonable(rec)
+    rec = to_jsonable(rec)
+    print("RESULT " + json.dumps(rec), flush=True)  # the log keeps it when the return value cannot be delivered (a large one goes through a blob upload, which can be refused)
+    return rec
 
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
