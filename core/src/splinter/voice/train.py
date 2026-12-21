@@ -11,7 +11,7 @@ public repo and must not exist. `--check` validates the config and the data and 
 **Recipe** (training-protocol section 2; every number is a config field with the default shown in `SftConfig`):
 4-bit NF4 base with double quantisation and bf16 compute, LoRA on all linear layers, alpha = 2 x rank, dropout 0.05, AdamW, linear
 warm-up then a cosine schedule to zero, gradient checkpointing with `use_reentrant=False`, bf16 autocast. The loss is the token mean
-over the Owner's target turn only (`loss_turns`); context turns and role headers are masked (`render.py`, the `plain-chatml-v2`
+over the Owner's target turn only (`loss_turns`); context turns and role headers are masked (`render.py`, the `plain-turns-v3`
 template the local generator prompts with; its sha256 is in the export manifest, checked here, and in the run JSON). Seeds: `seed`
 sets the LoRA initialisation, dropout and data order; the validation split does not depend on it, so seeds are compared on one
 validation set (section 3: "the best pre-T validation seed").
@@ -54,7 +54,7 @@ from ..eval.testset import canonical_bytes, manifest_hash
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo, sha256_file
 from .export import ExportError, load_training_dir
 from .generate import UNPINNED, base_revision
-from .render import IGNORE, TEMPLATE_SHA256, RenderError, drop_oldest_context, render_chatml, token_labels
+from .render import IGNORE, TEMPLATE_SHA256, RenderError, drop_oldest_context, render_example, token_labels
 
 RUN_FORMAT = "voice_run/1"
 WHERE = ("laptop", "modal")
@@ -456,7 +456,7 @@ class TorchBackend:
         None when no loss token remains."""
         msgs, loss, dropped = list(messages), list(loss_turns), 0
         while True:
-            text, spans = render_chatml(msgs, loss)
+            text, spans = render_example(msgs, loss)
             enc = tok(text, return_offsets_mapping=True, add_special_tokens=False)
             ids, offs = enc["input_ids"], [tuple(o) for o in enc["offset_mapping"]]
             if len(ids) <= max_len:

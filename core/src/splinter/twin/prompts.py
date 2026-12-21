@@ -32,6 +32,18 @@ class BundledPromptTemplates:
         return PromptTemplate(name, text, hashlib.sha256(text.encode("utf-8")).hexdigest())
 
 
+ANSWER_FORMAT = "\n\nAnswer format:"  # where the persona template's last part starts: the JSON contract `ClaudeGenerator` parses
+
+
+def without_answer_format(template: PromptTemplate) -> PromptTemplate:
+    """The persona template for a generator that returns plain text (`reply_format == "text"`): the same text without its last part, under
+    its own name and sha256. Refused when the template has no such part: a plain-text generator must not be asked for JSON unnoticed."""
+    head, sep, _ = template.text.partition(ANSWER_FORMAT)
+    if not sep:
+        raise ValueError(f"the {template.name} template has no 'Answer format:' part to leave out")
+    return PromptTemplate(f"{template.name}_text", head, hashlib.sha256(head.encode("utf-8")).hexdigest())
+
+
 def speaker_label(author: str, config: OwnerConfig) -> str:
     """'owner' stays 'Owner'; a Pseudonym becomes its relationship class from the Owner's config
     (a role, never a real name: spec #40), else the Pseudonym itself."""

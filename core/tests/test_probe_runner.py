@@ -50,7 +50,7 @@ class FakeText:
         self.prompts.append(prompt)
         if any(s in prompt for s in self.fail_for):
             raise RuntimeError("synthetic model failure with prompt text " + prompt)
-        text = "<|im_end|>" if any(s in prompt for s in self.empty_for) else "invented reply. <|im_end|>\nextra"
+        text = "<|endoftext|>" if any(s in prompt for s in self.empty_for) else "invented reply. <|endoftext|>\nextra"
         return vg.Completion(text, 9, 4)
 
 

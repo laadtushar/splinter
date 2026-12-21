@@ -47,7 +47,7 @@ class FakeText:
     def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
         self.prompts.append(prompt)
         text = next((v for k, v in self.replies.items() if k in prompt), "A. invented reason")
-        return vg.Completion(text + " <|im_end|>", 11, 5)
+        return vg.Completion(text + " <|endoftext|>", 11, 5)
 
 
 def passive_rows() -> list[dict]:
