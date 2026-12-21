@@ -272,7 +272,10 @@ class LocalGenerator:
             self.params["batch_size"] = self.batch_size
         self._backend = backend
         self._slot = threading.local()  # `.value`: the `OrderedBatch` and slot the current thread is in
+<<<<<<< HEAD
         self._recorded = threading.local()  # `.prompts`: where the current thread's `recorded_prompts` block collects
+=======
+>>>>>>> origin/main
         self._load = (base_model, adapter, load_in_4bit, self.merge_adapter)
 
     @property
@@ -288,14 +291,18 @@ class LocalGenerator:
     def generate(self, system: Sequence[dict], messages: Sequence[dict], *, model: str | None = None) -> Generation:
         """One reply. Inside an `OrderedBatch` slot the call joins that batch; anywhere else the prompt is decoded alone."""
         system, messages = list(system), list(messages)
+<<<<<<< HEAD
         prompts = getattr(self._recorded, "prompts", None)
         if prompts is not None:
             prompts.append((system, messages))
+=======
+>>>>>>> origin/main
         slot = getattr(self._slot, "value", None)
         if slot is not None:
             return slot[0]._generate(slot[1], system, messages)
         return self._to_generation(self._complete(render_prompt(system, messages)), system, messages)
 
+<<<<<<< HEAD
     @contextmanager
     def recorded_prompts(self) -> Iterator[list[tuple[list, list]]]:
         """The `(system, messages)` of every `generate` call the current thread makes in the block, in order: the exact prompt a Twin turn
@@ -333,6 +340,8 @@ class LocalGenerator:
             raise UpstreamError(f"sampling failed: {type(e).__name__}") from None
         return [cut_reply(x.text) for x in done]
 
+=======
+>>>>>>> origin/main
     def ordered_batch(self, n: int) -> OrderedBatch:
         """`n` turns run at once with their generate calls batched in turn order (`OrderedBatch`); `n` is at most `batch_size`."""
         return OrderedBatch(self, n)
@@ -481,6 +490,7 @@ class HFBackend:
             out = self.model.generate(**enc, **kw)
         new = out[0, enc["input_ids"].shape[1]:].tolist()
         return Completion(tok.decode(new, skip_special_tokens=False), int(enc["input_ids"].shape[1]), len(new))
+<<<<<<< HEAD
 
     def next_token_probs(self, prompt: str, tokens: Sequence[str]) -> list[float]:
         """One forward pass, no generation: the softmax over the whole vocabulary at the prompt's last position, read at each token."""
@@ -493,6 +503,8 @@ class HFBackend:
             logits = self.model(**enc, logits_to_keep=1).logits[0, -1].float()
         probs = torch.softmax(logits, dim=-1)
         return [float(probs[i[0]]) for i in ids]
+=======
+>>>>>>> origin/main
 
     def complete_batch(self, prompts: Sequence[str], *, max_new_tokens: int, temperature: float, top_p: float, seed: int,
                        stop: Sequence[str]) -> list[Completion]:

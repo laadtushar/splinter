@@ -359,6 +359,7 @@ def test_an_ordered_batch_is_bounded_and_a_slot_is_entered_once(adapter):
     assert g.generate(SYSTEM, user("alone")).reply == "A:alone"  # outside a slot: decoded alone
 
 
+<<<<<<< HEAD
 # --- scoring a prompt again (#134) ------------------------------------------------------------------------------------
 
 class ScoringBackend(BatchBackend):
@@ -384,6 +385,8 @@ def test_a_recorded_prompt_can_be_scored_and_sampled_without_a_reply(adapter):
         g.first_token_probs([], user("boom"), ["A", "B"])
 
 
+=======
+>>>>>>> origin/main
 class ToyTok:
     """Ids 1.. are single characters, 0 is the end token."""
 

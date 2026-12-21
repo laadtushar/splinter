@@ -53,11 +53,14 @@ class FakeText:
         self.prompts.append(prompt)
         text = next((v for k, v in self.replies.items() if k in prompt), "A. invented reason")
         return vg.Completion(text + " <|endoftext|>", 11, 5)
+<<<<<<< HEAD
 
     def next_token_probs(self, prompt, tokens):
         assert tokens == [" A", " B"]
         self.scored.append(prompt)
         return [0.6, 0.2]  # leans to the letter A whatever the order
+=======
+>>>>>>> origin/main
 
 
 def passive_rows() -> list[dict]:

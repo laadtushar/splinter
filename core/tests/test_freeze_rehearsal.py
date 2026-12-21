@@ -1461,9 +1461,12 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
                 return vg.Completion("A.<|endoftext|>", 11, 2)
             prompts.append(prompt)
             return vg.Completion("A. invented reason <|endoftext|>", 11, 5)
+<<<<<<< HEAD
 
         def next_token_probs(self, prompt, tokens):
             return [0.6, 0.2]
+=======
+>>>>>>> origin/main
 
     adapter = priv / "adapter"
     adapter.mkdir()
