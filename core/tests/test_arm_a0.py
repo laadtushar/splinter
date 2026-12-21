@@ -39,7 +39,7 @@ def sealed_bio(tmp_path, text=GOOD_BIO, t="2026-01", name="bio.txt"):
     return arm_a0.load_bio(out, meta["bio_sha256"]), out
 
 
-def local_service(db=None, text="hello there<|im_end|>\n<|im_start|>user\nmore", adapter=None, brief=None):
+def local_service(db=None, text=" hello there<|endoftext|>\nUser: more", adapter=None, brief=None):
     gen = LocalGenerator("/models/Qwen3-4B-Base", adapter, backend=FakeBackend(text))
     return AskService(config=config(), database=db or FakeDatabase(), embedder=Refuse(), expander=Refuse(), generator=gen,
                       checker=Refuse(), clock=lambda: NOW, brief=brief)
@@ -108,7 +108,7 @@ def test_a0_and_a0o_send_identical_system_text_for_the_same_item(tmp_path):
     assert len(client.calls) == len(fake.calls) == 3
     for call, done in zip(client.calls, fake.calls):
         text = call["system"][0]["text"]
-        assert done["prompt"].startswith("<|im_start|>system\n" + text + "<|im_end|>\n<|im_start|>user\n" + call["messages"][0]["content"])
+        assert done["prompt"].startswith(text + "\n\nUser: " + call["messages"][0]["content"])
         assert text.startswith(arm_a0.INSTRUCTION)
 
 
@@ -237,7 +237,7 @@ def test_a_reply_that_still_names_a_pseudonym_is_replaced_by_the_refusal_line(tm
     bio, _ = sealed_bio(tmp_path)
     db = FakeDatabase()
     (it,) = items([LINES[0]])
-    row = arm_a0.A0ReplayBackend(local_service(db, text="ok, ask Person-zzzzzzzz about it<|im_end|>"), CALLER, bio, arm="A0").replay(it)
+    row = arm_a0.A0ReplayBackend(local_service(db, text="ok, ask Person-zzzzzzzz about it<|endoftext|>"), CALLER, bio, arm="A0").replay(it)
     assert row["blocked"] and row["guard_outcome"] == "refused" and "Person-" not in row["reply_text"]
     assert db.turns[0].guard_outcome == "refused" and "Person-" not in db.turns[0].reply_text
 
