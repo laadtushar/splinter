@@ -10,6 +10,7 @@ import; the pure helpers (comparators, sizing, runbook parsing) are in `splinter
 Checks (name: what it settles):
   greedy_equivalence      greedy token ids, 8 prompts x 64 new tokens: unmerged batch 1 vs merged batch 1 vs merged batch 8 (Amendment 1n)
   sampled_reproducibility registered sampling (temp 0.7, top_p 0.9, seed 20261221): same seed twice; merged vs unmerged
+  ordered_batches         `OrderedBatch` at batch 8: the same turns twice give the same sampled replies; tok/s (#132)
   load_in_4bit_generation `load_in_4bit` + adapter, batch 1: tok/s, peak memory, non-empty replies, greedy agreement with bf16
   sft_determinism         two SFT runs from scratch, same seed and data: adapter sha256 and validation loss equal?
   epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
@@ -59,6 +60,7 @@ GPU_MONITOR = "gpu_monitor_command"
 CHECKS = {
     "greedy_equivalence": (300, 1200, "greedy ids: unmerged b1 vs merged b1 vs merged b8"),  # 40 start + ~100 SFT + 3 loads 45 + gen 51+35+5
     "sampled_reproducibility": (380, 1200, "sampled: same seed twice; merged vs unmerged"),  # as above with unmerged twice (51 x 2)
+    "ordered_batches": (260, 900, "replay batches in turn order: the same turns twice give the same sampled replies; tok/s at batch 8, unmerged and merged"),  # SFT ~100 + 2 loads + 4 x ~20
     "load_in_4bit_generation": (400, 1200, "4-bit + adapter: tok/s, memory, greedy agreement with bf16"),  # SFT + 4-bit gen + 4-bit greedy + bf16 greedy
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
     "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
@@ -208,8 +210,8 @@ class generator:
     """`with generator(ctx, adapter, merge=True) as (g, backend):` a real `LocalGenerator` and its loaded `HFBackend`; freed on exit.
     `self.load_s` and `self.load_peak_gib` describe the load."""
 
-    def __init__(self, ctx, adapter, *, merge=False, four_bit=False):
-        self.c, self.adapter, self.kw = ctx, adapter, {"merge_adapter": merge, "load_in_4bit": four_bit}
+    def __init__(self, ctx, adapter, *, merge=False, four_bit=False, batch_size=1):
+        self.c, self.adapter, self.kw = ctx, adapter, {"merge_adapter": merge, "load_in_4bit": four_bit, "batch_size": batch_size}
 
     def __enter__(self):
         c = self.c
@@ -314,6 +316,51 @@ def check_sampled_reproducibility(c):
     res["merged_batch8_vs_merged_batch1"] = vc.compare_ids(m8, m1)  # extra: batching changes the sampled stream
     res["same_seed_reproducible"] = res["unmerged_run1_vs_run2"]["all_match"]
     res["merged_equals_unmerged_sampled"] = res["merged_batch1_vs_unmerged_batch1"]["all_match"]
+    return res
+
+
+def check_ordered_batches(c):
+    """`OrderedBatch` on the real model (#132): 16 turns in two chunks of 8, each turn one registered sampled reply and every third turn a second one (as the
+    claim check regenerates), threads started in a shuffled order, the whole thing twice per path. The replies must be the same both times; the rate is output tokens
+    over wall time for the generator alone (a real replay also waits on Claude for the query expansion and the claim check)."""
+    import random
+    from concurrent.futures import ThreadPoolExecutor
+
+    out, summ = train_sft(c, c.vf.build_sft_export(), "sft")
+    prompts = [f"{p} ({k})" for k in ("first", "second") for p in c.vf.PROMPTS[:N_PROMPTS]]
+
+    def run(g, seed):
+        replies, calls, tokens, rng = {}, [], 0, random.Random(seed)
+
+        def turn(batch, slot, i, wait):
+            with batch.slot(slot):
+                c.time.sleep(wait)
+                gens = [g.generate([], [{"role": "user", "content": prompts[i]}])]
+                if i % 3 == 0:
+                    gens.append(g.generate([], [{"role": "user", "content": prompts[i] + " Say it again, shorter."}]))
+                return [x.reply for x in gens], sum(x.usage.output_tokens for x in gens)
+
+        c.sync()
+        t = c.time.time()
+        for lo in range(0, len(prompts), N_PROMPTS):
+            batch = g.ordered_batch(N_PROMPTS)
+            with ThreadPoolExecutor(N_PROMPTS) as pool:
+                futures = [pool.submit(turn, batch, k, lo + k, rng.random() * 0.05) for k in range(N_PROMPTS)]
+            for k, f in enumerate(futures):
+                replies[lo + k], n = f.result()
+                tokens += n
+            calls.append(batch.calls)
+        c.sync()
+        dt = c.time.time() - t
+        return [replies[i] for i in range(len(prompts))], calls, {"seconds": round(dt, 2), "output_tokens": tokens, "tok_per_s": round(tokens / dt, 1)}
+
+    res = {"train": summ, "sampling": SAMPLING, "max_new_tokens": GEN_NEW_TOKENS}
+    for name, merge in (("unmerged", False), ("merged", True)):
+        with generator(c, out / "adapter", merge=merge, batch_size=N_PROMPTS) as (g, _):
+            r1, calls1, rate1 = run(g, 1)
+            r2, calls2, rate2 = run(g, 2)
+        res[name] = {"run1": rate1, "run2": rate2, "same_batches": calls1 == calls2, "batches": calls1,
+                     "n_turns_same_replies": sum(a == b for a, b in zip(r1, r2)), "n_turns": len(prompts), **c.peaks()}
     return res
 
 
@@ -498,6 +545,7 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
 
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
+             "ordered_batches": check_ordered_batches,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
              "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "micro_batch_sweep": check_micro_batch_sweep, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
 
@@ -580,6 +628,10 @@ if modal is not None:
     def sampled_reproducibility():
         return run_check("sampled_reproducibility", check_sampled_reproducibility)
 
+    @app.function(**_opts("ordered_batches"))
+    def ordered_batches():
+        return run_check("ordered_batches", check_ordered_batches)
+
     @app.function(**_opts("load_in_4bit_generation"))
     def load_in_4bit_generation():
         return run_check("load_in_4bit_generation", check_load_in_4bit_generation)
@@ -608,7 +660,7 @@ if modal is not None:
     def library_versions():
         return run_check("library_versions", check_library_versions)
 
-    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "load_in_4bit_generation": load_in_4bit_generation,
+    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "ordered_batches": ordered_batches, "load_in_4bit_generation": load_in_4bit_generation,
               "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, "micro_batch_sweep": micro_batch_sweep, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
 
     @app.local_entrypoint()
