@@ -103,7 +103,7 @@ flowchart TB
 - 🔒 **The Vault is never retrievable under a Grant.** Your secrets shape patterns, never answers.
 - 🎙️ **Voice is swappable.** The Twin calls it through an OpenAI-compatible API, so the base model can change without touching anything else.
 
-> **Built so far:** this is the target design. Today the Twin generates through the Anthropic API (`twin/generate.py`: Opus 5.5, stepping down to Sonnet 5.5 at the cost ceiling), the leak flag runs in the core (`twin/leak.py`), and the Voice server, the Self-model beyond its sealed brief, Decision models, Facts/Episodes, Agency and `/v1/decide-action` are not built. The [Status](#status) table says what exists.
+> **Built so far:** this is the target design. Today the Twin generates through the Anthropic API (`twin/generate.py`: Opus 5.5, stepping down to Sonnet 5.5 at the cost ceiling), the leak flag runs in the core (`twin/leak.py`), the Voice model is trained and run by scripts, not served (`voice/train.py` is a QLoRA SFT and DPO trainer, `voice/generate.py` runs the 4B model locally for arm A3; both are tested on synthetic data, and no training on real text has run), and the Voice server (vLLM), the Self-model beyond its sealed brief, Decision models, Facts/Episodes, Agency and `/v1/decide-action` are not built. The [Status](#status) table says what exists.
 
 ## How a reply is made
 
@@ -132,7 +132,7 @@ sequenceDiagram
     W-->>F: "Probably not, Fridays are rough for me 🙃"
 ```
 
-As built today, steps 5 to 9 differ: there is no Voice server yet, and the Self-model brief is a sealed text built once from the Owner's pre-T writing (`python -m splinter.eval.self_model_brief`) and read by the Twin from a file, not a live call to a Self-model service. The core retrieves Records, generates with the Anthropic API, checks every claim against the retrieved Records and runs the leak flag itself before replying.
+As built today, steps 5 to 9 differ: there is no Voice server yet (arm A3 generates offline with the local 4B model in `voice/generate.py`), and the Self-model brief is a sealed text built once from the Owner's pre-T writing (`python -m splinter.eval.self_model_brief`) and read by the Twin from a file, not a live call to a Self-model service. The core retrieves Records, generates with the Anthropic API, checks every claim against the retrieved Records and runs the leak flag itself before replying.
 
 ## Privacy by construction
 
@@ -173,9 +173,9 @@ Reuse first: a maintained open-source library before our own code, with its lice
 | 💬 | [**whatstk**](https://github.com/lucasrodes/whatstk) (GPL-3.0, server-side only) | Parses WhatsApp exports: ~96 header layouts, iOS zips | ✅ in use |
 | 🎭 | [**Faker**](https://github.com/joke2k/faker) (MIT) | Indian names for the synthetic Owner corpus | ✅ in use |
 | <img src="https://cdn.simpleicons.org/supabase/3FCF8E" width="18"> | [**Supabase**](https://supabase.com) · Postgres · [**pgvector**](https://github.com/pgvector/pgvector) | Records, row-level security for Grants, HNSW retrieval, sign-in hook (the Vault is never in Postgres) | 🔨 migrations built and tested in CI on pgvector; no live project yet |
-| <img src="https://cdn.simpleicons.org/vercel/000000" width="18"> | [**Vercel**](https://vercel.com) · TypeScript · Next.js | Web chat, feedback and Owner review page; later Agency channel adapters | 🔨 web chat built and tested, not deployed; Grants UI and Agency adapters not built |
+| <img src="https://cdn.simpleicons.org/vercel/000000" width="18"> | [**Vercel**](https://vercel.com) · TypeScript · Next.js | Web chat, feedback and Owner review page; later Agency channel adapters | 🔨 web chat, Owner review page and Owner Grants page built and tested, not deployed; Agency adapters not built |
 | 🧪 | [**Adaption**](https://adaptionlabs.ai) | Dataset generation and LoRA training experiments, **synthetic data only** ([ADR 0003](docs/adr/0003-no-real-data-to-adaption.md)) | ⏳ planned |
-| 🎙️ | [**vLLM**](https://github.com/vllm-project/vllm) · [**PEFT**](https://github.com/huggingface/peft) LoRA | Serving and training the style-only Voice model; release gated on an output diff against PEFT | ⏳ planned |
+| 🎙️ | [**vLLM**](https://github.com/vllm-project/vllm) · [**PEFT**](https://github.com/huggingface/peft) LoRA | Serving and training the style-only Voice model; release gated on an output diff against PEFT | 🔨 PEFT QLoRA trainer and local generator built, tested end to end on synthetic data on a Modal A10 (no real training yet); vLLM server not built |
 | 🧠 | Base model candidates: **Qwen3-4B-Base**, **Gemma 3 4B** | Chosen by a measured Hinglish register-retention test | 🔬 experiment |
 | 🛡️ | [**Presidio**](https://github.com/microsoft/presidio) · [**GLiNER-PII**](https://github.com/urchade/GLiNER) | Layered PII detection for Pseudonyms, recall measured on labelled data | ✅ in use (Presidio in Privacy; GLiNER for names outside the contact list; recall in the research log) |
 | 📊 | [**AgentDojo**](https://github.com/ethz-spylab/agentdojo)-style suite · LongMemEval / TimelineQA categories | Prompt-injection red-team and As-of memory evaluation | 🔨 memory-QA items and replay built, not yet run; prompt-injection threat tests built; AgentDojo-style suite planned |
@@ -218,7 +218,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 |---|---|---|---|
 | **1. Data foundation** | Ingestion, Privacy, Record store | The Owner's messages processed safely and stored with their dates | 🔨 parsers and Privacy built and run on real exports; the Record store is built and tested but holds no real Records yet |
 | **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | 🔨 Evaluation instruments built (frozen test set builder, memory-QA, must-abstain items, replay, decision-arm scorer); Self-model not built beyond the learner seam and the sealed brief |
-| **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on our own GPU | 🔨 EXP-001 data split |
+| **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on the Owner's laptop GPU or on Modal | 🔨 EXP-001 data split; trainer and local generator built and tested on synthetic data; no real run |
 | **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | 🔨 v0 built and tested (Owner chat, claim check, review queue); not deployed |
 | **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | 🔨 friend gate, sign-in, Grants CLI, notice and withdrawal built; not deployed; opens only once the frozen test set exists |
 | **6. It acts** | Agency | Acts for the Owner within code-enforced limits ([ADR 0005](docs/adr/0005-full-autonomy-with-code-limits.md)), red-team tested | ⏳ planned |
@@ -240,13 +240,13 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Privacy: names outside the contact list (model proposes, a person ticks) | ✅ merged |
 | Privacy: sensitive-topic recall (context judge, word list as fallback) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
-| EXP-001 Hinglish register retention | 🔨 data split; training next |
+| EXP-001 Hinglish register retention | 🔨 data split; training next (the trainer ran on its synthetic file on a Modal A10 as a speed measurement, not as the registered experiment) |
 | Record store (Postgres + pgvector, row-level security, As-of retrieval, embedding job) | ✅ built and tested on synthetic data; not deployed, no real Records loaded |
 | Twin conversation v0 (ask, claim check, leak flag, style pool, cost ceiling, feedback, Owner review queue) and web chat | ✅ built and tested; not deployed |
-| Access (Grants, friend gate, sign-in hook, Grant CLI, notice, withdrawal) | ✅ built and tested; not deployed; no Grants UI (Grants are made with the CLI) |
-| Evaluation (frozen test set builder, memory-QA, must-abstain items for H3a, replay, H2a grader, decision-arm scorer) | ✅ built; not yet run, since no frozen set or vignette answers exist; the Owner's historical-state and pre-knowledge items are not written; arm A1 (H3a's comparison: the Twin's persona prompt with the sealed Self-model brief, no retrieval) replays the same items |
+| Access (Grants, friend gate, sign-in hook, Grant CLI, notice, withdrawal) | ✅ built and tested; not deployed; the Owner's Grants page (`/grants`: list, narrow or widen Facets, revoke) is built; new Grants are made with the CLI |
+| Evaluation (frozen test set builder, memory-QA, must-abstain items for H3a, replay, H2a grader, decision-arm scorer, blind sheets and grader for arms A2 and A3, elicitation arms and the H10a probe runners) | ✅ built; not yet run, since no frozen set or vignette answers exist; the Owner's historical-state and pre-knowledge items are not written; arm A1 (H3a's comparison: the Twin's persona prompt with the sealed Self-model brief, no retrieval) replays the same items |
 | Self-model (Signatures, Decision ledger, Decision models) | 🔨 the brief is built and tested, not run on real data: a sealed, hashed text of the Owner's dispositions, built by `python -m splinter.eval.self_model_brief` from their own pre-T text only, carried by the Twin and by arm A1 and hash-recorded on each turn; Signatures, the Decision ledger and Decision models are planned; the learner seam and learned-profile adapter exist |
-| Voice (style LoRA, vLLM serving) | ⏳ planned; replies are generated through the Anthropic API for now |
+| Voice (style LoRA, vLLM serving) | 🔨 training-set export, QLoRA SFT and DPO trainer and local 4B generator built and tested end to end on synthetic data (Modal A10); no training on real text has run; the vLLM server is not built; replies are generated through the Anthropic API for now |
 | Agency | ⏳ planned |
 
 Real data never enters this public repository: it lives in a private one, and the `leak-guard` CI job checks every change.
