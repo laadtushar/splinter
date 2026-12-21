@@ -228,12 +228,12 @@ def early(tmp_path_factory):
     w.step0 = last_json(out)
     # 1
     w.manifest = priv / "frozen.json"
-    # the two friends as Grantees; the synthetic world holds far fewer than 240 prompts, so the freeze is acknowledged
+    # the two friends as Grantees; the synthetic world holds far fewer than 240 prompts, so each is allocated fewer trials
     w.roster = jsonl(priv / "roster.jsonl", [{"rater_id": f"g{n}", "group": "grantee", "threads": [p]} for n, p in enumerate((PERSON_1, PERSON_2), 1)])
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2, "--require", OWN,
-                      "--roster", str(w.roster), "--accept-short-pools"])
+                      "--roster", str(w.roster)])
     w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     # 2: both anchor sets, no text
     w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
@@ -701,7 +701,7 @@ def test_select_refuses_the_wrong_dev_sha_another_freezes_dev_set_and_an_overlap
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(early.records), "--out", str(other_m), "--seed", str(SEED + 5), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete",
-                      "--roster", str(early.roster), "--accept-short-pools"])
+                      "--roster", str(early.roster)])
     other_sha = re.search(r"sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     assert other_sha != early.sha
     rc, _, err = select(early.dev, early.dev_sha, tmp_path / "o3", manifest=other_m, sha=other_sha)
@@ -1209,8 +1209,20 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
                        client=FakeBio("I write short messages."))
     assert rc == 0, err
     bio_flags = ("--bio", bio, "--expect-bio-sha256", last_json(out)["bio_sha256"])
+    # Amendment 1y: the two friends' prompts are assigned to arms before any replay of theirs; the items files replay as they are
+    source = ["--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records]
+    rc, out, err = run(rating_trials.main, ["assign", *source, "--roster", early.roster, "--out-dir", priv / "assignment_grantees"])
+    assert rc == 0, err
+    made = last_json(out)  # these two friends have few prompts: A0 and A3 only, and only their top-ups need a replay
+    assert made["items_per_arm"] and set(made["items_per_arm"]) <= {"A0", "A3"} and all(v["A1"] == v["A0o"] == 0 for v in made["allocation"].values()), made
     local = ("--generator", "local", "--base-model", base_dir)
     arm_flags = {"A0": ("--arm", "A0", *local, *bio_flags), "A2": ("--arm", "A2", *local), "A3": a3_flags}
+    for arm, n in made["items_per_arm"].items():
+        results = priv / f"results_{arm.lower()}_topup.jsonl"
+        rc, o, err = run(rp.main, replay_cmd(priv / "assignment_grantees" / f"items_{arm}.jsonl", [], results, *arm_flags[arm]))
+        assert rc == 0, err
+        assert last_json(o)["failed"] == 0 and last_json(o)["replayed"] == n
+        assert all(r["top_up"] for r in rp.load_results(results.read_text(encoding="utf-8").splitlines()))
     for arm, flags, items_file, extra, out_path in (
             *((a, f, op_items, op_args, priv / f"results_opinion_{a.lower()}.jsonl") for a, f in arm_flags.items()),
             *((a, f, items, [], priv / f"results_{a.lower()}.jsonl") for a, f in (("A0", arm_flags["A0"]), ("A2", arm_flags["A2"]))),
@@ -1229,7 +1241,9 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     rc, _, err = run(rp.main, replay_cmd(items, op_args, a3_style, *a3_flags))
     assert rc == 2 and "not an item of the verified opinion manifest" in err
     roster = jsonl(priv / "roster.jsonl", [{"rater_id": "s1", "group": "stranger", "threads": []}])
-    rated = ["build", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--roster", roster, *op_args,
+    rc, _, err = run(rating_trials.main, ["assign", *source, "--roster", roster, "--out-dir", priv / "assignment"])
+    assert rc == 0, err
+    rated = ["build", "--assignment", priv / "assignment" / "assignment.jsonl", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records, "--roster", roster, *op_args,
              "--opinion-answers", answers, "--out-dir", priv / "rating_trials", "--key-out", priv / "rating_key" / "rating_key.jsonl"]
     for arm, path in (("A0", "results_a0"), ("A0o", "results_a0o"), ("A1", "results_a1"), ("A2", "results_a2"), ("A3", "results_a3"),
                       ("A3o", "results"), *((a, f"results_opinion_{a.lower()}") for a in arm_flags)):
@@ -1430,16 +1444,22 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     results = [sheet[i + 1] for i, t in enumerate(sheet) if t == "--results"]
     assert results == [a3_run[a3_run.index("--out") + 1], a1_run[a1_run.index("--out") + 1]]  # A3 beside A1, never A3o beside A3
     a3_replays = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A3"]
-    assert len(a3_replays) == 4  # the style, memory-QA, must-abstain and opinion items
+    assert len(a3_replays) == 5  # the style, memory-QA, must-abstain and opinion items, and its assigned rating top-ups
     score = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.mqa_score", "score"])
-    a2_run, a2_style, _ = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A2"]  # arm A2: memory-QA, style (H4), opinion items
+    a2_run, a2_style, _, _ = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A2"]  # arm A2: memory-QA, style (H4), top-ups, opinion items
     assert a2_style[a2_style.index("--generator") + 1] == "local" and "--adapter" not in a2_style and "--qa-manifest" not in a2_style
-    # the friends rate six arms on one style items file: each arm's results file goes into the rating trials (Amendments 1q and 1r)
-    style_runs = {c[c.index("--arm") + 1]: c for c in replays if "--arm" in c and c[c.index("--items") + 1].endswith("/replay_items.jsonl")}
-    assert set(style_runs) == {"A0", "A0o", "A1", "A2", "A3"} and "--adapter" not in style_runs["A0"]
+    # Amendment 1y: the arms are assigned after the freeze and before any replay; A0o and A1 answer their assigned prompts only, the
+    # others the sample's items file and their assigned top-ups; every results file goes into the rating trials
+    assert at[("splinter.eval.testset", "")] < at[("splinter.eval.rating_trials", "assign")] < at[("splinter.eval.replay", "run")]
+    items_of = lambda c: c[c.index("--items") + 1].rsplit("/", 1)[1]  # noqa: E731
+    arm_of = lambda c: c[c.index("--arm") + 1] if "--arm" in c else "A3o"  # noqa: E731
+    style_runs = [c for c in replays if c[3] == "run" and (items_of(c) == "replay_items.jsonl" or items_of(c).startswith("items_"))]
+    assert sorted((arm_of(c), items_of(c)) for c in style_runs) == sorted(
+        [(a, "replay_items.jsonl") for a in ("A0", "A2", "A3", "A3o")] + [(a, f"items_{a}.jsonl") for a in rating_trials.STYLE_ARMS])
+    assert all("--adapter" not in c for c in style_runs if arm_of(c) == "A0")
     rated = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.rating_trials", "build"])
     given = [tuple(rated[i + 1].split("=", 1)) for i, t in enumerate(rated) if t == "--results"]
-    assert {a for a, _ in given} == {*style_runs, "A3o"} and all((a, c[c.index("--out") + 1]) in given for a, c in style_runs.items()) and "--seed" not in rated
+    assert all((arm_of(c), c[c.index("--out") + 1]) in given for c in style_runs) and "--seed" not in rated and "--assignment" in rated
     # the opinion prompts: sealed before the addendum, then items, then arms A0, A2 and A3, each file given to the trials, all pinned by OPINION_SHA
     assert at[("splinter.eval.opinions", "build")] < at[("splinter.eval.retrieval_select", "select")]
     opinion = [c for c in replays if "--opinion-manifest" in c]

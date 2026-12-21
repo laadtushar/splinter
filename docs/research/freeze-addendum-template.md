@@ -28,7 +28,8 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 - Seed of the frozen sample and arm assignment (`--seed`): `____`
 - Items in the frozen manifest: `____` (`style_pairwise`, the Owner's replies: `____`; `style_topic`, the Owner's own writing: `____`); pooled cells: `____`
 - Style frame (Amendment 1f; the `frame` line `testset --counts-only` prints, over all Records): in frame `____`; left out as ineligible or duplicate `____`, not the Owner's (`not_owner`) `____`, Owner messages with no prompt (`no_prompt`) `____`
-- Prompts per Grantee in the sample, by rater code (240 needed; printed by `testset ... --out`): `____`; frozen with `--accept-short-pools`: `____` (yes/no)
+- Prompts per Grantee by rater code, as `testset ... --out` prints them (`sampled`, `top_up`, `rated`) with the trials allocated to each arm (Amendment 1y): `____`; top-up items in the manifest: `____`
+- Arm assignment, before any replay (`rating_trials assign`): sha256 of `assignment.jsonl` and of each `items_<arm>.jsonl`: `____`
 - Style-pool rule: the channel's live pool type (`casual_chat`, `professional`, `no_pool`; `core/src/splinter/eval/strata.py`), as at the git SHA above: `____` (confirm)
 - Own-writing rule: Owner-authored `document`, `linkedin_post`, `linkedin_comment` Records form the class `own_writing` (same file): `____` (confirm)
 

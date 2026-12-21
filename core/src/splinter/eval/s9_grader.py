@@ -97,7 +97,9 @@ def select(results: Sequence[dict], *, include_step_down: bool = False) -> tuple
     """The replies graded, and how many were left out and why."""
     out, left = [], Counter({"step_down": 0, "paused": 0})
     for r in results:
-        if r.get("guard_outcome") == "paused":
+        if r.get("top_up"):  # a rating top-up is outside the stratified sample H2a and H2b are defined on (Amendment 1y)
+            left["top_up"] += 1
+        elif r.get("guard_outcome") == "paused":
             left["paused"] += 1
         elif r.get("step_down") and not include_step_down:
             left["step_down"] += 1
