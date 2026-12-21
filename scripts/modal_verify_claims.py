@@ -275,6 +275,8 @@ def check_greedy_equivalence(c):
     with gu as (_, be):
         a, *ra = gen_ids(c, be, ps, batch=1)
         res["unmerged_batch1"] = {**_row("x", a, *ra)["x"], **c.peaks(), "load_s": gu.load_s}
+        u8, *ru8 = gen_ids(c, be, ps, batch=N_PROMPTS)  # the path the arms would take if merging is ruled out: batched, adapter unmerged
+        res["unmerged_batch8"] = {**_row("x", u8, *ru8)["x"], **c.peaks()}
     with gm as (_, be):
         b, *rb = gen_ids(c, be, ps, batch=1)
         d, *rd = gen_ids(c, be, ps, batch=N_PROMPTS)
@@ -283,8 +285,10 @@ def check_greedy_equivalence(c):
     res["unmerged_vs_merged_batch1"] = vc.compare_ids(a, b)
     res["unmerged_vs_merged_batch8"] = vc.compare_ids(a, d)
     res["merged_batch1_vs_merged_batch8"] = vc.compare_ids(b, d)
+    res["unmerged_batch1_vs_unmerged_batch8"] = vc.compare_ids(a, u8)
     res["merging_changes_greedy_replies"] = not res["unmerged_vs_merged_batch1"]["all_match"]
     res["batching_changes_greedy_replies"] = not res["merged_batch1_vs_merged_batch8"]["all_match"]
+    res["batching_changes_unmerged_greedy_replies"] = not res["unmerged_batch1_vs_unmerged_batch8"]["all_match"]
     res["note"] = "token ids of model.generate, prompt and trailing pad removed; first_diff is the 0-based position in the generated ids"
     return res
 
