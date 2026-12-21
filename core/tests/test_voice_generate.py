@@ -356,6 +356,14 @@ def test_an_ordered_batch_is_bounded_and_a_slot_is_entered_once(adapter):
     assert g.generate(SYSTEM, user("alone")).reply == "A:alone"  # outside a slot: decoded alone
 
 
+def test_replies_stop_on_token_ids_when_every_marker_is_one_token():
+    vocab = {"<|im_end|>": [7], "<|im_start|>": [8], "<|endoftext|>": [9]}
+    tok = lambda s, add_special_tokens: {"input_ids": vocab.get(s, [1, 2])}  # noqa: E731
+    assert vg.stop_kwargs(tok, vg.STOP_MARKERS) == {"eos_token_id": [7, 8, 9]}
+    del vocab["<|im_start|>"]
+    assert vg.stop_kwargs(tok, vg.STOP_MARKERS) == {"stop_strings": list(vg.STOP_MARKERS), "tokenizer": tok}
+
+
 def test_the_package_and_generator_import_without_torch():
     assert not any(m in sys.modules for m in ("torch", "transformers", "peft"))
 

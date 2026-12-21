@@ -82,8 +82,9 @@ class SftConfig:
     base_revision: str | None = None
     seed: int = 0
     max_seq_len: int = 512
-    batch_size: int = 4
-    grad_accum: int = 4
+    batch_size: int = 16  # with grad_accum 1 and the cap below: 16 examples per optimiser step (Amendment 1o; 4 x 4 before it)
+    grad_accum: int = 1
+    max_batch_tokens: int = 2048  # `micro_batches` also caps one micro-batch's padded tokens; 0: exactly `batch_size` examples
     epochs: int = 3
     patience: int = 3  # evaluations (epochs) without a new best validation loss before training stops
     learning_rate: float = 2e-4
@@ -103,6 +104,7 @@ class SftConfig:
         _check(self.max_seq_len >= 16, "max_seq_len", "must be at least 16")
         for k in ("batch_size", "grad_accum", "epochs", "patience", "lora_rank"):
             _check(getattr(self, k) >= 1, k, "must be at least 1")
+        _check(self.max_batch_tokens == 0 or self.max_batch_tokens >= self.max_seq_len, "max_batch_tokens", "must be 0 or at least max_seq_len")
         _check(self.learning_rate > 0, "learning_rate", "must be positive")
         _check(0 <= self.warmup_ratio < 1, "warmup_ratio", "must be in [0, 1)")
         _check(self.weight_decay >= 0 and self.max_grad_norm > 0, "weight_decay/max_grad_norm", "out of range")
@@ -216,6 +218,22 @@ def early_stop_summary(epochs: Sequence[Mapping], patience: int, max_epochs: int
 
 def ids_hash(ids: Sequence[str]) -> str:
     return hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()
+
+
+def micro_batches(idx: Sequence[int], lengths: Sequence[int], size: int, max_tokens: int = 0) -> list[list[int]]:
+    """`idx` (one optimiser step's examples) cut into micro-batches of at most `size`. With `max_tokens`, longest first, each also holds at
+    most that many tokens after padding to its longest example, so memory is bounded by the cap and not by the longest example times
+    `size`. The step's loss is a sum over its examples divided by the step's tokens, so the cut changes no gradient term, only the
+    padding, the dropout draws and the order of the floating-point sums."""
+    if not max_tokens:
+        return [list(idx[m:m + size]) for m in range(0, len(idx), size)]
+    out: list[list[int]] = []
+    for i in sorted(idx, key=lambda i: -lengths[i]):  # stable: equal lengths keep the data order
+        if out and len(out[-1]) < size and lengths[out[-1][0]] * (len(out[-1]) + 1) <= max_tokens:
+            out[-1].append(i)
+        else:
+            out.append([i])
+    return out
 
 
 def cosine_lr(step: int, total: int, warmup: int) -> float:
@@ -504,6 +522,7 @@ class TorchBackend:
         gen = torch.Generator().manual_seed(cfg.seed)  # data order
         epochs, stopper = [], EarlyStopper(cfg.patience)
         adapter_dir = job.out_dir / "adapter"
+        lengths = [len(ids) for ids, _ in train]
         torch.cuda.reset_peak_memory_stats()
         for epoch in range(1, cfg.epochs + 1):
             model.train()
@@ -512,8 +531,8 @@ class TorchBackend:
             for g in range(0, len(order), cfg.batch_size * cfg.grad_accum):
                 group = order[g:g + cfg.batch_size * cfg.grad_accum]
                 group_tokens = sum(sum(t != IGNORE for t in train[i][1][1:]) for i in group)
-                for m in range(0, len(group), cfg.batch_size):
-                    ids, lab, mask = self._batch(torch, [train[i] for i in group[m:m + cfg.batch_size]], pad)
+                for part in micro_batches(group, lengths, cfg.batch_size, cfg.max_batch_tokens):
+                    ids, lab, mask = self._batch(torch, [train[i] for i in part], pad)
                     nll = self._token_nll(torch, model, ids, lab, mask).sum()
                     (nll / group_tokens).backward()
                     nll_sum += nll.item()
@@ -537,8 +556,8 @@ class TorchBackend:
         model.eval()
         nll_sum, tok_sum = 0.0, 0
         with torch.no_grad():
-            for m in range(0, len(val), cfg.batch_size):
-                ids, lab, mask = self._batch(torch, val[m:m + cfg.batch_size], pad)
+            for part in micro_batches(range(len(val)), [len(ids) for ids, _ in val], cfg.batch_size, cfg.max_batch_tokens):
+                ids, lab, mask = self._batch(torch, [val[i] for i in part], pad)
                 nll_sum += self._token_nll(torch, model, ids, lab, mask).sum().item()
                 tok_sum += int((lab[:, 1:] != IGNORE).sum().item())
         return nll_sum / tok_sum

@@ -366,6 +366,17 @@ class LocalGenerator:
                           {"system": system, "messages": messages})
 
 
+def stop_kwargs(tok: Any, stop: Sequence[str]) -> dict[str, Any]:
+    """`generate`'s stop settings: the markers' token ids when each is one token of the vocabulary (all three are in Qwen3's), else
+    `stop_strings`. Both end a reply at the same token; the ids skip transformers' stop-string table, which it rebuilds over the whole
+    vocabulary on every call (seconds per reply; RESEARCH_LOG 2026-12-21). A marker the model spells out in several ordinary tokens does
+    not stop on ids, but `cut_reply` still cuts there."""
+    ids = [tok(s, add_special_tokens=False)["input_ids"] for s in stop]
+    if stop and all(len(i) == 1 for i in ids):
+        return {"eos_token_id": [i[0] for i in ids]}
+    return {"stop_strings": list(stop), "tokenizer": tok}
+
+
 class HFBackend:
     """Hugging Face transformers (+ peft for the adapter), loaded on construction; torch and friends import here only.
     Greedy when temperature is 0. The seed is set before each call (`torch.manual_seed` also seeds CUDA)."""
@@ -395,7 +406,7 @@ class HFBackend:
         torch.manual_seed(seed)
         enc = tok(prompt, return_tensors="pt").to(self.model.device)
         sample = temperature > 0
-        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, "stop_strings": list(stop), "tokenizer": tok,
+        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, **stop_kwargs(tok, stop),
                               "pad_token_id": tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id}
         if sample:
             kw |= {"temperature": temperature, "top_p": top_p}
@@ -421,7 +432,7 @@ class HFBackend:
         finally:
             tok.padding_side = saved_side
         sample = temperature > 0
-        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, "stop_strings": list(stop), "tokenizer": tok,
+        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, **stop_kwargs(tok, stop),
                               "pad_token_id": pad_id}
         if sample:
             kw |= {"temperature": temperature, "top_p": top_p}
