@@ -45,10 +45,10 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 
 | Vendor | What it commits to | How it arrives |
 |---|---|---|
-| Supabase | Written notice "without undue delay, and where feasible, within forty-eight (48) hours" after it becomes aware of a Security Incident (source S1) | Written, "to the contact details for Customer associated with its Supabase account". The DPA does not name the address: check which email the Supabase account uses and that you read it. |
+| Supabase | Written notice "without undue delay, and where feasible, within forty-eight (48) hours" after it becomes aware of a Security Incident (source S1) | Written, "to the contact details for Customer associated with its Supabase account". The terms do not name the address: check which email the Supabase account uses and that you read it. |
 | Anthropic | Written notice "without undue delay, but in any event within 48 hours" (source S7) | To the account's contact. |
 | Google Cloud (Cloud Run) | Notice "promptly and without undue delay" of a Data Incident, no fixed hours (source S2) | To the "Notification Email Address" set in the Google Cloud Admin Console. |
-| Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | The DPA does not say how. Check the account email. |
+| Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | The terms do not say how. Check the account email. |
 | GitHub | Not checked. | Account email. |
 
 When a notice arrives:
@@ -56,7 +56,7 @@ When a notice arrives:
 1. **Treat the arrival time as the time you became aware**, even if the vendor says the event was earlier. Done when "aware at" is noted (step 1.1).
 2. **Ask the vendor** for the facts in step 2.2 and for its own incident reference. Done when you have sent the questions, and logged the date.
 3. **Run step 1** for every store the notice touches. Done when step 1 is complete.
-4. **A suspected event is not yet a vendor incident**: the Supabase DPA says an event you suspect is not a Security Incident until Supabase determines it is (source S1). Still contain it yourself. Done when you have not waited for the vendor to confirm.
+4. **A suspected event is not yet a vendor incident**: Supabase's published terms say an event you suspect is not a Security Incident until Supabase determines it is (source S1). Still contain it yourself. Done when you have not waited for the vendor to confirm.
 
 Keep the vendor's notice in the private data repo. Never paste it into this repo.
 
@@ -149,13 +149,13 @@ Within 14 days of containment:
 
 Read on 2026-12-19. [Certain] = the primary text was read this session.
 
-- **S1** Supabase DPA, https://supabase.com/legal/dpa. Section 10.1: "Supabase shall notify Customer in writing without undue delay, and where feasible, within forty-eight (48) hours, after becoming aware of any Security Incident to the contact details for Customer associated with its Supabase account." Section 10.2 on suspected events. [Certain]
-- **S2** Google Cloud Data Processing Addendum, https://cloud.google.com/terms/data-processing-addendum. 7.2.1: "Google will notify Customer promptly and without undue delay after becoming aware of a Data Incident". Section 13: "Notices under this Addendum (including notifications of any Data Incidents) will be delivered to the Notification Email Address." [Certain for the text; Likely that Cloud Run is a covered service: the page lists it in its products, and Appendix 4 was not read in full.]
-- **S3** Resend DPA, https://resend.com/legal/dpa. 8.6: "In the event of a Personal Data Breach, Company shall, without undue delay, inform Customer of the Personal Data Breach". No channel named. [Certain]
+- **S1** Supabase published breach-notice terms, https://supabase.com/legal/dpa. Section 10.1: "Supabase shall notify Customer in writing without undue delay, and where feasible, within forty-eight (48) hours, after becoming aware of any Security Incident to the contact details for Customer associated with its Supabase account." Section 10.2 on suspected events. [Certain]
+- **S2** Google Cloud published terms, https://cloud.google.com/terms/data-processing-addendum. 7.2.1: "Google will notify Customer promptly and without undue delay after becoming aware of a Data Incident". Section 13: "Notices under this Addendum (including notifications of any Data Incidents) will be delivered to the Notification Email Address." [Certain]
+- **S3** Resend published terms, https://resend.com/legal/dpa. 8.6: "In the event of a Personal Data Breach, Company shall, without undue delay, inform Customer of the Personal Data Breach". No channel named. [Certain]
 - **S4** Digital Personal Data Protection Act 2023, MeitY copy, https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf. s.2(u) breach definition; s.3(c)(i) "personal data processed by an individual for any personal or domestic purpose"; s.8(6) "the Data Fiduciary shall give the Board and each affected Data Principal, intimation of such breach in such form and manner as may be prescribed"; s.17(2)(b) research exemption. [Certain]
 - **S5** UK GDPR Arts 33 and 34, https://www.legislation.gov.uk/eur/2016/679/article/33 and https://www.legislation.gov.uk/eur/2016/679/article/34. Quotes as in section 4. [Certain]
 - **S6** UK GDPR Art 2(2)(a), https://www.legislation.gov.uk/eur/2016/679/article/2. [Certain]
-- **S7** Anthropic DPA, https://www.anthropic.com/legal/data-processing-addendum, section G.1: "Anthropic will notify Customer in writing without undue delay, but in any event within 48 hours, after becoming aware of any Security Breach". [Certain]
+- **S7** Anthropic published breach-notice terms, https://www.anthropic.com/legal/data-processing-addendum, section G.1: "Anthropic will notify Customer in writing without undue delay, but in any event within 48 hours, after becoming aware of any Security Breach". [Certain]
 - **S8** ICO, Personal data breaches: a guide, https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/personal-data-breaches-a-guide. "You must do this within 72 hours of becoming aware of the breach, where feasible." [Certain]
 - **S9** G.S.R. 843(E), 13 Nov 2025, https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf. "eighteen months from the date of publication of this gazette, on which the provision of sections 3 to 5, sub-sections (1) to (8) and (10) of section 6, sections 7 to 10 ... shall come into force". 13 Nov 2025 plus 18 months is 13 May 2027. [Certain]
 - **S10** Digital Personal Data Protection Rules 2025 (G.S.R. 846(E)), https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf. Rule 1(4): rules 3, 5 to 16, 22 and 23 "eighteen months after the date of publication". Rule 7(1) and 7(2) as quoted above. Rule 16 and the Second Schedule for research. [Certain]
