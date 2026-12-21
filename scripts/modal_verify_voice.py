@@ -9,12 +9,13 @@ What runs, in one container (or on the laptop), in this order:
   2. cap this process's GPU memory at 12 GiB (`torch.cuda.set_per_process_memory_fraction`) to emulate the laptop card;
   3. `python -m splinter.voice.train sft` (its `main()`, the real `TorchBackend`) on Qwen3-4B-Base, shipped defaults, epochs 2;
   4. `python -m splinter.voice.train dpo` from that SFT adapter, shipped defaults, on the preference export;
-  5. `voice.generate.LocalGenerator` (the real `HFBackend`) with the best adapter, 8 invented prompts, 64 new tokens each, through TWO
-     paths on the same prompts: the current one (unmerged PEFT adapter, one sequence at a time) and merged adapter + batch of 8.
+  5. `voice.generate.LocalGenerator` (the real `HFBackend`) with the best adapter, 8 invented prompts, 64 new tokens each, through THREE
+     paths on the same prompts: current (unmerged PEFT adapter, batch 1), merged adapter at batch 1 (what a replay uses) and merged
+     adapter at batch 8.
      Each reports tokens/s, peak memory (under the same cap) and whether every reply is non-empty, plus the speedup.
 It returns one JSON dict: GPU, memory total and cap, wall seconds per stage, SFT tokens/s, peak allocated and reserved GiB per stage,
 OOM per stage (captured, not raised: a stage that OOMs is recorded and the later stages that need it are skipped), adapter sha256,
-the run JSON summaries (early_stopping block and per-epoch losses), generation tokens/s for both paths, and per reply only its length and whether it
+the run JSON summaries (early_stopping block and per-epoch losses), generation tokens/s for all three paths, and per reply only its length and whether it
 is non-empty (no reply text leaves this script).
 
 Early stopping: epochs 2 with the shipped patience 3 can never trigger a stop; the run JSON's `early_stopping` block still shows the
@@ -22,8 +23,8 @@ evaluations (the stop logic itself is unit-tested). Not measured here: the 4-bit
 the laptop's desktop (Windows takes about 1 GiB of the card), and anything on real data.
 
 Cost (A10, 4 cores, 32 GiB; rates from `scripts/modal_smoke.py`'s measurement, modal.com/pricing read 2026-12-20): GPU 0.000275/s +
-CPU 4 x 0.0000131/s + memory 32 x 0.00000222/s = USD 0.000398/s, so USD 1.43/h. Expected wall time about 540 s (container start
-and imports 40 s, SFT 150 s, DPO 110 s, two generation paths 130 s, margin the rest [estimate, not measured]) = about USD 0.21. Hard ceiling:
+CPU 4 x 0.0000131/s + memory 32 x 0.00000222/s = USD 0.000398/s, so USD 1.43/h. Expected wall time about 610 s (container start
+and imports 40 s, SFT 150 s, DPO 110 s, three generation paths 200 s, margin the rest [a guess, not measured]) = about USD 0.24. Hard ceiling:
 `timeout=1200` s = USD 0.48, under the USD 0.60 target. Building the image runs on CPU for a few minutes and the model layer is
 shared with `modal_smoke.py`'s image. `python scripts/modal_verify_voice.py --dry-run` prints this plan and estimate (it builds and
 checks the synthetic exports with the trainer's `--check`; it loads no model and needs no GPU).
@@ -51,7 +52,7 @@ EPOCHS = 2
 N_PROMPTS = 8
 GEN_NEW_TOKENS = 64
 TIMEOUT_S = 1200
-EXPECTED_S = 540
+EXPECTED_S = 610
 # Modal A10 container, 4 cores and 32 GiB, as measured in modal_smoke's run (USD per second)
 RATE_GPU, RATE_CPU_CORE, RATE_MEM_GIB, CORES, MEM_GIB = 0.000275, 0.0000131, 0.00000222, 4, 32
 RATE_PER_S = RATE_GPU + CORES * RATE_CPU_CORE + MEM_GIB * RATE_MEM_GIB
@@ -287,10 +288,13 @@ def measure(model_path="/model", where="modal"):
             if not current["ok"]:
                 raise torch.OutOfMemoryError() if current["oom"] else RuntimeError(current["error"] or "current path failed")
             res = current | {"adapter": which}
-            fast = measure_path("merged_batched", merge_adapter=True, batch_size=N_PROMPTS)
-            res["merged_batched"] = fast
-            res["speedup_tok_per_s"] = round(fast["tok_per_s"] / current["tok_per_s"], 2) if fast["ok"] and fast["tok_per_s"] and current["tok_per_s"] else None
-            res["note_speedup"] = ("merged+batched tok/s over current tok/s on the same prompts; sampled replies differ between paths "
+            ratio = lambda r: round(r["tok_per_s"] / current["tok_per_s"], 2) if r["ok"] and r["tok_per_s"] and current["tok_per_s"] else None  # noqa: E731
+            for key, kw in (("merged_single", {"merge_adapter": True}),  # what a replay uses: merged, one reply at a time
+                            ("merged_batched", {"merge_adapter": True, "batch_size": N_PROMPTS})):
+                res[key] = measure_path(key, **kw)
+                res[key]["speedup_vs_current"] = ratio(res[key])
+            res["speedup_tok_per_s"] = res["merged_batched"]["speedup_vs_current"]  # kept from the two-path version
+            res["note_speedup"] = ("each path's tok/s over the current path's, on the same prompts; sampled replies differ between paths "
                                    "(one seed per batch), so only lengths and non-emptiness are compared")
             return res
 
@@ -302,15 +306,15 @@ def measure(model_path="/model", where="modal"):
     gen_sha = (st.get("generate", {}).get("result") or {}).get("adapter_sha256")
     out["adapter_sha256"] = final_sha
     out["generation_adapter_matches_run_json"] = bool(final_sha) and final_sha == gen_sha
-    fast = (st.get("generate", {}).get("result") or {}).get("merged_batched") or {}
-    out["any_oom"] = any(s.get("oom") for s in st.values()) or bool(fast.get("oom"))
-    out["merged_batched_ok"] = bool(fast.get("ok")) and bool(fast.get("all_non_empty"))
+    paths = {k: (st.get("generate", {}).get("result") or {}).get(k) or {} for k in ("merged_single", "merged_batched")}
+    out["any_oom"] = any(s.get("oom") for s in st.values()) or any(p.get("oom") for p in paths.values())
+    out["merged_paths_ok"] = all(p.get("ok") and p.get("all_non_empty") for p in paths.values())
     revs = {(st.get(k, {}).get("result") or {}).get("base_revision") for k in ("sft", "dpo")}
     gen_rev = (st.get("generate", {}).get("result") or {}).get("base_model_revision")
     # provenance: the trainer's run.json and the generator both record the base model's commit hash when the directory has one
     out["base_revision_recorded"] = {"train": sorted(r for r in revs if r), "generate": gen_rev,
                                      "consistent": len(revs) == 1 and None not in revs and gen_rev in revs}
-    out["all_ok"] = all(s.get("ok") for s in st.values()) and out["generation_adapter_matches_run_json"] and out["merged_batched_ok"]
+    out["all_ok"] = all(s.get("ok") for s in st.values()) and out["generation_adapter_matches_run_json"] and out["merged_paths_ok"]
     out["total_wall_s"] = round(sum(s.get("wall_s", 0) for s in st.values()), 1)
     out["estimated_usd_at_a10_rates"] = estimate_usd(out["total_wall_s"] + 40)  # + container start and imports
     return out
@@ -343,8 +347,8 @@ def dry_run():
                      f"cap GPU memory at {CAP_GIB} GiB",
                      f"voice.train sft: Qwen3-4B-Base, shipped defaults, epochs {EPOCHS}",
                      "voice.train dpo: from the SFT adapter, shipped defaults",
-                     f"voice.generate.LocalGenerator (HFBackend): best adapter, {N_PROMPTS} prompts x {GEN_NEW_TOKENS} new tokens, current path then "
-                     f"merged adapter + batch {N_PROMPTS} (tokens/s, peak memory and non-empty replies for each)"],
+                     f"voice.generate.LocalGenerator (HFBackend): best adapter, {N_PROMPTS} prompts x {GEN_NEW_TOKENS} new tokens, current, merged batch 1, "
+                     f"merged batch {N_PROMPTS} (tokens/s, peak memory and non-empty replies for each)"],
             "trainer_check": checks, "rate_usd_per_s": round(RATE_PER_S, 6), "rate_usd_per_h": round(RATE_PER_S * 3600, 2),
             "expected_wall_s": EXPECTED_S, "expected_usd": estimate_usd(EXPECTED_S),
             "timeout_s": TIMEOUT_S, "ceiling_usd": estimate_usd(TIMEOUT_S), "target_usd": 0.60}
