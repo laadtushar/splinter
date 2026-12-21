@@ -155,6 +155,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Twin conversation (ask, claim check, leak dodge, style pool) | `core/src/splinter/twin/` | built and tested; not deployed |
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
+| W1 adapter (elicitation export, `w1` training stage beside A3's adapter, provenance checks, audit) | `core/src/splinter/voice/` | built on synthetic data; no model has trained or generated with two adapters (Amendment 1z) |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
 | Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C and the mixed-effects estimation model |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
