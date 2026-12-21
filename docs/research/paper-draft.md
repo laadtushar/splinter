@@ -247,6 +247,7 @@ Instruments are described by kind and count only. Item text stays private.
 - **Decision vignettes.** A sealed held-out bank of 200, to be answered by the Owner in two waves at least 14 days apart. The two waves give the test-retest ceiling for H5. A separate exemplar bank of 60 comes from the same pool by seeded random split and may be read by learners. A held-out answer is never evidence. A 15% seeded retest sample of elicited answers is repeated at least 14 days later.
 - **Elicitation package.** One typed interview of at most 90 minutes, and a questionnaire battery: a public-domain personality inventory, a study-written block of 60 preference items, and two published scales, each used only if its terms allow.
 - **Memory QA.** 320 answerable items, drawn from the frozen manifest's own test items. 320 must-abstain items (the Owner's decision of 2026-12-20, Amendment 1f item 4: the answerable set's arithmetic, 245 x 1.3 = 319, rounded up): about 100 historical-state and 100 pre-knowledge items written by the Owner, and future-leak items filling the rest (about 120). [PLACEHOLDER: the realised split by As-of kind and any shortfall, from `must_abstain build` on freeze day.]
+- **Memory QA on what Counterparts said (Amendment 2c).** A second sample, reported apart from the one above and never pooled with it, asks about Records that Counterparts wrote. Anchors are Counterpart Records at the full consent level that share an exchange with a frozen test item and are dated at or after T, at most one per exchange; 150 are planned, about ±6.4 points (Wilson, 95%) at 80% accuracy. The population is therefore Counterpart messages near a sampled Owner reply or writing, not all their messages. The Owner writes each question. The registered Twin answers each, and again As-of the date of the answer, when the correct reply is to abstain. Accuracy, abstention and the leak rate are descriptive, in no Holm family. [PLACEHOLDER: the realised number of anchors and the results.]
 - **Style items.** A stratified sample of 800 prompts across pairwise and topic items, plus rating top-ups: pairwise items added at the freeze from each Grantee's own conversation until it holds 240 distinct prompts (Amendment 1y). No analysis of the sample reads a top-up. Pairwise items pair a real Counterpart message with the Owner's real reply. Topic items use a short reviewed topic and the Owner's own writing.
 - **Opinion prompts.** 60 fresh Owner-written answers, used for the opinion trials of all raters and for ranking.
 - **Rater tasks.** Forced choice between the real reply and an arm's reply, with a 1 to 5 confidence rating. Ranking of the real answer and A0, A2, A3 replies. Pairwise style preference. Two covariate questions on texting frequency and AI familiarity. Raters are the nine Grantees and at least six strangers, and all are blind to arm. Ratings are to be collected on the Twin's own site. The key (which reply is real and which arm wrote the other) is one separate file, held from the day the trials are built by a trusted person who is not the Owner, until the analysis code is committed; each trial file carries its sha256 and the scorer refuses any other key. The arm and side seed exists only in the key file. Raters appear as codes (Amendment 1r). The limit: the Owner builds the trials and holds the arms' replies, so deletion of the Owner's copy of the key is by procedure, not a technical barrier, and the Owner could find an arm by comparing texts. The rating page is built and tested on synthetic data only; it is not deployed.
@@ -270,6 +271,7 @@ The second expression is the Korn-Graubard effective sample size for H2a, with r
 | H2a, true rate 2%, α .0125 | about 540 effective claims | .94 |
 | H2a, true rate 3%, α .0125 | same | .64 |
 | Memory QA, ±5 pp at 80% | 245 items, ×1.3 for clustering | 320 answerable |
+| Memory QA on Counterpart Records (descriptive), about ±6.4 pp at 80% | 150 items, one per exchange | 150 answerable and their 150 must-abstain forms |
 | H5 half-width (true ratio .875, retest .8) | 200 vignettes | ±0.080 (Amendment 2b; the registered ±0.100 was for a ratio of two independent shares) |
 | H5 power at α .05 / .0125 (same) | 200 vignettes | .92 / .77 |
 | H9 lift 10 points | 200 items | .80 to .99 across correlation .3 to .7 |
@@ -320,6 +322,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 1z | 2026-12-21 | W1's adapter is trained beside A3's frozen one: rank 16, 3 epochs, one seed, fixed in advance; W1's recipe has its own memorisation audit | The registration fixed the training text and the limits, not the recipe |
 | 2a | 2026-12-21 | A3's claims are extracted and checked after its replies are saved, for H2b; the saved evidence names each mentioned person's role beside the Pseudonym | A3 tags no claims, so the live check had nothing to flag; a true claim about "a classmate" could be graded as unsupported |
 | 2b | 2026-12-21 | The scoring code follows the registered text: H5 uses both waves with a studentised bootstrap and enters Holm, a leaked reply fails H3a, H2b and H3b get p-values, each Holm family is one fixed list | An independent check on synthetic data found the code differed from the plan; no real data had been scored |
+| 2c | 2026-12-21 | A second, separate memory-QA sample on what Counterparts told the Owner: Owner-written questions, descriptive, never pooled | The frozen memory-QA anchors are the Owner's own Records only (1f) |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -563,7 +566,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 2b were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 2c were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -571,6 +574,7 @@ Nothing was posted when Amendments 1 to 2b were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 2c: a second, descriptive memory-QA sample on what Counterparts told the Owner. |
 | 2026-12-21 | Amendment 2b: the scorers brought into line with the registered text; H5's bootstrap and p-value. |
 | 2026-12-21 | Amendment 2a: H2b's flags are made after the replies are saved; roles beside Pseudonyms in the grounding evidence. |
 | 2026-12-21 | Amendment 1z: how W1's adapter is trained beside A3's and audited. |

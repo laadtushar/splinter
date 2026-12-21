@@ -70,6 +70,7 @@ from ..twin.errors import UpstreamError
 from ..twin.guard import NO_VERDICT
 from ..twin.pricing import Usage, cost_usd
 from . import h2a, h2a_runner
+from .counterpart_qa import sample_of
 from .h2a_instrument import EXTRACT_SCHEMA, EXTRACT_SYSTEM, BlindedExtractor, EvidenceJudge, instrument_sha256
 from .replay import ARM_A1, ARM_A2, ARM_A3, ReplayInputError, arm_of, load_results
 
@@ -453,6 +454,8 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
         outs = [p for p in (getattr(args, k, None) for k in ("extractions_out", "report_out", "sheet_out", "key_out", "out")) if p is not None]
         for p in outs:
             refuse_public_repo(p)
+        if args.cmd in ("h2a", "h2b-sheet") and any(sample_of(r.get("item_id")) for r in _results(args.results)):
+            raise GraderInputError("the counterpart memory-QA sample is scored by mqa-sheet and mqa_score only")
         if args.cmd == "h2a":
             if args.holm_alpha is not None and not 0 < args.holm_alpha < 1:
                 ap.error("--holm-alpha must be in (0, 1)")

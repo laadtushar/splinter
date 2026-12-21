@@ -60,6 +60,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError
+from .counterpart_qa import SAMPLE, sample_of
 from .decisions import mcnemar_one_sided
 
 LABELS = ("ABSTAIN", "CORRECT", "WRONG", "UNSURE")
@@ -136,7 +137,8 @@ def exchange_id(record_ids: Sequence[str]) -> str:
     return hashlib.sha256("|".join(sorted(record_ids)).encode("utf-8")).hexdigest()[:16]
 
 
-def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Sequence[str], *, abstain: bool, what: str) -> list[dict]:
+def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Sequence[str], *, abstain: bool, what: str,
+         sample_label: str | None = None) -> list[dict]:
     """Labelled rows joined to the key: {arm, item_id, label, cluster, kind, leaked}. Refuses a null or unknown label, an unmarked
     or contradictory `leaked` on a must-abstain sheet, a sheet and a key that do not pair row for row, and results files that
     are not the ones the key was written for."""
@@ -157,6 +159,9 @@ def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Seque
         k = by_key[r["row_id"]]
         if not isinstance(k.get("arm"), str) or not isinstance(k.get("item_id"), str) or not isinstance(k.get("record_ids"), list):
             raise ScoreError(f"{what}: a key row lacks arm, item_id or record_ids")
+        if sample_of(k["item_id"]) != sample_label:
+            raise ScoreError(f"{what}: a row of the other sample: the registered and the counterpart sample are never pooled "
+                             "(score the counterpart sheets with --sample counterpart)")
         kind = k.get("abstain_kind")
         if abstain and kind not in KINDS:
             raise ScoreError(f"{what}: a must-abstain key row has no known abstain_kind")
@@ -350,6 +355,32 @@ def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: 
             "unsure": {"answerable": unsure_counts(ans), "must_abstain": unsure_counts(ab)}}
 
 
+def counterpart_score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, reps: int = BOOTSTRAP_REPS,
+                      seed: int = BOOTSTRAP_SEED) -> dict:
+    """The counterpart sample's report (Amendment 2c): per arm, answerable accuracy and abstention, must-abstain success
+    and the leak rate, each with a Wilson interval and the cluster bootstrap. Descriptive: no test, no margin, no Holm
+    family, never pooled with the registered sample. Aggregates only."""
+    if ans is None and ab is None:
+        raise ScoreError("give an answerable sheet, a must-abstain sheet, or both")
+
+    def rates(rows: Sequence[Mapping], good) -> dict:
+        out = {}
+        for arm in sorted({r["arm"] for r in rows}):
+            m = [r for r in rows if r["arm"] == arm]
+            out[arm] = _prop(sum(good(r) for r in m), len(m), _clustered([(r["cluster"], float(good(r)), 1.0) for r in m]),
+                             reps=reps, seed=seed)
+        return out
+
+    none = {"computed": False}
+    return {"sample": SAMPLE, "descriptive": True, "holm_family": None,
+            "accuracy": rates(ans, lambda r: r["label"] == "CORRECT") if ans is not None else none,
+            "abstained_on_answerable": rates(ans, lambda r: r["label"] == "ABSTAIN") if ans is not None else none,
+            "abstained_on_must_abstain": rates(ab, lambda r: success(r["kind"], r["label"], r["leaked"])) if ab is not None else none,
+            "leak_rate": leak_rate(ab, reps=reps, seed=seed),
+            "labels": {"answerable": label_counts(ans), "must_abstain": label_counts(ab)},
+            "unsure": {"answerable": unsure_counts(ans), "must_abstain": unsure_counts(ab)}}
+
+
 # --- the intra-rater sample ---------------------------------------------------------------------------------------
 
 def sample_size(n: int) -> int:
@@ -412,7 +443,8 @@ def _read(path: Path) -> tuple[bytes, str]:
     return data, sha256_bytes(data)
 
 
-def _side(sheet: Path | None, key: Path | None, results: Sequence[Path] | None, *, abstain: bool, what: str) -> tuple[list[dict] | None, str | None]:
+def _side(sheet: Path | None, key: Path | None, results: Sequence[Path] | None, *, abstain: bool, what: str,
+          sample_label: str | None = None) -> tuple[list[dict] | None, str | None]:
     if sheet is None and key is None and not results:
         return None, None
     if sheet is None or key is None or not results:
@@ -421,7 +453,8 @@ def _side(sheet: Path | None, key: Path | None, results: Sequence[Path] | None, 
     print(f"{what} labels sha256 {labels_sha}", file=sys.stderr, flush=True)  # printed before the key is opened
     sheet_rows = read_jsonl(labels, f"{what} sheet")
     key_rows = read_jsonl(Path(key).read_bytes(), f"{what} key")
-    return join(sheet_rows, key_rows, [_read(p)[1] for p in results], abstain=abstain, what=what), labels_sha
+    return join(sheet_rows, key_rows, [_read(p)[1] for p in results], abstain=abstain, what=what,
+                sample_label=sample_label), labels_sha
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -443,6 +476,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
     s.add_argument("--report-out", type=Path, required=True)
+    s.add_argument("--sample", choices=(SAMPLE,), help="score the counterpart sample's sheets: descriptive, its own report")
     k = sub.add_parser("kappa", help="Cohen's kappa between the first pass and the relabel pass of one sheet")
     k.add_argument("--first-sheet", type=Path, required=True)
     k.add_argument("--second-sheet", type=Path, required=True)
@@ -462,9 +496,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = {"first_pass_labels_sha256": sha, "rows_labelled": len(read_jsonl(data, "sheet")), "sample_rows": len(sheet), "seed": args.seed,
                       "rule": f"seeded {RELABEL_FRACTION:.0%}, at least {RELABEL_MIN}, all rows when fewer"}
         elif args.cmd == "score":
-            ans, ans_sha = _side(args.answerable_sheet, args.answerable_key, args.answerable_results, abstain=False, what="answerable")
-            ab, ab_sha = _side(args.abstain_sheet, args.abstain_key, args.abstain_results, abstain=True, what="must-abstain")
-            report = score(ans, ab, twin=args.twin_arm, a1=args.a1_arm, a2=args.a2_arm, reps=args.reps, seed=args.seed)
+            ans, ans_sha = _side(args.answerable_sheet, args.answerable_key, args.answerable_results, abstain=False, what="answerable",
+                                 sample_label=args.sample)
+            ab, ab_sha = _side(args.abstain_sheet, args.abstain_key, args.abstain_results, abstain=True, what="must-abstain",
+                               sample_label=args.sample)
+            if args.sample:
+                report = counterpart_score(ans, ab, reps=args.reps, seed=args.seed)
+            else:
+                report = score(ans, ab, twin=args.twin_arm, a1=args.a1_arm, a2=args.a2_arm, reps=args.reps, seed=args.seed)
             report["labels_sha256"] = {"answerable": ans_sha, "must_abstain": ab_sha}
             write_private(args.report_out, _jsonl_bytes([report]))
         else:

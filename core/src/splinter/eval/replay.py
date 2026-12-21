@@ -110,6 +110,7 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from .counterpart_qa import guarded, on_modal, sample_of
 from .frozen import FreezeError, is_sha256, load_verified
 from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, nearest_prompt
 
@@ -184,7 +185,8 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
             raise ReplayInputError(f"items line {no}: as_of is not ISO 8601") from None
         if as_of.tzinfo is None:
             raise ReplayInputError(f"items line {no}: as_of needs a time zone")
-        if not all(frozen.contains(x) for x in r["record_ids"]):
+        label = sample_of(r["item_id"]) if r.get("kind") in EVALUATION_KINDS else None
+        if not all(guarded(frozen, x, label) for x in r["record_ids"]):
             raise FreezeError(f"items line {no}: names a Record that is not a test item of the frozen manifest")
         if r["item_id"] in seen:
             raise ReplayInputError(f"items line {no}: duplicate item_id")
@@ -690,6 +692,9 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             print(json.dumps(report, sort_keys=True))
             return 0
         items = load_items(Path(args.items).read_text(encoding="utf-8").splitlines(), v.frozen)
+        if on_modal() and any(sample_of(i.item_id) for i in items):
+            raise ReplayInputError("the counterpart memory-QA sample is not replayed on Modal (Amendment 1l allows no post-T "
+                                   "Counterpart text there): run it on the Owner's machine")
         if qa is not None and ab is not None:
             raise ReplayInputError("run memory-QA items (--qa-manifest) and must-abstain items (--abstain-manifest) as two runs")
         if op is not None:
