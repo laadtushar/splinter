@@ -228,7 +228,7 @@ def test_the_as_of_needs_a_time_zone_and_the_arm_must_be_h10a_s(tmp_path, built,
 
 def test_the_e3_backend_refuses_naming_what_is_missing(adapter):
     gen = vg.LocalGenerator("/models/Qwen3-4B-Base", str(adapter), backend=FakeText())
-    with pytest.raises(pr.ProbeRunnerError, match="its context is not built"):
+    with pytest.raises(pr.ProbeRunnerError, match="needs its context"):
         pr.TwinProbeBackend(StubService(gen), OWNER, arm="E3")
 
 
@@ -306,7 +306,7 @@ def test_the_cli_exits_1_when_a_probe_failed(tmp_path, built, adapter, capsys):
     assert json.loads(capsys.readouterr().out)["failed"] == 1
 
 
-def test_the_cli_refuses_a_wrong_manifest_arm_as_of_and_e3_before_anything_runs(tmp_path, built, adapter, capsys):
+def test_the_cli_refuses_a_wrong_manifest_arm_as_of_and_e3_without_its_inputs_before_anything_runs(tmp_path, built, adapter, capsys):
     built_ = []
     factory = lambda: built_.append(1) or w1_backend(adapter)  # noqa: E731
     argv = _cli(tmp_path, built, adapter)
@@ -319,7 +319,7 @@ def test_the_cli_refuses_a_wrong_manifest_arm_as_of_and_e3_before_anything_runs(
         assert "error:" in capsys.readouterr().err
     assert built_ == [] and not (tmp_path / "res.jsonl").exists()
     assert pr.main(_cli(tmp_path, built, adapter, arm="E3")) == 2
-    assert "its context is not built" in capsys.readouterr().err
+    assert "arm E3 needs --elicited-records" in capsys.readouterr().err  # E3's inputs are checked before anything is built
     assert pr.main(argv, backend_factory=lambda: SimpleNamespace(arm="E3")) == 2  # a backend of the other arm
     assert "not --arm W1" in capsys.readouterr().err
 

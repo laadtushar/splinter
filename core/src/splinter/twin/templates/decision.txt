@@ -1,0 +1,6 @@
+{scenario}
+
+Option A: {option_a}
+Option B: {option_b}
+
+Which would you choose? Begin your reply with the single letter A or B, then give your reason in one sentence.

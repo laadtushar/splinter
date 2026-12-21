@@ -20,6 +20,7 @@ A reply never leaves this module with a Pseudonym in it (`leak.contains_pseudony
 
 from __future__ import annotations
 
+import copy
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ from .config import BudgetSettings, OwnerConfig, OwnerConfigError
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, TurnNotFound, TurnNotRatable
 from .expand import QueryExpander
 from .generate import Generation, Generator
+from .guidance import GuidanceInput, with_guidance_params
 from .guard import CallRecord, Evaluation, evaluate
 from .mail import Mailer
 from .leak import LeakFlag, SwapResult, VaultIndex, contains_pseudonym, swap_names
@@ -63,6 +65,9 @@ class AskResult:
     # ({draft, text, record_ids (hex), passed, reason, source}, ...). For the in-process eval replay (H2b's flagged
     # claims); /v1/ask never sends it.
     claim_checks: tuple[dict, ...] = ()
+    # Amendment 1g arms E2 and E3: the hashes of the behaviour-guidance block this turn carried ({template_sha256, text_sha256,
+    # profile_cited, exemplars}), None when it carried none. For the in-process eval runners; /v1/ask never sends it.
+    guidance: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -95,7 +100,8 @@ class AskService:
                  checker: ClaimChecker, extractor: ClaimExtractor | None = None,
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None, mailer: Mailer | None = None,
-                 budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None):
+                 budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None,
+                 guidance: GuidanceInput | None = None):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
         retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
@@ -105,7 +111,9 @@ class AskService:
         the ceiling, alert levels and models (serve.py passes a re-read of the Owner's file, so a raised ceiling
         applies on the next turn); by default the settings in `config` are used.
         `brief` is the sealed Self-model brief (`twin.brief.load_brief`): its text joins every turn's system prompt whose
-        As-of is at or after its cutoff, and its sha256 is recorded in the turn's `params`. None: no brief, as before."""
+        As-of is at or after its cutoff, and its sha256 is recorded in the turn's `params`. None: no brief, as before.
+        `guidance` (`twin.guidance.GuidanceInput`, Amendment 1g arms E2 and E3) adds the learned profile and the exemplar decision
+        pairs as one system block, for the Owner's turns only; its template's and text's sha256 are recorded in `params`. None: none."""
         if config.extract_untagged_claims and extractor is None:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
@@ -115,6 +123,18 @@ class AskService:
         self.templates = templates or BundledPromptTemplates()
         self.mailer, self._budget_source, self._budget_last_good = mailer, budget_settings, config.budget
         self.brief = brief
+        self.guidance = guidance
+
+    def derived(self, **changes) -> AskService:
+        """A copy of this service with some attributes replaced (`frozen`, `database`, `guidance`, `generator`, `brief`): how the
+        elicitation arms (`eval.elicitation_arms`) differ from one another while sharing every other part of the pipeline."""
+        unknown = sorted(set(changes) - {"frozen", "database", "guidance", "generator", "brief"})
+        if unknown:
+            raise TypeError(f"a service's {unknown} cannot be replaced")
+        twin = copy.copy(self)
+        for k, v in changes.items():
+            setattr(twin, k, v)
+        return twin
 
     def _budget_settings(self) -> BudgetSettings:
         """This turn's budget settings. A config that cannot be read or fails validation keeps the last good
@@ -233,7 +253,11 @@ class AskService:
                                       self.templates.get(cfg.owner_id, "language"), cfg)
             used_brief = brief_for(self.brief, effective)
             brief_text = render_brief(used_brief, self.templates.get(cfg.owner_id, "brief"), cfg) if used_brief else None
-            system = system_blocks(template, cfg, style_text, brief_text)
+            used_guidance = None
+            if self.guidance is not None and not grantee:  # the Owner's own decisions never reach a Grantee's prompt
+                used_guidance = self.guidance.render(cfg.owner_id, effective, message, self.templates.get(cfg.owner_id, "guidance"),
+                                                     cfg.display_name)
+            system = system_blocks(template, cfg, style_text, brief_text, used_guidance.text if used_guidance else None)
             calls = [CallRecord("expansion", expansion.model, expansion.usage)] if expansion.model else []
 
             model = bs.step_down_model if state.step_down else bs.generation_model  # the whole turn, retry included
@@ -311,7 +335,7 @@ class AskService:
             turn_id, turn_index = turns.write_turn(caller, TurnRecord(
                 conversation_id=cid, user_message=message, as_of=effective, rendered_prompt=gen.rendered_prompt,
                 template_sha=template.sha256, evidence_ids=evidence, expanded_query=expansion.text, reply_text=reply,
-                model_id=gen.model, step_down=state.step_down, params=with_brief_params(gen.params, self.brief, used_brief), usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
+                model_id=gen.model, step_down=state.step_down, params=with_guidance_params(with_brief_params(gen.params, self.brief, used_brief), self.guidance, used_guidance), usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
                 claims=[{"text": c.text, "record_ids": [evidence_block.labels[x].hex() if x in evidence_block.labels else x for x in c.cited],
                          "source": c.source}
                         for c in ev.claims],
@@ -335,7 +359,8 @@ class AskService:
                   checker_calls=by_purpose("claim_check"), extractor_calls=by_purpose("extraction"),
                   cost_usd=usage["total_cost_usd"], step_down=state.step_down, budget_fraction=round(state.fraction, 4),
                   alerts_sent=alerts)
-        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id, claim_checks=tuple(checks))
+        return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id, claim_checks=tuple(checks),
+                         guidance=used_guidance.facts() if used_guidance else None)
 
     def _pause_reason(self, access, budget: Budget, caller: Caller, grantee: bool, conversation_id: str | None, cid: str,
                       state: BudgetState, bs: BudgetSettings) -> str:
