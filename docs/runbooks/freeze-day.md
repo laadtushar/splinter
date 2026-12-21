@@ -485,7 +485,15 @@ export PROBES_SHA=PASTE_THE_probe_manifest_sha256_THE_BUILD_PRINTED
 python -m splinter.eval.probes items --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --out "$PRIV/probe_items.jsonl"
 ```
 
-Record `PROBES_SHA` in the elicitation addendum. Put each `question` of `probe_items.jsonl` to W1 and to E3 and write one results file per arm, `$PRIV/probe_results_w1.jsonl` and `$PRIV/probe_results_e3.jsonl`, rows `{probe_id, arm, manifest_sha256, reply_text}`, one per item (there is no runner for this yet: see `docs/research/preregistration-draft.md`, Amendment 1g, and the RESEARCH_LOG entry of 2026-12-20, "H10a probes"). Then the blind sheet, the Owner's labels (one of the four of step 22 for every row, blind to arm; the leak mark is not asked here), and the score:
+Record `PROBES_SHA` in the elicitation addendum. Put every probe question to W1 and to E3 with the runner, one results file per arm (rows `{probe_id, arm, manifest_sha256, reply_text}`, one per item, plus the generator's provenance block; a file holds one arm, one generator and one As-of, and a re-run resumes it):
+
+```bash
+export ELICIT_ASOF=PASTE_A_TIME_AFTER_THE_ELICITATION_CLOSED   # ISO 8601 with a zone, e.g. 2027-02-01T00:00:00+00:00
+python -m splinter.eval.probe_runner run --arm W1 --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --adapter "$W1_ADAPTER" --out "$PRIV/probe_results_w1.jsonl"
+python -m splinter.eval.probe_runner run --arm E3 --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --out "$PRIV/probe_results_e3.jsonl"
+```
+
+Use the same `--decoding` as A3's replay for both. Each exits 0 when every probe has a row, 1 when some failed (re-run the same command) and 2 on a refusal. **`--arm E3` refuses until E3's context (the elicited Records, the learned profile and the exemplar decision pairs, Amendment 1g item 7) is built in code; see the RESEARCH_LOG entry of 2026-12-21, "Voice v0 slice 4".** Then the blind sheet, the Owner's labels (one of the four of step 22 for every row, blind to arm; the leak mark is not asked here), and the score:
 
 ```bash
 python -m splinter.eval.probes sheet --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --results W1="$PRIV/probe_results_w1.jsonl" --results E3="$PRIV/probe_results_e3.jsonl" --sheet-out "$PRIV/probe_sheet.jsonl" --key-out "$PRIV/probe_key.jsonl"
@@ -507,6 +515,6 @@ The intra-rater sample and kappa of steps 23 and 24 (`mqa_score relabel-sample`,
 - Postgres at scale: re-embed time against the hosted database over the Owner's connection.
 - The topic-drafting model's output on the Owner's real writing, and how the live Twin's style pool, which holds chat messages only (documents and posts never enter a pool), shapes its replies to a `style_topic` prompt.
 - The Owner's labels: the rehearsal writes the grading sheets, then fills them by script with synthetic labels to run `mqa_score`; how long 1,300 real labels take (about 11 hours, a guess) and how the Owner's second pass agrees with the first are not rehearsed. The evaluation index's build time and memory on the real corpus (it embeds every blocked unit on the laptop when the memory-QA run starts) are not measured.
-- H10a's probes (step 25): the probe-drafting model's output on real Records, whether the Owner can really verify an absence from one Record and their memory, and the runner that puts a free-text question to W1 and to E3 (not built).
+- H10a's probes (step 25): the probe-drafting model's output on real Records, whether the Owner can really verify an absence from one Record and their memory, and E3's context for the runner that puts a free-text question to E3 (not built; W1's runner is `probe_runner`).
 - Arm A2's replay on real data: its speed (it generates the memory-QA items a second time) and whether the base model without the adapter follows the prompt template at all are not rehearsed beyond a fake backend.
 - The must-abstain items (H3a): the Owner's own historical-state and pre-knowledge questions (the rehearsal has none), and how many to write. Arm A1 is built and carries the Self-model brief (step 11), as the preregistration's arm table writes it.

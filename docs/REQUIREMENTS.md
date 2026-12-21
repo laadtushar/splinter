@@ -150,5 +150,5 @@ leave a measurable, reproducible trail.
   query; Owner-scoped workers may read it to build the Self-model. Protects
   against database leaks and Grantees, not against the operator (in v1 the
   Owner is the operator; v2 must revisit before other Owners join).
-- Third-party platforms receive only data their terms and our DPA allow.
+- Third-party platforms receive only data their published terms allow.
 - v1 is single-developer (Tushar), part-time.

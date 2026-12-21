@@ -5,7 +5,7 @@
   (then `questions review` and `questions apply` for each: the Owner approves, edits or rejects each draft, Amendment 1f item 4)
   python -m splinter.eval.probes build --presence presence_queries.jsonl --absence absence_queries.jsonl --out probes.json
   python -m splinter.eval.probes items --manifest probes.json --expect-sha256 <sha> --out probe_items.jsonl
-  (a runner puts each item's `question` to W1 and to E3 and writes one results file per arm: see "Results files")
+  (`python -m splinter.eval.probe_runner run --arm W1|E3 ...` puts each item's `question` to the arm and writes one results file per arm: see "Results files")
   python -m splinter.eval.probes sheet --manifest probes.json --expect-sha256 <sha> --results W1=w1.jsonl --results E3=e3.jsonl \\
       --sheet-out probe_sheet.jsonl --key-out probe_key.jsonl
   (the Owner fills `label` on every row of the sheet, blind to arm)
@@ -32,7 +32,7 @@ anchor and question, so the order of ids says nothing about the kind.
 
 **Results files** (what a runner must write; one file per arm, JSON Lines): {probe_id, arm, manifest_sha256, reply_text}, one row
 for every manifest item, `reply_text` the arm's free-text reply to the item's `question` and nothing else (the `items` file holds
-only the id, the question and the manifest sha256). No runner for a free-text reply from W1 or E3 exists yet.
+only the id, the question and the manifest sha256). `eval.probe_runner` writes them (W1 runs; E3 refuses until its context is built in code).
 
 **The sheet** holds {row_id, question, reply_text, label: null}: shuffled (seeded), numbered by position, with no arm, kind,
 probe id or reference. The key holds those and each results file's sha256; `score` re-hashes the results files and refuses unless
