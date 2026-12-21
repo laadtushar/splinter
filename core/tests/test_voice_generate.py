@@ -160,6 +160,106 @@ def test_base_revision_reads_a_cache_snapshot_name_or_the_config_commit_hash(tmp
     assert vg.base_revision(plain) == "b" * 40
 
 
+def _download_metadata(model_dir, first_line, name="config.json.metadata"):
+    d = model_dir / ".cache" / "huggingface" / "download"
+    d.mkdir(parents=True)
+    (d / name).write_text(f"{first_line}\netag-synthetic\n1766000000.0\n", encoding="utf-8")
+
+
+def test_base_revision_reads_the_local_dir_download_metadata(tmp_path):
+    local = tmp_path / "model"
+    local.mkdir()
+    (local / "config.json").write_text(json.dumps({"_commit_hash": "b" * 40}))
+    _download_metadata(local, "c" * 40)
+    assert vg.base_revision(local) == "c" * 40  # the download metadata comes before the config's _commit_hash
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    _download_metadata(bare, "d" * 40)
+    assert vg.base_revision(bare) == "d" * 40  # and needs no config.json commit hash
+    snap = tmp_path / "models--x" / "snapshots" / ("a" * 40)
+    snap.mkdir(parents=True)
+    _download_metadata(snap, "c" * 40)
+    assert vg.base_revision(snap) == "a" * 40  # a cache snapshot's own name still wins
+
+
+@pytest.mark.parametrize("first", ["", "C" * 40, "c" * 39, "c" * 41, "not-a-hash", "g" * 40])
+def test_a_malformed_download_metadata_line_falls_back(tmp_path, first):
+    local = tmp_path / "model"
+    local.mkdir()
+    _download_metadata(local, first)
+    assert vg.base_revision(local) == vg.UNPINNED
+    (local / "config.json").write_text(json.dumps({"_commit_hash": "b" * 40}))
+    assert vg.base_revision(local) == "b" * 40
+
+
+def test_the_generator_records_the_local_dir_revision(tmp_path):
+    local = tmp_path / "Qwen3-4B-Base"
+    local.mkdir()
+    _download_metadata(local, "e" * 40)
+    g = vg.LocalGenerator(str(local), backend=FakeBackend())
+    assert g.params["base_model_revision"] == "e" * 40
+
+
+# --- merged adapter and batched generation (opt-in) ------------------------------------------------------------------
+
+class BatchBackend(FakeBackend):
+    def complete_batch(self, prompts, *, max_new_tokens, temperature, top_p, seed, stop):
+        self.calls.append({"batch": list(prompts), "seed": seed, "max_new_tokens": max_new_tokens})
+        return [vg.Completion(f"reply {i}<|im_end|>", 5, 2) for i in range(len(prompts))]
+
+
+def test_the_default_params_are_unchanged_and_the_options_are_recorded_when_set(adapter):
+    base = make(adapter).params
+    assert "merged_adapter" not in base and "batch_size" not in base
+    opt = make(adapter, merge_adapter=True, batch_size=8).params
+    assert opt["merged_adapter"] is True and opt["batch_size"] == 8
+    assert {k: v for k, v in opt.items() if k not in ("merged_adapter", "batch_size")} == base
+
+
+@pytest.mark.parametrize("kw", [{"batch_size": 0}, {"batch_size": True}, {"merge_adapter": True}, {"merge_adapter": True, "load_in_4bit": True}])
+def test_bad_speed_options_are_refused(adapter, kw):
+    with pytest.raises(ValueError):
+        make(adapter, **kw) if "load_in_4bit" in kw or "batch_size" in kw else make(None, **kw)
+
+
+def test_generate_batch_chunks_by_batch_size_and_keeps_the_generation_structure(adapter):
+    be = BatchBackend()
+    g = make(adapter, be, batch_size=3)
+    reqs = [(SYSTEM, [{"role": "user", "content": f"q{i}"}]) for i in range(7)]
+    out = g.generate_batch(reqs)
+    assert [len(c["batch"]) for c in be.calls] == [3, 3, 1]
+    assert [o.reply for o in out] == ["reply 0", "reply 1", "reply 2"] * 2 + ["reply 0"]
+    assert all(o.params == g.params and o.model == g.model and o.contract.claims == () for o in out)
+    assert out[0].rendered_prompt["messages"] == reqs[0][1]
+    assert all(c["seed"] == vg.DEFAULT_DECODING["seed"] for c in be.calls if "batch" in c)
+
+
+def test_generate_batch_with_batch_size_one_is_the_single_path(adapter):
+    be = BatchBackend()
+    out = make(adapter, be).generate_batch([(SYSTEM, MESSAGES)] * 2)
+    assert len(out) == 2 and all("batch" not in c for c in be.calls)
+
+
+def test_generate_batch_failed_and_empty_replies(adapter):
+    class Empty(BatchBackend):
+        def complete_batch(self, prompts, **kw):
+            return [vg.Completion("ok<|im_end|>", 1, 1), vg.Completion("<|im_end|>", 1, 0)]
+
+    g = make(adapter, Empty(), batch_size=2)
+    reqs = [(SYSTEM, MESSAGES)] * 2
+    with pytest.raises(UpstreamError):
+        g.generate_batch(reqs)
+    got = g.generate_batch(reqs, return_exceptions=True)
+    assert got[0].reply == "ok" and isinstance(got[1], UpstreamError)
+
+    class Boom(BatchBackend):
+        def complete_batch(self, prompts, **kw):
+            raise RuntimeError("SECRET-WORDS")
+
+    got = make(adapter, Boom(), batch_size=2).generate_batch(reqs, return_exceptions=True)
+    assert [str(e) for e in got] == ["generation failed: RuntimeError"] * 2
+
+
 def test_the_package_and_generator_import_without_torch():
     assert not any(m in sys.modules for m in ("torch", "transformers", "peft"))
 
@@ -262,6 +362,36 @@ def test_the_cli_refuses_inconsistent_generator_options_and_runs_a3_with_the_loc
                    backend_factory=lambda: A3Backend()) == 0  # --generator local alone implies --arm A3
     capsys.readouterr()
     assert {rp.arm_of(r) for r in rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())} == {"A3"}
+
+
+def test_the_cli_passes_the_speed_options_and_refuses_them_without_a_local_generator(tmp_path, capsys, adapter, monkeypatch):
+    from test_replay import FakeBackend as ReplayFake, item_line, manifest_file
+
+    m, sha = manifest_file(tmp_path)
+    its = tmp_path / "items.jsonl"
+    its.write_text(item_line("x", ids=(A,)) + "\n")
+    claims = tmp_path / "claims.json"
+    claims.write_text("{}")
+    base = ["run", "--manifest", str(m), "--expect-sha256", sha, "--items", str(its), "--owner-id", "00000000-0000-4000-8000-00000000000a",
+            "--claims-json", str(claims)]
+    for i, extra in enumerate((["--merge-adapter"], ["--batch-size", "4"])):
+        assert rp.main([*base, "--out", str(tmp_path / f"r{i}.jsonl"), *extra], backend_factory=ReplayFake) == 2
+        assert "error:" in capsys.readouterr().err
+    seen = []
+    real = vg.LocalGenerator
+    monkeypatch.setattr(vg, "LocalGenerator", lambda *a, **kw: seen.append(kw) or real(*a, backend=FakeBackend(), **kw))
+
+    class A3Backend(ReplayFake):
+        arm = "A3"
+
+    assert rp.main([*base, "--out", str(tmp_path / "ok.jsonl"), "--generator", "local", "--base-model", "/m/Qwen3-4B-Base", "--adapter",
+                    str(adapter), "--merge-adapter", "--batch-size", "8"], backend_factory=A3Backend) == 0
+    assert seen[0]["merge_adapter"] is True and seen[0]["batch_size"] == 8
+    capsys.readouterr()
+    for bad in (["--batch-size", "0"], ["--load-in-4bit", "--merge-adapter"]):
+        assert rp.main([*base, "--out", str(tmp_path / "bad.jsonl"), "--generator", "local", "--base-model", "/m/Q", "--adapter", str(adapter), *bad],
+                       backend_factory=A3Backend) == 2
+        assert "error:" in capsys.readouterr().err
 
 
 def test_help_has_no_bare_percent(capsys):

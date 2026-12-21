@@ -221,6 +221,49 @@ def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
     assert on_disk["counts"] == {"peak_vram_gb": 9.5}
 
 
+def _no_revision_backend():
+    class NoRevision(FakeBackend):
+        def train(self, job):
+            o = super().train(job)
+            return tr.Outcome(o.epochs, o.adapter_file, None, o.extra)
+
+    return NoRevision()
+
+
+def _run(tmp_path, cfg_dict, backend):
+    tmp_path.mkdir(exist_ok=True)
+    export = make_export(tmp_path)
+    cfg = tr.load_config("sft", cfg_dict)
+    train, val, data = tr.plan_sft(cfg, export)
+    return tr.run_job("sft", cfg, train_rows=train, val_rows=val, data=data, where="laptop", out_dir=tmp_path / "out", backend=backend)
+
+
+def test_run_json_records_the_local_base_models_download_commit(tmp_path):
+    local = tmp_path / "model"
+    d = local / ".cache" / "huggingface" / "download"
+    d.mkdir(parents=True)
+    (d / "config.json.metadata").write_text("f" * 40 + "\netag-synthetic\n1766000000.0\n", encoding="utf-8")
+    run = _run(tmp_path, {"base_model": str(local)}, _no_revision_backend())
+    assert run["base_revision"] == "f" * 40
+    assert json.loads((tmp_path / "out" / "run.json").read_text())["base_revision"] == "f" * 40
+
+
+def test_run_json_base_revision_stays_null_when_none_is_knowable(tmp_path):
+    local = tmp_path / "model"
+    local.mkdir()
+    assert _run(tmp_path, {"base_model": str(local)}, _no_revision_backend())["base_revision"] is None
+    assert _run(tmp_path / "hub", {}, _no_revision_backend())["base_revision"] is None  # a Hub id: nothing on disk to read
+
+
+def test_a_revision_the_backend_or_the_config_names_wins_over_the_directory(tmp_path):
+    local = tmp_path / "model"
+    d = local / ".cache" / "huggingface" / "download"
+    d.mkdir(parents=True)
+    (d / "config.json.metadata").write_text("f" * 40 + "\n", encoding="utf-8")
+    assert _run(tmp_path, {"base_model": str(local)}, FakeBackend())["base_revision"] == "rev123"
+    assert _run(tmp_path / "b", {"base_model": str(local), "base_revision": "pinned"}, _no_revision_backend())["base_revision"] == "pinned"
+
+
 def test_the_backend_gets_the_split_and_the_config(tmp_path):
     export = make_export(tmp_path)
     cfg = tr.load_config("sft", {})
