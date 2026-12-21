@@ -373,8 +373,9 @@ def check_stop_tokens(c):
     """Stopping on the markers' token ids against transformers' `stop_strings` (what `HFBackend` used before): the generated ids at the registered
     sampling, one prompt at a time and in one batch of 8, and seconds per call. `n_stopped` counts the replies that ended on a marker, because
     equality over replies that all hit the length limit says nothing about stopping: with the 200-example fixture none did (RESEARCH_LOG 2026-12-21).
-    So the adapter comes from the epoch slice (2,720 examples), and `p_end` is the probability of `<|im_end|>` where 16 validation replies really
-    end, with the adapter and with the base model: whether training teaches the model to stop at all."""
+    So the adapter comes from the epoch slice (2,720 examples), and `p_end` is the probability of the template's end token where 16 validation
+    replies really end, with the adapter and with the base model: whether training teaches the model to stop at all. `to_the_limit` is the same for
+    whole replies at the registered limit of new tokens: how many end on their own and how long they are, for the adapter and the base model (arm A2)."""
     measure = _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10, overrides=TOKEN_CAP, name="stop")
     c.free()
     out, summ = c.work / "stop_out", {k: measure[k] for k in ("train", "tok_per_s", "n_train_examples")}
@@ -386,7 +387,7 @@ def check_stop_tokens(c):
     res, texts, shipped = {"train": summ}, {}, c.generate.stop_kwargs
     with generator(c, out / "adapter", batch_size=N_PROMPTS) as (_, be):
         res["ids_used"] = shipped(be.tokenizer, stops).get("eos_token_id")
-        end = be.tokenizer("<|im_end|>", add_special_tokens=False)["input_ids"][0]
+        end = be.tokenizer(c.generate.REPLY_END, add_special_tokens=False)["input_ids"][0]
 
         def p_end():
             ps = []
@@ -400,10 +401,15 @@ def check_stop_tokens(c):
                 ps.append(round(float(c.torch.softmax(logits, -1)[end]), 4))
             return {"min": min(ps), "median": sorted(ps)[len(ps) // 2], "max": max(ps)}
 
-        res["p_end"] = {"adapter": p_end()}
-        with be.model.disable_adapter():
-            res["p_end"]["base"] = p_end()
+        def to_the_limit():
+            done = be.complete_batch(prompts, max_new_tokens=c.generate.DEFAULT_DECODING["max_new_tokens"], **kw)
+            return {"n_ended": sum(any(m in x.text for m in stops) for x in done), "n": len(done), "output_tokens": [x.output_tokens for x in done],
+                    "marker": [next((m for m in stops if m in x.text), None) for x in done], "tail": [x.text[-60:] for x in done[:3]]}
+
         kw = {"temperature": SAMPLING["temperature"], "top_p": SAMPLING["top_p"], "seed": SAMPLING["seed"], "stop": stops}
+        res["p_end"], res["to_the_limit"] = {"adapter": p_end()}, {"adapter": to_the_limit()}
+        with be.model.disable_adapter():
+            res["p_end"]["base"], res["to_the_limit"]["base"] = p_end(), to_the_limit()
         try:
             for name in ("stop_strings", "token_ids", "stop_strings", "token_ids"):  # twice each, alternating: the second pass is free of first-call costs
                 c.generate.stop_kwargs = kwargs[name]

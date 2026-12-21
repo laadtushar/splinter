@@ -10,7 +10,7 @@ brief, style pool, claim checker) with only the generating model swapped: `AskSe
 **The prompt is a fixed plain template** (`render_prompt`), because Qwen3-4B-Base is a base model and no chat template is
 guaranteed: ChatML-style turn markers, which the Qwen3 vocabulary has as tokens, but written out by this file and not read
 from the tokenizer. `system` blocks become one system turn, each message one turn of its role, then an open assistant turn the
-model completes. The template's exact bytes are described by `TEMPLATE_SPEC`; its sha256 (`TEMPLATE_SHA256`) is recorded in
+model completes. The template's exact bytes are described by `TEMPLATE_SPEC` (`render.py`, the one definition); its sha256 (`TEMPLATE_SHA256`) is recorded in
 `Generation.params`. The training export must render its examples with this same template, or the adapter is prompted in a
 format it was not trained on (a change to the template changes the sha256 on purpose).
 
@@ -53,17 +53,9 @@ from ..twin.contract import ReplyContract
 from ..twin.errors import UpstreamError
 from ..twin.generate import Generation
 from ..twin.pricing import LOCAL_MODEL_PREFIX, Usage
+from .render import IM_END, IM_START, REPLY_END, TEMPLATE_SHA256, TEMPLATE_SPEC, TEMPLATE_VERSION
 
-TEMPLATE_VERSION = "plain-chatml-v1"
-TEMPLATE_SPEC = {
-    "version": TEMPLATE_VERSION,
-    "turn_open": "<|im_start|>{role}\n",
-    "turn_close": "<|im_end|>\n",
-    "system_join": "\n\n",  # the text of every system block, in order, one system turn
-    "assistant_open": "<|im_start|>assistant\n",  # the prompt ends here; the model writes the reply
-}
-TEMPLATE_SHA256 = hashlib.sha256(json.dumps(TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
-STOP_MARKERS = ("<|im_end|>", "<|im_start|>", "<|endoftext|>")  # the reply ends at the first one found
+STOP_MARKERS = (IM_END, IM_START, REPLY_END)  # the reply ends at the first one found; a trained adapter writes REPLY_END (see `render.py`)
 
 DEFAULT_DECODING = {"temperature": 0.7, "top_p": 0.9, "max_new_tokens": 512, "seed": 20261221}  # placeholders: the A3 addendum registers them
 UNPINNED = "unpinned"
@@ -366,6 +358,16 @@ class LocalGenerator:
                           {"system": system, "messages": messages})
 
 
+def n_written(ids: Sequence[int], pad_id: int, stop_ids: Sequence[int]) -> int:
+    """How many of one batched row's new `ids` the model wrote: all but the trailing padding. When the pad token is itself a stop token
+    (Qwen3's `<|endoftext|>` is both) and no other stop token ended the row, the first trailing pad is the end token the model wrote."""
+    n = len(ids)
+    while n > 0 and ids[n - 1] == pad_id:
+        n -= 1
+    wrote_end = n < len(ids) and pad_id in stop_ids and not (n and ids[n - 1] in stop_ids)
+    return n + wrote_end
+
+
 def stop_kwargs(tok: Any, stop: Sequence[str]) -> dict[str, Any]:
     """`generate`'s stop settings: the markers' token ids when each is one token of the vocabulary (all three are in Qwen3's), else
     `stop_strings`. Both end a reply at the same token; the ids skip transformers' stop-string table, which it rebuilds over the whole
@@ -419,7 +421,8 @@ class HFBackend:
                        stop: Sequence[str]) -> list[Completion]:
         """Several prompts in one `generate` call: left padding (restored afterwards), the pad token set to the end-of-text token when
         the tokenizer has none, the same decoding settings and one seed set before the call. Each reply is cut of its trailing pad
-        tokens, so `output_tokens` counts what the model wrote (an end-of-text token that doubles as the pad token is not counted)."""
+        tokens. When the pad token is itself a stop marker (Qwen3: `<|endoftext|>`, which a trained adapter ends on), the first of them is
+        the model's own end token and is kept, so a reply has the same text and `output_tokens` as `complete` gives it."""
         torch, tok = self._torch, self.tokenizer
         if tok.pad_token is None:
             tok.pad_token = tok.eos_token
@@ -442,8 +445,6 @@ class HFBackend:
         done = []
         for i in range(len(prompts)):
             new = out[i, width:]
-            n = int(new.shape[0])
-            while n > 0 and int(new[n - 1]) == pad_id:
-                n -= 1
+            n = n_written(new.tolist(), pad_id, kw.get("eos_token_id", ()))
             done.append(Completion(tok.decode(new[:n], skip_special_tokens=False), int(enc["attention_mask"][i].sum()), n))
         return done

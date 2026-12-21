@@ -1,13 +1,19 @@
 """ChatML rendering of a training example and the loss mask, without a tokenizer or torch (so the masks are unit-tested).
 
 `render_chatml(messages, loss_turns)` returns the text and the character spans the loss is computed on. A loss turn's span is its
-content and the closing `<|im_end|>`, so the model learns to stop; the role header (`<|im_start|>assistant\\n`) and the newline after
+content and the closing `<|endoftext|>`, so the model learns to stop; the role header (`<|im_start|>assistant\\n`) and the newline after
 the end marker are context. Only an assistant turn (the Owner's) may carry loss. `token_labels` turns the spans into per-token
 labels from a fast tokenizer's offset mapping: a token is a loss token when it lies inside a span.
 
-The template is ChatML, written here and not read from the tokenizer, because a base model's tokenizer may carry no chat template
-(Qwen3-Base's special tokens exist; whether their embeddings are trained is not verified [U]). Nothing here reads Record text for
-any purpose but placing it.
+The template is ChatML, written here and not read from the tokenizer, because a base model guarantees no chat template.
+Nothing here reads Record text for any purpose but placing it.
+
+**Why a reply ends on `<|endoftext|>` and not on `<|im_end|>`** (template v2, 2026-12-21). In Qwen3-4B-Base the `<|im_end|>` row of the
+embedding, which is also the output layer (tied weights), was never trained: it is identical to the row of every other unused special
+token, and LoRA on the linear layers cannot change it. So a model trained to end on it cannot: measured, probability 0.0004 at the true
+end of a reply and 0 of 32 replies stopped (docs/RESEARCH_LOG.md; the same defect is QwenLM/Qwen3 issue 1064 and huggingface/trl issue
+8827). `<|endoftext|>` is the end token the base model was trained with. Only the turn that carries loss ends on it. Turns in the prompt
+close with `<|im_end|>` as before, because the base model learned `<|endoftext|>` as the border between unrelated documents.
 """
 
 from __future__ import annotations
@@ -16,16 +22,17 @@ import hashlib
 import json
 from collections.abc import Mapping, Sequence
 
-IM_START, IM_END = "<|im_start|>", "<|im_end|>"
-# Copied from `generate.py` (slice 3, branch claude/feature/voice-local-generator, commit 42dc74b), which prompts the adapter in this
-# format: the export and the trainer must render exactly as it does. A test pins the sha256; a change here changes it on purpose.
-TEMPLATE_VERSION = "plain-chatml-v1"
+IM_START, IM_END, REPLY_END = "<|im_start|>", "<|im_end|>", "<|endoftext|>"
+# The one definition: `generate.py` imports it, so the adapter is prompted in the format it was trained on. A test pins the sha256; a
+# change here changes it on purpose.
+TEMPLATE_VERSION = "plain-chatml-v2"
 TEMPLATE_SPEC = {
     "version": TEMPLATE_VERSION,
     "turn_open": "<|im_start|>{role}\n",
     "turn_close": "<|im_end|>\n",
     "system_join": "\n\n",  # the text of every system block, in order, one system turn
     "assistant_open": "<|im_start|>assistant\n",  # the prompt ends here; the model writes the reply
+    "reply_end": REPLY_END,  # what the model must write to end its reply: the last token of the loss span
 }
 TEMPLATE_SHA256 = hashlib.sha256(json.dumps(TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
 IGNORE = -100  # the label a loss function skips
@@ -47,7 +54,8 @@ def render_chatml(messages: Sequence[Mapping[str, str]], loss_turns: Sequence[in
         if i in loss and m["role"] != "assistant":
             raise RenderError(f"message {i}: loss on a turn that is not the Owner's (assistant)")
         head = TEMPLATE_SPEC["turn_open"].format(role=m["role"])
-        body = m["content"] + IM_END  # the target is the reply followed by <|im_end|>
+        end = TEMPLATE_SPEC["reply_end"] if i in loss else IM_END
+        body = m["content"] + end  # a target is the reply followed by the token that ends it
         if i in loss:
             spans.append((size + len(head), size + len(head) + len(body)))
         piece = f"{head}{body}" + TEMPLATE_SPEC["turn_close"][len(IM_END):]

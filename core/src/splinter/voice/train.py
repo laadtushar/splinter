@@ -11,7 +11,7 @@ public repo and must not exist. `--check` validates the config and the data and 
 **Recipe** (training-protocol section 2; every number is a config field with the default shown in `SftConfig`):
 4-bit NF4 base with double quantisation and bf16 compute, LoRA on all linear layers, alpha = 2 x rank, dropout 0.05, AdamW, linear
 warm-up then a cosine schedule to zero, gradient checkpointing with `use_reentrant=False`, bf16 autocast. The loss is the token mean
-over the Owner's target turn only (`loss_turns`); context turns and role headers are masked (`render.py`, the `plain-chatml-v1`
+over the Owner's target turn only (`loss_turns`); context turns and role headers are masked (`render.py`, the `plain-chatml-v2`
 template the local generator prompts with; its sha256 is in the export manifest, checked here, and in the run JSON). Seeds: `seed`
 sets the LoRA initialisation, dropout and data order; the validation split does not depend on it, so seeds are compared on one
 validation set (section 3: "the best pre-T validation seed").
@@ -66,7 +66,7 @@ PREFERENCE_FORMAT_VERSION = 1
 
 
 def completion_is_whole(ids: Sequence[int], labels: Sequence[int], max_len: int) -> bool:
-    """True unless the target was cut at `max_len`. The template ends every turn with `<|im_end|>` and a newline that carries no
+    """True unless the target was cut at `max_len`. The template ends a target with `<|endoftext|>` and a newline that carries no
     loss, so a whole completion ends on an IGNORE label; a cut one fills `max_len` and ends on a target token."""
     return not (len(ids) >= max_len and labels and labels[-1] != IGNORE)
 

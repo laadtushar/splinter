@@ -32,17 +32,17 @@ def target_ids(ts):
 # --- the template ---------------------------------------------------------------------------------------------------------
 
 def test_the_template_matches_the_local_generators_registered_sha256():
-    spec = {"version": "plain-chatml-v1", "turn_open": "<|im_start|>{role}\n", "turn_close": "<|im_end|>\n", "system_join": "\n\n",
-            "assistant_open": "<|im_start|>assistant\n"}
+    spec = {"version": "plain-chatml-v2", "turn_open": "<|im_start|>{role}\n", "turn_close": "<|im_end|>\n", "system_join": "\n\n",
+            "assistant_open": "<|im_start|>assistant\n", "reply_end": "<|endoftext|>"}
     want = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
     assert len(want) == 64 and render.TEMPLATE_SPEC == spec and render.TEMPLATE_SHA256 == want
 
 
-def test_a_rendered_example_is_the_generators_prompt_then_the_reply_and_im_end():
+def test_a_rendered_example_is_the_generators_prompt_then_the_reply_and_the_trained_end_token():
     text, spans = render.render_chatml([{"role": "user", "content": "hi there"}, {"role": "assistant", "content": "hello"}], [1])
     prompt = "<|im_start|>user\nhi there<|im_end|>\n<|im_start|>assistant\n"
-    assert text == prompt + "hello<|im_end|>\n"
-    assert [text[a:b] for a, b in spans] == ["hello<|im_end|>"]
+    assert text == prompt + "hello<|endoftext|>\n"
+    assert [text[a:b] for a, b in spans] == ["hello<|endoftext|>"]
 
 
 # --- scope ----------------------------------------------------------------------------------------------------------------
@@ -161,7 +161,7 @@ def test_loss_is_on_the_target_only_and_only_on_an_owner_turn():
         assert e["loss_turns"] == [len(e["messages"]) - 1]
         assert all(e["messages"][i]["role"] == "assistant" for i in e["loss_turns"])
         text, spans = render.render_chatml(e["messages"], e["loss_turns"])
-        assert [text[a:b] for a, b in spans] == [e["messages"][-1]["content"] + "<|im_end|>"]
+        assert [text[a:b] for a, b in spans] == [e["messages"][-1]["content"] + "<|endoftext|>"]
     last = [e for e in ts.examples if e["id"] == rid("o2")][0]
     assert [m["role"] for m in last["messages"]] == ["assistant", "user", "assistant"]  # the earlier Owner turn is context, masked
 
@@ -179,7 +179,7 @@ def test_token_labels_mask_everything_outside_the_span():
     ids = list(range(len(text)))  # a character-level "tokenizer"
     labels = render.token_labels(ids, [(i, i + 1) for i in ids], spans)
     kept = [i for i, v in enumerate(labels) if v != render.IGNORE]
-    assert text[kept[0]:kept[-1] + 1] == "cd<|im_end|>" and len(kept) == len("cd<|im_end|>")
+    assert text[kept[0]:kept[-1] + 1] == "cd<|endoftext|>" and len(kept) == len("cd<|endoftext|>")
     with pytest.raises(render.RenderError):
         render.token_labels([1], [], spans)
 
@@ -204,7 +204,7 @@ def test_manifest_fields_and_hashes():
     assert m["pseudonyms"] == ["Pia-aaaa", "Raj-bbbb"]  # sorted; the Owner is not one
     assert m["cutoff_T"] == "2026-03-01T00:00:00+00:00" and m["frozen_manifest_sha256"] == "f" * 64
     assert m["data_version"] == "sft-" + m["record_ids_sha256"][:12]
-    assert m["template_sha256"] == render.TEMPLATE_SHA256 and m["template"] == "plain-chatml-v1"
+    assert m["template_sha256"] == render.TEMPLATE_SHA256 and m["template"] == "plain-chatml-v2"
     assert m["settings"]["context_turns"] == 1 and m["settings"]["n_grants"] == 2 and m["settings"]["facets_in_scope"] == ["general"]
     assert m["n_tokens_estimate"] == sum(max(1, -(-len(msg["content"].split()) * 13 // 10)) for e in ts.examples for msg in e["messages"])
     assert m["excluded_by_reason"]["vault_facet"] == 1 and m["excluded_by_reason"]["not_before_cutoff"] == 1

@@ -24,6 +24,7 @@ from splinter.twin.errors import UpstreamError
 from splinter.twin.generate import Generation
 from splinter.twin.pricing import Usage, cost_usd
 from splinter.voice import generate as vg
+from splinter.voice import render
 
 SYSTEM = [{"type": "text", "text": "You are Sam.", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "Reply briefly."}]
 MESSAGES = [{"role": "user", "content": "synthetic question?"}, {"role": "assistant", "content": "earlier reply"},
@@ -572,3 +573,21 @@ def test_help_has_no_bare_percent(capsys):
         rp.main(["run", "--help"])
     out = capsys.readouterr().out
     assert "--generator" in out and "--decoding" in out and "%" not in out
+
+
+def test_a_batched_row_keeps_the_end_token_the_model_wrote_even_when_it_is_also_the_pad_token():
+    end, pad_only, im_end = 9, 0, 7
+    assert vg.n_written([1, 2, end, end, end], end, [im_end, end]) == 3  # wrote two tokens and ended; the rest is padding
+    assert vg.n_written([1, 2, im_end, end, end], end, [im_end, end]) == 3  # ended on another marker
+    assert vg.n_written([1, 2, 3], end, [im_end, end]) == 3  # hit the length limit
+    assert vg.n_written([end, end], end, [im_end, end]) == 1  # an empty reply
+    assert vg.n_written([1, end, pad_only], pad_only, [im_end, end]) == 2  # a pad token of its own is never the model's
+    assert vg.n_written([1, end, end], end, ()) == 1  # stop strings: nothing says the pad token was written
+
+
+def test_the_generator_prompts_in_the_template_the_export_renders():
+    msgs = [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}, {"role": "user", "content": "q2"}]
+    text, spans = render.render_chatml([*msgs, {"role": "assistant", "content": "a2"}], [3])
+    assert text == vg.render_prompt([], msgs) + "a2" + render.REPLY_END + "\n"
+    assert text.count(render.REPLY_END) == 1 and render.REPLY_END in vg.STOP_MARKERS  # only the reply the loss is on ends on it
+    assert vg.cut_reply(text[spans[0][0]:]) == "a2"
