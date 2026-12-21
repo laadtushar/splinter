@@ -6,7 +6,7 @@
 
 The same items file as the Twin's run (style, memory-QA or must-abstain items), checked against the same manifests, each
 asked unchanged As-of its own `as_of`, through `replay.replay_all`: same resumable results file, same row fields, same
-step-down and cost stops. Rows carry `arm: "A1"`; the Twin's carry `arm: "A3o"`.
+step-down and cost stops. Rows carry `arm: "A1"`; the Twin's carry `arm: "A3o"` (live) or `"A3"` (the registered Twin, fine-tuned 4B).
 
 **What A1 is**, as built: the Twin's own generation call (`AskService.generator`, the model the Owner's budget picks this
 turn: the configured generation model, or the step-down model past the step-down level) with the Twin's own persona
@@ -45,7 +45,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from .replay import ARM_A1, EVALUATION_KINDS, TWIN_ARM, ReplayItem, ReplayMismatch, arm_of
+from .replay import ARM_A1, ARM_A3, EVALUATION_KINDS, TWIN_ARM, ReplayItem, ReplayMismatch, arm_of
 
 ARM_A1_POOL = "arm_a1:none"  # the style pool id of an A1 turn: no pool, no examples (twin_turn needs one)
 PAIRED_FIELDS = ("prompt_message", "as_of", "record_ids", "kind", "abstain_kind", "manifest_sha256", "qa_manifest_sha256",
@@ -116,11 +116,28 @@ class PersonaReplayBackend:
                          "claims": [], "claim_checks": []}
 
 
+TWIN_ARMS = (ARM_A3, TWIN_ARM)  # the registered Twin (A3) and the descriptive live path (A3o); one per sheet, never both
+
+
+def twin_arm_of(rows: Sequence[Mapping]) -> str:
+    """The Twin arm a set of rows holds: A3 or A3o, one only (`ReplayMismatch` for another arm, or a mix of the two)."""
+    arms = sorted({arm_of(r) for r in rows})
+    if len(arms) != 1 or arms[0] not in TWIN_ARMS:
+        raise ReplayMismatch(f"expected the results of one Twin arm ({' or '.join(TWIN_ARMS)}), got {arms}: "
+                             f"A3 and A3o are never mixed in one comparison")
+    return arms[0]
+
+
 def pair_rows(twin_rows: Sequence[Mapping], a1_rows: Sequence[Mapping]) -> list[tuple[str, Mapping, Mapping]]:
-    """[(item_id, Twin row, A1 row)] in item-id order, for H3a's paired test. Refused (`ReplayMismatch`, naming ids only)
-    unless the first rows are all arm A3o and the second all A1, each item appears once per arm, both arms hold exactly
-    the same item ids, and every pair agrees on the item: question, As-of, Records, kinds and manifests."""
-    for rows, want in ((twin_rows, TWIN_ARM), (a1_rows, ARM_A1)):
+    """[(item_id, Twin row, A1 row)] in item-id order, for H3a's paired test. The Twin rows are all arm A3 (registered,
+    Amendment 1b) or all arm A3o (descriptive), not a mix; the A1 rows are all A1. Refused (`ReplayMismatch`, naming ids
+    only) unless each item appears once per arm, both arms hold exactly the same item ids, and every pair agrees on the
+    item: question, As-of, Records, kinds and manifests. Generator provenance (`generator`) is not compared: it is the
+    Twin's own, and A1 has none."""
+    if not twin_rows:
+        raise ReplayMismatch(f"expected the results of one Twin arm ({' or '.join(TWIN_ARMS)})")
+    twin_name = twin_arm_of(twin_rows)
+    for rows, want in ((twin_rows, twin_name), (a1_rows, ARM_A1)):
         if not rows or any(arm_of(r) != want for r in rows):
             raise ReplayMismatch(f"expected the results of arm {want} only")
         ids = [r["item_id"] for r in rows]
@@ -129,7 +146,7 @@ def pair_rows(twin_rows: Sequence[Mapping], a1_rows: Sequence[Mapping]) -> list[
     twin, a1 = {r["item_id"]: r for r in twin_rows}, {r["item_id"]: r for r in a1_rows}
     if set(twin) != set(a1):
         only_t, only_a = sorted(set(twin) - set(a1)), sorted(set(a1) - set(twin))
-        raise ReplayMismatch(f"the arms hold different items: {len(only_t)} only in {TWIN_ARM} {only_t[:3]}, "
+        raise ReplayMismatch(f"the arms hold different items: {len(only_t)} only in {twin_name} {only_t[:3]}, "
                              f"{len(only_a)} only in {ARM_A1} {only_a[:3]}")
     for item_id in sorted(twin):
         t, a = twin[item_id], a1[item_id]

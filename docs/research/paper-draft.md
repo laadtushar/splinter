@@ -192,7 +192,7 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 |---|---|---|
 | A0 | Base language model with a short bio | Load-bearing baseline for voice (H1) |
 | A1 | Persona prompt (Self-model brief), no retrieval | Baseline for abstention (H3a) |
-| A2 | Retrieval with As-of filter, no style layer | Baseline for facts and style register (H3b, H4) |
+| A2 | Retrieval with As-of filter, no style layer: the A3 pipeline with the base 4B model, no style adapter and no style pool | Baseline for facts and style register (H3b, H4) |
 | A3 | Full pipeline with the fine-tuned 4B open model generating (Qwen3-4B-Base with the SFT style LoRA), generated offline | The Twin in every hypothesis |
 | A3o | Same pipeline with Opus 5.5 generating | Deployed configuration; H7 and descriptive comparison |
 | B1 | A3 plus learned-profile adapter | Decisions only (H6a) |
