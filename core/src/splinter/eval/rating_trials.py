@@ -1,16 +1,19 @@
 """The rating trials (H1, H1b, H4, H7, H8 and the ranking subtask): a blind trial file per rater and one separate key file.
 
   python -m splinter.eval.rating_trials build --manifest m.json --expect-sha256 <sha> --records records.jsonl \
-      --roster roster.jsonl --opinion-answers opinion_answers.jsonl --results A0=r_a0.jsonl --results A0o=r_a0o.jsonl \
+      --roster roster.jsonl --opinion-manifest opinion_manifest.json --expect-opinion-sha256 <sha> \
+      --opinion-answers opinion_answers.jsonl --results A0=r_a0.jsonl --results A0=r_opinion_a0.jsonl --results A0o=r_a0o.jsonl \
       --results A1=r_a1.jsonl --results A2=r_a2.jsonl --results A3=r_a3.jsonl --results A3o=r_a3o.jsonl \
       --out-dir trials/ --key-out key/rating_key.jsonl [--h4-pairs 20]
 
 **Inputs.** The verified frozen manifest (`frozen.load_verified`); the freeze builder's Records file (`content_hash`, `text`, `thread`;
-the real reply of an item is its Record's text); one replay results file per arm, all of the same frozen manifest (A0, A0o, A1, A2,
-A3, A3o; the format `replay run` writes, `arm` on every row); a roster,
+the real reply of an item is its Record's text); each arm's replay results files, all of the same frozen manifest (A0, A0o, A1, A2,
+A3, A3o; the format `replay run` writes, `arm` on every row; `--results` repeats for an arm, and no item may be in two of its
+files); a roster,
 one private JSON line per rater: `{rater_id, group: "grantee"|"stranger", threads: [...]}` (a Grantee's conversations, the `thread`
-values of their own chat; strangers have none); the Owner-written opinion answers `{item_id, real_answer}`. Opinion prompts are
-rows with `kind: "opinion"` in the results files of A0, A2 and A3 (no runner replays them yet: #153).
+values of their own chat; strangers have none); the opinion manifest and the Owner-written answers `{item_id, real_answer}`, both
+from `opinions build`. Opinion prompts are rows with `kind: "opinion"` in results files of A0, A2 and A3 (`replay run
+--opinion-manifest`, a file of their own); the build is refused unless every such row and every answer match the verified manifest.
 
 **What it writes.** `trials_<rater_id>.jsonl` per rater: a header (`rater_id`, `group`, `key_sha256`) then, per trial, `{trial_id,
 session, position, question, prompt, left, right}`, and per ranking pool `{pool_id, prompt, options: [{option_id, text}]}`. Nothing in it
@@ -65,7 +68,8 @@ from pathlib import Path
 
 from ..feedback.export import PublicRepoError, code_version_now
 from .frozen import FreezeError, load_verified
-from .replay import ReplayInputError, arm_of, load_results
+from .replay import OPINION_ARMS as RANKING_ARMS
+from .replay import OPINION_KIND, ReplayInputError, arm_of, load_results
 from .testset import KIND as STYLE_KIND
 from .testset import STYLE_TOPIC_KIND
 
@@ -73,8 +77,6 @@ STYLE_ARMS = ("A0", "A3", "A1", "A2", "A3o", "A0o")
 STYLE_TRIALS = {"A0": 50, "A3": 50, "A1": 30, "A2": 30, "A3o": 30, "A0o": 30}  # D5, Amendments 1 and 1q
 H4_PAIRS = 20  # needs registration
 OPINION_TRIALS = {"A0": 30, "A3": 30}  # needs registration
-RANKING_ARMS = ("A0", "A2", "A3")
-OPINION_KIND = "opinion"
 OPINION_PROMPTS = 60  # preregistration §3
 GROUPS = ("grantee", "stranger")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -337,6 +339,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--expect-sha256", required=True)
     b.add_argument("--records", type=Path, required=True)
     b.add_argument("--roster", type=Path, required=True)
+    b.add_argument("--opinion-manifest", type=Path, required=True)
+    b.add_argument("--expect-opinion-sha256", required=True)
     b.add_argument("--opinion-answers", type=Path, required=True)
     b.add_argument("--results", action="append", required=True, metavar="ARM=PATH")
     b.add_argument("--h4-pairs", type=int, default=H4_PAIRS)
@@ -344,6 +348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--key-out", type=Path, required=True, help="the key's own path, outside --out-dir (it goes to the trusted person)")
     args = ap.parse_args(argv)
     try:
+        from . import opinions
         from .questions import write_private
 
         out_dir, key_out = args.out_dir.resolve(), args.key_out.resolve()
@@ -352,17 +357,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         if key_out.exists():
             raise RatingTrialError("the key file already exists; outputs are never overwritten")
         verified = load_verified(args.manifest, args.expect_sha256)
-        inputs = {"manifest": verified.sha256}
-        arms = {}
+        op = opinions.load_verified(args.opinion_manifest, args.expect_opinion_sha256)
+        inputs = {"manifest": verified.sha256, "opinion_manifest": op.sha256}
+        arms: dict[str, dict[str, dict]] = {}
         for spec in args.results:
             arm, sep, path = spec.partition("=")
-            if not sep or not arm or not path or arm in arms:
-                raise RatingTrialError(f"--results takes ARM=PATH once per arm, got {spec!r}")
+            if not sep or not arm or not path:
+                raise RatingTrialError(f"--results takes ARM=PATH, got {spec!r}")
             data = Path(path).read_bytes()
-            inputs[f"results_{arm}"] = sha256_bytes(data)
-            arms[arm] = load_arm(arm, data, verified.sha256)
-            if any(r.get("kind") == STYLE_KIND and not all(verified.frozen.contains(x) for x in r.get("record_ids") or [None]) for r in arms[arm].values()):
+            n = 1 + sum(k == f"results_{arm}" or k.startswith(f"results_{arm}_") for k in inputs)
+            inputs[f"results_{arm}" + (f"_{n}" if n > 1 else "")] = sha256_bytes(data)
+            rows = load_arm(arm, data, verified.sha256)
+            if any(r.get("kind") == STYLE_KIND and not all(verified.frozen.contains(x) for x in r.get("record_ids") or [None]) for r in rows.values()):
                 raise RatingTrialError(f"{arm} results: a style item names a Record that is not a test item of the frozen manifest")
+            held = arms.setdefault(arm, {})
+            if held.keys() & rows.keys():
+                raise RatingTrialError(f"{arm} results: two files hold the same item")
+            held.update(rows)
         for name, path in (("records", args.records), ("roster", args.roster), ("opinion_answers", args.opinion_answers)):
             inputs[name] = sha256_bytes(Path(path).read_bytes())
         texts, threads = {}, {}
@@ -375,6 +386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not (isinstance(r.get("item_id"), str) and isinstance(r.get("real_answer"), str) and r["real_answer"].strip()):
                 raise RatingTrialError(f"opinion answers line {no}: need item_id and real_answer")
             answers[r["item_id"]] = r["real_answer"]
+        opinions.check_rating_inputs(op.manifest, op.sha256, [r for a in arms.values() for r in a.values() if r.get("kind") == OPINION_KIND], answers)
         roster = load_roster(Path(args.roster).read_bytes())
         key, files, counts = build(arms, texts, threads, answers, roster, seed=secrets.randbits(128), h4_pairs=args.h4_pairs,
                                    provenance={"inputs_sha256": inputs, "code_version": code_version_now()})

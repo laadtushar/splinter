@@ -1226,6 +1226,14 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - Found while building B3: the preference export leaves out `decision` events (`feedback/build.py`), so the exemplar decision pairs never reach the DPO data, which Amendment 1g item 7 says they are. Fixed here: the export takes the exemplar bank (`feedback/exemplars.py`) and writes each pair in both option orders with the letter alone as the completion, so the letters are balanced and the Owner's reason cannot mark the chosen side. A B3 adapter whose DPO data held no exemplar pair is refused. KTO is not built in the trainer. [Certain]
 - Not verified: no real adapter, embedder, Claude call or DPO run; the new runbook commands were not rehearsed. [Certain]
 
+## 2026-12-21 — The opinion prompts can be sealed and replayed (issue #153; synthetic data only)
+
+- What was built: `core/src/splinter/eval/opinions.py` (`opinions build`: the Owner's 60 `{prompt, answer}` lines become a sealed manifest of prompts, answer digests and one As-of, and a separate private answers file), `replay items|run --opinion-manifest`, `rating_trials build --opinion-manifest` with `--results` repeated per arm, and steps 8, 10, 12, 16, 17b and 27 of the freeze-day runbook. [Certain]
+- The opinion items run on the live index (frozen set hidden), As-of the manifest's time, arms A0, A2 and A3 only. No evaluation index: no Record holds the answer. [Certain: tests]
+- Not registered; drafter's choices open to the Owner: the As-of is the moment before the Owner began answering, one for all 60; A2 and A3 may retrieve any unblocked Record dated before it, including Records after T; no relationship class is given, as the prompts have no recipient. [Certain on what the code does]
+- `rating_trials build` now requires the opinion manifest and refuses an opinion reply of another manifest, or an answer that differs from the sealed digest. [Certain: tests]
+- Tested on invented text with a fake model and a fake Claude client, end to end in the freeze-day rehearsal up to the rating trial files of one stranger. [Certain] No real prompt, answer, adapter or model has been used. [Certain]
+
 ## 2026-12-21 — H5b built: A0 on the held-out vignettes and the majority class (issue #154; synthetic data, no model loaded)
 
 - H5b ("Twin beats A0 and the majority class on the same decisions", secondary) had no code. Built: decision arm `A0` (`eval.decision_runner run --arm A0`: the base model, no adapter, its sealed bio and the As-of date, the decision template every arm gets), H5b in `eval/decisions.py`, and A0 in step 26 of the freeze-day runbook. [Certain]

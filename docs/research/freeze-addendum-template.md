@@ -9,7 +9,7 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 1. Freeze: `testset` writes the frozen manifest and prints its sha256.
 2. Draw the dev anchors (`devset anchors`) and the frozen memory-QA anchors (`frozen_qa anchors`), list the own-writing topic anchors (`questions topic-anchors`: every `style_topic` item, Amendment 1f), and write the must-abstain authoring template (`must_abstain template`).
 3. Draft and review questions for both sets and topics for the own-writing style items (`questions draft` with `--kind question` or `--kind topic`, `questions review`, the Owner's decisions, `questions apply`); the Owner writes and verifies the `historical_state` and `pre_knowledge` must-abstain items in the authoring file (`must_abstain check`).
-4. Build both manifests (`devset build`, `frozen_qa build`), then the must-abstain manifest from them (`must_abstain build`); each prints its sha256.
+4. Build both manifests (`devset build`, `frozen_qa build`), then the must-abstain manifest from them (`must_abstain build`) and the opinion manifest (`opinions build`, the Owner's 60 prompts); each prints its sha256.
 5. Build and seal the Self-model brief (`self_model_brief build`): it prints its sha256, `BRIEF_SHA`, below. It is built from the Owner's own text dated before T only.
 5b. Build and seal the bio of arms A0 and A0o (`arm_a0 build-bio`, Amendment 1q): it prints its sha256, `BIO_SHA`, below. It is written from the sealed brief.
 6. Write this addendum with every hash, then date it.
@@ -41,6 +41,8 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 | **Topics file sha256** (the approved topics of the `style_topic` items, Amendment 1f) | `____` | none (every `style_topic` item) | `____` | `questions apply` (`out_sha256`) |
 | **Must-abstain manifest sha256** (H3a; ids, kinds, As-of and digests, no text) | `____` | `____` (`ABSTAIN_SEED`) | `____` | `must_abstain build` (`abstain_manifest_sha256`) |
 | **Must-abstain authoring file sha256** (the Owner's written items; `authored_sha256` in the manifest) | `____` | none | `____` verified | `must_abstain check` |
+| **Opinion manifest sha256** (H8 and the ranking subtask; prompts and answer digests, no answer; As-of `____`) | `____` | none | `____` (60) | `opinions build` (`opinion_manifest_sha256`) |
+| **Opinion answers file sha256** (the Owner's real answers) | `____` | none | `____` | `opinions build` (`answers_sha256`) |
 | **BRIEF_SHA: Self-model brief sha256** (the sha256 of the brief's text, the persona of arm A1 and the Self-model block of A3 and A3o; built from the Owner's own text and answers dated before T) | `____` | none | words: `____`; Records read: `____` | `self_model_brief build` (`brief_sha256`) |
 | **BIO_SHA: bio sha256** (the sha256 of the bio's text, the description of arms A0 and A0o; written once from the sealed brief, Amendment 1q) | `____` | none | words: `____`; draws: `____` | `arm_a0 build-bio` (`bio_sha256`) |
 
@@ -118,4 +120,4 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 
 ## 8. Statement
 
-The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file, the must-abstain manifest, the Self-model brief and the bio named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
+The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file, the must-abstain manifest, the opinion manifest, the Self-model brief and the bio named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
