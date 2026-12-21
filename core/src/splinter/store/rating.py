@@ -72,16 +72,16 @@ class PostgresRatingStore:
         return RaterState(rater[0], done, total, started, item)
 
     def notice_agreed(self, caller: Caller, version: str) -> bool | None:
-        """None when no notice is owed (not an active stranger); else whether this version was agreed to."""
+        """None when the caller holds no active Grant; else whether this version of the rating notice was agreed to."""
         self._own(caller)
         with as_caller(self.conn, caller):
-            (stranger, agreed) = self.conn.execute(
-                "select access.active_grant_kind() = 'stranger', exists (select 1 from access.consent_record where grant_id = %s"
+            (active, agreed) = self.conn.execute(
+                "select access.active_grant_kind() is not null, exists (select 1 from access.consent_record where grant_id = %s"
                 " and kind = 'rating' and event = 'agreed' and notice_version = %s)", [caller.grant_id, version]).fetchone()
-        return agreed if stranger else None
+        return agreed if active else None
 
     def agree_notice(self, caller: Caller, *, scope_version: str, notice_version: str, language: str, purpose: str) -> None:
-        """A stranger's `agreed` consent record of the rating notice."""
+        """The rater's `agreed` consent record of the rating notice."""
         self._own(caller)
         with as_caller(self.conn, caller):
             self.conn.execute(

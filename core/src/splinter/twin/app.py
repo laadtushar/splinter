@@ -91,18 +91,18 @@ with a JSON body, Grantee bearer token only: the Owner's token is 403 `forbidden
 the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `grant_inactive` and the Owner's routes 403
 `forbidden`. No response names an arm, a real side or a score.
   POST /v1/rating/next        {}
-      200 {"state": "notice", "notice": {"version", "language", "text"}} (a stranger who has not agreed to it) |
+      200 {"state": "notice", "notice": {"version", "language", "text"}} (a rater who has not agreed to it) |
       {"state": "not_assigned"} | {"state": "covariates"} | {"state": "done", "done", "total"} |
       {"state": "item", "done", "total", "session_started", "item": {"id", "kind": "trial"|"pool", "session": 1|2, "prompt",
        then "question": "real"|"style", "left", "right" for a trial, "options": [{"option_id", "text"}] for a pool}}
       The item is the next unrated one in the file's order, every ranking pool first. `session_started` is true once a rating
       of that item's session is saved.
-  POST /v1/rating/agree       {"version"}   a stranger's "I agree": writes the consent record; 200 as `next`. Another version
+  POST /v1/rating/agree       {"version"}   a rater's "I agree": writes the consent record; 200 as `next`. Another version
       than the current notice's records nothing and returns the notice.
   POST /v1/rating/covariates  {"texting_frequency": 1..7, "ai_familiarity": 1..7}   once, before the first item; 200 as `next`.
   POST /v1/rating/answer      {"id", "choice": "left"|"right", "confidence": 1..5} or, for a pool, {"id", "ranking": [option ids,
       the most likely real answer first]}; 200 as `next`. A saved rating cannot be changed: 409 `already_rated`; also 409
-      `covariates_first`, `notice_first` (a stranger who has not agreed), `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
+      `covariates_first`, `notice_first` (a rater who has not agreed), `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
       (no such item of this rater, so another rater's too); 422 `invalid` or `invalid_request`.
 
 A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is

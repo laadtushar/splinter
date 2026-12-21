@@ -30,6 +30,7 @@ from splinter.voice import generate as vg  # noqa: E402
 
 from learner_fakes import FakeProfileLLM
 from elicitation_fixtures import AS_OF, CLOSED, bank_files, elicited_file, elicited_rows, profile_file, write_jsonl  # noqa: E402
+from test_arm_a0 import GOOD_BIO, sealed_bio  # noqa: E402
 from test_replay import manifest_file  # noqa: E402
 from twin_ask_fixtures import FakeAnthropic, config  # noqa: E402
 from twin_fixtures import OWNER_A, FakeEmbedder, synthetic_records  # noqa: E402
@@ -94,7 +95,7 @@ def adapter(tmp_path):
 
 def service(db_url, frozen, adapter, text, **_):
     client = FakeAnthropic()
-    gen = vg.LocalGenerator("/models/Qwen3-4B-Base", str(adapter), backend=text)
+    gen = vg.LocalGenerator("/models/Qwen3-4B-Base", str(adapter) if adapter else None, backend=text)
     return AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(),
                       expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
                       extractor=HaikuClaimExtractor(client), frozen=frozen)
@@ -205,13 +206,16 @@ def run_main(seeded, adapter, tmp_path, arm, text, *extra, inp=None, out=None, i
     out = out or tmp_path / f"{arm}.jsonl"
     argv = ["run", "--arm", arm, "--items", str(items or inp.files.items), "--expect-items-sha256", sha or inp.files.items_sha,
             "--freeze-manifest", str(m), "--expect-freeze-sha256", msha, "--owner-id", OWNER_A, "--claims-json", str(claims_path),
-            "--as-of", AS_OF.isoformat(), "--out", str(out), "--base-model", "/models/Qwen3-4B-Base", "--adapter", str(adapter), *inp.args(), *extra]
-    factory = lambda args, frozen: service(seeded, frozen, Path(args.adapter), text)  # noqa: E731
+            "--as-of", AS_OF.isoformat(), "--out", str(out), "--base-model", "/models/Qwen3-4B-Base", *([] if arm == "A0" else ["--adapter", str(adapter)]), *inp.args(), *extra]
+    factory = lambda args, frozen: service(seeded, frozen, args.adapter, text)  # noqa: E731
     return dr.main(argv, service_factory=factory), out, inp
 
 
 def b_arm_flags(arm, inp, adapter) -> list[str]:
-    """What a B arm takes on top of the shared flags (argparse keeps the last of a repeated one)."""
+    """What a B arm or A0 takes on top of the shared flags (argparse keeps the last of a repeated one)."""
+    if arm == "A0":
+        bio, path = sealed_bio(inp.tmp, t="2025-12")
+        return ["--bio", str(path), "--expect-bio-sha256", bio.sha256]
     if arm == "B1":
         from splinter.twin.guidance import ExemplarSet
         from splinter.twin.vignettes import HeldOutSet, VignetteBank
@@ -247,7 +251,7 @@ def test_the_decision_runner_runs_every_arm_and_decisions_seals_the_files(seeded
     for arm, out in outs.items():
         rows = dr.load_rows(out)
         assert {r["id"] for r in rows} == {"h1", "h2", "h3"} and all(r["arm"] == arm and r["items_sha256"] == inp.files.items_sha for r in rows)
-        assert all(r["decision_template_sha256"] and r["generator"]["adapter_sha256"] for r in rows)
+        assert all(r["decision_template_sha256"] and bool(r["generator"]["adapter_sha256"]) == (arm != "A0") for r in rows)
         if arm == "B2":  # its choice is the reranker's pick among A3's, so it keeps A3's own beside it and no probability
             assert {r["id"]: r["a3_choice"] for r in rows} == {"h1": "B", "h2": None, "h3": "A"}
             assert all(r["choice"] in r["rerank"]["candidates"] and r["rerank"]["pairs"] == 2 and "p_a" not in r for r in rows)
@@ -265,6 +269,8 @@ def test_the_decision_runner_runs_every_arm_and_decisions_seals_the_files(seeded
         diff = [i for i, (p, q) in enumerate(zip(x, y)) if p != q]
         assert len(x) == len(y) and len(diff) == 2 and x[diff[0]].removeprefix("Option A: ") == y[diff[1]].removeprefix("Option B: ")
         assert x[diff[1]].removeprefix("Option B: ") == y[diff[0]].removeprefix("Option A: ")
+    a0 = [p for p in decision_prompts if GOOD_BIO in p]
+    assert a0 and len(a0) == 3 and all("tide table" not in p and QUESTION not in p for p in a0) and "turn_id" not in dr.load_rows(outs["A0"])[0]
     bare = dr.load_rows(outs["Cø"])
     assert all(r["context"]["elicited_visible"] is False for r in bare) and "turn_id" not in bare[0]
     assert all(r["turn_id"] for r in dr.load_rows(outs["E0"]))

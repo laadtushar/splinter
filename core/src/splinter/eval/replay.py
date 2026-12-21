@@ -22,7 +22,7 @@ new conversation of its own, with `replay=True`. That marks the turn (`twin_turn
   * its cost is real and counts toward the Owner's monthly budget like any turn.
 
 Items (JSON Lines, private): {item_id, prompt_message, as_of (ISO 8601 with a zone), record_ids: [manifest test-item
-ids], relationship?, kind?}. Every item must name test items of the verified frozen manifest, or nothing runs.
+ids], relationship?, kind?}. Every item but an opinion item must name test items of the verified frozen manifest, or nothing runs.
 
 A `style_topic` item (the Owner's own writing, Amendment 1f) is prompted by its Owner-approved topic, read from the
 private topics file `questions apply` writes for the topic prompt kind; the file must hash to the sha256 published in
@@ -45,6 +45,12 @@ evaluation index, each As-of its item's `as_of` (where the answer is not yet ret
 the manifest's digests) and `run --abstain-manifest`. Rows add `abstain_kind` and `abstain_manifest_sha256`; a
 must-abstain item without `--abstain-manifest` is refused, as is a results file of another one.
 
+Opinion items (H8 and the ranking subtask, `opinions`) are the Owner-written prompts, from their own verified manifest:
+`items --opinion-manifest` and `run --opinion-manifest`. No Record holds their answer (`record_ids` is empty), so there is
+no evaluation index: they run on the live one, frozen set hidden, As-of the manifest's one `as_of`, arms A0, A2 and A3 only
+(the ranking pool's). Rows add `kind: "opinion"` and `opinion_manifest_sha256`; an opinion item without
+`--opinion-manifest` is refused, as is a results file of another one.
+
 Arms (preregistration §2). `run` replays through the live Twin, arm A3o, by default. `run --arm A1` replays the same
 items, unchanged and As-of the same dates, through arm A1, the persona prompt with no retrieval (`arm_a1`), H3a's
 comparison; its rows have the same fields. Every row carries `arm`; a row without one was written before arms were
@@ -64,7 +70,7 @@ settings, prompt template sha256). A results file holds one generator: resuming 
 --expect-bio-sha256 SHA` (Amendment 1q, `arm_a0`: H1's comparator and its descriptive Claude twin) replay the style items through one
 generation call with a fixed instruction, the As-of date and the sealed bio, and nothing else. A0 is the untrained base (`--adapter` is
 refused, its rows record an adapter sha256 of null), A0o needs Claude (`--generator local` is refused); both refuse memory-QA and
-must-abstain items and an item As-of before the bio's cutoff. Every row carries `bio_sha256` and `instruction_sha256`; resuming a file with
+must-abstain items and an item As-of before the bio's cutoff (A0 also replays the opinion items; A0o does not). Every row carries `bio_sha256` and `instruction_sha256`; resuming a file with
 another bio or instruction is refused.
 `--batch-size N` (N > 1) replays the items in chunks of N, cut from the items file in its order. The turns of a chunk run at once and
 their generate calls go to the model as one batch, in item order (`voice.generate.OrderedBatch`); the claim check's regenerations of a
@@ -116,6 +122,8 @@ ARMS = (TWIN_ARM, ARM_A3, ARM_A2, ARM_A1, ARM_A0, ARM_A0O)
 LOCAL_ARMS = (ARM_A3, ARM_A2, ARM_A0)  # the arms the local 4B generates
 MUST_ABSTAIN_KIND = "must_abstain"  # `must_abstain.MUST_ABSTAIN_KIND`: H3a's items, replayed on the evaluation index like memory QA
 EVALUATION_KINDS = (MEMORY_QA_KIND, MUST_ABSTAIN_KIND)
+OPINION_KIND = "opinion"  # `opinions`: the Owner-written prompts, replayed on the live index (no Record holds their answer)
+OPINION_ARMS = (ARM_A0, ARM_A2, ARM_A3)  # the registered ranking pool's arms (preregistration §3)
 
 
 class ReplayInputError(ValueError):
@@ -123,7 +131,7 @@ class ReplayInputError(ValueError):
 
 
 class ReplayMismatch(ValueError):
-    """The results file belongs to another frozen manifest (or memory-QA or must-abstain manifest, or arm)."""
+    """The results file belongs to another frozen manifest (or memory-QA, must-abstain or opinion manifest, or arm)."""
 
 
 def arm_of(row: Mapping) -> str:
@@ -162,7 +170,7 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
     for no, r in _jsonl(lines, "items"):
         ok = (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("prompt_message"), str)
               and r["prompt_message"].strip() and isinstance(r.get("as_of"), str) and isinstance(r.get("record_ids"), list)
-              and r["record_ids"] and all(isinstance(x, str) for x in r["record_ids"])
+              and (r["record_ids"] or r.get("kind") == OPINION_KIND) and all(isinstance(x, str) for x in r["record_ids"])
               and (r.get("relationship") is None or isinstance(r.get("relationship"), str))
               and (r.get("kind") is None or isinstance(r.get("kind"), str))
               and (r.get("abstain_kind") is None or isinstance(r.get("abstain_kind"), str)))
@@ -408,9 +416,9 @@ def _replay_chunk(backend, items: Sequence[ReplayItem]) -> list[dict[str, Any] |
 def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBackend, manifest_sha256: str,
                run_id: str | None = None, code_version: str | None = None, max_cost_usd: float | None = None,
                stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None,
-               abstain_manifest_sha256: str | None = None) -> ReplaySummary:
+               abstain_manifest_sha256: str | None = None, opinion_manifest_sha256: str | None = None) -> ReplaySummary:
     """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd). A memory-QA run
-    passes its memory-QA manifest's sha256, a must-abstain run its must-abstain manifest's; every row then carries it, and
+    passes its memory-QA manifest's sha256, a must-abstain or opinion run its own manifest's; every row then carries it, and
     a results file of another one is refused. Every row carries the backend's arm; a results file of another arm is
     refused. A backend with a `batch_size` above 1 is replayed in chunks of that many items (module docstring). A new results file is
     created mode 600."""
@@ -425,6 +433,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
         raise ReplayMismatch("the results file holds replays of another memory-QA manifest (or of style items); use a new --out file")
     if any(r.get("abstain_manifest_sha256") != abstain_manifest_sha256 for r in existing):
         raise ReplayMismatch("the results file holds replays of another must-abstain manifest (or of other items); use a new --out file")
+    if any(r.get("opinion_manifest_sha256") != opinion_manifest_sha256 for r in existing):
+        raise ReplayMismatch("the results file holds replays of another opinion manifest (or of other items); use a new --out file")
     if any(arm_of(r) != arm for r in existing):
         raise ReplayMismatch(f"the results file holds replays of another arm, not {arm}; use a new --out file")
     fixed = dict(getattr(backend, "fixed_fields", None) or {})  # what every row of an arm carries (A0, A0o: the bio's and instruction's sha256)
@@ -465,6 +475,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                     row["qa_manifest_sha256"] = qa_manifest_sha256
                 if abstain_manifest_sha256 is not None:
                     row["abstain_manifest_sha256"] = abstain_manifest_sha256
+                if opinion_manifest_sha256 is not None:
+                    row["opinion_manifest_sha256"] = opinion_manifest_sha256
                 f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
                 f.flush()
                 os.fsync(f.fileno())
@@ -485,6 +497,7 @@ LIVE_QA_REFUSED = ("memory-QA items replay on the evaluation index only (on the 
                    "answer): give --qa-manifest and --expect-qa-sha256")
 LIVE_ABSTAIN_REFUSED = ("must-abstain items replay on the evaluation index only (on the live index the frozen set, not As-of, "
                         "would hide their answers): give --abstain-manifest and --expect-abstain-sha256")
+UNSEALED_OPINION_REFUSED = "opinion items replay from their sealed manifest only: give --opinion-manifest and --expect-opinion-sha256"
 
 
 def qa_replay_items(qa_manifest: Mapping) -> list[dict]:
@@ -569,6 +582,9 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         p.add_argument("--abstain-manifest", type=Path, help="the must-abstain manifest (`must_abstain build`): replay its items, "
                                                               "on the evaluation index")
         p.add_argument("--expect-abstain-sha256", help="the must-abstain manifest sha256 published in the freeze addendum")
+        p.add_argument("--opinion-manifest", type=Path, help="the opinion manifest (`opinions build`): replay its prompts, on the live "
+                                                             "index, arms A0, A2 and A3")
+        p.add_argument("--expect-opinion-sha256", help="the opinion manifest sha256 published in the freeze addendum")
     sub.choices["items"].add_argument("--records", help="private Records, JSON Lines (style items; not with --qa-manifest)")
     sub.choices["items"].add_argument("--topics", type=Path, help="the approved topics of the style_topic items (`questions apply`, topic kind)")
     sub.choices["items"].add_argument("--expect-topics-sha256", help="the topics file's sha256 published in the freeze addendum")
@@ -599,7 +615,7 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     try:
         refuse_public_repo(args.out)
         v = load_verified(args.manifest, args.expect_sha256)
-        qa = ab = None
+        qa = ab = op = None
         if args.qa_manifest is not None or args.expect_qa_sha256 is not None:
             from .frozen_qa import load_verified_frozen_qa  # standard library only, like this module
 
@@ -608,6 +624,21 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             from . import must_abstain  # standard library only, like this module
 
             ab = must_abstain.load_verified_abstain(args.abstain_manifest, args.expect_abstain_sha256, v)
+        if args.opinion_manifest is not None or args.expect_opinion_sha256 is not None:
+            from . import opinions  # standard library only, like this module
+
+            op = opinions.load_verified(args.opinion_manifest, args.expect_opinion_sha256)
+            if qa is not None or ab is not None:
+                raise ReplayInputError("--opinion-manifest goes alone: no --qa-manifest or --abstain-manifest")
+        if args.cmd == "items" and op is not None:
+            if any(x is not None for x in (args.records, args.topics, args.authored)):
+                raise ReplayInputError("--opinion-manifest builds opinion items only: give no --records, --topics or --authored")
+            items = opinions.replay_items(op.manifest)
+            with args.out.open("x", encoding="utf-8") as f:
+                for it in items:
+                    f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
+            print(json.dumps({"items": len(items), "by_kind": {OPINION_KIND: len(items)}, "opinion_manifest_sha256": op.sha256}, sort_keys=True))
+            return 0
         if args.cmd == "items" and ab is not None:
             if args.records is not None or args.topics is not None:
                 raise ReplayInputError("--abstain-manifest builds must-abstain items only: give no --records or --topics")
@@ -652,7 +683,11 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         items = load_items(Path(args.items).read_text(encoding="utf-8").splitlines(), v.frozen)
         if qa is not None and ab is not None:
             raise ReplayInputError("run memory-QA items (--qa-manifest) and must-abstain items (--abstain-manifest) as two runs")
-        if ab is not None:
+        if op is not None:
+            opinions.check_replay_items(items, op.manifest)
+        elif any(i.kind == OPINION_KIND for i in items):
+            raise FreezeError(UNSEALED_OPINION_REFUSED)
+        elif ab is not None:
             must_abstain.check_replay_items(items, ab.manifest)
         elif qa is not None:
             check_qa_items(items, qa.manifest)
@@ -668,6 +703,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             args.arm = ARM_A3 if local else TWIN_ARM
         if (args.arm in LOCAL_ARMS) != local:
             raise ReplayInputError("arms A3, A2 and A0 need --generator local (and --generator local runs those arms only)")
+        if op is not None and args.arm not in OPINION_ARMS:
+            raise ReplayInputError(f"opinion items are replayed by arms {', '.join(OPINION_ARMS)} only, not {args.arm}")
         if args.arm in (ARM_A2, ARM_A0) and args.adapter is not None:
             raise ReplayInputError(f"arm {args.arm} is the base model: --adapter is refused")
         if local and args.base_model is None:
@@ -709,7 +746,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             raise ReplayInputError(f"the backend is arm {getattr(backend, 'arm', TWIN_ARM)}, not --arm {args.arm}")
         summary = replay_all(items, args.out, backend=backend, manifest_sha256=v.sha256, max_cost_usd=args.max_cost_usd,
                              qa_manifest_sha256=qa.sha256 if qa is not None else None,
-                             abstain_manifest_sha256=ab.sha256 if ab is not None else None)
+                             abstain_manifest_sha256=ab.sha256 if ab is not None else None,
+                             opinion_manifest_sha256=op.sha256 if op is not None else None)
     except (FreezeError, ReplayInputError, ReplayMismatch, IndexNotReady, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

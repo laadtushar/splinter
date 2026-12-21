@@ -1,9 +1,9 @@
 """The friends' rating sessions (laadtushar/splinter#146), behind `/v1/rating/*`.
 
 A rater holds a Grant: a Grantee's, or a stranger's rating-only one (`access.grant.kind`, preregistration H8). The sign-in
-is the chat's. A stranger has not seen the chat's notice, so before anything else gets the rating notice
+is the chat's. The chat's notice does not name rating answers, so before anything else every rater gets the rating notice
 (`templates/rating_notice.txt`; its version is its hash, so a changed text is agreed to again), and nothing is saved until
-the agreement is recorded as a consent record. A Grantee is not asked again. The Owner's token is `GranteeOnly` (HTTP 403 `forbidden`)
+the agreement is recorded as a consent record. The Owner's token is `GranteeOnly` (HTTP 403 `forbidden`)
 before anything is read. A response holds the next unrated item and counts, never an arm, a real side or a score; a
 saved rating cannot be changed. Which item is next, and what may be saved, is decided in the database
 (`supabase/migrations/20261221000100_rating_sessions.sql`), as the rater's own JWT.
@@ -37,7 +37,7 @@ class RatingService:
             raise GranteeOnly("rating is a rater's")
         with self.database.session() as conn:
             store = self.database.rating_store(conn, self.owner_id)
-            if store.notice_agreed(caller, self.notice.version) is False:  # an active stranger who has not agreed
+            if store.notice_agreed(caller, self.notice.version) is False:  # an active rater who has not agreed
                 if write is not None:
                     raise RatingRefused("notice_first", _REFUSED["notice_first"])
                 if agree != self.notice.version:  # the first visit, or agreement to an older text

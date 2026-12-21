@@ -48,13 +48,13 @@ language sql stable security definer set search_path = '' as $$
     and (access.jwt_grant_id() is null or access.active_grant_facets() is not null)
 $$;
 
--- A stranger has not seen the chat's notice: the rating has its own, recorded as a consent record of kind 'rating'
--- before the first item (twin.record_covariates and twin.record_rating refuse without one).
+-- The chat's notice does not name rating answers, so the rating has its own for every rater, a Grantee included, recorded
+-- as a consent record of kind 'rating' before the first item (twin.record_covariates and twin.record_rating refuse without one).
 alter table access.consent_record drop constraint consent_record_kind_check;
 alter table access.consent_record add constraint consent_record_kind_check check (kind in ('twin_chat', 'rating'));
-create policy stranger_agrees_rating on access.consent_record for insert to authenticated
+create policy rater_agrees_rating on access.consent_record for insert to authenticated
   with check (grant_id = access.jwt_grant_id() and owner_id = access.jwt_owner_id() and event = 'agreed' and kind = 'rating'
-              and access.active_grant_kind() = 'stranger');
+              and access.active_grant_kind() is not null);
 
 -- The Owner cannot give a rating-only Grant Facets from the Grant page. Otherwise as in
 -- 20261220000100_owner_grant_admin.sql (the check constraint above stops every other path).
@@ -236,11 +236,11 @@ language sql stable security definer set search_path = '' as $$
   order by r.rater_id
 $$;
 
--- True when the caller is a stranger who has not agreed to a rating notice. Which notice version is current is the core's
+-- True when the caller's Grant has no agreement to a rating notice. Which notice version is current is the core's
 -- to check (`twin/rating.py`); this only makes sure nothing is saved without any agreement.
 create function twin.notice_missing() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select access.active_grant_kind() = 'stranger' and not exists (
+  select not exists (
     select 1 from access.consent_record c where c.grant_id = access.jwt_grant_id() and c.owner_id = access.jwt_owner_id()
       and c.kind = 'rating' and c.event = 'agreed')
 $$;
@@ -326,8 +326,8 @@ revoke execute on function twin.notice_missing(), twin.rating_progress(), twin.r
 grant execute on function twin.notice_missing(), twin.rating_progress(), twin.record_covariates(int, int), twin.record_rating(text, text, int, jsonb)
   to authenticated, service_role;
 
--- Withdrawal also erases the rater's trials and ratings (the scorer treats a withdrawn rater as absent), and a
--- stranger's `withdrawn` record is of the rating notice they agreed to, not of the chat's. Everything else in the
+-- Withdrawal also erases the rater's trials and ratings (the scorer treats a withdrawn rater as absent), and
+-- a rater's agreement to the rating notice gets its own `withdrawn` record; a stranger has no chat record to withdraw. Everything else in the
 -- function is as in 20261219001100_review_queue.sql.
 create or replace function access.withdraw_grant(p_scope_version text, p_notice_version text, p_language text, p_purpose text)
 returns boolean
@@ -343,11 +343,10 @@ begin
     return false;
   end if;
   update access.grant set status = 'revoked', revoked_at = now() where id = g and owner_id = o;
-  if k = 'stranger' then
-    insert into access.consent_record (owner_id, grant_id, kind, scope_version, notice_version, language, purpose, event)
-      select o, g, 'rating', c.scope_version, c.notice_version, c.language, c.purpose, 'withdrawn' from access.consent_record c
-      where c.owner_id = o and c.grant_id = g and c.kind = 'rating' and c.event = 'agreed' order by c.at desc limit 1;
-  else
+  insert into access.consent_record (owner_id, grant_id, kind, scope_version, notice_version, language, purpose, event)
+    select o, g, 'rating', c.scope_version, c.notice_version, c.language, c.purpose, 'withdrawn' from access.consent_record c
+    where c.owner_id = o and c.grant_id = g and c.kind = 'rating' and c.event = 'agreed' order by c.at desc limit 1;
+  if k = 'grantee' then
     insert into access.consent_record (owner_id, grant_id, kind, scope_version, notice_version, language, purpose, event)
       values (o, g, 'twin_chat', p_scope_version, p_notice_version, p_language, p_purpose, 'withdrawn');
   end if;

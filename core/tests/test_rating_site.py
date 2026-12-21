@@ -79,7 +79,13 @@ def call(c, path, body=None, grant=G0, **auth):
     return post(c, {} if body is None else body, f"/v1/rating/{path}", grant=grant, **auth)
 
 
+def agree(c, grant=G0):
+    r = call(c, "next", grant=grant).json()
+    return call(c, "agree", {"version": r["notice"]["version"]}, grant).json() if r["state"] == "notice" else r
+
+
 def start(c, grant=G0):
+    agree(c, grant)
     r = call(c, "covariates", {"texting_frequency": 4, "ai_familiarity": 6}, grant)
     assert r.status_code == 200, r.text
     return r.json()
@@ -100,7 +106,7 @@ def saved(db_url):
 def test_build_load_rate_release_export_score(world, trials):
     db_url, tmp, cli = world
     c = api(db_url)
-    assert call(c, "next").json() == {"state": "covariates"}
+    assert call(c, "next").json()["state"] == "notice" and agree(c) == {"state": "covariates"}  # a Grantee is asked too
     state, seen = start(c), []
     while state["state"] == "item":
         item = state["item"]
@@ -176,7 +182,7 @@ def test_another_raters_item_is_not_found_and_nothing_is_saved(world):
     start(c)
     r = call(c, "answer", {"id": "g1-p001", "ranking": ["o1", "o2", "o3", "o4"]})
     assert r.status_code == 404 and r.json() == {"error": "not_found"} and saved(db_url) == 0
-    assert call(c, "next", grant=G_NONE).json() == {"state": "not_assigned"}
+    assert agree(c, G_NONE) == {"state": "not_assigned"}
     r = call(c, "answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}, grant=G_NONE)
     assert r.status_code == 404 and r.json() == {"error": "not_assigned"} and saved(db_url) == 0
 
@@ -185,6 +191,8 @@ def test_order_covariates_first_and_a_saved_rating_cannot_change(world):
     db_url, *_ = world
     c = api(db_url)
     first = {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}
+    assert call(c, "answer", first).json() == {"error": "notice_first"}
+    agree(c)
     assert call(c, "answer", first).json() == {"error": "covariates_first"}
     start(c)
     assert call(c, "covariates", {"texting_frequency": 1, "ai_familiarity": 1}).json() == {"error": "already_answered"}
@@ -237,6 +245,8 @@ def test_withdrawal_erases_the_raters_trials_and_ratings(world):
     assert call(c, "answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}).status_code == 200
     assert post(c, {}, "/v1/withdraw", grant=G0).status_code == 200
     assert saved(db_url) == 0 and rows(db_url, "select rater_id, count(*) from twin.rating_item group by 1") == [("g1", 360)]
+    assert rows(db_url, "select kind, event from access.consent_record where grant_id = %s order by 1, 2", [G0]) \
+        == [("rating", "agreed"), ("rating", "withdrawn"), ("twin_chat", "withdrawn")]
 
 
 # --- the loader never takes the key ------------------------------------------------------------------------------------

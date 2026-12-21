@@ -156,7 +156,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, graders, rating trial builder, scorer and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: the opinion-prompt replay, control arm C, the A0 decision comparison for H5b, and the mixed-effects estimation model |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C and the mixed-effects estimation model |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
 | Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
@@ -310,6 +310,9 @@ All amendments were made before the freeze and before any outcome existed.
 | 1r | 2026-12-21 | Key custody for ratings; 20 H4 pairs; opinion trials for every rater; order and minimum-data rules; no Latin square; no attention check | The registration was silent |
 | 1s | 2026-12-21 | Canary, extraction and overlap limits of the memorisation audit; membership inference reported, not gated | Only "0 extracted canaries" was registered |
 | 1t | 2026-12-21 | H6a's baseline is E0 and its adapter B1; stable items; what B1 to B3 learn from; B3 by DPO | The registration did not name them |
+| 1u | 2026-12-21 | Opinion prompts sealed before the freeze addendum; one As-of for all 60, before the Owner answers; replayed by A0, A2 and A3 | The registration did not say when the arms answer or what they may read |
+| 1v | 2026-12-21 | H5b: the Twin is E0; A0 gets its bio and a decision instruction; E0 must beat both A0 and the majority class on stable items | The registration did not say how A0 answers a vignette or how two comparisons make one test |
+| 1w | 2026-12-21 | Every rater agrees to a rating notice first; strangers get rating-only access; covariate correlations are Spearman, per task and arm, with a bootstrap interval and no p-value | The registration did not say how strangers take part or how the correlations are computed, and the chat's notice does not name rating answers |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -324,7 +327,7 @@ The study involves the Owner, third parties in the Owner's messages, and friend 
 
 **Counterparts** are people in the Owner's messages. Each chat ingestion run states a consent level (none, context-only or full), and an exclusion file names the chats left out. Excluded WhatsApp and Instagram chats are never opened; excluded LinkedIn conversations are parsed from a shared file and dropped before the privacy step. Context-only text may inform the model but is never shown to a rater. Group chats enter only if every member has consented. Counterpart text is never quoted or released.
 
-**Raters** are nine friends (Grantees) and at least six strangers. Each conversation opens with a notice covering AI disclosure, study purpose, what is stored, contact, complaint route and withdrawal. The consent is logged with the notice version, language and time, and no reply is produced before it. A Grantee withdraws with a button in the chat, which after a confirmation revokes the grant, empties the text of their turns and deletes their feedback. Withdrawal also erases their ratings. A stranger has a rating-only access that opens the rating page and nothing else, agrees to a short rating notice before the first item, and can withdraw on that page. The rating page is built and tested on synthetic data only; it is not deployed. Results are reported as groups, and no rater's wording is quoted. Declining carries no cost and no payment is offered.
+**Raters** are nine friends (Grantees) and at least six strangers. Each conversation opens with a notice covering AI disclosure, study purpose, what is stored, contact, complaint route and withdrawal. The consent is logged with the notice version, language and time, and no reply is produced before it. A Grantee withdraws with a button in the chat, which after a confirmation revokes the grant, empties the text of their turns and deletes their feedback. Withdrawal also erases their ratings. The chat's notice does not cover rating answers, so every rater, Grantee or stranger, agrees to a separate rating notice before the first item. A stranger has a rating-only access that opens the rating page and nothing else, and can withdraw on that page. The rating page is built and tested on synthetic data only; it is not deployed. Results are reported as groups, and no rater's wording is quoted. Declining carries no cost and no payment is offered.
 
 ### Re-notice plan
 
@@ -548,12 +551,12 @@ The private data cannot be released, so we release everything needed to rerun th
 3. Ingest their own exports through the ingestion command. Each chat source needs an exclusion file and a stated consent level, and the coverage report prints counts only.
 4. Choose T by the counts-only rule, build the freeze manifest and record its sha256 in a dated addendum.
 5. Train the style adapter on pre-T Records every Grant may see, then run the memorisation audit (`voice/audit.py`), which must pass before any reply is rated.
-6. Generate the arms for the frozen items, run the rating sessions (the opinion-prompt replay is still to be built) and the scoring scripts, and compare the manifest hashes.
+6. Generate the arms for the frozen items, run the rating sessions and the scoring scripts, and compare the manifest hashes.
 7. On request, a trusted reviewer can rerun the harness on the private data under an agreement and check the frozen hashes.
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1t were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 1w were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -561,6 +564,9 @@ Nothing was posted when Amendments 1 to 1t were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 1w: rating notice for every rater, rating-only access for strangers, covariate correlations. |
+| 2026-12-21 | Amendment 1v: how H5b is scored and what A0 is given on the vignettes. |
+| 2026-12-21 | Amendment 1u: how the opinion prompts are sealed and replayed. |
 | 2026-12-21 | Amendment 1t: how arms B1 to B3 are built and H6a and H6b are scored. |
 | 2026-12-21 | Amendment 1s: how the memorisation audit of A3's adapter is run and passed. |
 | 2026-12-21 | Amendment 1r: a trusted person holds the rating key until the analysis code is committed; rules for the trials the registration left open. |

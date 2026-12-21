@@ -1,7 +1,10 @@
-"""Context assembly for the decision arms: E0 to E3 and their controls (pre-registration Amendment 1g, items 7 and 8) and the
+"""Context assembly for the decision arms: E0 to E3 and their controls (pre-registration Amendment 1g, items 7 and 8), A0 (H5b) and the
 ADR 0006 adapter arms B1 to B3 (§2 arm table, H6a and H6b).
 
-Every arm answers through the same Twin pipeline, As-of the replay date, with A3's decoding; they differ only in what they may read:
+A0 (H5b) is the odd one out: the untrained base model with no adapter, no retrieval, no brief and no style pool. It reads its sealed bio
+(`eval.arm_a0`, Amendment 1q) and the As-of date, and the same decision message as every arm.
+
+Every other arm but Cø answers through the same Twin pipeline, As-of the replay date, with A3's decoding; they differ only in what they may read:
 
   | Arm  | Generator | May read (besides what every arm reads: the Owner's Records, retrieval, the sealed brief, the style pool) |
   | E0   | A3        | the Owner's Records **without** the elicited ones: the interview and battery Records are hidden from retrieval |
@@ -53,9 +56,11 @@ from ..feedback.export import PublicRepoError, refuse_public_repo
 from ..learners import Evidence, LearnedProfile, PreferenceReranker, Scope
 from ..learners import profile as profile_mod
 from ..store.retrieval import Line, RetrievedUnit, is_empty_media
+from ..twin.brief import BriefError
 from ..twin.guidance import ExemplarSet, GuidanceInput
 from ..twin.vignettes import HeldOutSet, VignetteBank
 from ..voice.generate import adapter_sha256
+from .arm_a0 import DECISION_INSTRUCTION_SHA256, Bio, load_bio
 from .decisions import ARMS
 from .freeze_input import RecordsError, load_ingested
 from .retrieval_bench import approx_tokens
@@ -76,7 +81,7 @@ class ArmError(ValueError):
 @dataclass(frozen=True)
 class ArmSpec:
     arm: str
-    generator: str  # "A3", "W1" or "B3": whose adapter generates
+    generator: str  # "A3", "W1" or "B3": whose adapter generates; "base": none (A0)
     elicited: bool = False  # may retrieve the elicited Records (E1 and up; W2 reads E3's context)
     profile: bool = False  # the learned profile block (E2 and up)
     exemplars: bool = False  # the exemplar decision pairs (E3 and up)
@@ -84,6 +89,7 @@ class ArmSpec:
     bare: bool = False  # Cø: the generator alone
     exemplar_profile: bool = False  # B1: a learned profile of the exemplar decision pairs
     reranker: bool = False  # B2
+    bio: bool = False  # A0: the sealed bio and nothing else
 
 
 SPECS: dict[str, ArmSpec] = {s.arm: s for s in (
@@ -98,6 +104,7 @@ SPECS: dict[str, ArmSpec] = {s.arm: s for s in (
     ArmSpec("B1", "A3", exemplar_profile=True),
     ArmSpec("B2", "A3", reranker=True),
     ArmSpec("B3", "B3"),
+    ArmSpec("A0", "base", bare=True, bio=True),
 )}
 assert tuple(SPECS) == ARMS, "the arm table must name exactly the arms the decision scorer scores"
 
@@ -374,6 +381,7 @@ class ArmContext:
     facts: dict = field(default_factory=dict)  # recorded on every row: hashes and counts
     reranker: PreferenceReranker | None = None  # B2
     b2_candidates: str | None = None
+    bio: Bio | None = None  # A0
 
     @property
     def generator(self):
@@ -382,7 +390,7 @@ class ArmContext:
 
 def build_arm(arm: str, base, *, elicited: ElicitedRecords | None = None, profile: tuple[LearnedProfile, str] | None = None,
               exemplars: ExemplarSet | None = None, passive: Sequence[tuple[Line, str]] | None = None, clen_seed: int = CLEN_SEED,
-              b2_candidates: str | None = None, b3: dict | None = None) -> ArmContext:
+              b2_candidates: str | None = None, b3: dict | None = None, bio: Bio | None = None) -> ArmContext:
     """`base`: an AskService built as replay builds A3's (its generator is the arm's: A3's adapter, W1's for W1 and W2, B3's for B3). Returns the
     arm's service (`AskService.derived`) and the facts its rows record. ArmError when an input the arm reads is missing."""
     if arm not in SPECS:
@@ -390,8 +398,12 @@ def build_arm(arm: str, base, *, elicited: ElicitedRecords | None = None, profil
     spec = SPECS[arm]
     facts: dict[str, Any] = {"arm": arm, "generator": spec.generator, "elicited_visible": spec.elicited, "profile": spec.profile or spec.exemplar_profile,
                              "exemplars": len(exemplars.items) if spec.exemplars and exemplars else 0}
+    if spec.bio:
+        if bio is None:
+            raise ArmError(f"arm {arm} needs the sealed bio (--bio and --expect-bio-sha256)")
+        facts |= {"bio_sha256": bio.sha256, "instruction_sha256": DECISION_INSTRUCTION_SHA256}
     if spec.bare:
-        return ArmContext(arm, spec, base, facts=facts)
+        return ArmContext(arm, spec, base, facts=facts, bio=bio if spec.bio else None)
     if elicited is None:
         raise ArmError(f"arm {arm} needs the elicited Records' export (it reads them, or must not)")
     ids = elicited.ids
@@ -467,7 +479,10 @@ def check_index_ready(svc, caller) -> None:
 
 
 def check_as_of(inputs: ArmInputs, as_of: datetime) -> None:
-    """An arm that reads, or must not read, the elicited Records is asked As-of a date after the elicitation closed."""
+    """An arm that reads, or must not read, the elicited Records is asked As-of a date after the elicitation closed; A0 As-of a date
+    its bio covers."""
+    if inputs.bio is not None and not inputs.bio.applies_to(as_of):
+        raise ArmError(f"--as-of ({as_of.isoformat()}) is before the bio's cutoff T = {inputs.bio.t}: the bio was written from later text")
     if inputs.elicited is not None and as_of <= inputs.elicited.closed:
         raise ArmError(f"--as-of ({as_of.isoformat()}) is not after E ({inputs.elicited.closed.isoformat()}): the elicited answers would not exist yet")
 
@@ -522,7 +537,9 @@ def parse_closed(text: str) -> datetime:
 def add_arm_arguments(ap: argparse.ArgumentParser) -> None:
     """The flags that say what an arm may read; shared by `probe_runner run` (W1, E3) and `decision_runner run` (every arm)."""
     g = ap.add_argument_group("arm context (Amendment 1g item 7); which flags an arm needs is in `eval.elicitation_arms`")
-    g.add_argument("--elicited-records", type=Path, help="the elicited Records' export (every arm but Cø: E0, Clen and W1 must not read them, E1 up must)")
+    g.add_argument("--bio", type=Path, help="A0: the sealed bio (`arm_a0 build-bio`)")
+    g.add_argument("--expect-bio-sha256", help="its sha256, BIO_SHA of the freeze addendum")
+    g.add_argument("--elicited-records", type=Path, help="the elicited Records' export (every arm but Cø and A0: E0, Clen and W1 must not read them, E1 up must)")
     g.add_argument("--expect-elicited-sha256", help="its sha256, from the elicitation addendum's second entry")
     g.add_argument("--elicitation-closed", help="E, the date the elicitation closed (ISO 8601 with a zone); no elicited Record may be later")
     g.add_argument("--profile", type=Path, help="E2, E3, W2: the learned-profile file `build-profile` wrote; B1: the one `build-exemplar-profile` wrote")
@@ -548,6 +565,7 @@ class ArmInputs:
     clen_seed: int = CLEN_SEED
     b2_candidates: str | None = None
     b3: dict | None = None
+    bio: Bio | None = None
 
 
 def _need(args, flag: str, arm: str):
@@ -572,6 +590,11 @@ def load_arm_inputs(args, arm: str, owner_id: str) -> ArmInputs:
     """Load and check what `arm` reads, from the flags of `add_arm_arguments`. ArmError (or VignetteError) names a flag or a count."""
     spec = SPECS[arm]
     out = ArmInputs(clen_seed=args.clen_seed)
+    if spec.bio:
+        try:
+            out.bio = load_bio(_need(args, "bio", arm), _need(args, "expect_bio_sha256", arm))
+        except BriefError as e:
+            raise ArmError(f"arm {arm}: {e}") from None
     if spec.bare:
         return out
     out.elicited = load_elicited(_need(args, "elicited_records", arm), _need(args, "expect_elicited_sha256", arm),

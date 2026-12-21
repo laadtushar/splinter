@@ -30,6 +30,12 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
     the others' adjusted p larger.
   An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
 
+**H5b** (§2 and §5; secondary family). "The Twin" is E0 (H5's Twin, Amendment 1g item 7). On the stable items: E0 against A0 (the base
+model with the sealed bio) and E0 against the majority class, each an exact one-sided McNemar. The majority class always answers the
+letter the Owner chose more often on those same items, so it is computed from the test answers themselves, which favours it; a tie takes A.
+H5b holds only if E0 beats both, so its p is the larger of the two (an intersection-union test). It goes into `secondary_family_input`;
+without E0's or A0's reply file it is unscored there at p = 1, except in a report of the B arms without A0, which leaves it out.
+
 **H6a and H6b** (§2 and §5; the *secondary* family, not this file's elicitation family). Amendment 1t registers the baseline (E0),
 the "best" non-weight adapter (B1) and the items (stable). They are still given to `seal`, without a default, so the seal records
 them before the answers are opened: `--h6a-baseline`, `--h6a-best`, `--h6-items`.
@@ -74,7 +80,7 @@ Z95_ONE_SIDED = 1.6448536269514722
 Z95_TWO_SIDED = 1.959963984540054
 CHOICES = ("A", "B")
 FAMILY = ("H9", "H9a", "H10", "H10a")
-ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2", "B1", "B2", "B3")
+ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2", "B1", "B2", "B3", "A0")
 B_ARMS = ("B1", "B2", "B3")
 NON_WEIGHT = ("B1", "B2")  # H6a's "profile or reranker"
 H6_ITEMS = ("stable", "w1", "w2")
@@ -299,6 +305,19 @@ def score_h6(bank: Bank, ids: Sequence[str], stable: Sequence[str]) -> dict:
     return out
 
 
+def score_h5b(bank: Bank, stable: Sequence[str]) -> dict:
+    """H5b (module docstring), unadjusted: E0 must beat both A0 and the majority class on the stable items."""
+    head = {"arms": "E0 vs A0 and the majority class", "items": "stable"}
+    missing = [a for a in ("E0", "A0") if a not in bank.replies]
+    if missing:
+        return head | {"scored": False, "reason": f"no reply file for {' and '.join(missing)}"}
+    letter = "A" if 2 * sum(bank.answers[i].w1 == "A" for i in stable) >= len(stable) else "B"
+    majority = Bank(bank.items, bank.answers, {"E0": bank.replies["E0"], "majority": {i: Reply(letter) for i in stable}})
+    vs_a0 = compare(bank, "E0", "A0", stable)
+    vs_majority = compare(majority, "E0", "majority", stable) | {"letter": letter}
+    return head | {"vs_A0": vs_a0, "vs_majority": vs_majority, "p_one_sided": max(vs_a0["p_one_sided"], vs_majority["p_one_sided"])}
+
+
 def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
     ids = sorted(i for i in bank.items if i in bank.answers)
     missing = sorted(set(bank.items) - set(bank.answers))
@@ -384,14 +403,14 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
              for i in stable]
         return {"n": len(d), "difference": sum(d) / len(d) if d else math.nan, "ci95": bootstrap_interval(d, rng)}
 
-    h6, h6_report = None, {}
-    if bank.h6 is not None or any(a in bank.replies for a in B_ARMS):
+    h5b = score_h5b(bank, stable)
+    with_h6 = bank.h6 is not None or any(a in bank.replies for a in B_ARMS)
+    # the B arms' own report (runbook step 26b) has no A0 file: it leaves H5b out instead of repeating it at p = 1
+    secondary, h6_report = ({} if with_h6 and "A0" not in bank.replies else {"H5b": h5b.get("p_one_sided", 1.0)}), {}
+    if with_h6:
         h6 = score_h6(bank, ids, stable)
-        h6_report = {"h6_choices": check_h6(bank.h6), "h6_tests": h6,
-                     "secondary_family_input": {h: t.get("p_one_sided", 1.0) for h, t in h6.items()},
-                     "secondary_family_note": "Holm over the whole secondary family: `python -m splinter.eval.rating_score holm "
-                                              "--family secondary`; H6a is falsified when its adjusted p >= .05, H6b when B3's "
-                                              "adjusted p < .05 with a positive difference"}
+        h6_report = {"h6_choices": check_h6(bank.h6), "h6_tests": h6}
+        secondary |= {h: t.get("p_one_sided", 1.0) for h, t in h6.items()}
 
     descriptive = {f"{a} - {b}": paired(a, b) for a, b in STEPS if a in bank.replies and b in bank.replies}
     if "Cø" in bank.replies:
@@ -404,6 +423,10 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
             [i for i in ids if bank.items[i].riskier in CHOICES]),
         "seed": seed, "alpha": ALPHA, "family": list(FAMILY),
         "tests": tests, "arms": per_arm, "paired_steps": descriptive,
+        "h5b_test": h5b, "secondary_family_input": secondary,
+        "secondary_family_note": "Holm over the whole secondary family: `python -m splinter.eval.rating_score holm --family secondary`; "
+                                 "H5b and H6a are falsified when their adjusted p >= .05, H6b when B3's adjusted p < .05 with a "
+                                 "positive difference",
     } | h6_report
 
 
@@ -471,9 +494,25 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def check_same_generator(replies: Mapping[str, Path]) -> None:
+    """Every arm's rows were made by one base model with one decoding: the arms may differ in their adapter and their input only.
+    Rows that record no generator are not checked."""
+    first = None
+    for arm, path in replies.items():
+        for r in _jsonl(path):
+            gen = {k: v for k, v in (r.get("generator") or {}).items() if k not in ("model_id", "adapter_sha256")}
+            if not gen:
+                continue
+            first = first or (arm, gen)
+            differs = sorted(k for k in gen.keys() | first[1].keys() if gen.get(k) != first[1].get(k))
+            if differs:
+                raise DecisionsError(f"arms {first[0]} and {arm} were generated with different settings ({', '.join(differs)}): they cannot be compared")
+
+
 def seal(replies: Mapping[str, Path], h6: Mapping | None = None) -> dict:
     for arm, path in replies.items():
         load_replies(path)  # refuse a malformed file now, not after the answers are open
+    check_same_generator(replies)
     out = {"sealed_replies": {arm: sha256_file(p) for arm, p in sorted(replies.items())}}
     if any(a in replies for a in B_ARMS) or any(v is not None for v in (h6 or {}).values()):
         out["h6"] = check_h6(h6)
@@ -556,8 +595,7 @@ def main(argv: list[str] | None = None) -> int:
         _write(args.report_out, report, refuse_public_repo)
         printed = {h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
                        if k in report["tests"][h]} for h in FAMILY}
-        if "secondary_family_input" in report:
-            printed["secondary_family_input"] = report["secondary_family_input"]
+        printed["secondary_family_input"] = report["secondary_family_input"]
         print(json.dumps(printed))
         return 0
     except (DecisionsError, PublicRepoError, OSError, ValueError) as exc:
