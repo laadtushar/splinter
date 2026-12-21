@@ -359,6 +359,31 @@ def test_an_ordered_batch_is_bounded_and_a_slot_is_entered_once(adapter):
     assert g.generate(SYSTEM, user("alone")).reply == "A:alone"  # outside a slot: decoded alone
 
 
+# --- scoring a prompt again (#134) ------------------------------------------------------------------------------------
+
+class ScoringBackend(BatchBackend):
+    def next_token_probs(self, prompt, tokens):
+        if "boom" in prompt:
+            raise RuntimeError("SECRET-WORDS")
+        self.scored = (prompt, tokens)
+        return [0.5, 0.25]
+
+
+def test_a_recorded_prompt_can_be_scored_and_sampled_without_a_reply(adapter):
+    be = ScoringBackend()
+    g = make(adapter, be)
+    with g.recorded_prompts() as prompts:
+        g.generate(SYSTEM, MESSAGES)
+    g.generate(SYSTEM, MESSAGES)  # outside the block: not recorded
+    assert prompts == [(SYSTEM, MESSAGES)]
+    assert g.first_token_probs(*prompts[0], ["A", "B"]) == [0.5, 0.25]
+    assert be.scored == (vg.render_prompt(SYSTEM, MESSAGES), [" A", " B"])  # the space the template puts before a reply
+    assert g.sample_starts(*prompts[0], n=3, seed=5, max_new_tokens=16) == ["hello there"] * 3
+    assert [(c["prompt"], c["seed"], c["max_new_tokens"]) for c in be.calls[-3:]] == [(vg.render_prompt(SYSTEM, MESSAGES), s, 16) for s in (5, 6, 7)]
+    with pytest.raises(UpstreamError, match="^scoring failed: RuntimeError$"):
+        g.first_token_probs([], user("boom"), ["A", "B"])
+
+
 class ToyTok:
     """Ids 1.. are single characters, 0 is the end token."""
 

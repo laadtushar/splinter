@@ -176,6 +176,7 @@ class TextBackend(Protocol):
     def complete(self, prompt: str, *, max_new_tokens: int, temperature: float, top_p: float, seed: int,
                  stop: Sequence[str]) -> Completion: ...
 
+    # optional: `next_token_probs(prompt, tokens) -> list[float]`, the probability of each single-token string as the reply's first token
     # optional: `complete_batch(prompts, *, max_new_tokens, temperature, top_p, seed, stop) -> list[Completion]` (`HFBackend` has it)
 
 
@@ -271,6 +272,7 @@ class LocalGenerator:
             self.params["batch_size"] = self.batch_size
         self._backend = backend
         self._slot = threading.local()  # `.value`: the `OrderedBatch` and slot the current thread is in
+        self._recorded = threading.local()  # `.prompts`: where the current thread's `recorded_prompts` block collects
         self._load = (base_model, adapter, load_in_4bit, self.merge_adapter)
 
     @property
@@ -286,10 +288,50 @@ class LocalGenerator:
     def generate(self, system: Sequence[dict], messages: Sequence[dict], *, model: str | None = None) -> Generation:
         """One reply. Inside an `OrderedBatch` slot the call joins that batch; anywhere else the prompt is decoded alone."""
         system, messages = list(system), list(messages)
+        prompts = getattr(self._recorded, "prompts", None)
+        if prompts is not None:
+            prompts.append((system, messages))
         slot = getattr(self._slot, "value", None)
         if slot is not None:
             return slot[0]._generate(slot[1], system, messages)
         return self._to_generation(self._complete(render_prompt(system, messages)), system, messages)
+
+    @contextmanager
+    def recorded_prompts(self) -> Iterator[list[tuple[list, list]]]:
+        """The `(system, messages)` of every `generate` call the current thread makes in the block, in order: the exact prompt a Twin turn
+        built, for scoring it again (`first_token_probs`, `sample_starts`)."""
+        self._recorded.prompts = prompts = []
+        try:
+            yield prompts
+        finally:
+            self._recorded.prompts = None
+
+    def first_token_probs(self, system: Sequence[Any], messages: Sequence[dict], tokens: Sequence[str]) -> list[float]:
+        """The model's probability of each of `tokens` as the first token of its reply, each with the space the template puts before a reply
+        (`" A"`; it must be one token). No decoding setting applies: these are the probabilities at temperature 1, before top-p. Nothing is
+        generated."""
+        prompt = render_prompt(list(system), list(messages))
+        try:
+            return [float(p) for p in self.backend.next_token_probs(prompt, [render.REPLY_OPEN + t for t in tokens])]
+        except UpstreamError:
+            raise
+        except Exception as e:  # noqa: BLE001 - as `_complete`
+            raise UpstreamError(f"scoring failed: {type(e).__name__}") from None
+
+    def sample_starts(self, system: Sequence[Any], messages: Sequence[dict], *, n: int, seed: int, max_new_tokens: int) -> list[str]:
+        """The first `max_new_tokens` tokens of `n` sampled replies to one prompt, at the registered temperature and top-p. Drawn one at a
+        time from `seed`, `seed + 1`, ...: each sample repeats on its own, and memory does not grow with `n` (five 4,000-token prompts in
+        one batch run out of a 12 GiB card). A reply that is empty comes back as an empty string: it is a sample, not a failure."""
+        prompt = render_prompt(list(system), list(messages))
+        d = self.decoding
+        try:
+            done = [self.backend.complete(prompt, max_new_tokens=max_new_tokens, temperature=d["temperature"], top_p=d["top_p"],
+                                          seed=seed + i, stop=STOP_MARKERS) for i in range(n)]
+        except UpstreamError:
+            raise
+        except Exception as e:  # noqa: BLE001 - as `_complete`
+            raise UpstreamError(f"sampling failed: {type(e).__name__}") from None
+        return [cut_reply(x.text) for x in done]
 
     def ordered_batch(self, n: int) -> OrderedBatch:
         """`n` turns run at once with their generate calls batched in turn order (`OrderedBatch`); `n` is at most `batch_size`."""
@@ -439,6 +481,18 @@ class HFBackend:
             out = self.model.generate(**enc, **kw)
         new = out[0, enc["input_ids"].shape[1]:].tolist()
         return Completion(tok.decode(new, skip_special_tokens=False), int(enc["input_ids"].shape[1]), len(new))
+
+    def next_token_probs(self, prompt: str, tokens: Sequence[str]) -> list[float]:
+        """One forward pass, no generation: the softmax over the whole vocabulary at the prompt's last position, read at each token."""
+        torch, tok = self._torch, self.tokenizer
+        ids = [tok(t, add_special_tokens=False)["input_ids"] for t in tokens]
+        if any(len(i) != 1 for i in ids):
+            raise ValueError("next_token_probs takes strings of exactly one token")
+        enc = tok(prompt, return_tensors="pt").to(self.model.device)
+        with torch.no_grad():
+            logits = self.model(**enc, logits_to_keep=1).logits[0, -1].float()
+        probs = torch.softmax(logits, dim=-1)
+        return [float(probs[i[0]]) for i in ids]
 
     def complete_batch(self, prompts: Sequence[str], *, max_new_tokens: int, temperature: float, top_p: float, seed: int,
                        stop: Sequence[str]) -> list[Completion]:
