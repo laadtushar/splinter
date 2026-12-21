@@ -205,10 +205,11 @@ def load_authored(path: Path) -> Authored:
 
 
 def frozen_items_context(manifest: Mapping) -> dict[str, tuple[list[str], dict]]:
-    """{record id: (its context_ids, its strata)} for every single-Record test item of the frozen manifest."""
+    """{record id: (its context_ids, its strata)} for every single-Record test item of the frozen manifest's stratified sample
+    (rating top-ups are not sources of must-abstain items, Amendment 1y)."""
     out: dict[str, tuple[list[str], dict]] = {}
     for it in manifest["items"]:
-        ids = it.get("record_ids") if isinstance(it, dict) else None
+        ids = it.get("record_ids") if isinstance(it, dict) and not it.get("top_up") else None
         if isinstance(ids, list) and len(ids) == 1 and isinstance(ids[0], str):
             out[ids[0]] = ([x for x in it.get("context_ids", []) if isinstance(x, str)], dict(it.get("strata") or {}))
     return out

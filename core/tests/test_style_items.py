@@ -10,6 +10,7 @@ import json
 import stat
 import subprocess
 import sys
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -289,33 +290,72 @@ def test_consecutive_replies_count_as_items_but_as_one_prompt():
     assert (row["eligible"], row["distinct_prompts"]) == (2, 1)
 
 
-def test_the_freeze_refuses_a_short_pool_and_writes_nothing_without_the_acknowledgement(tmp_path, capsys):
-    src, roster, cands = _pool_world(tmp_path, {"g1": 80, "g2": 79})  # 240 and 237 after T
-    out_path = tmp_path / "m.json"
-    args = ["--records", str(src), "--out", str(out_path), "--seed", "1", "--total", "100000", "--last-month-complete", "--roster", str(roster)]
-    with pytest.raises(SystemExit) as e:
-        testset.main(args)
-    got = capsys.readouterr()
-    assert e.value.code == 2 and not out_path.exists() and "manifest sha256" not in got.out
-    assert "g2 237" in got.err and "240" in got.err and "g1" not in got.err and "--accept-short-pools" in got.err
-    assert not any(c.text in got.out + got.err for c in cands[:200]) and "thread-" not in got.out + got.err
+def _freeze(tmp_path, src, roster, total, name="m.json"):
+    out = tmp_path / name
+    testset.main(["--records", str(src), "--out", str(out), "--seed", "1", "--total", str(total), "--floor", "3", "--last-month-complete", "--roster", str(roster)])
+    return json.loads(out.read_text())
 
-    testset.main([*args, "--accept-short-pools"])
+
+def test_the_freeze_adds_top_ups_after_an_unchanged_sample_and_reports_the_allocation(tmp_path, capsys):
+    src, roster, cands = _pool_world(tmp_path, {"g1": 100, "g2": 20})  # 300 and 60 prompts after T
+    m = _freeze(tmp_path, src, roster, 100)
     out = capsys.readouterr().out
-    assert out_path.exists() and "manifest sha256" in out and "accepted short pools (below 240): g2 237" in out
-    assert _pool_rows(out.split("accepted")[0]) == {("2026-10", "g1"): [240, 240, 240], ("2026-10", "g2"): [237, 237, 237]}
+    plain = build_manifest(testset.load_candidates(src), seed=1, floor=3, total=100, last_month_complete=True).manifest
+    sample = [it for it in m["items"] if not it.get("top_up")]
+    assert m["items"][: len(sample)] == sample == plain["items"]  # the stratified sample, byte for byte, before every top-up
+    top = m["items"][len(sample):]
+    assert m["rating_top_up"] == {"items": len(top)} and all(it["top_up"] and it["kind"] == KIND and it["context_ids"] for it in top)
+    rows = _pool_rows(out.split("allocation")[0])
+    (e1, d1, s1, t1, r1), (e2, d2, s2, t2, r2) = rows[("2026-10", "g1")], rows[("2026-10", "g2")]
+    assert (e1, d1, t1, r1) == (300, 300, 240 - s1, 240) and (e2, d2, t2, r2) == (60, 60, 60 - s2, 60) and s1 + s2 == 100
+    assert "allocation g1: A0 50 A3 50 A1 30 A2 30 A3o 30 A0o 30 H4 20" in out and "allocation g2: A0 30 A3 30 A1 0" in out
+    assert f"rating top-ups {len(top)}" in out and "thread-" not in out and not any(c.text in out or c.content_hash in out for c in cands[:200])
+    assert _freeze(tmp_path, src, roster, 100, "again.json") == m  # seeded
+
+    frozen = testset.FrozenTestSet.load(tmp_path / "m.json")
+    ids = {i for it in top for i in it["record_ids"]}
+    assert frozen.top_up_ids == ids and ids <= frozen.ids  # the guard hides a top-up like any test item
+    assert all(frozen.blocks(i) for it in top for i in [*it["record_ids"], *it["context_ids"]])
 
 
-def test_the_freeze_judges_the_sample_not_the_records(tmp_path, capsys):
-    """A Grantee with enough eligible prompts is still short when the sample takes too few of them."""
-    src, roster, _ = _pool_world(tmp_path, {"g1": 100})  # 300 after T
-    args = ["--records", str(src), "--out", str(tmp_path / "m.json"), "--seed", "1", "--last-month-complete", "--roster", str(roster)]
-    with pytest.raises(SystemExit):
-        testset.main([*args, "--total", "200"])
-    got = capsys.readouterr()
-    assert "g1 200" in got.err and _pool_rows(got.out) == {("2026-10", "g1"): [300, 300, 200]}
-    testset.main([*args, "--total", "240"])  # enough: no acknowledgement needed
-    assert (tmp_path / "m.json").exists() and "accepted" not in capsys.readouterr().out
+def test_top_ups_stay_out_of_everything_defined_on_the_sample(tmp_path, capsys):
+    from splinter.eval import frozen_qa, must_abstain, rating_trials as rt, s9_grader
+
+    src, roster, _ = _pool_world(tmp_path, {"g1": 100})
+    m = _freeze(tmp_path, src, roster, 100)
+    records = [json.loads(x) for x in src.read_text().splitlines()]
+    top = {i for it in m["items"] if it.get("top_up") for i in it["record_ids"]}
+    sample = {i for it in m["items"] if not it.get("top_up") for i in it["record_ids"]}
+    assert len(top) == 140 and set(frozen_qa.manifest_test_records(m)) == sample == set(must_abstain.frozen_items_context(m))
+    items, _ = rp.build_items(m, records)
+    assert {i for it in items for i in it["record_ids"]} == sample
+    everything, _ = rp.build_items(m, records, top_ups=True)
+    assert everything[: len(items)] == items and len(everything) == 240
+    lines = [json.dumps(i) for i in everything]
+    loaded = rp.load_items(lines, testset.FrozenTestSet.load(tmp_path / "m.json"))
+    assert [i.top_up for i in loaded] == [False] * 100 + [True] * 140
+    graded, left = s9_grader.select([{"item_id": "a"}, {"item_id": "b", "top_up": True}])
+    assert [r["item_id"] for r in graded] == ["a"] and left["top_up"] == 1
+
+    # the assignment: every prompt once, A0o and A1 answer all of theirs, the others only their top-ups
+    style = rt.style_items(m, records)
+    rows = rt.assign(style, rt.load_roster(roster.read_bytes()), seed=m["seed"])
+    assert Counter(r["arm"] for r in rows) == {a: k for a, k in rt.allocation(240).items() if k} and len({r["item_id"] for r in rows}) == 240
+    files = rt.arm_items(rows, style)
+    for arm, got in files.items():
+        mine = {r["item_id"] for r in rows if r["arm"] == arm or (r["arm"] == "H4" and arm in ("A3", "A2"))}
+        want = mine if arm in ("A0o", "A1") else {r["item_id"] for r in rows if r["item_id"] in mine and r["top_up"]}
+        assert {i["item_id"] for i in got} == want and len(got) == len(want)
+    assert set(files) == set(rt.STYLE_ARMS)
+
+
+def test_the_freeze_refuses_a_grantee_whose_threads_hold_nothing(tmp_path, capsys):
+    src, roster, _ = _pool_world(tmp_path, {"g1": 4})
+    roster.write_text(roster.read_text() + json.dumps({"rater_id": "g9", "group": "grantee", "threads": ["thread-typo"]}) + "\n")
+    with pytest.raises(SystemExit) as e:
+        testset.main(["--records", str(src), "--out", str(tmp_path / "m.json"), "--seed", "1", "--last-month-complete", "--roster", str(roster)])
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and "g9" in err and "g1" not in err and "thread-" not in err and not (tmp_path / "m.json").exists()
 
 
 def test_the_freeze_needs_the_roster(tmp_path, capsys):

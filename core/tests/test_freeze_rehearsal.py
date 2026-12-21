@@ -228,12 +228,12 @@ def early(tmp_path_factory):
     w.step0 = last_json(out)
     # 1
     w.manifest = priv / "frozen.json"
-    # the two friends as Grantees; the synthetic world holds far fewer than 240 prompts, so the freeze is acknowledged
+    # the two friends as Grantees; the synthetic world holds far fewer than 240 prompts, so each is allocated fewer trials
     w.roster = jsonl(priv / "roster.jsonl", [{"rater_id": f"g{n}", "group": "grantee", "threads": [p]} for n, p in enumerate((PERSON_1, PERSON_2), 1)])
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2, "--require", OWN,
-                      "--roster", str(w.roster), "--accept-short-pools"])
+                      "--roster", str(w.roster)])
     w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     # 2: both anchor sets, no text
     w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
@@ -701,7 +701,7 @@ def test_select_refuses_the_wrong_dev_sha_another_freezes_dev_set_and_an_overlap
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(early.records), "--out", str(other_m), "--seed", str(SEED + 5), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete",
-                      "--roster", str(early.roster), "--accept-short-pools"])
+                      "--roster", str(early.roster)])
     other_sha = re.search(r"sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     assert other_sha != early.sha
     rc, _, err = select(early.dev, early.dev_sha, tmp_path / "o3", manifest=other_m, sha=other_sha)

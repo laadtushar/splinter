@@ -22,8 +22,9 @@ Run it on private data (the repo never holds a real manifest):
   python -m splinter.eval.testset --records records.jsonl --out manifest.json --seed N --roster roster.jsonl
 
 With `--roster` (the rating roster `rating_trials` reads), counts only and rater codes only, it prints each Grantee's
-prompts (`grantee_pools`). The freeze refuses a sample holding fewer than the rating trials need of any Grantee, unless
-`--accept-short-pools` is passed; the rule for cutting their trials is not decided (laadtushar/splinter#150).
+prompts (`grantee_pools`). The freeze then adds rating top-ups to the stratified sample (`rating_top_ups`, Amendment 1y) and
+prints each Grantee's trial allocation (`rating_trials.allocation`): a Grantee with fewer prompts than the registered counts
+is cut by that rule, not dropped. It refuses only a Grantee whose threads hold no Record.
 
 Input is JSON Lines, one Record per line: content_hash (hex), event_date (ISO 8601), channel (or
 source_kind), relationship_class, style_pool, quotable, vault_kinds (list), text, author, and optionally
@@ -53,7 +54,7 @@ KIND = "style_pairwise"
 STYLE_TOPIC_KIND = "style_topic"  # Amendment 1f: the Owner's own writing, prompted by an Owner-approved topic
 STYLE_KINDS = (KIND, STYLE_TOPIC_KIND)
 MEMORY_QA_KIND = "memory_qa"  # the item kind `retrieval_select` and `replay` read a query from
-MANIFEST_VERSION = 3  # 3: item kinds style_pairwise and style_topic, the frame's counts (Amendment 1f)
+MANIFEST_VERSION = 4  # 4: rating top-ups (`top_up` on an item, Amendment 1y); 3: style_pairwise and style_topic, the frame's counts (1f)
 WILDCARD = "*"
 Cell = tuple[str, str, str]  # relationship class, channel, style pool ("*" once pooled)
 
@@ -378,10 +379,14 @@ def build_manifest(
     min_months_after: int = 3,
     last_month_complete: bool = False,
     required: Collection[str] = (),
+    roster: Sequence[Mapping] | None = None,
 ) -> Frozen:
     """Build the style frame (`style_frame`), choose T from its counts, sample post-T Records of the frame, and return
     manifest + sha256. Each item's kind is its Record's: `style_pairwise` (an Owner reply with a prompt) or
-    `style_topic` (the Owner's own writing). Raises ValueError when no Record is Owner-authored or no T qualifies."""
+    `style_topic` (the Owner's own writing). Raises ValueError when no Record is Owner-authored or no T qualifies.
+
+    The stratified sample is the test set. With the rating `roster`, `rating_top_ups` then adds items marked `top_up` (Amendment
+    1y): they are test items to the guard, and no analysis defined on the sample reads them."""
     candidates = list(candidates)
     frame = style_frame(candidates, min_tokens=min_tokens)
     if not any(c.author == OWNER for c in candidates):
@@ -409,6 +414,15 @@ def build_manifest(
         "items": [manifest_item(frame.kinds[i], k, [i], context.get(i, []), arm_seed=seed)
                   for k, ids in s.picked.items() for i in ids],
     }
+    if roster is not None:
+        sizes: dict[Cell, int] = defaultdict(int)
+        for c in post:
+            sizes[_cell(c)] += 1
+        dest = pool_cells(sizes, floor)
+        extra = rating_top_ups(candidates, frame, post, [i for ids in s.picked.values() for i in ids], roster, seed=seed)
+        manifest["items"] += [manifest_item(KIND, dest[_cell(c)], [c.content_hash], context.get(c.content_hash, []), arm_seed=seed, top_up=True)
+                              for c in extra]
+        manifest["rating_top_up"] = {"items": len(extra)}
     return Frozen(manifest, manifest_hash(manifest))
 
 
@@ -459,7 +473,7 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
       trials may use (`rating_trials.own_items`). An upper bound: an item an arm does not answer is left out later.
     * `distinct_prompts`: the different prompts among them, the most trials they can give (`rating_trials.one_per_prompt`).
     * `expected_in_sample`: how many of `eligible` the sample of `total` takes on average over seeds.
-    * `sampled`: the different prompts among those in the Record ids `sampled` (the frozen manifest's); the freeze checks this one."""
+    * `sampled`: the different prompts among those in the Record ids `sampled`."""
     from .rating_trials import own_items, prompt_key
 
     threads: dict[str, list[Candidate]] = defaultdict(list)
@@ -488,6 +502,38 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
     return rows
 
 
+def rating_top_ups(candidates: Sequence[Candidate], frame: StyleFrame, post: Sequence[Candidate], sampled: Collection[str],
+                   roster: Sequence[Mapping], *, seed: int) -> list[Candidate]:
+    """Amendment 1y: the `style_pairwise` Records added to the sample so that each Grantee of the roster holds
+    `rating_trials.prompts_needed()` distinct prompts from their own conversation, or every one they have. Only prompts the
+    sample does not already hold are added, one Record each, drawn from the seed; Grantees in rater-code order, so a shared
+    thread's top-ups count for the next one."""
+    from .rating_trials import _rng, own_items, prompt_key, prompts_needed
+
+    threads: dict[str, list[Candidate]] = defaultdict(list)
+    for c in candidates:
+        if c.thread:
+            threads[c.thread].append(c)
+    pairwise = {c.content_hash: {"thread": c.thread, "c": c} for c in post if frame.kinds[c.content_hash] == KIND}
+    held, added = set(sampled), []
+    for r in sorted((r for r in roster if r["group"] == "grantee"), key=lambda r: r["rater_id"]):
+        same: dict[str, list[str]] = defaultdict(list)
+        have = set()
+        for h, v in sorted(own_items(pairwise, r).items()):
+            key = prompt_key(nearest_prompt(v["c"].order, threads[v["thread"]]).text)
+            same[key].append(h)
+            if h in held:
+                have.add(key)
+        rng = _rng(seed, r["rater_id"], "top_up")
+        new = sorted(set(same) - have)
+        rng.shuffle(new)
+        for key in new[: max(0, prompts_needed() - len(have))]:
+            h = rng.choice(same[key])
+            held.add(h)
+            added.append(pairwise[h]["c"])
+    return added
+
+
 def format_pools(rows: Sequence[Mapping], columns: Sequence[str], needed: int, chosen: str | None = None) -> str:
     lines = [f"prompts per Grantee from their own conversation ({needed} needed)", "\t".join(("T", "rater", *columns))]
     lines += ["\t".join([r["t"] + (" (D7)" if r["t"] == chosen else ""), r["rater_id"], *(str(r[c]) for c in columns)]) for r in rows]
@@ -504,7 +550,9 @@ class FrozenTestSet:
     """Guard for tuning, retrieval-for-training and export code: is this Record in the frozen
     test set? Ids are Record `content_hash` values, as hex or bytes."""
 
-    def __init__(self, ids: Iterable[str | bytes], sha256: str | None = None, context_ids: Iterable[str | bytes] = ()):
+    def __init__(self, ids: Iterable[str | bytes], sha256: str | None = None, context_ids: Iterable[str | bytes] = (),
+                 top_up_ids: Iterable[str | bytes] = ()):
+        self.top_up_ids = frozenset(_hex(i) for i in top_up_ids)  # test items too; outside the stratified sample (Amendment 1y)
         self.ids = frozenset(_hex(i) for i in ids)
         self.context_ids = frozenset(_hex(i) for i in context_ids) - self.ids
         self.sha256 = sha256
@@ -513,7 +561,8 @@ class FrozenTestSet:
     def load(cls, path: str | Path) -> FrozenTestSet:
         m = json.loads(Path(path).read_text(encoding="utf-8"))
         return cls((i for it in m["items"] for i in it["record_ids"]), manifest_hash(m),
-                   (i for it in m["items"] for i in it.get("context_ids", ())))
+                   (i for it in m["items"] for i in it.get("context_ids", ())),
+                   (i for it in m["items"] if it.get("top_up") for i in it["record_ids"]))
 
     def contains(self, record_id: str | bytes) -> bool:
         """A test item itself."""
@@ -577,9 +626,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--last-month-complete", action="store_true", help="the newest month in the data is a full month")
     ap.add_argument("--require", action="append", default=[], metavar="CLASS",
                     help="a relationship class that must reach the floor after T (repeatable; the registered list)")
-    ap.add_argument("--roster", type=Path, help="the rating roster (private; `rating_trials`): counts each Grantee's prompts; required with --out")
-    ap.add_argument("--accept-short-pools", action="store_true",
-                    help="freeze although a Grantee's share of the sample is below the registered number of rating prompts")
+    ap.add_argument("--roster", type=Path, help="the rating roster (private; `rating_trials`): counts each Grantee's prompts and, with --out, "
+                                                "adds their rating top-ups; required with --out")
     args = ap.parse_args(argv)
     if args.out is not None:
         from ..feedback.export import PublicRepoError, refuse_public_repo
@@ -588,7 +636,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             refuse_public_repo(args.out.parent)  # the manifest is private: never inside the public repo
         except PublicRepoError as e:
             ap.exit(2, f"error: {e}\n")
-    from .rating_trials import load_roster, prompts_needed
+    from .rating_trials import allocation, load_roster, prompts_needed
 
     try:
         everything = load_candidates(args.records)
@@ -609,26 +657,27 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.out is None or args.seed is None or roster is None:
         ap.error("--out, --seed and --roster are required unless --counts-only")
+    unknown = [r["rater_id"] for r in roster if r["group"] == "grantee" and not {c.thread for c in everything} & set(r["threads"])]
+    if unknown:
+        ap.exit(2, f"error: no Record is in the threads of these Grantees: {', '.join(unknown)}. Fix the roster; no manifest was written\n")
     # every Record, not only the eligible ones: a reaction-length or non-quotable Record in a test item's exchange unit
     # belongs in its `context_ids` (the unit is cut over every Record, as `devset` and the store cut it)
     frozen = build_manifest(everything, seed=args.seed, floor=args.floor, total=args.total, min_tokens=args.min_tokens,
                             min_months_after=args.min_months_after, last_month_complete=args.last_month_complete,
-                            required=args.require)
+                            required=args.require, roster=roster)
     needed = prompts_needed()
-    rows = grantee_pools(everything, frame, roster, [frozen.manifest["t"]], total=args.total, floor=args.floor,
-                         sampled=[i for it in frozen.manifest["items"] for i in it["record_ids"]])
-    print(format_pools(rows, ("eligible", "distinct_prompts", "sampled"), needed))
-    short = [f"{r['rater_id']} {r['sampled']}" for r in rows if r["sampled"] < needed]
-    if short and not args.accept_short_pools:
-        ap.exit(2, f"error: the sample holds fewer than {needed} prompts of these Grantees' own conversation: {', '.join(short)}. "
-                   "No manifest was written. How their trials are cut is not decided (laadtushar/splinter#150); "
-                   "--accept-short-pools freezes anyway\n")
-    if short:
-        print(f"accepted short pools (below {needed}): {', '.join(short)}")
+    items = frozen.manifest["items"]
+    pools = lambda ids: grantee_pools(everything, frame, roster, [frozen.manifest["t"]], total=args.total, floor=args.floor, sampled=ids)  # noqa: E731
+    rows = pools([i for it in items if not it.get("top_up") for i in it["record_ids"]])
+    for r, all_items in zip(rows, pools([i for it in items for i in it["record_ids"]]), strict=True):
+        r["top_up"], r["rated"] = all_items["sampled"] - r["sampled"], min(needed, all_items["sampled"])
+    print(format_pools(rows, ("eligible", "distinct_prompts", "sampled", "top_up", "rated"), needed))
+    for r in rows:
+        print(f"allocation {r['rater_id']}: " + " ".join(f"{a} {n}" for a, n in allocation(r["rated"]).items()))
     args.out.write_bytes(canonical_bytes(frozen.manifest))
     by_kind = {k: sum(it["kind"] == k for it in frozen.manifest["items"]) for k in STYLE_KINDS}
-    print(f"T = {frozen.manifest['t']}  items = {len(frozen.manifest['items'])}  "
-          f"({', '.join(f'{k} {n}' for k, n in by_kind.items())})  "
+    print(f"T = {frozen.manifest['t']}  items = {len(items)}  "
+          f"({', '.join(f'{k} {n}' for k, n in by_kind.items())}; rating top-ups {frozen.manifest['rating_top_up']['items']})  "
           f"pooled cells = {len(frozen.manifest['pooled'])}\nmanifest sha256 = {frozen.sha256}")
 
 
