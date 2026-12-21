@@ -13,6 +13,7 @@ Checks (name: what it settles):
   load_in_4bit_generation `load_in_4bit` + adapter, batch 1: tok/s, peak memory, non-empty replies, greedy agreement with bf16
   sft_determinism         two SFT runs from scratch, same seed and data: adapter sha256 and validation loss equal?
   epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
+  micro_batch_sweep       the slice at micro-batch 8 x 2 and 16 x 1, same effective batch of 16 (#138)
   full_scale_epoch        ONE epoch of the registered recipe at ~1.8M train tokens (30k examples x ~60 tokens): time, tokens/s, peak memory
   gpu_monitor_command     the runbook's nvidia-smi logging command, run for real, field by field
   library_versions        torch/transformers/peft/bitsandbytes/accelerate/CUDA/driver, GPU name and compute capability
@@ -61,11 +62,13 @@ CHECKS = {
     "load_in_4bit_generation": (400, 1200, "4-bit + adapter: tok/s, memory, greedy agreement with bf16"),  # SFT + 4-bit gen + 4-bit greedy + bf16 greedy
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
     "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
+    "micro_batch_sweep": (1150, 2400, "the epoch slice at micro-batch 8 x 2 and 16 x 1 (registered: 4 x 4): rate, peak memory, validation loss"),  # 2 x (554 measured at 4 x 4 + load)
     "full_scale_epoch": (2700, 5400, "1 epoch at ~1.8M train tokens, registered recipe. FAILED on Modal at the 5400 s timeout (returned nothing): do not rerun before the slice's rate is known"),  # 1.8M / 702 tok/s = 2564 s + val + load; 702 was at 475-token examples
     GPU_MONITOR: (100, 300, "the runbook's nvidia-smi logging command, run for real"),  # 70 s of logging + field queries
     "library_versions": (30, 300, "library, CUDA, driver and GPU versions"),
 }
 ALL_CHECKS = tuple(CHECKS)
+MICRO_BATCHES = ((8, 2), (16, 1))  # (batch_size, grad_accum), each an effective batch of 16 like the registered 4 x 4
 if modal is not None:
     app = modal.App("splinter-verify-claims")
     # the same image as modal_verify_voice (model layer shared) + that module's file, so `import modal_verify_voice` works in the container
@@ -187,11 +190,11 @@ def timed_backend(ctx):
     return TimedBackend()
 
 
-def train_sft(ctx, files, name, *, epochs=1, seed=0, backend=None):
-    """`train.main sft` (the real trainer, shipped defaults except `epochs`) on `files`; returns `(run directory, run summary)`."""
+def train_sft(ctx, files, name, *, epochs=1, seed=0, backend=None, overrides=None):
+    """`train.main sft` (the real trainer, shipped defaults except `epochs` and `overrides`) on `files`; returns `(run directory, run summary)`."""
     data = ctx.vf.write_files(files, ctx.work / f"{name}_export")
     cfg = ctx.work / f"{name}.json"
-    cfg.write_text(json.dumps({"base_model": ctx.model_path, "epochs": epochs}), encoding="utf-8")
+    cfg.write_text(json.dumps({"base_model": ctx.model_path, "epochs": epochs} | (overrides or {})), encoding="utf-8")
     out = ctx.work / f"{name}_out"
     rc = ctx.train.main(["sft", "--config", str(cfg), "--data", str(data), "--out", str(out), "--where", ctx.where, "--seed", str(seed)],
                         backend=backend or ctx.train.TorchBackend())
@@ -370,7 +373,24 @@ def check_epoch_slice(c):
     return res
 
 
-def _epoch_measure(c, target):
+def check_micro_batch_sweep(c):
+    """The epoch slice at larger micro-batches and the same effective batch (#138): the optimiser sees the same groups of examples in the same
+    order, only the padding, the dropout draws and the order of floating-point sums change. The baseline is `epoch_slice`. One size's failure (an out-of-memory
+    error under the 12 GiB cap is a finding) does not lose the other's result."""
+    res = {}
+    for size, accum in MICRO_BATCHES:
+        name = f"{size}x{accum}"
+        try:
+            res[name] = _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10, overrides={"batch_size": size, "grad_accum": accum}, name=f"micro{name}")
+            res[name]["sizing"].pop("trace", None)
+        except Exception as e:  # noqa: BLE001
+            res[name] = {"error": type(e).__name__, "error_message": str(e)[:300], **c.peaks()}
+        print(f"micro-batch {name}: {json.dumps(to_jsonable(res[name]))}", file=sys.stderr, flush=True)
+        c.free()
+    return res
+
+
+def _epoch_measure(c, target, overrides=None, name="full"):
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(c.model_path)  # the REAL tokenizer: the sizing counts tokens exactly as the trainer sees them
@@ -380,10 +400,10 @@ def _epoch_measure(c, target):
     backend = timed_backend(c)
     c.reset_peaks()
     t0 = c.time.time()
-    out, summ = train_sft(c, files, "full", epochs=1, backend=backend)  # exactly 1 epoch, every other field the shipped default
+    out, summ = train_sft(c, files, name, epochs=1, backend=backend, overrides=overrides)  # exactly 1 epoch; every field not in `overrides` is the shipped default
     wall = c.time.time() - t0
-    cfg = c.train.load_config("sft", {"base_model": c.model_path, "epochs": 1})
-    rows, _, _ = c.train.plan_sft(cfg, c.work / "full_export")
+    cfg = c.train.load_config("sft", {"base_model": c.model_path, "epochs": 1} | (overrides or {}))
+    rows, _, _ = c.train.plan_sft(cfg, c.work / f"{name}_export")
     lens = [len(c.train.TorchBackend._encode(tok, e["messages"], e["loss_turns"], cfg.max_seq_len)[0]) for e in rows]  # as the trainer encodes them
     res = {"sizing": sized, "train": summ, "recipe": {"max_seq_len": cfg.max_seq_len, "batch_size": cfg.batch_size, "grad_accum": cfg.grad_accum, "epochs": 1,
                                                       "lora_rank": cfg.lora_rank, "learning_rate": cfg.learning_rate},
@@ -479,7 +499,7 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
-             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
+             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "micro_batch_sweep": check_micro_batch_sweep, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
 
 
 def runbook_commands():
@@ -576,6 +596,10 @@ if modal is not None:
     def epoch_slice():
         return run_check("epoch_slice", check_epoch_slice)
 
+    @app.function(**_opts("micro_batch_sweep"))
+    def micro_batch_sweep():
+        return run_check("micro_batch_sweep", check_micro_batch_sweep)
+
     @app.function(**_opts(GPU_MONITOR))
     def gpu_monitor_command(commands: list):
         return run_check(GPU_MONITOR, check_gpu_monitor, "", "modal", commands)
@@ -585,7 +609,7 @@ if modal is not None:
         return run_check("library_versions", check_library_versions)
 
     REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "load_in_4bit_generation": load_in_4bit_generation,
-              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
+              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, "micro_batch_sweep": micro_batch_sweep, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
 
     @app.local_entrypoint()
     def main(checks: str = "", dry_run: bool = False, collect: str = ""):
