@@ -16,7 +16,7 @@ const FAMILIARITY = {
   answers: ["Never used or heard of them", "Have heard of them, seen how people use them", "Have tried it once or twice", "Use them occasionally",
     "Use them somewhat frequently", "Use them frequently in my workflow", "Use them frequently in my workflow and know how they work"],
 };
-const QUESTION = { real: "Which is the real reply?", style: "Which sounds more like the Owner?" };
+const QUESTION = { real: "Which is the real reply?", style: "Which sounds more like the Owner?", writing: "Which one did the Owner write?" };
 
 async function freshToken(fallback: string): Promise<string> {
   const { data } = await getSupabase().auth.getSession();
@@ -47,7 +47,7 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   const [state, setState] = useState<RatingState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [secondStarted, setSecondStarted] = useState(false);
+  const [startedSession, setStartedSession] = useState(1);
   const [confirming, setConfirming] = useState(false);
 
   const withdrawButton = useRef<HTMLButtonElement>(null);
@@ -96,17 +96,18 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   } else if (state.state === "not_assigned") body = <p tabIndex={-1} ref={focusScreen}>There is nothing for you to rate yet.</p>;
   else if (state.state === "done") body = <p tabIndex={-1} ref={focusScreen}>All done. Your {state.total} answers are saved. Thank you.</p>;
   else if (state.state === "covariates") body = <Covariates busy={busy} save={(t, f) => void call((tok) => saveCovariates(tok, t, f))} />;
-  else if (state.item.session === 2 && !state.session_started && !secondStarted) {
+  else if (state.item.session > startedSession && !state.session_started) {
+    const { item: { session: next }, sessions } = state;
     body = (
       <>
-        <p tabIndex={-1} ref={focusScreen}>The first session is done and your answers are saved. Take a break; you can close this page and come back.</p>
-        <button type="button" className="primary" onClick={() => setSecondStarted(true)}>Start the second session</button>
+        <p tabIndex={-1} ref={focusScreen}>Session {next - 1} of {sessions} is done and your answers are saved. Take a break; you can close this page and come back.</p>
+        <button type="button" className="primary" onClick={() => setStartedSession(next)}>Start session {next} of {sessions}</button>
       </>
     );
   } else {
     body = (
       <>
-        <p className="muted">{state.done + 1} of {state.total} · session {state.item.session} of 2</p>
+        <p className="muted">{state.done + 1} of {state.total} · session {state.item.session} of {state.sessions}</p>
         <Item key={state.item.id} item={state.item} busy={busy} save={(answer) => void call((tok) => saveRating(tok, answer))} />
       </>
     );

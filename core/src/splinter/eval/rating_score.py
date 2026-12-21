@@ -68,6 +68,7 @@ from .rating_trials import sha256_bytes
 ALPHA = 0.05
 MIN_TRIALS = 20
 H4_MIN_PAIRS = 10
+TOPIC_MIN_TRIALS = 5  # completed topic trials per arm for H1t: a rater has at most 10 or 15 of each, so MIN_TRIALS cannot apply
 TOST_MARGIN = 0.10
 BOOTSTRAP_REPS = 2000
 BOOTSTRAP_SEED = 20261221
@@ -248,7 +249,7 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
         k = ktrials[tid]
         t = {"rater": rid, "group": k["group"], "task": k["task"], "arm": k["arm"], "stratum": k.get("stratum"), "item": k.get("item_id"),
              "dodge": bool(k.get("dodge")), "choice": r["choice"], "confidence": conf}
-        if k["task"] == "h4":
+        if k["task"] in ("h4", "topic_h4"):
             t["pref_a3"] = r["choice"] == k["a3_side"]
         else:
             t["correct"] = r["choice"] == k["real_side"]
@@ -309,6 +310,32 @@ def h4(trials, *, min_pairs: int = H4_MIN_PAIRS) -> dict:
     shares = [k / n for k, n in per_rater.values() if n >= min_pairs]
     pooled = one_sample_t(shares, 0.5, "greater")
     return {"strata": strata, "pooled": {"raters": len(shares), "share_A3": pooled["mean"], "ci95_two_sided": pooled["ci"], "p_one_sided": pooled["p"]}}
+
+
+def h1t(trials, *, min_trials: int = TOPIC_MIN_TRIALS) -> dict:
+    """Amendment 1f item 2: H1 on the Owner's own writing (`style_topic`), Grantees and strangers together, one-sided, secondary.
+    Its trials have a task of their own, so no other figure sees them."""
+    acc = {arm: {g: rater_acc(trials, group=g, task="topic", arm=arm, min_trials=min_trials) for g in ("grantee", "stranger")} for arm in ("A0", "A3")}
+    both = {arm: acc[arm]["grantee"] | acc[arm]["stranger"] for arm in acc}
+    raters = sorted(set(both["A0"]) & set(both["A3"]))
+    rate = lambda arm, ids: [both[arm][x][0] / both[arm][x][1] for x in ids]  # noqa: E731
+    mean = lambda xs: sum(xs) / len(xs) if xs else None  # noqa: E731
+    r = paired_t(rate("A0", raters), rate("A3", raters), "greater")
+    groups = {}
+    for g in ("grantee", "stranger"):
+        ids = [x for x in raters if x in acc["A0"][g]]
+        groups[g] = {"raters": len(ids), "accuracy_A0": mean(rate("A0", ids)), "accuracy_A3": mean(rate("A3", ids))}
+    return {"raters": len(raters), "accuracy_A0": mean(rate("A0", raters)), "accuracy_A3": mean(rate("A3", raters)),
+            "mean_difference_A0_minus_A3": r["mean"], "ci95_two_sided": r["ci"], "t": r["t"], "df": r["df"], "p_one_sided": r["p"],
+            "min_trials": min_trials, "groups": groups}
+
+
+def h4_own_writing(trials) -> dict:
+    """H4's own-writing stratum (A3 against A2 on topic items): reported beside H1t, never pooled with H4's other strata."""
+    mine = [t for t in trials if t["task"] == "topic_h4"]
+    k, n = sum(t["pref_a3"] for t in mine), len(mine)
+    return {"pairs": n, "raters": len({t["rater"] for t in mine}), "share_A3": k / n if n else None,
+            "p_one_sided": mcnemar_one_sided(k, n - k) if n else None}
 
 
 def h7(trials, *, min_trials: int = MIN_TRIALS) -> dict:
@@ -404,7 +431,7 @@ def covariate_correlations(trials, answers: Mapping[str, Mapping[str, int]], *, 
                            min_trials: int = MIN_TRIALS) -> dict:
     """Exploratory (Amendment 1 item 3): per task and arm, Spearman of each covariate with per-rater accuracy, with a bootstrap CI over raters."""
     out: dict = {}
-    for task, arm in sorted({(t["task"], t["arm"]) for t in trials if t["task"] != "h4"}):
+    for task, arm in sorted({(t["task"], t["arm"]) for t in trials if t["task"] in ("style", "opinion")}):
         by_group = {g: rater_acc(trials, group=g, task=task, arm=arm, min_trials=min_trials) for g in ("grantee", "stranger")}
         for group, acc in (("all", by_group["grantee"] | by_group["stranger"]), *by_group.items()):
             raters = sorted(set(acc) & set(answers))
@@ -466,9 +493,11 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
                  "ranking_mean_rank": rank["contrast_A0_minus_A3_mean_rank"]["p_two_sided"]}
     secondary |= {f"H4:{s}": v["p_one_sided"] for s, v in res4["strata"].items()}
     secondary |= {f"H8:{a}:{k}": res8[a][f"p_vs_{k}_two_sided"] for a in res8 for k in ("chance", "grantees")}
+    res1t, own = h1t(trials), h4_own_writing(trials)
+    secondary |= {"H1t": res1t["p_one_sided"], "H4:own_writing": own["p_one_sided"]}
     return {"key_sha256": joined["key_sha256"], "seed_of_sides_and_order": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
             "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
-            "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8,
+            "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t, "H4_own_writing": own,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
             "primary_family_input": {"H1": res1["p_one_sided"]},
             "primary_family_note": "apply `holm --family primary` with H1 and the p-values of H2a, H3a and H5 (all four are needed)",
