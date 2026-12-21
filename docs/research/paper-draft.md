@@ -156,7 +156,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, graders, rating trial builder and scorer) | `core/src/splinter/eval/` | built; not yet run on real data. Not built: the rating page, the opinion-prompt replay, control arm C, the A0 decision comparison for H5b, and the mixed-effects estimation model |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, opinion prompts, graders, rating trial builder and scorer) | `core/src/splinter/eval/` | built; not yet run on real data. Not built: the rating page, control arm C, the A0 decision comparison for H5b, and the mixed-effects estimation model |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
 | Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
@@ -310,6 +310,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 1r | 2026-12-21 | Key custody for ratings; 20 H4 pairs; opinion trials for every rater; order and minimum-data rules; no Latin square; no attention check | The registration was silent |
 | 1s | 2026-12-21 | Canary, extraction and overlap limits of the memorisation audit; membership inference reported, not gated | Only "0 extracted canaries" was registered |
 | 1t | 2026-12-21 | H6a's baseline is E0 and its adapter B1; stable items; what B1 to B3 learn from; B3 by DPO | The registration did not name them |
+| 1u | 2026-12-21 | Opinion prompts sealed before the freeze addendum; one As-of for all 60, before the Owner answers; replayed by A0, A2 and A3 | The registration did not say when the arms answer or what they may read |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -548,12 +549,12 @@ The private data cannot be released, so we release everything needed to rerun th
 3. Ingest their own exports through the ingestion command. Each chat source needs an exclusion file and a stated consent level, and the coverage report prints counts only.
 4. Choose T by the counts-only rule, build the freeze manifest and record its sha256 in a dated addendum.
 5. Train the style adapter on pre-T Records every Grant may see, then run the memorisation audit (`voice/audit.py`), which must pass before any reply is rated.
-6. Generate the arms for the frozen items, run the rating sessions (the rating page and the opinion-prompt replay are still to be built) and the scoring scripts, and compare the manifest hashes.
+6. Generate the arms for the frozen items, run the rating sessions (the rating page is still to be built) and the scoring scripts, and compare the manifest hashes.
 7. On request, a trusted reviewer can rerun the harness on the private data under an agreement and check the frozen hashes.
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1t were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 1u were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -561,6 +562,7 @@ Nothing was posted when Amendments 1 to 1t were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 1u: how the opinion prompts are sealed and replayed. |
 | 2026-12-21 | Amendment 1t: how arms B1 to B3 are built and H6a and H6b are scored. |
 | 2026-12-21 | Amendment 1s: how the memorisation audit of A3's adapter is run and passed. |
 | 2026-12-21 | Amendment 1r: a trusted person holds the rating key until the analysis code is committed; rules for the trials the registration left open. |
