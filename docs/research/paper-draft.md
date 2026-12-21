@@ -323,7 +323,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - Raw exports never enter the public repository. Real content stays on the Owner's machine and private store.
 - Names, phones and emails become stable pseudonyms. The pseudonym key is the Owner's own and is never rotated, because rotating it would change every pseudonym.
 - The Vault holds the Owner's most sensitive items and is never used for training or shown to a rater. Other people's health details and confided secrets are removed.
-- Real-text training runs on the Owner's own laptop or on Modal's cloud GPUs. Modal receives only pseudonymised Records inside the training scope and the frozen prompts, never the pseudonym key, the Vault or raw exports, and its copies are deleted after each run. [PLACEHOLDER: where each A3 run ran, GPU type and GPU-hours]
+- Real-text training runs on the Owner's own laptop or on Modal's cloud GPUs. Modal receives only pseudonymised Records inside the training scope (A3's, and W1's elicitation-package examples under Amendment 1m) and the frozen prompts, never the pseudonym key, the Vault or raw exports, and its copies are deleted after each run. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
 - Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028.
 
@@ -547,6 +547,7 @@ Nothing was posted when Amendments 1 to 1g were made, so they amend the draft an
 | 2026-12-19 | Amendment 1e: the embedding model is chosen on a pre-T development set by recall@10. |
 | 2026-12-19 | Amendment 1d: H2a counts world facts only, not the writer's own states or plans. |
 | 2026-12-19 | Amendment 1c: H2a is measured by a blinded extractor and judge, with Korn-Graubard bounds. |
+| 2026-12-21 | Amendment 1m: W1's adapter may also be trained and generated on Modal's cloud GPUs; same limits as Amendment 1l; no hypothesis, arm or threshold changes. |
 | 2026-12-20 | Amendment 1l: A3 may be trained and generated on Modal's cloud GPUs as well as the laptop; same data scope and recipe. |
 | 2026-12-19 | Amendment 1b: "Twin" means A3 in every hypothesis; rating waits for A3, with no fallback arm. |
 | 2026-12-19 | Amendment 1: A3 is the fine-tuned 4B model; 50 trials per arm; stranger contrast two-sided. |
