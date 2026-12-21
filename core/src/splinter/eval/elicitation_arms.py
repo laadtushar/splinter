@@ -639,8 +639,6 @@ def load_arm_inputs(args, arm: str, owner_id: str) -> ArmInputs:
         out.b2_candidates = _need(args, "b2_candidates", arm)
     if spec.generator == "B3":
         out.b3 = check_b3_adapter(_need(args, "adapter", arm), _need(args, "a3_adapter", arm))
-    if spec.generator == "W1":
-        out.w1 = check_w1_adapter(_need(args, "adapter", arm), _need(args, "a3_adapter", arm))
     if spec.profile:
         out.profile = load_profile(_need(args, "profile", arm), _need(args, "expect_profile_sha256", arm), out.elicited, owner_id)
     if spec.exemplars or spec.exemplar_profile or spec.reranker:
@@ -651,6 +649,8 @@ def load_arm_inputs(args, arm: str, owner_id: str) -> ArmInputs:
         out.profile = load_exemplar_profile(_need(args, "profile", arm), _need(args, "expect_profile_sha256", arm), out.exemplars, owner_id)
     if spec.filler:
         out.passive = load_passive(_need(args, "passive_records", arm), out.elicited)
+    if spec.generator == "W1":
+        out.w1 = check_w1_adapter(_need(args, "adapter", arm), _need(args, "a3_adapter", arm))
     return out
 
 
