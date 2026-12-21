@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "../lib/supabase";
 import { agreeRating, loadRating, saveCovariates, saveRating, withdraw, type RatingAnswer, type RatingError, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
@@ -25,42 +25,55 @@ async function freshToken(fallback: string): Promise<string> {
 
 function say(e: RatingError): string {
   switch (e.code) {
-    case "unauthenticated": return "Your session has ended. Please sign in again.";
     case "grant_inactive": return "Your access has ended.";
     case "forbidden": return "This page is for invited raters only.";
     case "rate_limited": return `You are going too fast. Please wait ${e.retryAfterSeconds} seconds and try again.`;
-    case "network": return "Could not reach the server, so nothing was saved. Check your connection and try again.";
+    case "network": return "Could not reach the server. Check your connection and try again."; // the answer may be saved: a retry says so
     case "conflict": return "That one was already answered, perhaps in another tab. This is where you are now.";
-    default: return "Something went wrong and nothing was saved. Please try again.";
+    default: return "Something went wrong. Please try again.";
   }
 }
 
-export function Rate({ session, ratingOnly, onWithdrawn }: { session: Session; ratingOnly: boolean; onWithdrawn: () => void }) {
+/** A new screen or item: show it from the top and move keyboard and screen-reader focus to it. */
+function focusScreen(el: HTMLElement | null) {
+  if (!el) return;
+  el.ownerDocument.documentElement.scrollTop = 0;
+  el.focus({ preventScroll: true });
+}
+
+type Props = { session: Session; ratingOnly: boolean; onWithdrawn: () => void; onSessionEnded: () => void };
+
+export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props) {
   const [state, setState] = useState<RatingState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [secondStarted, setSecondStarted] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  const call = useCallback(async (run: (token: string) => Promise<RatingResult>) => {
+  const withdrawButton = useRef<HTMLButtonElement>(null);
+
+  async function call(run: (token: string) => Promise<RatingResult>) {
     setBusy(true);
     const out = await run(await freshToken(session.access_token));
     setBusy(false);
     if (out.kind === "ok") { setState(out.data); setError(""); return; }
+    if (out.error.code === "unauthenticated") return onSessionEnded();
     setError(say(out.error));
     if (out.error.code === "conflict") {
       const again = await loadRating(await freshToken(session.access_token));
       if (again.kind === "ok") setState(again.data);
     }
-  }, [session.access_token]);
+  }
 
-  useEffect(() => { void call(loadRating); }, [call]);
+  // Once. A refreshed token must not load again: that reload can answer after a save and bring the answered item back.
+  useEffect(() => { void call(loadRating); }, []);
 
   async function doWithdraw() {
     setBusy(true);
     const out = await withdraw(await freshToken(session.access_token));
     setBusy(false);
     if (out.kind === "withdrawn") return onWithdrawn();
+    if (out.error.code === "unauthenticated") return onSessionEnded();
     setError(say(out.error));
   }
 
@@ -80,13 +93,13 @@ export function Rate({ session, ratingOnly, onWithdrawn }: { session: Session; r
         </div>
       </section>
     );
-  } else if (state.state === "not_assigned") body = <p>There is nothing for you to rate yet.</p>;
-  else if (state.state === "done") body = <p role="status">All done. Your {state.total} answers are saved. Thank you.</p>;
+  } else if (state.state === "not_assigned") body = <p tabIndex={-1} ref={focusScreen}>There is nothing for you to rate yet.</p>;
+  else if (state.state === "done") body = <p tabIndex={-1} ref={focusScreen}>All done. Your {state.total} answers are saved. Thank you.</p>;
   else if (state.state === "covariates") body = <Covariates busy={busy} save={(t, f) => void call((tok) => saveCovariates(tok, t, f))} />;
   else if (state.item.session === 2 && !state.session_started && !secondStarted) {
     body = (
       <>
-        <p role="status">The first session is done and your answers are saved. Take a break; you can close this page and come back.</p>
+        <p tabIndex={-1} ref={focusScreen}>The first session is done and your answers are saved. Take a break; you can close this page and come back.</p>
         <button type="button" className="primary" onClick={() => setSecondStarted(true)}>Start the second session</button>
       </>
     );
@@ -112,14 +125,14 @@ export function Rate({ session, ratingOnly, onWithdrawn }: { session: Session; r
           <p>If you withdraw, your access ends now and your answers are erased. It cannot be undone.</p>
           <div className="row">
             <button type="button" className="danger" disabled={busy} onClick={() => void doWithdraw()}>Yes, withdraw and erase my answers</button>
-            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" autoFocus disabled={busy} onClick={() => { setConfirming(false); withdrawButton.current?.focus(); }}>Cancel</button>
           </div>
         </section>
       )}
       <div className="footer">
         <button type="button" onClick={() => void getSupabase().auth.signOut()}>Sign out</button>
         {/* A Grantee withdraws from the chat page, which says all that it erases. */}
-        {ratingOnly && !confirming && <button type="button" className="danger" onClick={() => setConfirming(true)}>Withdraw</button>}
+        {ratingOnly && <button ref={withdrawButton} type="button" className="danger" onClick={() => setConfirming(true)}>Withdraw</button>}
       </div>
     </>
   );
@@ -148,7 +161,7 @@ function Covariates({ busy, save }: { busy: boolean; save: (texting: number, fam
   }
   return (
     <form onSubmit={submit}>
-      <p>Two questions before you start.</p>
+      <p tabIndex={-1} ref={focusScreen}>Two questions before you start.</p>
       <Scale name="texting" legend={TEXTING.question} answers={TEXTING.answers} value={texting} onChange={setTexting} />
       <Scale name="familiarity" legend={FAMILIARITY.question} answers={FAMILIARITY.answers} value={familiarity} onChange={setFamiliarity} />
       <div className="row">
@@ -162,8 +175,6 @@ function Item({ item, busy, save }: { item: RatingItem; busy: boolean; save: (an
   const [choice, setChoice] = useState<"left" | "right" | null>(null);
   const [confidence, setConfidence] = useState(0);
   const [ranking, setRanking] = useState<string[]>([]);
-  const prompt = useRef<HTMLDivElement>(null);
-  useEffect(() => { prompt.current?.focus(); }, []); // a new item: screen readers start from the prompt
   const ready = item.kind === "trial" ? choice !== null && confidence > 0 : ranking.length === item.options.length;
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -172,7 +183,7 @@ function Item({ item, busy, save }: { item: RatingItem; busy: boolean; save: (an
   }
   return (
     <form onSubmit={submit}>
-      <div className="notice" ref={prompt} tabIndex={-1} role="group" aria-label="Message">{item.prompt}</div>
+      <div className="notice" ref={focusScreen} tabIndex={-1} role="group" aria-label="Message">{item.prompt}</div>
       {item.kind === "trial" ? (
         <>
           <fieldset>

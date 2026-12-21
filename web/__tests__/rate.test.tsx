@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { json, makeAuth, NOTICE, SESSION, tokenSession, type AuthMock } from "./helpers";
@@ -89,7 +90,7 @@ describe("the rating page", () => {
     await userEvent.click(await screen.findByRole("radio", { name: /Right/ }));
     await userEvent.click(screen.getByRole("radio", { name: "2" }));
     await userEvent.click(save());
-    expect(await screen.findByText(/nothing was saved/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not reach the server/)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Right/ })).toBeChecked();
     await userEvent.click(save());
     expect(await screen.findByText("next one")).toBeInTheDocument();
@@ -137,5 +138,51 @@ describe("the rating page", () => {
     render(<App />);
     await waitFor(() => expect(redirect).toHaveBeenCalledWith("/rate"));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not load again over a save when the token is refreshed", async () => {
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await screen.findByText("dinner?");
+    const refreshed = tokenSession({ grant_id: "g", grant_kind: "grantee", n: 2 });
+    await act(async () => auth.onAuthStateChange.mock.calls[0][0]("TOKEN_REFRESHED", refreshed));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["the first load", [json({}, 401)]], ["a save", [json(at(TRIAL)), json({}, 401)]]])(
+    "brings back the sign-in form when %s is refused as signed out", async (_name, replies) => {
+      answer(...replies);
+      render(<RateApp />);
+      if (replies.length > 1) {
+        await userEvent.click(await screen.findByRole("radio", { name: /Left/ }));
+        await userEvent.click(screen.getByRole("radio", { name: "1" }));
+        await userEvent.click(save());
+      }
+      expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+      expect(screen.getByText(/session has ended/)).toBeInTheDocument();
+      expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    });
+
+  it("moves focus to each new screen and around the withdraw step", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json({ state: "covariates" }), json(at(TRIAL)), json(at({ ...TRIAL, id: "g0-t002", session: 2 })));
+    render(<RateApp />);
+    await waitFor(() => expect(screen.getByText("Two questions before you start.")).toHaveFocus());
+    await userEvent.click(screen.getByLabelText("1. Never"));
+    await userEvent.click(screen.getByLabelText("1. Never used or heard of them"));
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Message" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("radio", { name: /Left/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "1" }));
+    await userEvent.click(save());
+    await waitFor(() => expect(screen.getByText(/first session is done/)).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Withdraw" })).toHaveFocus();
+  });
+
+  it("lays out each line of a message or reply in its own direction", () => {
+    expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.notice, \.text \{[^}]*unicode-bidi: plaintext/);
   });
 });
