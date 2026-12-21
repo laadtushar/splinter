@@ -189,14 +189,25 @@ def draw_prompts(by_stratum: Mapping[str, Sequence[str]], n: int, rng: random.Ra
     return out
 
 
+def prompts_needed(h4_pairs: int = H4_PAIRS) -> int:
+    """The distinct style items one Grantee needs: the forced-choice trials and the H4 pairs."""
+    return sum(STYLE_TRIALS.values()) + h4_pairs
+
+
+def own_items(style: Mapping[str, Mapping], rater: Mapping) -> dict[str, Mapping]:
+    """The items of `style` (each with its `thread`) in the rater's own conversations (D4)."""
+    threads = set(rater["threads"])
+    return {i: v for i, v in style.items() if v["thread"] in threads}
+
+
 def build_rater(rater: Mapping, style: Mapping[str, Mapping], opinion: Mapping[str, Mapping], *, seed: int, h4_pairs: int) -> tuple[list[dict], list[dict]]:
     """(trials, pools) for one rater. `style`: item_id -> {thread, stratum, prompt, real, replies: {arm: (text, dodge)}} of the
     usable style items; `opinion`: item_id -> {prompt, real, replies}. The trial dicts hold the blind fields plus a private `_key`."""
     rid, rng = rater["rater_id"], _rng(seed, rater["rater_id"])
     trials: list[dict] = []
     if rater["group"] == "grantee":
-        own = {i: v for i, v in style.items() if v["thread"] in set(rater["threads"])}
-        need = sum(STYLE_TRIALS.values()) + h4_pairs
+        own = own_items(style, rater)
+        need = prompts_needed(h4_pairs)
         if len(own) < need:
             raise RatingTrialError(f"rater {rid}: {len(own)} usable prompts in their own conversation, {need} needed "
                                    f"({', '.join(f'{a} {c}' for a, c in STYLE_TRIALS.items())}, H4 pairs {h4_pairs})")

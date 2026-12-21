@@ -18,8 +18,12 @@ Implements `docs/research/preregistration-draft.md` §3 ("Sampling from post-T R
 4. `FrozenTestSet` is the guard tuning, retrieval and export code call to exclude manifest ids.
 
 Run it on private data (the repo never holds a real manifest):
-  python -m splinter.eval.testset --records records.jsonl --counts-only
-  python -m splinter.eval.testset --records records.jsonl --out manifest.json --seed N
+  python -m splinter.eval.testset --records records.jsonl --counts-only [--roster roster.jsonl]
+  python -m splinter.eval.testset --records records.jsonl --out manifest.json --seed N --roster roster.jsonl
+
+With `--roster` (the rating roster `rating_trials` reads), counts only and rater codes only, it prints each Grantee's
+prompts (`grantee_pools`). The freeze refuses a sample holding fewer than the rating trials need of any Grantee, unless
+`--accept-short-pools` is passed; the rule for cutting their trials is not decided (laadtushar/splinter#150).
 
 Input is JSON Lines, one Record per line: content_hash (hex), event_date (ISO 8601), channel (or
 source_kind), relationship_class, style_pool, quotable, vault_kinds (list), text, author, and optionally
@@ -216,6 +220,16 @@ def _month_str(i: int) -> str:
     return f"{i // 12:04d}-{i % 12 + 1:02d}"
 
 
+def t_boundaries(months: Collection[str], *, min_months_after: int = 3, last_month_complete: bool = False) -> list[str]:
+    """The month boundaries D7 considers for data in `months`, latest first: each has data before it and at least
+    `min_months_after` full months after it."""
+    if not months:
+        return []
+    first, last = min(map(_month_index, months)), max(map(_month_index, months))
+    latest_allowed = last - (min_months_after - (1 if last_month_complete else 0))
+    return [_month_str(i) for i in range(latest_allowed, first, -1)]
+
+
 def choose_t(
     counts: Mapping[str, Mapping[str | tuple[str, str, str], int]],
     *,
@@ -259,8 +273,8 @@ def choose_t(
             out[key] += sizes[cell]
         return out
 
-    latest_allowed = last - (min_months_after - (1 if last_month_complete else 0))
-    if latest_allowed <= first:
+    boundaries = t_boundaries(populated, min_months_after=min_months_after, last_month_complete=last_month_complete)
+    if not boundaries:
         return TResult(None, f"needs at least {min_months_after} full months after T and data before it; "
                              f"the data span {last - first + 1} months")
     def short_at(i: int) -> list[str]:
@@ -271,9 +285,9 @@ def choose_t(
         return sorted(["|".join(k) for k, n in groups.items() if n < floor]
                       + [f"{c} (required)" for c in required if by_class.get(c, 0) < floor])
 
-    for i in range(latest_allowed, first, -1):
-        if not short_at(i):
-            return TResult(_month_str(i))
+    for t in boundaries:
+        if not short_at(_month_index(t)):
+            return TResult(t)
     return TResult(None, f"even at the earliest boundary {_month_str(first + 1)}, below the floor of "
                          f"{floor} after pooling: {', '.join(short_at(first + 1))}")
 
@@ -294,6 +308,12 @@ def _group_seed(seed: int, key: Cell) -> int:
     return int.from_bytes(hashlib.sha256(f"{seed}\x1f{'|'.join(key)}".encode()).digest()[:8], "big")
 
 
+def group_wants(sizes: Mapping[Cell, int], *, total: int, floor: int) -> dict[Cell, int]:
+    """How many Records `sample` takes from each pooled group: proportional, lifted to `floor`, capped at the group's size."""
+    n_all = sum(sizes.values())
+    return {k: min(n, max(floor, round(total * n / n_all))) if n_all else 0 for k, n in sizes.items()}
+
+
 def sample(candidates: Sequence[Candidate], *, total: int, floor: int = 20, seed: int) -> Sample:
     """Seeded sample of already-eligible Candidates, stratified by relationship class x channel x
     style pool. Allocation is proportional (`total` * group share), lifted to `floor` for each
@@ -307,12 +327,11 @@ def sample(candidates: Sequence[Candidate], *, total: int, floor: int = 20, seed
     groups: dict[Cell, list[str]] = defaultdict(list)
     for cell, ids in members.items():
         groups[dest[cell]].extend(ids)
-    n_all = sum(len(v) for v in groups.values())
+    wants = group_wants({k: len(v) for k, v in groups.items()}, total=total, floor=floor)
     out = Sample()
     for key in sorted(groups):
         ids = sorted(groups[key])
-        want = min(len(ids), max(floor, round(total * len(ids) / n_all))) if n_all else 0
-        out.picked[key] = sorted(random.Random(_group_seed(seed, key)).sample(ids, want))
+        out.picked[key] = sorted(random.Random(_group_seed(seed, key)).sample(ids, wants[key]))
     for cell in sorted(members):
         if dest[cell] != cell:
             out.pooled.append({"from": list(cell), "to": list(dest[cell]), "n": len(members[cell])})
@@ -430,6 +449,51 @@ def newest_visible(as_of: datetime) -> datetime:
     return as_of - AS_OF_STEP
 
 
+# --- each Grantee's prompts (laadtushar/splinter#150) ------------------------------------------------
+
+def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Sequence[Mapping], ts: Sequence[str], *,
+                  total: int, floor: int, sampled: Collection[str] = ()) -> list[dict]:
+    """Per T of `ts` and Grantee of `roster` (`rating_trials.load_roster`), counts only:
+
+    * `eligible`: the frame's `style_pairwise` Records at or after T in the Grantee's own threads, the items the rating
+      trials may use (`rating_trials.own_items`). An upper bound: an item an arm does not answer is left out later.
+    * `distinct_prompts`: the prompts among them (consecutive replies answer one message).
+    * `expected_in_sample`: how many of `eligible` the sample of `total` takes on average over seeds.
+    * `sampled`: how many are among the Record ids `sampled` (the frozen manifest's)."""
+    from .rating_trials import own_items
+
+    threads: dict[str, list[Candidate]] = defaultdict(list)
+    for c in candidates:
+        if c.thread:
+            threads[c.thread].append(c)
+    pairwise = {c.content_hash: {"thread": c.thread, "c": c} for c in frame.items if frame.kinds[c.content_hash] == KIND}
+    own = {r["rater_id"]: own_items(pairwise, r) for r in roster if r["group"] == "grantee"}
+    prompt = {h: nearest_prompt(v["c"].order, threads[v["thread"]]).content_hash for items in own.values() for h, v in items.items()}
+    sampled, rows = set(sampled), []
+    for t in ts:
+        sizes: dict[Cell, int] = defaultdict(int)
+        for c in frame.items:
+            if month_of(c) >= t:
+                sizes[_cell(c)] += 1
+        dest = pool_cells(sizes, floor)
+        groups: dict[Cell, int] = defaultdict(int)
+        for cell, n in sizes.items():
+            groups[dest[cell]] += n
+        wants = group_wants(groups, total=total, floor=floor)
+        for rid, items in own.items():
+            after = [(h, v["c"]) for h, v in items.items() if month_of(v["c"]) >= t]
+            rows.append({"t": t, "rater_id": rid, "eligible": len(after), "distinct_prompts": len({prompt[h] for h, _ in after}),
+                         "expected_in_sample": round(sum(wants[dest[_cell(c)]] / groups[dest[_cell(c)]] for _, c in after)),
+                         "sampled": sum(h in sampled for h, _ in after)})
+    return rows
+
+
+def format_pools(rows: Sequence[Mapping], columns: Sequence[str], needed: int, chosen: str | None = None) -> str:
+    lines = [f"prompts per Grantee from their own conversation ({needed} needed)", "\t".join(("T", "rater", *columns))]
+    lines += ["\t".join([r["t"] + (" (D7)" if r["t"] == chosen else ""), r["rater_id"], *(str(r[c]) for c in columns)]) for r in rows]
+    return "\n".join(lines)
+
+
 # --- guard -----------------------------------------------------------------------------------------------
 
 def _hex(i: str | bytes) -> str:
@@ -513,6 +577,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap.add_argument("--last-month-complete", action="store_true", help="the newest month in the data is a full month")
     ap.add_argument("--require", action="append", default=[], metavar="CLASS",
                     help="a relationship class that must reach the floor after T (repeatable; the registered list)")
+    ap.add_argument("--roster", type=Path, help="the rating roster (private; `rating_trials`): counts each Grantee's prompts; required with --out")
+    ap.add_argument("--accept-short-pools", action="store_true",
+                    help="freeze although a Grantee's share of the sample is below the registered number of rating prompts")
     args = ap.parse_args(argv)
     if args.out is not None:
         from ..feedback.export import PublicRepoError, refuse_public_repo
@@ -521,8 +588,11 @@ def main(argv: Sequence[str] | None = None) -> None:
             refuse_public_repo(args.out.parent)  # the manifest is private: never inside the public repo
         except PublicRepoError as e:
             ap.exit(2, f"error: {e}\n")
+    from .rating_trials import load_roster, prompts_needed
+
     try:
         everything = load_candidates(args.records)
+        roster = load_roster(args.roster.read_bytes()) if args.roster else None
     except (ValueError, OSError) as e:
         ap.exit(2, f"error: {e}\n")
     frame = style_frame(everything, min_tokens=args.min_tokens)  # the Records that can become style items (Amendment 1f)
@@ -532,14 +602,29 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.counts_only:
         print(format_counts(table, tr))
         print("frame " + json.dumps(frame.counts(), sort_keys=True))
+        if roster:
+            ts = t_boundaries(list(table), min_months_after=args.min_months_after, last_month_complete=args.last_month_complete)
+            rows = grantee_pools(everything, frame, roster, ts, total=args.total, floor=args.floor)
+            print(format_pools(rows, ("eligible", "distinct_prompts", "expected_in_sample"), prompts_needed(), tr.t))
         return
-    if args.out is None or args.seed is None:
-        ap.error("--out and --seed are required unless --counts-only")
+    if args.out is None or args.seed is None or roster is None:
+        ap.error("--out, --seed and --roster are required unless --counts-only")
     # every Record, not only the eligible ones: a reaction-length or non-quotable Record in a test item's exchange unit
     # belongs in its `context_ids` (the unit is cut over every Record, as `devset` and the store cut it)
     frozen = build_manifest(everything, seed=args.seed, floor=args.floor, total=args.total, min_tokens=args.min_tokens,
                             min_months_after=args.min_months_after, last_month_complete=args.last_month_complete,
                             required=args.require)
+    needed = prompts_needed()
+    rows = grantee_pools(everything, frame, roster, [frozen.manifest["t"]], total=args.total, floor=args.floor,
+                         sampled=[i for it in frozen.manifest["items"] for i in it["record_ids"]])
+    print(format_pools(rows, ("eligible", "distinct_prompts", "sampled"), needed))
+    short = [f"{r['rater_id']} {r['sampled']}" for r in rows if r["sampled"] < needed]
+    if short and not args.accept_short_pools:
+        ap.exit(2, f"error: the sample holds fewer than {needed} prompts of these Grantees' own conversation: {', '.join(short)}. "
+                   "No manifest was written. How their trials are cut is not decided (laadtushar/splinter#150); "
+                   "--accept-short-pools freezes anyway\n")
+    if short:
+        print(f"accepted short pools (below {needed}): {', '.join(short)}")
     args.out.write_bytes(canonical_bytes(frozen.manifest))
     by_kind = {k: sum(it["kind"] == k for it in frozen.manifest["items"]) for k in STYLE_KINDS}
     print(f"T = {frozen.manifest['t']}  items = {len(frozen.manifest['items'])}  "
