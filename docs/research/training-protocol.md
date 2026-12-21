@@ -138,7 +138,7 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 - [ ] Release gates: HF PEFT vs vLLM output-diff, adapter-effect check, forgetting and safety checks.
 - [ ] DPO on style and judgement pairs; KTO on thumbs with weight ratio in 1:1–4:3; fact rows blocked by test; weight-fact probe.
 - [ ] Reranker: small LoRA reward head or judge, scored by held-out pair accuracy with Wilson CI.
-- [ ] Canary audit model plus MIA; ship the canary-free model.
+- [ ] Canary audit model plus MIA; ship the canary-free model. (Canary audit built 2026-12-21: `python -m splinter.voice.audit`, runbook step 5a; tested with fake models only, not run on a real model; its thresholds beyond "0 extracted canaries" need registration. The MIA is not built: it needs a temporally matched non-member set.)
 - [ ] Log config hash, data manifest hash, seed, git sha, versions, GPU-h; fill the model card; fill ARR checklist C1–C4.
 
 ## Decisions (Owner, 2026-12-18)

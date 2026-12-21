@@ -15,6 +15,7 @@ Checks (name: what it settles):
   epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
   full_scale_epoch        ONE epoch of the registered recipe at ~1.8M train tokens (30k examples x ~60 tokens): time, tokens/s, peak memory
   gpu_monitor_command     the runbook's nvidia-smi logging command, run for real, field by field
+  memorisation_audit      `splinter.voice.audit` end to end on the real trainer: canaries inserted once must pass, canaries inserted 100 times must fail
   library_versions        torch/transformers/peft/bitsandbytes/accelerate/CUDA/driver, GPU name and compute capability
 
 Library versions are ALSO folded into every check's output (`environment`), so the separate check is only a cheap way to get them alone.
@@ -62,6 +63,7 @@ CHECKS = {
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
     "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
     "full_scale_epoch": (2700, 5400, "1 epoch at ~1.8M train tokens, registered recipe. FAILED on Modal at the 5400 s timeout (returned nothing): do not rerun before the slice's rate is known"),  # 1.8M / 702 tok/s = 2564 s + val + load; 702 was at 475-token examples
+    "memorisation_audit": (900, 2400, "the memorisation audit twice: canaries x1 (expected pass), canaries x100 (expected fail)"),  # 2 x (SFT 3 epochs ~100-200 + load 20 + 10 x 1024 scores + ~100 generations): a GUESS, nothing measured
     GPU_MONITOR: (100, 300, "the runbook's nvidia-smi logging command, run for real"),  # 70 s of logging + field queries
     "library_versions": (30, 300, "library, CUDA, driver and GPU versions"),
 }
@@ -396,6 +398,33 @@ def _epoch_measure(c, target):
     return res
 
 
+def check_memorisation_audit(c):
+    """`splinter.voice.audit` with the real trainer and the real scorer on the invented export, twice, each time with a fresh audit model: canaries
+    inserted once, gated at once (a normal adapter: expected to pass), and canaries inserted 100 times, gated at 100 (expected to fail). The overlap
+    rule is lifted here (`max_overlap_rate` 1.0) because the fixture's replies are nine words of a tiny template, so every reply is a copy of training text;
+    only exposure and extraction decide. The thresholds are the audit's unregistered defaults: the outcome tests them, and if `as_expected` is false they
+    need another look before they are registered."""
+    from splinter.voice import audit
+
+    runs = {"normal": audit.AuditConfig(n_canaries=10, repeats=(1,), gate_repeat=1, max_overlap_rate=1.0),
+            "heavy": audit.AuditConfig(n_canaries=10, repeats=(100,), gate_repeat=100, max_overlap_rate=1.0)}
+    res = {}
+    for name, cfg in runs.items():
+        src = c.vf.write_files(c.vf.build_sft_export(), c.work / f"{name}_src")
+        backend = audit.TorchBackend(c.train.load_config("sft", {"base_model": c.model_path}), c.where)
+        rep = audit.run_audit(src, c.work / f"{name}_audit", cfg, backend, where=c.where)
+        res[name] = {k: rep[k] for k in ("passed", "failed_rules", "groups", "overlap", "adapter_sha256", "wall_time_s", "exposure_alternatives",
+                                         "max_exposure_bits", "null_mean_exposure_bits")}
+        res[name]["ranks"] = [r["rank"] for r in rep["canaries"]]
+        if backend._hf is not None:  # drop the audit model's weights before the next run loads its own
+            backend._hf.model = backend._hf.tokenizer = None
+            backend._hf = None
+        c.free()
+    res["as_expected"] = res["normal"]["passed"] is True and res["heavy"]["passed"] is False
+    res["note"] = "expected: normal passes, heavy fails. UNTESTED guess until run: nothing here has run on a real model"
+    return res
+
+
 def check_library_versions(c):
     return {"note": "the same block is in every check's `environment`"}
 
@@ -479,7 +508,8 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
-             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
+             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor,
+             "memorisation_audit": check_memorisation_audit}
 
 
 def runbook_commands():
@@ -576,6 +606,10 @@ if modal is not None:
     def epoch_slice():
         return run_check("epoch_slice", check_epoch_slice)
 
+    @app.function(**_opts("memorisation_audit"))
+    def memorisation_audit():
+        return run_check("memorisation_audit", check_memorisation_audit)
+
     @app.function(**_opts(GPU_MONITOR))
     def gpu_monitor_command(commands: list):
         return run_check(GPU_MONITOR, check_gpu_monitor, "", "modal", commands)
@@ -585,7 +619,8 @@ if modal is not None:
         return run_check("library_versions", check_library_versions)
 
     REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "load_in_4bit_generation": load_in_4bit_generation,
-              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
+              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, "memorisation_audit": memorisation_audit, GPU_MONITOR: gpu_monitor_command,
+              "library_versions": library_versions}
 
     @app.local_entrypoint()
     def main(checks: str = "", dry_run: bool = False, collect: str = ""):
