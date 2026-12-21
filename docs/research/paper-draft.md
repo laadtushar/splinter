@@ -133,7 +133,7 @@ The Owner's feedback is collected through a review queue (`store/review.py`, `tw
 
 A preference export builds DPO and KTO training files from this feedback (`feedback/export.py`). It runs only in the private data repository, refuses an output path inside the public one, and excludes replies that failed the claim check, canned lines, and Grantees who withdrew. It records counts and file hashes in a manifest.
 
-Fine-tuning carries style only (ADR 0001). A small LoRA adapter is trained on the Owner's own outgoing text; facts are never trained into weights, because weights cannot honour per-Grant scope. A third-party training service receives only the Owner's own pseudonymised outgoing text, and the laptop run defines the registered adapter. The adapter is not built; EXP-001, a register-retention test on synthetic Hinglish, is at the data-split stage. [PLACEHOLDER: the base model and the trained adapter; wait on EXP-001 and the training run.]
+Fine-tuning carries style only (ADR 0001). A small LoRA adapter is trained on the Owner's own outgoing text; facts are never trained into weights, because weights cannot honour per-Grant scope. A third-party training service receives only the Owner's own pseudonymised outgoing text, and the registered adapter comes from one recorded run on the Owner's laptop or on Modal cloud GPUs (Amendment 1l), with its settings, seed and adapter hash logged. The adapter is not built; EXP-001, a register-retention test on synthetic Hinglish, is at the data-split stage. [PLACEHOLDER: the base model and the trained adapter; wait on EXP-001 and the training run.]
 
 Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are planned, and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
 
@@ -192,7 +192,7 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 |---|---|---|
 | A0 | Base language model with a short bio | Load-bearing baseline for voice (H1) |
 | A1 | Persona prompt (Self-model brief), no retrieval | Baseline for abstention (H3a) |
-| A2 | Retrieval with As-of filter, no style layer: the A3 pipeline with the base 4B model, no style adapter and no style pool | Baseline for facts and style register (H3b, H4) |
+| A2 | A3's pipeline (retrieval, As-of filter, Self-model brief, claim check, query expansion) with the base 4B model, no style adapter and no style pool (Amendment 1n) | Baseline for facts and style register (H3b, H4) |
 | A3 | Full pipeline with the fine-tuned 4B open model generating (Qwen3-4B-Base with the SFT style LoRA), generated offline | The Twin in every hypothesis |
 | A3o | Same pipeline with Opus 5.5 generating | Deployed configuration; H7 and descriptive comparison |
 | B1 | A3 plus learned-profile adapter | Decisions only (H6a) |
@@ -323,7 +323,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - Raw exports never enter the public repository. Real content stays on the Owner's machine and private store.
 - Names, phones and emails become stable pseudonyms. The pseudonym key is the Owner's own and is never rotated, because rotating it would change every pseudonym.
 - The Vault holds the Owner's most sensitive items and is never used for training or shown to a rater. Other people's health details and confided secrets are removed.
-- Real-text training runs on the Owner's own laptop or on Modal's cloud GPUs. Modal receives only pseudonymised Records inside the training scope (A3's, and W1's elicitation-package examples under Amendment 1m) and the frozen prompts, never the pseudonym key, the Vault or raw exports, and its copies are deleted after each run. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
+- A3's and W1's adapter training and offline generation run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m). Only pseudonymised training examples inside A3's or W1's training scope, frozen prompts and public base weights go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
 - Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028.
 
@@ -459,7 +459,7 @@ Two cautions apply. Failing to reject chance is not evidence of absence, which i
 
 ### 7.3 If the twin fails
 
-If A3 is detected as often as A0, or H2a's upper bound exceeds 5%, the registered conclusion is that a 4B model on a laptop GPU, with this pipeline, does not reach the target. The 4B model may do worse than the larger model on facts and decisions; that is the registered test, not a reason to swap arms afterwards. A3o's descriptive results would then show whether generator size, and not the pipeline, explains the gap (H7).
+If A3 is detected as often as A0, or H2a's upper bound exceeds 5%, the registered conclusion is that a 4B model fine-tuned on a single GPU, with this pipeline, does not reach the target. The 4B model may do worse than the larger model on facts and decisions; that is the registered test, not a reason to swap arms afterwards. A3o's descriptive results would then show whether generator size, and not the pipeline, explains the gap (H7).
 
 A mixed pattern is likely. Voice may pass while grounding or abstention fails, or the reverse. Each primary hypothesis is reported on its own threshold, and the Holm family is not collapsed into one verdict. [PLACEHOLDER: which hypotheses passed.]
 
@@ -482,11 +482,11 @@ The main limit is that this is one person, so every result is about this Owner's
 
 **Rater familiarity and blinding.** The primary raters are the nine Grantees, who have chatted with the Twin and may know its tells. They may also feel social pressure. We mitigate this with a stranger arm, no per-trial feedback and anonymous ratings, but a familiarity effect cannot be removed. The Owner built the Twin, is its beneficiary and cannot be blind; analysts are blind to arm labels only until the analysis script is committed.
 
-**Self-report against behaviour.** Vignette answers are what the Owner says they would do. Self-report measures retest far better than behavioural tasks (median ICC 0.674 against 0.311; Enkavi et al., 2019), but they are not behaviour. No result here supports the claim that the Twin predicts what the Owner will do. The questionnaires were validated on other populations, and the interviewer and item drafters are language models.
+**Self-report against behaviour.** Vignette answers are what the Owner says they would do. Self-report measures retest far better than behavioural tasks (median ICC 0.674 against 0.311; Enkavi et al., 2019, PNAS), but they are not behaviour. No result here supports the claim that the Twin predicts what the Owner will do. The questionnaires were validated on other populations, and the interviewer and item drafters are language models.
 
 **Temporal drift.** The Owner's style after T may shift, and the post-T design measures exactly that. A drop between pre-T and post-T performance mixes drift with model weakness. Control arm C helps only if enough real reply pairs exist.
 
-**A small model on a laptop GPU.** A3 is a 4B open model, fine-tuned on a 12 GB laptop GPU or a free-tier cloud GPU, with seeds and configurations limited by days of wall-clock time. Published systems used 7B and 8B models on years of one person's chat, so the match is partial. A 4B model may do worse than a larger one on facts and decisions. Training time and memory fit were unmeasured when the protocol was registered.
+**A small model on a single GPU.** A3 is a 4B open model (Qwen3-4B-Base), fine-tuned with QLoRA on a 12 GB laptop GPU or a 24 GB Modal A10, with seeds and configurations limited by days of wall-clock time. Published systems used 7B and 8B models on years of one person's chat, so the match is partial. A 4B model may do worse than a larger one on facts and decisions. Training time and memory fit were unmeasured when the protocol was registered; a later measurement on synthetic data (A10, bf16, rank 16) gave 764 training tokens per second, a peak of 7.8 GB for SFT and 12 to 13 GB for a DPO step of 4 pairs (these early figures were superseded by the measurement below; the 2-hour estimate for a 3-epoch SFT run does not hold). A second synthetic run at full example length (up to 475 tokens), with GPU memory capped at 12 GiB to match the laptop, peaked at 8.9 GiB for SFT at 702 training tokens per second and at 9.1 GiB for DPO on pairs of up to 504 tokens (the 12 to 13 GB above came from a hand-written DPO step, not the trainer); generation from the trained adapter ran at 10 tokens per second, one reply at a time, which sets how long A2 and A3 generation take. A slice of the full-size export (2,720 examples, 179,977 training tokens) trained at 325 tokens per second with a peak of 5.1 GiB; a full epoch of 27,200 examples did not finish within a 90-minute limit, so one 3-epoch SFT run is about 4.6 A10-hours, roughly USD 6.6, and the Modal credit covers about 4 such runs, not 10; the laptop's measured rate decides how many seeds are run. On synthetic data, SFT with the same seed gave the same adapter hash across four containers, and generation was identical between two runs only when the same path (merged or unmerged adapter) and the same batch composition were used, so the registered A3 path and batch size are fixed before the first replay and replay items are batched in item order.
 
 **Retrieval leakage.** Retrieval units contain neighbouring text, so a test item's answer could leak through its neighbours. The freeze guard removes items and their exchange neighbours, and the canary test checks it. A reworded copy of a vignette is not caught by the code guard; the overlap audit covers it, and its flag is noisy between short scenarios. A LoRA trained on replies to many Counterparts could also reproduce their content, which the canary and membership audits gate.
 
@@ -499,7 +499,7 @@ The main limit is that this is one person, so every result is about this Owner's
 
 ## 9 Conclusion
 
-We tested whether a personal Twin, built from one person's own messages with consent-scoped memory, can be told apart from that person by friends who know them. The design is pre-registered, with a frozen post-cutoff test set, a rater-level confirmatory test and fixed thresholds. The Twin is a small fine-tuned model on a laptop GPU, compared with a base model, a persona prompt and retrieval alone.
+We tested whether a personal Twin, built from one person's own messages with consent-scoped memory, can be told apart from that person by friends who know them. The design is pre-registered, with a frozen post-cutoff test set, a rater-level confirmatory test and fixed thresholds. The Twin is a small (4B) model fine-tuned on a single GPU, compared with a base model, a persona prompt and retrieval alone.
 
 [PLACEHOLDER: one-sentence result on H1, H2a, H3a and H5, with effect sizes and decisions; waits on the unblinded analysis.]
 
@@ -547,6 +547,7 @@ Nothing was posted when Amendments 1 to 1g were made, so they amend the draft an
 | 2026-12-19 | Amendment 1e: the embedding model is chosen on a pre-T development set by recall@10. |
 | 2026-12-19 | Amendment 1d: H2a counts world facts only, not the writer's own states or plans. |
 | 2026-12-19 | Amendment 1c: H2a is measured by a blinded extractor and judge, with Korn-Graubard bounds. |
+| 2026-12-21 | Amendment 1n: A2 is A3's exact pipeline with the base 4B model, no adapter and no style pool. |
 | 2026-12-21 | Amendment 1m: W1's adapter may also be trained and generated on Modal's cloud GPUs; same limits as Amendment 1l; no hypothesis, arm or threshold changes. |
 | 2026-12-20 | Amendment 1l: A3 may be trained and generated on Modal's cloud GPUs as well as the laptop; same data scope and recipe. |
 | 2026-12-19 | Amendment 1b: "Twin" means A3 in every hypothesis; rating waits for A3, with no fallback arm. |
@@ -556,7 +557,7 @@ Nothing was posted when Amendments 1 to 1g were made, so they amend the draft an
 | 2026-12-18 | Each Grantee rates only their own conversation; third-party text is never shown across Grantees (D4). |
 | 2026-12-18 | Thresholds fixed: ungrounded facts at most 5% (D1); normalised accuracy lower bound at least 0.75 (D2). |
 | 2026-12-18 | Behaviour is learned behind one learner seam, outside the weights by default (ADR 0006). |
-| 2026-12-18 | Training runs only on the Owner's own laptop GPU; the weight-trained model serves only the Owner. |
+| 2026-12-18 | Training runs only on the Owner's own laptop GPU (later widened to Modal by Amendment 1l); the weight-trained model serves only the Owner. |
 | 2026-12-05 | Fine-tuning carries style only; Grants are enforced before retrieval, never by prompt. |
 
 ### D. Data and code availability
