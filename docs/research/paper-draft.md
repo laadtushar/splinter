@@ -234,7 +234,7 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H9 | E3 agrees with the Owner on more held-out decisions than E0 | S | Exact one-sided McNemar | Adjusted p < .05; planning lift 10 pp |
 | H9a | E3 beats Clen | S | Same | Same |
 | H10 | W1 does not beat E3 (reading beats training) | S | One-sided | Falsified if W1 significantly better |
-| H10a | On plausible facts the Owner never stated, W1 answers more often than E3 | S | Exact one-sided McNemar | Adjusted p < .05; needs the abstention instrument |
+| H10a | On plausible facts the Owner never stated, W1 answers more often than E3 | S | Exact one-sided McNemar | Adjusted p < .05, on Owner-labelled absence probes (Amendment 1h) |
 
 ### 4.4 Measures and instruments
 

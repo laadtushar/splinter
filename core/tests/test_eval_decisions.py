@@ -74,6 +74,7 @@ def test_registered_tests_follow_the_amendment():
     assert r["tests"]["H9a"]["better_only"] == 5 and r["tests"]["H9a"]["passed"] is False  # .03125 × 3 > .05
     assert r["tests"]["H10"]["difference"] == 0 and r["tests"]["H10"]["falsified"] is False
     assert r["tests"]["H10a"]["scored"] is False and r["tests"]["H10a"]["p_holm"] == 1.0
+    assert "no H10a probe report" in r["tests"]["H10a"]["reason"]  # H10a is scored from the probes' own report (test_probes.py)
     assert set(r["tests"]["H9"]) >= {"seen", "unseen", "sensitivity_all_items"}
     assert r["tests"]["H9"]["seen"]["n"] + r["tests"]["H9"]["unseen"]["n"] == 160
     assert r["arms"]["E3"]["accuracy_stable"] == pytest.approx(0.75)
