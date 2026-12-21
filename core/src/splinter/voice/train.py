@@ -53,6 +53,7 @@ from ..eval.questions import write_private
 from ..eval.testset import canonical_bytes, manifest_hash
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo, sha256_file
 from .export import ExportError, load_training_dir
+from .generate import UNPINNED, base_revision
 from .render import IGNORE, TEMPLATE_SHA256, RenderError, drop_oldest_context, render_chatml, token_labels
 
 RUN_FORMAT = "voice_run/1"
@@ -323,6 +324,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def local_base_revision(base_model: str) -> str | None:
+    """The commit hash the base model's directory records on disk (`generate.base_revision`), when `base_model` is a local path and
+    one is knowable; None for a Hub id (the backend reads the loaded model's commit) or a directory that records none."""
+    if not Path(base_model).is_dir():
+        return None
+    rev = base_revision(base_model)
+    return None if rev == UNPINNED else rev
+
+
 def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], val_rows: list[dict], data: Mapping[str, Any], where: str,
             out_dir: Path, backend: Backend, init_adapter: Path | None = None, clock=time.monotonic) -> dict:
     """Train through `backend` and write `<out_dir>/run.json`; returns the run dict. `data` is what the run records about the input
@@ -343,7 +353,7 @@ def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], v
         run.update(gpu_name=env.gpu_name, n_gpus=env.n_gpus, versions=dict(env.versions))
         outcome = backend.train(Job(stage, cfg, train_rows, val_rows, out_dir, init_adapter))
         wall = clock() - t0
-        run.update(status="completed", base_revision=outcome.base_revision or cfg.base_revision, epochs=outcome.epochs,
+        run.update(status="completed", base_revision=outcome.base_revision or cfg.base_revision or local_base_revision(cfg.base_model), epochs=outcome.epochs,
                    early_stopping=early_stop_summary(outcome.epochs, cfg.patience, cfg.epochs),
                    adapter_file=outcome.adapter_file.name, adapter_sha256=sha256_file(outcome.adapter_file), wall_time_s=round(wall, 3),
                    gpu_hours=round(wall * env.n_gpus / 3600, 6), counts=dict(outcome.extra))

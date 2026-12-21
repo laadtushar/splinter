@@ -160,6 +160,46 @@ def test_base_revision_reads_a_cache_snapshot_name_or_the_config_commit_hash(tmp
     assert vg.base_revision(plain) == "b" * 40
 
 
+def _download_metadata(model_dir, first_line, name="config.json.metadata"):
+    d = model_dir / ".cache" / "huggingface" / "download"
+    d.mkdir(parents=True)
+    (d / name).write_text(f"{first_line}\netag-synthetic\n1766000000.0\n", encoding="utf-8")
+
+
+def test_base_revision_reads_the_local_dir_download_metadata(tmp_path):
+    local = tmp_path / "model"
+    local.mkdir()
+    (local / "config.json").write_text(json.dumps({"_commit_hash": "b" * 40}))
+    _download_metadata(local, "c" * 40)
+    assert vg.base_revision(local) == "c" * 40  # the download metadata comes before the config's _commit_hash
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    _download_metadata(bare, "d" * 40)
+    assert vg.base_revision(bare) == "d" * 40  # and needs no config.json commit hash
+    snap = tmp_path / "models--x" / "snapshots" / ("a" * 40)
+    snap.mkdir(parents=True)
+    _download_metadata(snap, "c" * 40)
+    assert vg.base_revision(snap) == "a" * 40  # a cache snapshot's own name still wins
+
+
+@pytest.mark.parametrize("first", ["", "C" * 40, "c" * 39, "c" * 41, "not-a-hash", "g" * 40])
+def test_a_malformed_download_metadata_line_falls_back(tmp_path, first):
+    local = tmp_path / "model"
+    local.mkdir()
+    _download_metadata(local, first)
+    assert vg.base_revision(local) == vg.UNPINNED
+    (local / "config.json").write_text(json.dumps({"_commit_hash": "b" * 40}))
+    assert vg.base_revision(local) == "b" * 40
+
+
+def test_the_generator_records_the_local_dir_revision(tmp_path):
+    local = tmp_path / "Qwen3-4B-Base"
+    local.mkdir()
+    _download_metadata(local, "e" * 40)
+    g = vg.LocalGenerator(str(local), backend=FakeBackend())
+    assert g.params["base_model_revision"] == "e" * 40
+
+
 def test_the_package_and_generator_import_without_torch():
     assert not any(m in sys.modules for m in ("torch", "transformers", "peft"))
 

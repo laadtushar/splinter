@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -112,12 +113,31 @@ def adapter_sha256(adapter: str | os.PathLike) -> str:
     return file_sha256(p)
 
 
+_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def _download_metadata_commit(model_dir: Path) -> str | None:
+    """The commit hash `huggingface_hub` records for a `local_dir` download: the first line of
+    `<local_dir>/.cache/huggingface/download/config.json.metadata` (then the etag and a timestamp). None when the file is missing
+    or its first line is not 40 lowercase hex characters."""
+    meta = model_dir / ".cache" / "huggingface" / "download" / "config.json.metadata"
+    try:
+        first = meta.read_text(encoding="utf-8").splitlines()[0].strip()
+    except (OSError, UnicodeDecodeError, IndexError):
+        return None
+    return first if _COMMIT_RE.fullmatch(first) else None
+
+
 def base_revision(base_model: str | os.PathLike) -> str:
-    """The base model's revision: the commit hash of a Hugging Face cache snapshot directory (`.../snapshots/<hash>`), else
-    the `_commit_hash` its `config.json` carries, else "unpinned"."""
+    """The base model's revision, whenever one is knowable from disk: the commit hash of a Hugging Face cache snapshot directory
+    (`.../snapshots/<hash>`), else the one `huggingface_hub` wrote beside a `local_dir` download (`config.json.metadata`), else the
+    `_commit_hash` its `config.json` carries, else "unpinned"."""
     p = Path(base_model)
     if p.parent.name == "snapshots" and len(p.name) >= 40:
         return p.name
+    h = _download_metadata_commit(p)
+    if h:
+        return h
     cfg = p / "config.json"
     if cfg.is_file():
         try:
