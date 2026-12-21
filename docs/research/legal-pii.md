@@ -42,17 +42,17 @@
 
 ## 6. The fine-tuning vendor
 
-**Require from any vendor:** an Art 28 DPA (instructions only; **no training of vendor or shared models on your data**; sub-processor list with notice; security and breach notice; help with data-subject rights; certified deletion of datasets, weights and backups; audits), plus a UK→US transfer mechanism (IDTA, the ICO Addendum, or UK Data Privacy Framework certification) and a transfer risk assessment.
+**Require from any vendor:** Art 28 processor duties (instructions only; **no training of vendor or shared models on your data**; sub-processor list with notice; security and breach notice; help with data-subject rights; certified deletion of datasets, weights and backups; audits), plus a UK→US transfer mechanism (IDTA, the ICO Addendum, or UK Data Privacy Framework certification) and a transfer risk assessment.
 
 **What adaptionlabs.ai says** (Privacy Policy and Terms, both "Last updated February 24, 2026"):
-- **No DPA, sub-processor list or trust page.** `/dpa`, `/legal`, `/security`, `/trust` and `/subprocessors` all return 404.
+- **No sub-processor list or trust page.** `/legal`, `/security`, `/trust` and `/subprocessors` all return 404.
 - **Model providers receive your data:** "your input, output, and personal information will be shared with and processed by these AI Service Providers", namely "Google Cloud AI, Fireworks, Together.ai, Hugging Face, Cerebras, Amazon Web Services (AWS) AI and FriendliAI" ([privacy](https://adaptionlabs.ai/privacy-policy)).
 - **Transfers:** "Our servers are located in the United States"; EU SCCs "provided upon request"; no UK IDTA or Addendum. Not on dataprivacyframework.gov.
 - **Retention:** "No purpose in this notice will require us keeping your personal information for longer than three (3) months past the termination of the user's account"; backups isolated "until deletion is possible".
 - **Training use:** no promise that customer datasets stay out of Adaption's own training (the only such promise covers Google user data).
 - **Licence over uploads (risk).** Terms §9 grants "an unrestricted, unlimited, irrevocable, perpetual ... license to host, use, copy, reproduce, disclose, sell ... and distribute such Contributions". Users also warrant "written consent ... of each and every identifiable individual person in your Contributions" ([terms](https://adaptionlabs.ai/terms-of-service)).
   Whether datasets are "Contributions" is unclear; if they are, the licence is incompatible with a processor role, and the warranty cannot be met for non-consenting correspondents.
-- **Action:** get a signed DPA and a licence carve-out before uploading real data.
+- **Action:** upload no real data to Adaption.
 
 ## 7. PII redaction tooling
 

@@ -24,9 +24,8 @@ Twin-2K-500 (71.72% prompt vs 69.61% SFT, ceiling 81.72%). [Certain]
 1. **Nothing real goes to Adaption yet.** Its Terms grant an "irrevocable,
    perpetual ... license to ... sell ... and exploit your Contributions", and the
    definition of Contributions covers text "transmit[ted] ... to us or through
-   the Services". [Certain: read the terms] No DPA page; inputs shared with seven
-   AI providers. [Likely] → synthetic data only until a signed DPA and licence
-   carve-out. (legal-pii §6)
+   the Services". [Certain: read the terms] Inputs shared with seven
+   AI providers. [Likely] → synthetic data only. (legal-pii §6)
 2. **Adaption cannot host the twin.** Training and export only. [Likely] (infra §1)
 3. **Weights leak; prompts leak.** Anything trained in can be extracted; anything
    retrieved can be reproduced near-verbatim under injection. → grants enforced
