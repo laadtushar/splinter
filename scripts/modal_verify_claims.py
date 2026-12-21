@@ -218,6 +218,10 @@ class generator:
         return self.g, self.backend
 
     def __exit__(self, *exc):
+        # the caller's `with ... as (g, be)` names outlive the block, so drop the weights from the objects themselves; deleting only
+        # this object's references left the unmerged bf16 model (7.6 GiB) on the GPU when the merged one loaded (OOM under the 12 GiB cap)
+        self.backend.model = self.backend.tokenizer = None
+        self.g._backend = None
         del self.g, self.backend
         self.c.free()
         return False
