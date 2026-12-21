@@ -2,6 +2,7 @@
 
   python -m splinter.eval.s9_grader h2a --results results.jsonl --extractions-out extractions.jsonl \
       [--holm-alpha 0.0125] [--include-step-down] [--report-out h2a.json]
+  python -m splinter.eval.s9_grader h2b-flags --results results_a3.jsonl --out h2b_flags.jsonl --max-cost-usd 5
   python -m splinter.eval.s9_grader h2b-sheet --results results.jsonl --sheet-out sheet.jsonl --key-out key.jsonl
   python -m splinter.eval.s9_grader h2b-score --sheet sheet.jsonl --key key.jsonl [--report-out h2b.json]
   python -m splinter.eval.s9_grader mqa-sheet --results qa_results.jsonl --records records.jsonl \
@@ -20,6 +21,13 @@ every claim the claim check flagged (failed) in any draft, shuffled, each with `
 draft or model id; and (2) a separate key with each claim's reason, draft and source. A human sets `confirmed` to true
 (the claim is ungrounded: the flag was right) or false. `h2b-score` then reads the filled sheet with
 `h2a.load_scored(..., "h2b")`, scores it with `h2a.score_h2b` and adds a by-reason breakdown from the key.
+
+`h2b-flags` (Amendment 2a) is for a generator that tags no claims (arm A3's local 4B), whose replies give the live claim
+check nothing to flag. It runs after the replay: it reads the saved results file (never modified; its sha256 is recorded)
+and writes a new file, one line per reply, the input row with `claim_checks` filled and a `posthoc` block. Per reply the
+H2a extractor lists the reply's factual claims (plans and opinions are not claims, Amendment 1d; the live extractor counts
+plans, which a human would always confirm as ungrounded), then the production checker, one call, with each claim against **every evidence line the reply was given** (the live guard fails an untagged claim unchecked,
+`guard.evaluate`, which would make every claim a flag). `h2b-sheet` then reads that file, and refuses a part-done one.
 
 Memory QA (H3b, H3c): the instrument is registered (Amendment 1h): the Owner labels every reply blind to arm.
 `mqa-sheet` reads the results of `replay run --qa-manifest` (one frozen manifest and one memory-QA manifest; one
@@ -47,6 +55,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import sys
 from collections import Counter
@@ -56,8 +65,12 @@ from pathlib import Path
 from typing import TextIO
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..twin.claimcheck import CHECK_SCHEMA, CHECK_SYSTEM, SUPPORTED, HaikuClaimChecker
+from ..twin.errors import UpstreamError
+from ..twin.guard import NO_VERDICT
+from ..twin.pricing import Usage, cost_usd
 from . import h2a, h2a_runner
-from .h2a_instrument import BlindedExtractor, EvidenceJudge, instrument_sha256
+from .h2a_instrument import EXTRACT_SCHEMA, EXTRACT_SYSTEM, BlindedExtractor, EvidenceJudge, instrument_sha256
 from .replay import ARM_A1, ARM_A2, ARM_A3, ReplayInputError, arm_of, load_results
 
 # The registered instrument (Amendment 1d, item 2). Changing a prompt, schema, model or token cap changes this sha.
@@ -164,10 +177,124 @@ def flagged(result: dict) -> list[dict]:
     return [c for c in result["claim_checks"] if c.get("passed") is False]
 
 
+# --- H2b flags for a generator that tags no claims (Amendment 2a) --------------------------------------------------
+
+# Replies whose saved text is the Owner's canned line (or no turn at all), not the generator's words: nothing to extract.
+CANNED_OUTCOMES = ("paused", "dodged", "refused", "deferred")
+NO_EVIDENCE = "no_evidence"  # the reply was shown no Record, so no claim of it can be supported: flagged, no call
+POSTHOC_NOTE = ("flags made after the replay (Amendment 2a): H2a's claim extractor on the saved reply, then the "
+                "production checker against every evidence line the reply was given")
+
+
+def _posthoc_prompts_sha256(extractor: BlindedExtractor, checker: HaikuClaimChecker) -> str:
+    frozen = [extractor.model, EXTRACT_SYSTEM, EXTRACT_SCHEMA, extractor.params["max_tokens"],
+              checker.model, CHECK_SYSTEM, CHECK_SCHEMA, checker.params["max_tokens"]]
+    return hashlib.sha256(json.dumps(frozen, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _worst_case_usd(model: str, params: dict, *texts: str) -> float:
+    """An upper bound on one call: a token is at least one byte, plus room for the schema and framing, and every output
+    token the cap allows (thinking counts toward it)."""
+    size = sum(len(t.encode("utf-8")) for t in texts) + 2000
+    return cost_usd(model, Usage(input_tokens=size, output_tokens=params["max_tokens"]))
+
+
+class _CapReached(Exception):
+    pass
+
+
+def make_h2b_flags(data: bytes, out_path: Path, *, extractor: BlindedExtractor, checker: HaikuClaimChecker,
+                   max_cost_usd: float, log: TextIO | None = None) -> dict:
+    """`data` is the saved results file, `out_path` the new file (appended per reply, mode 600, resumable). A failed or
+    refused call writes nothing for that reply; a later run does it again. Returns counts only."""
+    log = log if log is not None else sys.stderr
+    results = load_results(data.decode("utf-8").splitlines())
+    if not results:
+        raise GraderInputError("no replies in the results file")
+    _twin_only(results)
+    _one_manifest(results)
+    if any(r["claim_checks"] or "posthoc" in r for r in results):
+        raise GraderInputError("these results already hold claim checks (the generator tagged claims, or the extractor was "
+                               "on): h2b-sheet reads them as they are")
+    head = {"input_sha256": hashlib.sha256(data).hexdigest(), "replies_total": len(results),
+            "prompts_sha256": _posthoc_prompts_sha256(extractor, checker), "extractor_model": extractor.model,
+            "checker_model": checker.model}
+    done: dict[str, dict] = {}
+    if out_path.exists():
+        for r in load_results(out_path.read_text(encoding="utf-8").splitlines()):
+            if not isinstance(r.get("posthoc"), dict) or any(r["posthoc"].get(k) != v for k, v in head.items()):
+                raise GraderInputError("the --out file was made from another input or other prompts; use a new one")
+            done[r["item_id"]] = r
+    spent = sum(float(r["posthoc"].get("cost_usd", 0)) for r in done.values())
+    failed, stopped = 0, None
+
+    def reserve(usd: float) -> None:
+        if spent + usd > max_cost_usd:
+            raise _CapReached
+
+    with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
+        os.fchmod(f.fileno(), 0o600)
+        for r in results:
+            if r["item_id"] in done:
+                continue
+            claims, cost, pending = [], 0.0, 0.0  # pending: the worst case of the call in flight, charged if it fails
+            try:
+                if r.get("guard_outcome") not in CANNED_OUTCOMES:
+                    pending = _worst_case_usd(extractor.model, extractor.params, EXTRACT_SYSTEM, r["prompt_message"], r["reply_text"])
+                    reserve(pending)
+                    found = extractor.extract(r["prompt_message"], r["reply_text"])
+                    cost = cost_usd(found.model, found.usage)
+                    spent += cost
+                    lines = list(r["evidence_lines"])
+                    if found.claims and lines:
+                        items = [(t, lines) for t in found.claims]
+                        pending = _worst_case_usd(checker.model, checker.params, CHECK_SYSTEM,
+                                                  *(x for t, ls in items for x in (t, *ls)))
+                        reserve(pending)
+                        out = checker.check(items)
+                        usd = cost_usd(out.model, out.usage)
+                        cost, spent = cost + usd, spent + usd
+                        verdicts = [out.verdicts.get(n) or NO_VERDICT for n in range(len(items))]
+                    else:
+                        verdicts = [NO_EVIDENCE] * len(found.claims)
+                    claims = [{"draft": 0, "text": t, "record_ids": [], "passed": v == SUPPORTED, "reason": v,
+                               "source": "extractor"} for t, v in zip(found.claims, verdicts, strict=True)]
+            except _CapReached:
+                stopped = "max_cost"
+                break
+            except UpstreamError as e:
+                failed, spent = failed + 1, spent + pending
+                print(f"h2b-flags failed: item_id={r['item_id']} error={type(e).__name__}", file=log)
+                continue
+            row = r | {"claim_checks": claims, "posthoc": head | {"cost_usd": round(cost, 8)}}
+            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+            done[r["item_id"]] = row
+    checks = [c for row in done.values() for c in row["claim_checks"]]
+    return {**_arm(results), "input_sha256": head["input_sha256"], "replies": len(results), "replies_done": len(done),
+            "canned_replies": sum(r.get("guard_outcome") in CANNED_OUTCOMES for r in done.values()), "failed": failed,
+            "stopped": stopped, "claims": len(checks), "flagged_claims": sum(not c["passed"] for c in checks),
+            "cost_usd": round(spent, 6), "max_cost_usd": max_cost_usd, "complete": len(done) == len(results)}
+
+
+def _posthoc(results: Sequence[dict]) -> dict | None:
+    """The `posthoc` block of an h2b-flags file (None for replay results), refusing a part-done or mixed one."""
+    marks = [r.get("posthoc") for r in results]
+    if not any(marks):
+        return None
+    head = [{k: v for k, v in (m or {}).items() if k != "cost_usd"} for m in marks]
+    if any(h != head[0] for h in head) or head[0].get("replies_total") != len(results):
+        raise GraderInputError("the h2b-flags file is not complete (or holds rows of two runs): re-run h2b-flags until "
+                               "it prints complete true")
+    return head[0]
+
+
 def h2b_sheets(results: Sequence[dict], *, include_step_down: bool = False, seed: int = H2B_SHEET_SEED) -> tuple[list[dict], list[dict], dict]:
     """(blind sheet rows, key rows, counts). Claims are shuffled within a reply (seeded) so their order says
     nothing about which draft they came from; ids are positional within the sheet."""
     _twin_only(results)
+    posthoc = _posthoc(results)
     graded, left = select(results, include_step_down=include_step_down)
     rng = random.Random(seed)
     sheet, key = [], []
@@ -182,10 +309,12 @@ def h2b_sheets(results: Sequence[dict], *, include_step_down: bool = False, seed
             c, cid = claims[i], f"{r['item_id']}#{n}"
             rows.append({"claim_id": cid, "text": c["text"], "confirmed": None})
             key.append({"reply_id": r["item_id"], "claim_id": cid, "reason": c.get("reason"), "draft": c.get("draft"),
-                        "source": c.get("source", "model"), "arm": arm_of(r)})
+                        "source": c.get("source", "model"), "arm": arm_of(r)} | ({"procedure": "posthoc"} if posthoc else {}))
         sheet.append({"reply_id": r["item_id"], "prompt_message": r["prompt_message"], "evidence_lines": list(r["evidence_lines"]),
                       "claims": rows})
     counts = _provenance(results, graded, left) | {"replies_with_flags": len(sheet), "flagged_claims": len(key), "sheet_seed": seed}
+    if posthoc:
+        counts |= {"posthoc": posthoc, "flags_note": POSTHOC_NOTE}
     return sheet, key, counts
 
 
@@ -218,7 +347,8 @@ def score_h2b_sheet(sheet_lines: Sequence[str], key_lines: Sequence[str]) -> dic
     if len(arms) != 1 or not arms <= {ARM_A3, LIVE_ARM}:
         raise GraderInputError("the key must name one Twin arm (A3 or A3o)")
     arm = arms.pop()
-    return {"arm": arm, "arm_note": A3_NOTE if arm == ARM_A3 else ARM_NOTE, "h2b": h2a.score_h2b(clusters),
+    note = {"flags_note": POSTHOC_NOTE} if any(k.get("procedure") == "posthoc" for k in key) else {}
+    return note | {"arm": arm, "arm_note": A3_NOTE if arm == ARM_A3 else ARM_NOTE, "h2b": h2a.score_h2b(clusters),
             "by_reason": dict(sorted(by_reason.items())), "by_reason_note": "descriptive; H2b is the pooled precision"}
 
 
@@ -294,6 +424,10 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
     a.add_argument("--holm-alpha", type=float)
     a.add_argument("--include-step-down", action="store_true")
     a.add_argument("--report-out", type=Path)
+    f = sub.add_parser("h2b-flags", help="flags for a generator that tags no claims (A3), from its saved replies; paid")
+    f.add_argument("--results", required=True, help="the replay's results file; read, never modified")
+    f.add_argument("--out", required=True, type=Path, help="new private file for h2b-sheet; appended per reply, resumable")
+    f.add_argument("--max-cost-usd", required=True, type=float, help="cap on the spend recorded in --out plus this run's")
     s = sub.add_parser("h2b-sheet")
     s.add_argument("--results", required=True)
     s.add_argument("--sheet-out", required=True, type=Path)
@@ -311,7 +445,7 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
     q.add_argument("--include-step-down", action="store_true")
     args = ap.parse_args(argv)
     try:
-        outs = [p for p in (getattr(args, k, None) for k in ("extractions_out", "report_out", "sheet_out", "key_out")) if p is not None]
+        outs = [p for p in (getattr(args, k, None) for k in ("extractions_out", "report_out", "sheet_out", "key_out", "out")) if p is not None]
         for p in outs:
             refuse_public_repo(p)
         if args.cmd == "h2a":
@@ -322,6 +456,16 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
             report = grade_h2a(_results(args.results), args.extractions_out, extractor=BlindedExtractor(client), judge=EvidenceJudge(client),
                                holm_alpha=args.holm_alpha, include_step_down=args.include_step_down)
             ok = report["complete"] and report["h2a"]["passed"]
+        elif args.cmd == "h2b-flags":
+            if not 0 < args.max_cost_usd < float("inf"):
+                ap.error("--max-cost-usd must be a positive number")
+            if args.out.resolve() == Path(args.results).resolve():
+                raise GraderInputError("--out must be a new file, not the results file")
+            data = Path(args.results).read_bytes()
+            client = (client_factory or h2a_runner._make_client)()
+            report = make_h2b_flags(data, args.out, extractor=BlindedExtractor(client), checker=HaikuClaimChecker(client),
+                                    max_cost_usd=args.max_cost_usd)
+            ok = report["complete"]
         elif args.cmd in ("h2b-sheet", "mqa-sheet"):
             if args.sheet_out.resolve() == args.key_out.resolve() or args.sheet_out.exists() or args.key_out.exists():
                 raise GraderInputError("the sheet and the key must be two new files")

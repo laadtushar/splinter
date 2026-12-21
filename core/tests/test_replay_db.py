@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -35,7 +36,7 @@ from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 from splinter.twin.review import ReviewService  # noqa: E402
 
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, _response, bearer, config, contract, evidence_labels  # noqa: E402
-from twin_fixtures import OWNER_A, FakeEmbedder, synthetic_records  # noqa: E402
+from twin_fixtures import CLASS_1, OWNER_A, PERSON_1, FakeEmbedder, synthetic_records  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
 CALLER_A = OwnerCaller(OWNER_A, claims(OWNER_A))
@@ -172,7 +173,20 @@ def cite_first(reply):
     return gen
 
 
-def test_the_backend_returns_every_draft_s_verdicts_and_the_evidence_shown(seeded, tmp_path):
+class _Mentions:
+    """The Record store, with every loaded message replaced by one that names a person."""
+
+    def __init__(self, records):
+        self._records = records
+
+    def __getattr__(self, name):
+        return getattr(self._records, name)
+
+    def load_records(self, *a):
+        return [replace(ln, text=f"ask {PERSON_1}") for ln in self._records.load_records(*a)]
+
+
+def test_the_backend_returns_every_draft_s_verdicts_and_the_evidence_shown(seeded, tmp_path, monkeypatch):
     client = FakeAnthropic(gen=[contract("first", claims=[(UNSUPPORTED, [])]), cite_first("second")],
                            judge=lambda claim, lines: "supported" if any(claim in ln for ln in lines) else "unsupported")
     svc = build(seeded, client)
@@ -188,6 +202,11 @@ def test_the_backend_returns_every_draft_s_verdicts_and_the_evidence_shown(seede
     assert [(c["draft"], c["passed"], c["reason"]) for c in row["claim_checks"]] == [(0, False, "no_citation"), (1, True, "supported")]
     assert [c["draft"] for c in row["claims"]] == [1]  # the shown draft's claims
     assert row["evidence_lines"] and len(row["evidence_lines"]) == len(row["evidence_ids"])
+    # a person named inside a message carries the role the saved reply would give them (Amendment 2a item 7)
+    real = svc.database.owner_stores
+    monkeypatch.setattr(svc.database, "owner_stores", lambda *a, **k: (_Mentions(real(*a, **k)[0]), real(*a, **k)[1]))
+    lines = backend.replay(items[0])["evidence_lines"]
+    assert lines and all(ln.endswith(f"ask {PERSON_1} ({CLASS_1.replace('_', ' ')})") for ln in lines)
     assert not set(item_ids()) & set(row["evidence_ids"])  # frozen items are never retrieved
     assert rows(seeded, "select replay, as_of from twin.twin_turn where id = %s", [row["turn_id"]]) == [(True, AS_OF)]
 

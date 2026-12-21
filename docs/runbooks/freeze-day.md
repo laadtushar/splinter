@@ -38,6 +38,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `replay_items.jsonl`, `results.jsonl` | steps 16, 17 | the style items: prompts, replies, evidence, claim checks | steps 18, 19 |
 | `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 16, 17 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 19 |
 | `extractions.jsonl`, `h2a.json` | step 18 | extracted claims, the H2a report | the paper |
+| `h2b_flags.jsonl` | step 19 | A3's replies with the claims extracted after the replay and the checker's verdicts (Amendment 2a) | step 19 |
 | `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 19 | the blind sheet, its key, the labels, the report | the paper |
 | `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; `label: null`) and its key | steps 22 to 24 |
 | `abstain_filled.jsonl`, `mqa_filled.jsonl`, `abstain_relabel_*.jsonl`, `mqa_relabel_*.jsonl` | steps 22, 23 | the Owner's labels (first pass, then the seeded relabel sample with its map back) | step 24 |
@@ -464,10 +465,16 @@ Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; 
 
 ## Step 19. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
 
-H2b (claim-check precision) needs a human to label every claim the claim check flagged. The first command writes a blind sheet (per reply: the prompt, the evidence and the flagged claims in shuffled order, each with `confirmed: null`, no verdict, reason, draft or model id) and a separate key.
+H2b (claim-check precision) needs a human to label every claim the claim check flagged. **A3 tags no claims** (`voice/generate.py`), so the live check had nothing to flag while step 17 ran; leave `[guard] extract_untagged_claims` off (on, the guard would regenerate or dodge A3's replies, and every claim it extracted would be flagged without any check). The flags are made now, from the saved replies (Amendment 2a). The first command reads `results_a3.jsonl`, never changes it (its sha256 is recorded), and writes `h2b_flags.jsonl`: per reply, H2a's claim extractor (facts only, no plans), then the production claim checker with each claim against every evidence line the reply was given. It calls the Haiku API and is paid: about $1 to $2 for 800 replies [Guessing: never run on real replies; the estimate is about $0.0015 a reply at Haiku 5.5's $0.10 / $0.50 per million tokens], capped by `--max-cost-usd` (the spend recorded in the file plus this run's). It is resumable: a re-run does only the replies not yet in the file, including any whose call failed or was refused (nothing is written for them). Re-run until it prints `"complete": true`; it prints counts only.
 
 ```bash
-python -m splinter.eval.s9_grader h2b-sheet --results "$PRIV/results_a3.jsonl" --sheet-out "$PRIV/h2b_sheet.jsonl" --key-out "$PRIV/h2b_key.jsonl"
+python -m splinter.eval.s9_grader h2b-flags --results "$PRIV/results_a3.jsonl" --out "$PRIV/h2b_flags.jsonl" --max-cost-usd 5
+```
+
+Then the blind sheet. It refuses a part-done flags file. The command writes a blind sheet (per reply: the prompt, the evidence and the flagged claims in shuffled order, each with `confirmed: null`, no verdict, reason, draft or model id) and a separate key.
+
+```bash
+python -m splinter.eval.s9_grader h2b-sheet --results "$PRIV/h2b_flags.jsonl" --sheet-out "$PRIV/h2b_sheet.jsonl" --key-out "$PRIV/h2b_key.jsonl"
 ```
 
 Copy the sheet to `$PRIV/h2b_filled.jsonl` and set every claim's `confirmed` to `true` (the claim is ungrounded: the flag was right) or `false`. Do not open the key while labelling. The instrument's own validation gate (Amendment 1c) is a separate human task and is not run here. Then score:
@@ -488,11 +495,9 @@ The must-abstain answers get the same kind of sheet: per reply, the question, it
 python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --authored "$PRIV/abstain_authored.json" --records "$PRIV/records.jsonl" --results "$PRIV/abstain_results_a3.jsonl" --results "$PRIV/abstain_results_a1.jsonl" --sheet-out "$PRIV/abstain_sheet.jsonl" --key-out "$PRIV/abstain_key.jsonl"
 ```
 
-**A3 tags no claims** (`voice/generate.py`), so its replies are flagged only if the Owner's config had `[guard] extract_untagged_claims = true` when step 17 ran. With it off, `h2b-sheet` prints `flagged_claims` 0 and `h2b-score` refuses the empty sheet (exit 2): H2b has nothing to score, and the Owner records what happens to it before any rating.
-
 The sheets are labelled in steps 22 to 24 (Amendment 1h): the Owner labels every reply, blind to arm, one `label` per row.
 
-**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `registered`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to both arms' must-abstain results minus the left-out counts, `rows_by_arm` with `A1` and `A3`, `results_sha256` (copy both into the private note), `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `registered`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
+**Done when:** `h2b-flags` exits 0 and prints `"complete": true`, `"arm": "A3"`, `failed` 0 and `input_sha256` equal to `sha256sum` of `results_a3.jsonl`; `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `registered`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to both arms' must-abstain results minus the left-out counts, `rows_by_arm` with `A1` and `A3`, `results_sha256` (copy both into the private note), `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `registered`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
 
 ## Step 20. Export the preference data
 
