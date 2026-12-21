@@ -830,10 +830,7 @@ if modal is not None:
     def library_versions():
         return run_check("library_versions", check_library_versions)
 
-    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "ordered_batches": ordered_batches, "decision_scoring": decision_scoring, "load_in_4bit_generation": load_in_4bit_generation,
-              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, "micro_batch_sweep": micro_batch_sweep, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
-    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "ordered_batches": ordered_batches, "stop_tokens": stop_tokens, "load_in_4bit_generation": load_in_4bit_generation,
-              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, "micro_batch_sweep": micro_batch_sweep, "token_cap": token_cap, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
+    REMOTE = {n: gpu_monitor_command if n == GPU_MONITOR else globals()[n] for n in FUNCTIONS}  # each check's function above carries its name
 
     @app.local_entrypoint()
     def main(checks: str = "", dry_run: bool = False, collect: str = ""):
