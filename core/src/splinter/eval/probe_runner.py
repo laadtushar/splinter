@@ -14,11 +14,12 @@ Both answer As-of `--as-of` (a date after the elicitation closed), as the Owner,
 out of the review queue and the preference export), through `AskService.ask` exactly as `replay` runs A3, on the same service
 `replay._build_service` builds, with the frozen test set hidden from retrieval. Nothing is trained or decided here.
 
-**E3's context is not built by any code yet.** `AskService` has no behaviour-guidance input (ADR 0006's learner seam is defined and
-`LearnedProfile` exists, but nothing passes a profile to the prompt), nothing builds E1's, E2's or E3's context from the elicited
-Records, the learned profile and the decision pairs (the `decision` feedback events of the exemplar bank), and no decision-arm
-runner exists. `run --arm E3` therefore refuses, naming this, rather than running a different context under E3's name. The
-runner itself is arm-agnostic: `run_probes` takes any `ProbeBackend`, so E3 needs only a backend that assembles its context.
+**Arm contexts** are built by `eval.elicitation_arms` (the arm table is in its docstring). W1 is E0's context: the elicited Records
+are hidden from its retrieval by id (`ArmFrozen`), so the answers are in the weights only. E3 is E2's context (the elicited Records
+retrievable, the learned profile built from them) plus the exemplar decision pairs with their reasons, read through
+`AskService(guidance=...)` (`twin.guidance`). Both need the elicited Records' export (`--elicited-records` and its sha256), E after which
+`--as-of` must fall, and, for E3, the profile file, the exemplar bank, the Owner's exemplar decisions and the held-out manifest the
+bank is checked against. `run_probes` itself takes any `ProbeBackend`; the contexts live in the backend's service.
 
 **Results** (JSON Lines, private, mode 600, append-only, one row per probe as it finishes, fsync'd): the registered
 {probe_id, arm, manifest_sha256, reply_text} (`probes.load_results` reads exactly these) plus run_id, code_version, as_of, the
@@ -47,18 +48,16 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from . import elicitation_arms as ea
 from . import probes
+from ..twin.vignettes import VignetteError
 from .frozen import FreezeError, load_verified
 from .probes import E3, W1, ProbeError
 
 ARMS = (E3, W1)  # the arms H10a compares (Amendment 1g item 9)
 
-E3_CONTEXT_MISSING = (
-    "arm E3 cannot run: its context is not built by any code. Missing: (1) a way to give AskService behaviour guidance (it has "
-    "no learner input, so the learned profile cannot reach the prompt); (2) E2's learned profile built from the elicited Records "
-    "(`LearnedProfile` exists but nothing builds it from them); (3) the exemplar decision pairs with their reasons read as "
-    "context; (4) the assembly of E1/E2/E3 contexts and a decision-arm runner that would define it. Not inventing a stand-in "
-    "context under E3's name")
+E3_CONTEXT_MISSING = ("arm E3 needs its context (`eval.elicitation_arms.build_arm`: the elicited Records, the learned profile and the exemplar "
+                      "decision pairs); a service with another context is not run under E3's name")
 
 
 class ProbeRunnerError(ValueError):
@@ -78,54 +77,32 @@ class ProbeBackend(Protocol):
 class TwinProbeBackend:
     """One arm of H10a through the Twin: `AskService.ask(OwnerCaller, None, question, as_of, replay=True)`, then the turn's facts
     read back as the Owner. The service's generator must be a `LocalGenerator` (it has `provenance()`); the service's context
-    decides the arm (W1: E0's, the default service), so E3 is built only once its context exists (`E3_CONTEXT_MISSING`)."""
+    decides the arm. `context` (`elicitation_arms.ArmContext`) says which: E3 refuses to run without its own (`E3_CONTEXT_MISSING`),
+    and every row then carries the context's hashes. Without one the service is taken as it is (W1: E0's context)."""
 
-    def __init__(self, ask_service, caller, *, arm: str):
+    def __init__(self, ask_service, caller, *, arm: str, context: ea.ArmContext | None = None):
         if arm not in ARMS:
             raise ProbeRunnerError(f"unknown arm {arm!r}: H10a runs {' and '.join(ARMS)}")
-        if arm == E3:
-            raise ProbeRunnerError(E3_CONTEXT_MISSING)
+        if (arm == E3 and context is None) or (context is not None and (context.arm != arm or context.service is not ask_service)):
+            raise ProbeRunnerError(E3_CONTEXT_MISSING if arm == E3 else f"the context is not arm {arm}'s")
         if getattr(caller, "grant_id", None) is not None:
             raise ProbeRunnerError("the probes run as the Owner")
         if not hasattr(ask_service.generator, "provenance"):
             raise ProbeRunnerError(f"arm {arm} needs the local generator (base model and adapter)")
-        self.ask, self.caller, self.arm = ask_service, caller, arm
+        self.ask, self.caller, self.arm, self.context = ask_service, caller, arm, context
 
     def provenance(self) -> dict | None:
         return self.ask.generator.provenance()
 
-    def preflight(self) -> None:
-        """Refuse to start unless every live exchange vector is the configured embedder's (no mixed models), as replay does."""
-        from .replay import IndexNotReady
-
-        svc = self.ask
-        with svc.database.session() as conn:
-            records, _ = svc.database.owner_stores(conn, svc.config.owner_id, svc.embedder, svc.frozen)
-            models = records.index_models(self.caller)
-        other = sorted(set(models) - {svc.embedder.name})
-        if other:
-            raise IndexNotReady(f"the index holds vectors from {other}, not only {svc.embedder.name!r}: finish the re-embed and swap first")
+    def preflight(self, as_of: datetime | None = None) -> None:
+        """Refuse to start unless every live exchange vector is the configured embedder's (no mixed models), as replay does, and,
+        for an arm that reads the elicited Records, unless they are all in the store."""
+        ea.check_index_ready(self.ask, self.caller)
+        if self.context is not None and as_of is not None:
+            ea.preflight_elicited_stored(self.context, self.caller, as_of)
 
     def reply(self, question: str, as_of: datetime) -> dict[str, Any]:
-        from ..store.embedding import served_pair
-
-        svc, cfg = self.ask, self.ask.config
-        res = svc.ask(self.caller, None, question, as_of, replay=True)
-        if not isinstance(res.reply, str) or not res.reply.strip():
-            from ..twin.errors import UpstreamError
-
-            raise UpstreamError("the turn returned no usable answer (empty reply)")
-        cost = None
-        with svc.database.session() as conn:
-            _, turns = svc.database.owner_stores(conn, cfg.owner_id, svc.embedder, svc.frozen)
-            turn = turns.replayed_turn(self.caller, res.turn_id) if res.turn_id else None
-        if res.turn_id is None or turn is None or not turn.replay:
-            raise RuntimeError("the probe turn was not written as a replay")
-        cost = turn.cost_usd
-        embed_model, embed_revision = served_pair(cfg, svc.embedder)
-        return {"reply_text": res.reply, "turn_id": res.turn_id, "model_id": turn.model_id, "cost_usd": cost, "blocked": res.blocked,
-                "step_down": turn.step_down, "embed_model": embed_model, "embed_revision": embed_revision,
-                "evidence_ids": [bytes(i).hex() for i in res.evidence_ids]}
+        return ea.ask_as_owner(self.ask, self.caller, question, as_of, ctx=self.context)
 
 
 @dataclass(frozen=True)
@@ -186,7 +163,7 @@ def run_probes(items: Sequence[Mapping], out_path: Path, *, backend: ProbeBacken
         raise ProbeRunnerError("the results file holds replies As-of another date; use a new --out file")
     done = {r["probe_id"] for r in existing}
     if hasattr(backend, "preflight"):
-        backend.preflight()
+        backend.preflight(as_of)
     run_id, code_version = run_id or str(uuid.uuid4()), code_version or code_version_now()
     spent = sum(float(r.get("cost_usd") or 0) for r in existing)
     skipped = written = failed = 0
@@ -233,7 +210,21 @@ def _parse_as_of(text: str) -> datetime:
     return when
 
 
-def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
+def _default_service(args, frozen):
+    """The Owner's AskService as replay builds A3's, with the arm's local generator (the base model and `--adapter`)."""
+    from ..voice.generate import LocalGenerator
+    from .replay import _build_service, _load_decoding
+
+    try:
+        generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding), load_in_4bit=args.load_in_4bit)
+    except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
+        raise ProbeRunnerError(str(e)) from None
+    return _build_service(args.owner_id, frozen, generator=generator)
+
+
+def main(argv: Sequence[str] | None = None, *, backend_factory=None, service_factory=None) -> int:
+    """`backend_factory()` returns a finished backend (tests); `service_factory(args, frozen)` returns the base AskService the arm's
+    context is derived from (tests; the default builds the local generator and the service as replay does)."""
     ap = argparse.ArgumentParser(prog="splinter.eval.probe_runner", description="H10a: put every probe question to W1 or E3 (Amendment 1g)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run", help="write one arm's results file (the file `probes sheet --results ARM=PATH` reads)")
@@ -251,33 +242,29 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--decoding", help="JSON object (or a path to one) of decoding settings over the defaults; the same as A3's run")
     run.add_argument("--load-in-4bit", action="store_true")
     run.add_argument("--max-cost-usd", type=float, help="stop once this run's turns have cost this much")
+    ea.add_arm_arguments(run)
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)
-        if args.arm == E3 and backend_factory is None:
-            raise ProbeRunnerError(E3_CONTEXT_MISSING)
         as_of = _parse_as_of(args.as_of)
         manifest, msha = probes.load_verified(args.manifest, args.expect_sha256)
         v = load_verified(args.freeze_manifest, args.expect_freeze_sha256)
         items = probes.runner_items(manifest, msha)
         if backend_factory is None:
             from ..twin.caller import OwnerCaller
-            from ..voice.generate import LocalGenerator
-            from .replay import _build_service, _load_decoding
 
+            inputs = ea.load_arm_inputs(args, args.arm, args.owner_id)  # before any model is loaded
+            ea.check_as_of(inputs, as_of)
             caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
-            try:
-                generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding),
-                                           load_in_4bit=args.load_in_4bit)
-            except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
-                raise ProbeRunnerError(str(e)) from None
-            backend = TwinProbeBackend(_build_service(args.owner_id, v.frozen, generator=generator), caller, arm=args.arm)
+            base = (service_factory or _default_service)(args, v.frozen)
+            ctx = ea.build_arm(args.arm, base, elicited=inputs.elicited, profile=inputs.profile, exemplars=inputs.exemplars)
+            backend = TwinProbeBackend(ctx.service, caller, arm=args.arm, context=ctx)
         else:
             backend = backend_factory()
         if getattr(backend, "arm", None) != args.arm:
             raise ProbeRunnerError(f"the backend is arm {getattr(backend, 'arm', None)}, not --arm {args.arm}")
         summary = run_probes(items, args.out, backend=backend, manifest_sha256=msha, as_of=as_of, max_cost_usd=args.max_cost_usd)
-    except (ProbeRunnerError, ProbeError, FreezeError, PublicRepoError, FileExistsError, OSError) as e:
+    except (ProbeRunnerError, ProbeError, ea.ArmError, VignetteError, FreezeError, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001 - IndexNotReady and similar refusals; name the class, never content
