@@ -25,7 +25,7 @@ The printed report holds the sha256 of every input and every output.
 
 **Registered rules implemented.** D5 and Amendments 1, 1b and 1q: a Grantee does 50 A0, 50 A3 and 30 each of A1, A2, A3o and A0o trials
 (A0o, Claude with the same bio, is descriptive only); each trial's prompt is a distinct prompt from the Grantee's own conversation
-(`thread` in the roster), and a rater never sees one prompt twice (style, H4 and opinion trials draw from disjoint prompts).
+(`thread` in the roster), and a rater never sees one prompt twice (of several items with one prompt, one is drawn at random; style, H4 and opinion trials draw from disjoint prompts).
 Arms are assigned to prompts by stratified block randomisation: the prompts are drawn proportionally from the relationship
 strata, and the arm labels are laid along the strata in an evenly spread (systematic) order, so each stratum holds each arm
 within about one trial of its proportional share; the real reply is on the left in half of each rater x arm block
@@ -190,7 +190,7 @@ def draw_prompts(by_stratum: Mapping[str, Sequence[str]], n: int, rng: random.Ra
 
 
 def prompts_needed(h4_pairs: int = H4_PAIRS) -> int:
-    """The distinct style items one Grantee needs: the forced-choice trials and the H4 pairs."""
+    """The distinct prompts one Grantee needs: the forced-choice trials and the H4 pairs."""
     return sum(STYLE_TRIALS.values()) + h4_pairs
 
 
@@ -200,16 +200,30 @@ def own_items(style: Mapping[str, Mapping], rater: Mapping) -> dict[str, Mapping
     return {i: v for i, v in style.items() if v["thread"] in threads}
 
 
+def prompt_key(text: str) -> str:
+    """What makes two prompts the same to a rater: their words, case and spacing apart."""
+    return " ".join(text.casefold().split())
+
+
+def one_per_prompt(items: Mapping[str, Mapping], rng: random.Random) -> dict[str, Mapping]:
+    """One item per prompt, drawn at random: the Owner answers one message with several, or gets the same message twice, and a rater
+    never sees a prompt twice (preregistration, Randomization)."""
+    same: dict[str, list[str]] = defaultdict(list)
+    for i in sorted(items):
+        same[prompt_key(items[i]["prompt"])].append(i)
+    return {i: items[i] for i in sorted(rng.choice(ids) for ids in same.values())}
+
+
 def build_rater(rater: Mapping, style: Mapping[str, Mapping], opinion: Mapping[str, Mapping], *, seed: int, h4_pairs: int) -> tuple[list[dict], list[dict]]:
     """(trials, pools) for one rater. `style`: item_id -> {thread, stratum, prompt, real, replies: {arm: (text, dodge)}} of the
     usable style items; `opinion`: item_id -> {prompt, real, replies}. The trial dicts hold the blind fields plus a private `_key`."""
     rid, rng = rater["rater_id"], _rng(seed, rater["rater_id"])
     trials: list[dict] = []
     if rater["group"] == "grantee":
-        own = own_items(style, rater)
+        own = one_per_prompt(own_items(style, rater), _rng(seed, rid, "prompt"))
         need = prompts_needed(h4_pairs)
         if len(own) < need:
-            raise RatingTrialError(f"rater {rid}: {len(own)} usable prompts in their own conversation, {need} needed "
+            raise RatingTrialError(f"rater {rid}: {len(own)} usable distinct prompts in their own conversation, {need} needed "
                                    f"({', '.join(f'{a} {c}' for a, c in STYLE_TRIALS.items())}, H4 pairs {h4_pairs})")
         by_stratum: dict[str, list[str]] = defaultdict(list)
         for i, v in own.items():

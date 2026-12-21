@@ -146,7 +146,7 @@ Add one `--require` per registered conversation class beyond the two shown, and 
 
 ## Step 5. Freeze the manifest
 
-Same flags as step 4, plus the seed and `--out`. It first prints each Grantee's prompts at T (`eligible`, `distinct_prompts`, and `sampled`: how many the manifest holds). **If any Grantee has fewer than 240 sampled, it exits 2 and writes nothing.** Freeze such a sample only once the rule for short Grantees is registered, by adding `--accept-short-pools` to the command; do not change the seed or `--total` to get past it without recording that as a decision. This writes the manifest and prints its sha256. It is the one number the preregistration publishes. The command can overwrite an earlier manifest at the same path: run it **once**.
+Same flags as step 4, plus the seed and `--out`. It first prints each Grantee's prompts at T (`eligible`, `distinct_prompts`, and `sampled`: how many different prompts the manifest holds). **If any Grantee has fewer than 240 sampled, it exits 2 and writes nothing.** Freeze such a sample only once the rule for short Grantees is registered, by adding `--accept-short-pools` to the command; do not change the seed or `--total` to get past it without recording that as a decision. This writes the manifest and prints its sha256. It is the one number the preregistration publishes. The command can overwrite an earlier manifest at the same path: run it **once**.
 
 ```bash
 python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/frozen.json" --seed "$SEED" --floor 20 --total 800 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "own_writing" --roster "$PRIV/roster.jsonl"

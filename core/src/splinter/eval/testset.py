@@ -457,10 +457,10 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
 
     * `eligible`: the frame's `style_pairwise` Records at or after T in the Grantee's own threads, the items the rating
       trials may use (`rating_trials.own_items`). An upper bound: an item an arm does not answer is left out later.
-    * `distinct_prompts`: the prompts among them (consecutive replies answer one message).
+    * `distinct_prompts`: the different prompts among them, the most trials they can give (`rating_trials.one_per_prompt`).
     * `expected_in_sample`: how many of `eligible` the sample of `total` takes on average over seeds.
-    * `sampled`: how many are among the Record ids `sampled` (the frozen manifest's)."""
-    from .rating_trials import own_items
+    * `sampled`: the different prompts among those in the Record ids `sampled` (the frozen manifest's); the freeze checks this one."""
+    from .rating_trials import own_items, prompt_key
 
     threads: dict[str, list[Candidate]] = defaultdict(list)
     for c in candidates:
@@ -468,7 +468,7 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
             threads[c.thread].append(c)
     pairwise = {c.content_hash: {"thread": c.thread, "c": c} for c in frame.items if frame.kinds[c.content_hash] == KIND}
     own = {r["rater_id"]: own_items(pairwise, r) for r in roster if r["group"] == "grantee"}
-    prompt = {h: nearest_prompt(v["c"].order, threads[v["thread"]]).content_hash for items in own.values() for h, v in items.items()}
+    prompt = {h: prompt_key(nearest_prompt(v["c"].order, threads[v["thread"]]).text) for items in own.values() for h, v in items.items()}
     sampled, rows = set(sampled), []
     for t in ts:
         sizes: dict[Cell, int] = defaultdict(int)
@@ -484,7 +484,7 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
             after = [(h, v["c"]) for h, v in items.items() if month_of(v["c"]) >= t]
             rows.append({"t": t, "rater_id": rid, "eligible": len(after), "distinct_prompts": len({prompt[h] for h, _ in after}),
                          "expected_in_sample": round(sum(wants[dest[_cell(c)]] / groups[dest[_cell(c)]] for _, c in after)),
-                         "sampled": sum(h in sampled for h, _ in after)})
+                         "sampled": len({prompt[h] for h, _ in after if h in sampled})})
     return rows
 
 

@@ -153,6 +153,29 @@ def test_too_few_prompts_is_a_clear_error_without_text():
         rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
 
 
+def test_a_prompt_several_items_share_is_used_once():
+    # the Owner answered one message with three: three items, one prompt (case and spacing apart)
+    w = make_world({"th0": 250})
+    for arm in ARMS:
+        for n, text in ((3, "Same prompt"), (4, "same  prompt"), (5, "same prompt ")):
+            w[0][arm][f"manifest:{n}"]["prompt_message"] = text
+    drawn = set()
+    for seed in range(12):
+        _, files, _ = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=seed)
+        prompts = [rt.prompt_key(r["prompt"]) for r in key_rows(files["g0"]) if r["type"] == "trial"]
+        assert len(prompts) == len(set(prompts)) == 300
+        items = rt.one_per_prompt({f"i{n}": {"prompt": "p"} for n in range(3)}, rt._rng(seed, "g0", "prompt"))
+        drawn |= set(items)
+        assert len(items) == 1
+    assert drawn == {"i0", "i1", "i2"}  # any of them can be the one
+    w = make_world({"th0": 241})
+    for arm in ARMS:
+        for n in (3, 4, 5):
+            w[0][arm][f"manifest:{n}"]["prompt_message"] = "same prompt"
+    with pytest.raises(rt.RatingTrialError, match="239 usable distinct"):
+        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+
+
 def test_style_topic_items_are_left_out():
     w = make_world({"th0": 241})
     for a in ARMS:
