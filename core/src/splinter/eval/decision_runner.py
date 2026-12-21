@@ -363,10 +363,12 @@ def _parse_as_of(text: str) -> datetime:
 def _default_service(args, frozen):
     """The Owner's AskService as replay builds A3's, with the arm's local generator (the base model and `--adapter`)."""
     from ..voice.generate import LocalGenerator
+    from .elicitation_arms import SPECS
     from .replay import _build_service, _load_decoding
 
     try:
-        generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding), load_in_4bit=args.load_in_4bit)
+        generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding), load_in_4bit=args.load_in_4bit,
+                                   under=args.a3_adapter if SPECS[args.arm].generator == "W1" else None)
     except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
         raise DecisionRunnerError(str(e)) from None
     return _build_service(args.owner_id, frozen, generator=generator)
@@ -415,7 +417,7 @@ def main(argv: Sequence[str] | None = None, *, service_factory=None) -> int:
         caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
         base = (service_factory or _default_service)(args, v.frozen)
         ctx = ea.build_arm(args.arm, base, elicited=inputs.elicited, profile=inputs.profile, exemplars=inputs.exemplars,
-                           passive=inputs.passive, clen_seed=inputs.clen_seed, b2_candidates=inputs.b2_candidates, b3=inputs.b3,
+                           passive=inputs.passive, clen_seed=inputs.clen_seed, b2_candidates=inputs.b2_candidates, b3=inputs.b3, w1=inputs.w1,
                            bio=inputs.bio)
         backend = ArmDecisionBackend(ctx, caller, clen_targets=targets)
         summary = run_decisions(items, args.out, backend=backend, items_sha256=items_sha, as_of=as_of, max_cost_usd=args.max_cost_usd)

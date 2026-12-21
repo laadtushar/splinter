@@ -1680,12 +1680,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
 
     base_model = tmp_path / "synthetic-4b"
     base_model.mkdir()
-    w1 = priv / "w1-adapter"  # no command of any runbook trains W1's adapter yet: invented weights
-    w1.mkdir()
-    (w1 / "adapter_model.safetensors").write_bytes(b"synthetic W1 weights")
-
     # what the Owner types into step 2's script: every PASTE_ placeholder is set here when the step that prints it has run
-    env = {"PRIV": str(priv), "SPLINTER_OWNER_CONFIG_DIR": str(cfg), "OWNER_ID": OWNER_A, "BASE_MODEL": str(base_model), "W1_ADAPTER": str(w1),
+    env = {"PRIV": str(priv), "SPLINTER_OWNER_CONFIG_DIR": str(cfg), "OWNER_ID": OWNER_A, "BASE_MODEL": str(base_model),
            "SPLINTER_ADMIN_DATABASE_URL": db_url, "SHA": early.sha, "DEV_SHA": early.dev_sha, "QA_SHA": early.qa_sha,
            "TOPICS_SHA": early.topics_sha, "ABSTAIN_SHA": early.abstain_sha, "BRIEF_SHA": early.brief_sha, "WINNER_REVISION": REVISION,
            "OPINION_AS_OF": "2026-12-20T09:00:00+00:00"}
@@ -1696,6 +1692,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     (priv / "a3_decoding.json").write_text(json.dumps({"temperature": 0.7, "top_p": 0.9, "max_new_tokens": 512, "seed": 20261221}))
     for name in ("base_model", "dpo"):  # laptop-training writes sft.json and dpo.json with a `python -c` line
         (priv / ("sft.json" if name == "base_model" else "dpo.json")).write_text(json.dumps({"base_model": str(base_model)}))
+    (priv / "w1.json").write_text(json.dumps({"base_model": str(base_model)}))  # step 25's `python -c` line
+    (priv / "names.txt").write_text("Zzname Nobody\n", encoding="utf-8")  # step 25, [HUMAN]
     printed: dict[tuple[str, str], dict] = {}
     ran: list[str] = []
 

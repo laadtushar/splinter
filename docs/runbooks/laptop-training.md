@@ -245,6 +245,10 @@ Both options change replies. Under the registered sampled decoding (temperature 
 
 **Done when:** each command exits 0 with `"failed": 0` and `"stopped": null`; each A3 results file has as many lines as its A3o counterpart, the same `item_id` values, every `arm` equal to `A3` and one `generator.adapter_sha256` on every line, equal to the adapter's sha256 from step 4 or 5 (the check is in `freeze-day.md` step 17's "Done when"); and `qa_results_a2.jsonl` has the same `item_id` values as `qa_results_a3.jsonl`, every `arm` equal to `A2` and a null `generator.adapter_sha256`, with the same `generator` base model revision, seed and decoding settings as A3's rows.
 
+## W1's second adapter
+
+Arms W1 and W2 use a second adapter beside A3's, trained on the elicitation package after the elicitation, not on freeze day. Its commands (export, `train w1`, `audit --a3-adapter`) are in `freeze-day.md` step 25, in this environment. A3's adapter is read and never written.
+
 ## Step 7. Expected time
 
 Compute it only from a measured rate. The rate depends on how long the examples are, so use one measured at the export's own length. With the registered setting (Amendment 1o) a Modal A10 trains **650 tokens/s on short examples** (2,720 synthetic examples of about 66 tokens, validation pass included, model load excluded; the earlier 4 × 4 setting gave 325). **The laptop's rate is not measured.** Step 2's `stages.sft.tok_per_s` is at full-length examples; for the short-example rate run `python scripts/modal_verify_claims.py --checks epoch_slice --model-path "$MODEL_DIR" --where laptop` (277 s of training on the A10) and use its `tok_per_s`. Do not use any other number for the laptop.

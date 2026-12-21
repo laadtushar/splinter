@@ -496,17 +496,26 @@ def sha256_file(path: Path) -> str:
 
 def check_same_generator(replies: Mapping[str, Path]) -> None:
     """Every arm's rows were made by one base model with one decoding: the arms may differ in their adapter and their input only.
-    Rows that record no generator are not checked."""
+    Rows that record no generator are not checked. `a3_adapter_sha256` (W1, W2: the adapter beneath theirs) is not a setting; it must be the
+    one the other arms answered with (B3's own adapter aside)."""
     first = None
+    a3: dict[str, set] = {"own": set(), "beneath": set()}
     for arm, path in replies.items():
         for r in _jsonl(path):
-            gen = {k: v for k, v in (r.get("generator") or {}).items() if k not in ("model_id", "adapter_sha256")}
+            raw = r.get("generator") or {}
+            if raw.get("a3_adapter_sha256"):
+                a3["beneath"].add(raw["a3_adapter_sha256"])
+            elif arm not in B_ARMS and raw.get("adapter_sha256"):
+                a3["own"].add(raw["adapter_sha256"])
+            gen = {k: v for k, v in raw.items() if k not in ("model_id", "adapter_sha256", "a3_adapter_sha256")}
             if not gen:
                 continue
             first = first or (arm, gen)
             differs = sorted(k for k in gen.keys() | first[1].keys() if gen.get(k) != first[1].get(k))
             if differs:
                 raise DecisionsError(f"arms {first[0]} and {arm} were generated with different settings ({', '.join(differs)}): they cannot be compared")
+    if a3["own"] and a3["beneath"] - a3["own"]:
+        raise DecisionsError("W1's adapter sits on another A3 adapter than the other arms answered with: they cannot be compared")
 
 
 def seal(replies: Mapping[str, Path], h6: Mapping | None = None) -> dict:
