@@ -1,6 +1,6 @@
 # Access — Test Specification
 
-> **Status (2026-12-20):** Real tests for this module: core/tests/test_rls.py, test_access_token_hook.py, test_grants_cli.py and test_friend_gate.py. Scenarios below that name Role templates, Grant expiry, `allowed_facets()` or Grant selection at sign-in describe features that are not built and are marked so. The text below is the 2026-12-05 design except where marked "Now:".
+> **Status (2026-12-20):** Real tests for this module: core/tests/test_rls.py, test_access_token_hook.py, test_grants_cli.py, test_friend_gate.py and test_owner_grants.py (the Owner's Grant page: list, revoke, narrow). Scenarios below that name Role templates, Grant expiry, `allowed_facets()` or Grant selection at sign-in describe features that are not built and are marked so. The text below is the 2026-12-05 design except where marked "Now:".
 
 ## Unit Tests
 

@@ -56,19 +56,20 @@ class Untouchable:
 
 
 class ReviewStub(Untouchable):
-    """`create_app` mounts the review routes only when it is given a ReviewService."""
+    """`create_app` mounts the review routes (and the Grant page's) only when it is given a ReviewService (a GrantAdminService)."""
 
 
 def build(web_origins=()):
     service = Untouchable()
     app = create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET), web_origins=web_origins,
-                     rate_limiter=IpRateLimiter(per_minute=600_000, burst=1_000_000), review=ReviewStub())  # type: ignore[arg-type]
+                     rate_limiter=IpRateLimiter(per_minute=600_000, burst=1_000_000), review=ReviewStub(),
+                     grants=ReviewStub())  # type: ignore[arg-type]
     return app, service
 
 
 APP, SERVICE = build()
 ROUTES = sorted(r.path for r in APP.routes if r.path != "/healthz")  # from the app: a new route is covered at once
-OWNER_ONLY = [p for p in ROUTES if p.startswith("/v1/review/")]
+OWNER_ONLY = [p for p in ROUTES if p.startswith(("/v1/review/", "/v1/grants/"))]
 
 
 def b64(obj: dict) -> str:
@@ -94,7 +95,8 @@ def tampered_payload() -> str:
 
 def test_the_route_table_is_what_the_matrix_assumes():
     assert {"/v1/ask", "/v1/feedback", "/v1/withdraw"} <= set(ROUTES)
-    assert len(OWNER_ONLY) >= 6  # queue, pair, pick, rewrite, vignette, decision
+    assert len(OWNER_ONLY) >= 9  # queue, pair, pick, rewrite, vignette, decision; and the Grant page: list, revoke, facets
+    assert {"/v1/grants/list", "/v1/grants/revoke", "/v1/grants/facets"} <= set(OWNER_ONLY)
 
 
 @pytest.mark.parametrize("path", ROUTES)
