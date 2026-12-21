@@ -5,6 +5,7 @@ text backend stands in for the model (no torch, no network); every Record and re
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -27,6 +28,7 @@ from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # n
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.voice import generate as vg  # noqa: E402
 
+from learner_fakes import FakeProfileLLM
 from elicitation_fixtures import AS_OF, CLOSED, bank_files, elicited_file, elicited_rows, profile_file, write_jsonl  # noqa: E402
 from test_replay import manifest_file  # noqa: E402
 from twin_ask_fixtures import FakeAnthropic, config  # noqa: E402
@@ -204,17 +206,40 @@ def run_main(seeded, adapter, tmp_path, arm, text, *extra, inp=None, out=None, i
     argv = ["run", "--arm", arm, "--items", str(items or inp.files.items), "--expect-items-sha256", sha or inp.files.items_sha,
             "--freeze-manifest", str(m), "--expect-freeze-sha256", msha, "--owner-id", OWNER_A, "--claims-json", str(claims_path),
             "--as-of", AS_OF.isoformat(), "--out", str(out), "--base-model", "/models/Qwen3-4B-Base", "--adapter", str(adapter), *inp.args(), *extra]
-    factory = lambda args, frozen: service(seeded, frozen, adapter, text)  # noqa: E731
+    factory = lambda args, frozen: service(seeded, frozen, Path(args.adapter), text)  # noqa: E731
     return dr.main(argv, service_factory=factory), out, inp
 
 
-def test_the_decision_runner_runs_all_eight_arms_and_decisions_seals_the_files(seeded, adapter, tmp_path, capsys):
+def b_arm_flags(arm, inp, adapter) -> list[str]:
+    """What a B arm takes on top of the shared flags (argparse keeps the last of a repeated one)."""
+    if arm == "B1":
+        from splinter.twin.guidance import ExemplarSet
+        from splinter.twin.vignettes import HeldOutSet, VignetteBank
+
+        ex = ExemplarSet.build(VignetteBank.load(inp.files.bank), ea.load_events(inp.files.answers), heldout=HeldOutSet.load(inp.files.manifest))
+        path = inp.tmp / "b1_profile.json"
+        path.write_text(json.dumps(ea.build_exemplar_profile(ex, FakeProfileLLM(), model="fake")))
+        return ["--profile", str(path), "--expect-profile-sha256", ea.file_sha256(path)]
+    if arm == "B2":
+        return ["--b2-candidates", "samples"]
+    if arm == "B3":
+        d = inp.tmp / "b3"
+        d.mkdir()
+        (d / "adapter_model.safetensors").write_bytes(b"synthetic dpo weights")
+        (d / "run.json").write_text(json.dumps({"stage": "dpo", "status": "completed", "adapter_sha256": vg.adapter_sha256(d),
+                                                "init_adapter_sha256": vg.adapter_sha256(adapter),
+                                                "data": {"exemplars": {"exemplar_set_sha256": "e" * 64, "pairs": 2}}}))
+        return ["--adapter", str(d), "--a3-adapter", str(adapter)]
+    return []
+
+
+def test_the_decision_runner_runs_every_arm_and_decisions_seals_the_files(seeded, adapter, tmp_path, capsys):
     text = FakeText(replies={"ferry": "B. the next one is fine", "loan": "No idea really"})
     inp = Inputs(tmp_path)
     outs = {}
     e3 = None
     for arm in dec.ARMS:
-        extra = ["--e3-results", str(e3)] if arm == "Clen" else []
+        extra = ["--e3-results", str(e3)] if arm == "Clen" else b_arm_flags(arm, inp, adapter)
         code, out, _ = run_main(seeded, adapter, tmp_path, arm, text, *extra, inp=inp)
         assert code == 0, capsys.readouterr().err
         outs[arm] = out
@@ -222,8 +247,12 @@ def test_the_decision_runner_runs_all_eight_arms_and_decisions_seals_the_files(s
     for arm, out in outs.items():
         rows = dr.load_rows(out)
         assert {r["id"] for r in rows} == {"h1", "h2", "h3"} and all(r["arm"] == arm and r["items_sha256"] == inp.files.items_sha for r in rows)
-        assert {r["id"]: r["choice"] for r in rows} == {"h1": "B", "h2": None, "h3": "A"}
         assert all(r["decision_template_sha256"] and r["generator"]["adapter_sha256"] for r in rows)
+        if arm == "B2":  # its choice is the reranker's pick among A3's, so it keeps A3's own beside it and no probability
+            assert {r["id"]: r["a3_choice"] for r in rows} == {"h1": "B", "h2": None, "h3": "A"}
+            assert all(r["choice"] in r["rerank"]["candidates"] and r["rerank"]["pairs"] == 2 and "p_a" not in r for r in rows)
+            continue
+        assert {r["id"]: r["choice"] for r in rows} == {"h1": "B", "h2": None, "h3": "A"}
         # the letter A at .75 in both orders is option A at .75, then at .25: no preference between the options
         assert all(r["p_a"] == pytest.approx(0.5) and r["samples"] == ["A", "B", "A", "A", None] for r in rows)
         assert all(r["letter_probs"] == {"stored": {"A": 0.6, "B": 0.2}, "swapped": {"A": 0.6, "B": 0.2}} for r in rows)
@@ -239,8 +268,13 @@ def test_the_decision_runner_runs_all_eight_arms_and_decisions_seals_the_files(s
     bare = dr.load_rows(outs["Cø"])
     assert all(r["context"]["elicited_visible"] is False for r in bare) and "turn_id" not in bare[0]
     assert all(r["turn_id"] for r in dr.load_rows(outs["E0"]))
+    b3 = dr.load_rows(outs["B3"])[0]
+    assert b3["generator"]["adapter_sha256"] == b3["context"]["b3_adapter_sha256"] != b3["context"]["a3_adapter_sha256"]
     sealed = tmp_path / "seal.json"
-    assert dec.main(["seal", *sum((["--replies", f"{a}={p}"] for a, p in outs.items()), []), "--out", str(sealed)]) == 0
+    h6 = ["--h6a-baseline", "E0", "--h6a-best", "B1", "--h6-items", "stable"]
+    replies = sum((["--replies", f"{a}={p}"] for a, p in outs.items()), [])
+    assert dec.main(["seal", *replies, "--out", str(sealed)]) == 2  # B arms need the H6 choices
+    assert dec.main(["seal", *replies, *h6, "--out", str(sealed)]) == 0
     assert json.loads(sealed.read_text()) and sealed.stat().st_size > 0
     assert f'"sealed": {len(dec.ARMS)}' in capsys.readouterr().out
 
