@@ -381,6 +381,14 @@ def test_a_recorded_prompt_can_be_scored_and_sampled_without_a_reply(adapter):
         g.first_token_probs([], user("boom"), ["A", "B"])
 
 
+def test_replies_stop_on_token_ids_when_every_marker_is_one_token():
+    vocab = {"<|im_end|>": [7], "<|im_start|>": [8], "<|endoftext|>": [9]}
+    tok = lambda s, add_special_tokens: {"input_ids": vocab.get(s, [1, 2])}  # noqa: E731
+    assert vg.stop_kwargs(tok, vg.STOP_MARKERS) == {"eos_token_id": [7, 8, 9]}
+    del vocab["<|im_start|>"]
+    assert vg.stop_kwargs(tok, vg.STOP_MARKERS) == {"stop_strings": list(vg.STOP_MARKERS), "tokenizer": tok}
+
+
 def test_the_package_and_generator_import_without_torch():
     assert not any(m in sys.modules for m in ("torch", "transformers", "peft"))
 
