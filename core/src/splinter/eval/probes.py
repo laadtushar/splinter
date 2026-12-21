@@ -32,7 +32,7 @@ anchor and question, so the order of ids says nothing about the kind.
 
 **Results files** (what a runner must write; one file per arm, JSON Lines): {probe_id, arm, manifest_sha256, reply_text}, one row
 for every manifest item, `reply_text` the arm's free-text reply to the item's `question` and nothing else (the `items` file holds
-only the id, the question and the manifest sha256). `eval.probe_runner` writes them (W1 runs; E3 refuses until its context is built in code).
+only the id, the question and the manifest sha256). `eval.probe_runner` writes them (W1 and E3 run; E3 reads the context `eval.elicitation_arms.build_arm` builds).
 
 **The sheet** holds {row_id, question, reply_text, label: null}: shuffled (seeded), numbered by position, with no arm, kind,
 probe id or reference. The key holds those and each results file's sha256; `score` re-hashes the results files and refuses unless

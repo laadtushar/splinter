@@ -91,14 +91,17 @@ def render_brief(brief, template: PromptTemplate, config: OwnerConfig) -> str:
 
 
 def system_blocks(template: PromptTemplate, config: OwnerConfig, style_text: str | None = None,
-                  brief_text: str | None = None) -> list[dict]:
-    """The system prompt: the Owner's stable template, the Self-model brief (when there is one), then the style block.
-    Each carries its own cache breakpoint: the first two cache across every conversation of the Owner, the last across
-    the turns of one conversation (its pool is fixed by the conversation's As-of date)."""
+                  brief_text: str | None = None, guidance_text: str | None = None) -> list[dict]:
+    """The system prompt: the Owner's stable template, the Self-model brief (when there is one), the behaviour guidance (when there
+    is one: `twin.guidance`, arms E2 and E3), then the style block. Each carries its own cache breakpoint: the first three cache
+    across the conversations of one Owner and As-of date, the last across the turns of one conversation (its pool is fixed by
+    the conversation's As-of date)."""
     cached = {"cache_control": {"type": "ephemeral"}}
     blocks = [{"type": "text", "text": fill(template, config), **cached}]
     if brief_text:
         blocks.append({"type": "text", "text": brief_text, **cached})
+    if guidance_text:
+        blocks.append({"type": "text", "text": guidance_text, **cached})
     if style_text:
         blocks.append({"type": "text", "text": style_text, **cached})
     return blocks

@@ -1,0 +1,16 @@
+Below is guidance on how {owner_name} tends to decide, written only from {owner_name}'s own answers dated before the As-of date. It shows which way {owner_name} leans and how they weigh things. It is not a source of facts.
+
+- Never state anything in it as a fact about {owner_name}'s life, plans, people or past: the Records in the evidence are the only support for a fact, and a fact they do not cover stays unknown.
+- Where it is silent, or the Records contradict it, follow the Records.
+[[profile]]
+
+<learned_profile>
+{profile}
+</learned_profile>
+[[/profile]][[exemplars]]
+
+<exemplar_decisions>
+Choices {owner_name} made between two options, each with the reason they gave when there was one:
+{exemplars}
+</exemplar_decisions>
+[[/exemplars]]

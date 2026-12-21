@@ -1406,3 +1406,94 @@ def test_the_runbook_writes_every_output_under_the_private_directory_and_pins_ea
 def test_the_deploy_readme_links_the_runbook():
     readme = (REPO / "deploy" / "README.md").read_text(encoding="utf-8")
     assert "docs/runbooks/freeze-day.md" in readme and RUNBOOK.is_file()
+
+
+# --- the elicitation arms (Amendment 1g items 7 to 10), on the same synthetic Records ------------------------------------
+
+@DB
+def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_url, tmp_path, capsys):
+    """After the freeze: the elicited Records join the store, `build-profile` writes E2's profile through the learner seam, then the
+    decision runner puts the held-out vignettes to E0, E3, Cø and Clen (E3 first: Clen's filler is sized from its rows) and `decisions
+    seal` accepts the files. A fake text backend stands in for the model; the held-out bank, exemplars and elicited answers are invented."""
+    pytest.importorskip("starlette", reason="the runners need the `serve` extra: pip install -e '.[serve]'")
+    pytest.importorskip("anthropic", reason="the runners need the `serve` extra: pip install -e '.[serve]'")
+    from elicitation_fixtures import bank_files, elicited_file, elicited_rows
+    from learner_fakes import FakeProfileLLM
+    from pg_harness import claims
+    from splinter.eval import decision_runner as dr, decisions as dec, elicitation_arms as ea
+    from splinter.privacy.process import RecordOut
+    from splinter.store.database import Database
+    from splinter.store.postgres import PostgresRecordStore
+    from splinter.twin.ask import AskService
+    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+    from splinter.twin.expand import HaikuQueryExpander
+    from splinter.voice import generate as vg
+    from twin_ask_fixtures import config
+
+    psycopg = _db_world(db_url, early)
+    priv = early.priv
+    start = datetime(2027, 1, 10, 9, 0, tzinfo=UTC)
+    closed, as_of = datetime(2027, 1, 12, tzinfo=UTC), datetime(2027, 1, 15, 12, 0, tzinfo=UTC)  # E, then the arms' As-of
+    rows = elicited_rows(start=start)
+    export, sha = elicited_file(priv, rows)
+    embedder = FakeEmbedder("fake/before-s9")
+    with psycopg.connect(db_url, autocommit=True) as c:  # `ingestion load` of the elicitation export, then the index
+        store = PostgresRecordStore(c, OWNER_A, embedder=embedder)
+        store.write_records([RecordOut(r["source_kind"], datetime.fromisoformat(r["event_date"]), r["author"], r["thread"], r["text"],
+                                       r["quotable"], r["trainable"], bytes.fromhex(r["content_hash"])) for r in rows])
+        store.build_index(embedder)
+    files = bank_files(priv, answered_at=start + timedelta(hours=2))
+    ingested = jsonl(priv / "ingested.jsonl", list(early.rows.values()))
+    closed_s = closed.isoformat()
+
+    # build-profile: the learned profile, pinned by its sha256 (the model call is the learner's, here a fake)
+    profile = priv / "elicited_profile.json"
+    assert ea.main(["build-profile", "--elicited-records", str(export), "--expect-elicited-sha256", sha, "--elicitation-closed", closed_s,
+                    "--out", str(profile)], llm_factory=FakeProfileLLM) == 0
+    pinfo = last_json(capsys.readouterr().out)
+    assert pinfo["profile_sha256"] == hashlib.sha256(profile.read_bytes()).hexdigest() and pinfo["statements"] > 0
+
+    prompts: list[str] = []
+
+    class Text:
+        def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
+            prompts.append(prompt)
+            return vg.Completion("A. invented reason <|im_end|>", 11, 5)
+
+    adapter = priv / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_model.safetensors").write_bytes(b"synthetic adapter weights")
+
+    def factory(args, frozen):
+        client = FakeAnthropic()
+        gen = vg.LocalGenerator("/models/Qwen3-4B-Base", str(adapter), backend=Text())
+        return AskService(config=config(OWNER_A), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=embedder,
+                          expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
+                          extractor=HaikuClaimExtractor(client), frozen=frozen)
+
+    claims_json = priv / "claims_arms.json"
+    claims_json.write_text(json.dumps(claims(OWNER_A)), encoding="utf-8")
+    common = ["run", "--items", str(files.items), "--expect-items-sha256", files.items_sha, "--freeze-manifest", str(early.manifest),
+              "--expect-freeze-sha256", early.sha, "--owner-id", OWNER_A, "--claims-json", str(claims_json), "--as-of", as_of.isoformat(),
+              "--base-model", "/models/Qwen3-4B-Base", "--adapter", str(adapter), "--heldout-manifest", str(files.manifest)]
+    elicit = ["--elicited-records", str(export), "--expect-elicited-sha256", sha, "--elicitation-closed", closed_s]
+    arm_args = {"E0": elicit, "E3": elicit + ["--profile", str(profile), "--expect-profile-sha256", pinfo["profile_sha256"],
+                                              "--exemplar-bank", str(files.bank), "--exemplar-answers", str(files.answers)], "Cø": []}
+    outs = {a: priv / f"decisions_{i}.jsonl" for a, i in (("E0", "e0"), ("E3", "e3"), ("Cø", "c0"), ("Clen", "clen"))}
+    arm_args["Clen"] = elicit + ["--passive-records", str(ingested), "--e3-results", str(outs["E3"])]
+    for arm in ("E0", "E3", "Cø", "Clen"):
+        before = len(prompts)
+        assert dr.main(common + ["--arm", arm, *arm_args[arm], "--out", str(outs[arm])], service_factory=factory) == 0, capsys.readouterr().err
+        assert last_json(capsys.readouterr().out)["written"] == 3 and len(prompts) == before + 3
+        got = read_jsonl(outs[arm])
+        assert {r["id"] for r in got} == {"h1", "h2", "h3"} and {r["choice"] for r in got} == {"A"} and all(r["arm"] == arm for r in got)
+    e3 = read_jsonl(outs["E3"])
+    assert all(r["context"]["guidance"]["exemplars"] == 2 and r["context"]["e3_added_tokens"] > 0 for r in e3)
+    clen = {r["id"]: r["context"]["clen"] for r in read_jsonl(outs["Clen"])}
+    assert all(clen[r["id"]]["target_tokens"] == r["context"]["e3_added_tokens"] and not clen[r["id"]]["short"] for r in e3)
+    # a results file belongs to one arm
+    assert dr.main(common + ["--arm", "E0", *arm_args["E0"], "--out", str(outs["E3"])], service_factory=factory) == 2
+    assert "another arm" in capsys.readouterr().err
+    seal = priv / "decisions_seal.json"
+    assert dec.main(["seal", *[x for a, p in outs.items() for x in ("--replies", f"{a}={p}")], "--out", str(seal)]) == 0
+    assert last_json(capsys.readouterr().out)["sealed"] == 4 and not (seal.stat().st_mode & 0o077)
