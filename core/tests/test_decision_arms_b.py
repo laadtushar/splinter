@@ -208,7 +208,7 @@ def test_h6_finds_a_planted_effect_and_reports_it_for_the_secondary_family():
     a, b = r["h6_tests"]["H6a"], r["h6_tests"]["H6b"]
     assert (a["better_only"], a["other_only"], a["difference_at_least_5pp"]) == (30, 0, True)
     assert a["p_one_sided"] == pytest.approx(0.5 ** 30) and b["p_one_sided"] == pytest.approx(0.5 ** 20)
-    assert r["secondary_family_input"] == {"H5b": 1.0, "H6a": a["p_one_sided"], "H6b": b["p_one_sided"]}
+    assert r["secondary_family_input"] == {"H6a": a["p_one_sided"], "H6b": b["p_one_sided"]}
     assert r["family"] == list(d.FAMILY)  # the elicitation family is unchanged
 
 

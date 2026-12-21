@@ -34,7 +34,7 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
 model with the sealed bio) and E0 against the majority class, each an exact one-sided McNemar. The majority class always answers the
 letter the Owner chose more often on those same items, so it is computed from the test answers themselves, which favours it; a tie takes A.
 H5b holds only if E0 beats both, so its p is the larger of the two (an intersection-union test). It goes into `secondary_family_input`;
-without E0's or A0's reply file it is unscored there at p = 1.
+without E0's or A0's reply file it is unscored there at p = 1, except in a report of the B arms without A0, which leaves it out.
 
 **H6a and H6b** (§2 and §5; the *secondary* family, not this file's elicitation family). Amendment 1t registers the baseline (E0),
 the "best" non-weight adapter (B1) and the items (stable). They are still given to `seal`, without a default, so the seal records
@@ -404,8 +404,10 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
         return {"n": len(d), "difference": sum(d) / len(d) if d else math.nan, "ci95": bootstrap_interval(d, rng)}
 
     h5b = score_h5b(bank, stable)
-    secondary, h6_report = {"H5b": h5b.get("p_one_sided", 1.0)}, {}
-    if bank.h6 is not None or any(a in bank.replies for a in B_ARMS):
+    with_h6 = bank.h6 is not None or any(a in bank.replies for a in B_ARMS)
+    # the B arms' own report (runbook step 26b) has no A0 file: it leaves H5b out instead of repeating it at p = 1
+    secondary, h6_report = ({} if with_h6 and "A0" not in bank.replies else {"H5b": h5b.get("p_one_sided", 1.0)}), {}
+    if with_h6:
         h6 = score_h6(bank, ids, stable)
         h6_report = {"h6_choices": check_h6(bank.h6), "h6_tests": h6}
         secondary |= {h: t.get("p_one_sided", 1.0) for h, t in h6.items()}
@@ -492,9 +494,25 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def check_same_generator(replies: Mapping[str, Path]) -> None:
+    """Every arm's rows were made by one base model with one decoding: the arms may differ in their adapter and their input only.
+    Rows that record no generator are not checked."""
+    first = None
+    for arm, path in replies.items():
+        for r in _jsonl(path):
+            gen = {k: v for k, v in (r.get("generator") or {}).items() if k not in ("model_id", "adapter_sha256")}
+            if not gen:
+                continue
+            first = first or (arm, gen)
+            differs = sorted(k for k in gen.keys() | first[1].keys() if gen.get(k) != first[1].get(k))
+            if differs:
+                raise DecisionsError(f"arms {first[0]} and {arm} were generated with different settings ({', '.join(differs)}): they cannot be compared")
+
+
 def seal(replies: Mapping[str, Path], h6: Mapping | None = None) -> dict:
     for arm, path in replies.items():
         load_replies(path)  # refuse a malformed file now, not after the answers are open
+    check_same_generator(replies)
     out = {"sealed_replies": {arm: sha256_file(p) for arm, p in sorted(replies.items())}}
     if any(a in replies for a in B_ARMS) or any(v is not None for v in (h6 or {}).values()):
         out["h6"] = check_h6(h6)

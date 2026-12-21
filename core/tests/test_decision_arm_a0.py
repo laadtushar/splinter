@@ -161,3 +161,17 @@ def test_the_cli_seals_a0_like_any_arm_and_prints_h5b(tmp_path, capsys):
     assert d.main(["score", "--seal", str(tmp_path / "seal.json"), "--items", str(f["items"]), "--answers", str(f["answers"]), *reps,
                    "--report-out", str(tmp_path / "r.json")]) == 0
     assert json.loads(capsys.readouterr().out)["secondary_family_input"]["H5b"] == pytest.approx(0.5 ** 30)
+
+
+def test_seal_refuses_arms_generated_with_another_base_or_decoding(tmp_path):
+    def file(arm, **gen):
+        p = tmp_path / f"{arm}.jsonl"
+        base = {"model_id": f"local/{arm}", "adapter_sha256": arm, "base_model_revision": "r1", "temperature": 0.7}
+        p.write_text(json.dumps({"id": "s1", "choice": "A", "generator": base | gen}) + "\n", encoding="utf-8")
+        return p
+
+    e0 = file("E0")
+    assert set(d.seal({"E0": e0, "A0": file("A0", adapter_sha256=None)})["sealed_replies"]) == {"E0", "A0"}
+    for key, value in (("base_model_revision", "r2"), ("temperature", 0.0), ("load_in_4bit", True)):
+        with pytest.raises(d.DecisionsError, match=f"E0 and A0 .*{key}"):
+            d.seal({"E0": e0, "A0": file("A0", **{key: value})})
