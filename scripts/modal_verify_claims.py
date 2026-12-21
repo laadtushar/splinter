@@ -12,6 +12,7 @@ Checks (name: what it settles):
   sampled_reproducibility registered sampling (temp 0.7, top_p 0.9, seed 20261221): same seed twice; merged vs unmerged
   load_in_4bit_generation `load_in_4bit` + adapter, batch 1: tok/s, peak memory, non-empty replies, greedy agreement with bf16
   sft_determinism         two SFT runs from scratch, same seed and data: adapter sha256 and validation loss equal?
+  epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
   full_scale_epoch        ONE epoch of the registered recipe at ~1.8M train tokens (30k examples x ~60 tokens): time, tokens/s, peak memory
   gpu_monitor_command     the runbook's nvidia-smi logging command, run for real, field by field
   library_versions        torch/transformers/peft/bitsandbytes/accelerate/CUDA/driver, GPU name and compute capability
@@ -59,7 +60,8 @@ CHECKS = {
     "sampled_reproducibility": (380, 1200, "sampled: same seed twice; merged vs unmerged"),  # as above with unmerged twice (51 x 2)
     "load_in_4bit_generation": (400, 1200, "4-bit + adapter: tok/s, memory, greedy agreement with bf16"),  # SFT + 4-bit gen + 4-bit greedy + bf16 greedy
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
-    "full_scale_epoch": (2700, 5400, "1 epoch at ~1.8M train tokens, registered recipe"),  # 1.8M / 702 tok/s = 2564 s + val + load; 702 was at 475-token examples
+    "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
+    "full_scale_epoch": (2700, 5400, "1 epoch at ~1.8M train tokens, registered recipe. FAILED on Modal at the 5400 s timeout (returned nothing): do not rerun before the slice's rate is known"),  # 1.8M / 702 tok/s = 2564 s + val + load; 702 was at 475-token examples
     GPU_MONITOR: (100, 300, "the runbook's nvidia-smi logging command, run for real"),  # 70 s of logging + field queries
     "library_versions": (30, 300, "library, CUDA, driver and GPU versions"),
 }
@@ -357,10 +359,22 @@ def check_sft_determinism(c):
 
 
 def check_full_scale_epoch(c):
+    return _epoch_measure(c, vc.TARGET_TRAIN_TOKENS)
+
+
+def check_epoch_slice(c):
+    """The same measurement on a tenth of the epoch (about 180k train tokens): a rate and a memory peak in minutes. The full epoch hit its 5400 s
+    timeout on Modal and returned nothing (RESEARCH_LOG 2026-12-21), so the slice is how the rate is measured without risking that again."""
+    res = _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10)
+    res["note_slice"] = "one epoch over a tenth of the registered 1.8M-token set; the 3-epoch extrapolation below is for THIS slice, multiply by 10 for the full set"
+    return res
+
+
+def _epoch_measure(c, target):
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(c.model_path)  # the REAL tokenizer: the sizing counts tokens exactly as the trainer sees them
-    sized = vc.size_full_scale_export(lambda t: len(tok(t, add_special_tokens=False)["input_ids"]))
+    sized = vc.size_full_scale_export(lambda t: len(tok(t, add_special_tokens=False)["input_ids"]), target)
     files = sized.pop("files")
     print(f"sized export: {json.dumps({k: v for k, v in sized.items() if k != 'trace'})}", file=sys.stderr, flush=True)
     backend = timed_backend(c)
@@ -465,7 +479,7 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
-             "full_scale_epoch": check_full_scale_epoch, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
+             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
 
 
 def runbook_commands():
@@ -558,6 +572,10 @@ if modal is not None:
     def full_scale_epoch():
         return run_check("full_scale_epoch", check_full_scale_epoch)
 
+    @app.function(**_opts("epoch_slice"))
+    def epoch_slice():
+        return run_check("epoch_slice", check_epoch_slice)
+
     @app.function(**_opts(GPU_MONITOR))
     def gpu_monitor_command(commands: list):
         return run_check(GPU_MONITOR, check_gpu_monitor, "", "modal", commands)
@@ -567,7 +585,7 @@ if modal is not None:
         return run_check("library_versions", check_library_versions)
 
     REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "load_in_4bit_generation": load_in_4bit_generation,
-              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
+              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
 
     @app.local_entrypoint()
     def main(checks: str = "", dry_run: bool = False, collect: str = ""):
