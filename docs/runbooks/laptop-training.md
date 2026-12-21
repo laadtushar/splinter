@@ -100,14 +100,14 @@ What to compare with (Modal A10, memory capped at 12 GiB, torch 2.7.1+cu128, syn
 
 | Quantity | Modal A10 | This run (`verify_laptop.json`) |
 |---|---|---|
-| SFT peak GPU memory (full-length examples up to 475 tokens) | 8.86 GiB allocated, 9.25 GiB reserved | `stages.sft.peak_allocated_gib`, `peak_reserved_gib` |
-| SFT speed | 701.5 train tokens/s (validation passes included, load excluded) | `stages.sft.tok_per_s` |
-| SFT validation loss, epoch 1 then 2 | 0.983 then 0.954 | `stages.sft.result.epochs` |
+| SFT peak GPU memory (full-length examples up to 475 tokens) | 8.75 GiB allocated, 9.21 GiB reserved | `stages.sft.peak_allocated_gib`, `peak_reserved_gib` |
+| SFT speed | 700.8 train tokens/s (validation passes included, load excluded) | `stages.sft.tok_per_s` |
+| SFT validation loss, epoch 1 then 2 | 0.935 then 0.909 | `stages.sft.result.epochs` |
 | Model load | 8.4 s at 3.92 GiB | `stages.sft.load_s`, `load_peak_allocated_gib` |
-| DPO peak memory | 9.13 GiB allocated, 10.01 GiB reserved, pairs up to 504 tokens (run 4) | `stages.dpo.peak_allocated_gib` (full length), `dpo_max_pair_tokens`, `n_skipped_too_long` |
-| Generation, one reply at a time | 10.1 tokens/s, peak 7.75 GiB | `stages.generate.result.tok_per_s`, `peak_allocated_gib` |
-| Generation, adapter merged, one reply at a time | 14.5 tokens/s (1.44×) | `stages.generate.result.merged_single.tok_per_s` |
-| Generation, adapter merged, 8 replies per batch | 102.6 tokens/s (10.2×) | `stages.generate.result.merged_batched.tok_per_s` |
+| DPO peak memory | 9.09 GiB allocated, 9.95 GiB reserved, pairs up to 500 tokens | `stages.dpo.peak_allocated_gib` (full length), `dpo_max_pair_tokens`, `n_skipped_too_long` |
+| Generation, one reply at a time | 15.3 tokens/s, peak 7.75 GiB | `stages.generate.result.tok_per_s`, `peak_allocated_gib` |
+| Generation, adapter merged, one reply at a time | 31.0 tokens/s (2.0×) | `stages.generate.result.merged_single.tok_per_s` |
+| Generation, adapter merged, 8 replies per batch | 75.9 tokens/s on 200 tokens in one batch, half the replies short (197 with the earlier prompt format, when all eight ran to 64 tokens) | `stages.generate.result.merged_batched.tok_per_s` |
 
 A different GPU will not reproduce those numbers exactly; a large gap is a finding to record, not an error.
 
@@ -211,10 +211,10 @@ Measured on a Modal A10 capped at 12 GiB, synthetic prompts (RESEARCH_LOG 2026-1
 
 | Path | One reply at a time | 8 replies per batch |
 |---|---|---|
-| Adapter unmerged | 10.1 to 10.5 tokens/s | 76.1 tokens/s; 53 as the replay batches |
-| Adapter merged | 14.5 to 14.8 tokens/s | 102.6 to 103.0 tokens/s; 72 as the replay batches |
+| Adapter unmerged | 15.3 tokens/s | 62 to 64 tokens/s as the replay batches |
+| Adapter merged | 31.0 tokens/s | 97 to 99 tokens/s as the replay batches |
 
-"As the replay batches" is 16 turns in two chunks of 8 with every third turn regenerated, so some batches are smaller; peak memory was 7.81 GiB. A real replay also waits for Claude (query expansion, claim check), and that share is not measured.
+"As the replay batches" is 16 turns in two chunks of 8 with every third turn regenerated, so some batches are smaller; peak memory was 7.77 GiB. A batch runs until its longest reply ends, so tokens/s falls when reply lengths differ. A real replay also waits for Claude (query expansion, claim check), and that share is not measured.
 
 Both options change replies. Under the registered sampled decoding (temperature 0.7), merged and unmerged replies differ on 8 of 8 prompts, and so do batch 8 and batch 1; the same path, batches and seed repeat exactly (16 of 16 replies in two runs of the replay's batching). So choose the path and the batch size once, write both in the A3 addendum, use the same batch size for A2 and A3, and never mix rows from different settings in one comparison. Repeat the checks on this card first: `python scripts/modal_verify_claims.py --checks greedy_equivalence,sampled_reproducibility,ordered_batches --model-path DIR --where laptop`. Done when `same_seed_reproducible` is true and `ordered_batches` reports 16 of 16 identical replies on both paths; if either is false, the card is nondeterministic at a fixed seed and the A3 addendum says so.
 
