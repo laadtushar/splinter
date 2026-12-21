@@ -4,7 +4,7 @@ Checked 2026-12-18; Owner decisions of the same day applied (section "Decisions"
 
 ## Amendment 2026-12-19 (Owner decisions; A3 now depends on this protocol)
 
-1. **A3's generator is the 4B model trained here.** The pre-registration (Amendment 1) redefines arm A3 as the full Twin pipeline with the EXP-001 winner (Qwen3-4B-Base on a tie) plus the SFT style LoRA generating, replacing Opus 5.5. Its rating items are generated offline on the Owner's laptop for the frozen post-T prompts. Every primary hypothesis therefore waits on EXP-001 and the final SFT run (Amendment 1b names A3 as "Twin" throughout; old: H1 only). If training slips, rating is delayed, never moved to another arm. The A3 adapter is the seed with the best pre-T validation score (section 3), recorded in the A3 addendum. **Data scope:** because Grantees rate this model's outputs, it trains only on Records every Grant may see (Vault excluded) and never on frozen test-set items (decision 6 below; ADR 0001, ADR 0006). **A3s is replaced by A3o** (Opus 5.5 generating, the live configuration), and **B3 (DPO/KTO) is a second stage on A3's SFT adapter**, so it shares A3's SFT run.
+1. **A3's generator is the 4B model trained here.** The pre-registration (Amendment 1) redefines arm A3 as the full Twin pipeline with the EXP-001 winner (Qwen3-4B-Base on a tie) plus the SFT style LoRA generating, replacing Opus 5.5. Its rating items are generated offline on the Owner's laptop or on Modal (Amendment 1l) for the frozen post-T prompts. Every primary hypothesis therefore waits on EXP-001 and the final SFT run (Amendment 1b names A3 as "Twin" throughout; old: H1 only). If training slips, rating is delayed, never moved to another arm. The A3 adapter is the seed with the best pre-T validation score (section 3), recorded in the A3 addendum. **Data scope:** because Grantees rate this model's outputs, it trains only on Records every Grant may see (Vault excluded) and never on frozen test-set items (decision 6 below; ADR 0001, ADR 0006). **A3s is replaced by A3o** (Opus 5.5 generating, the live configuration), and **B3 (DPO/KTO) is a second stage on A3's SFT adapter**, so it shares A3's SFT run.
 2. **AutoScientist may be used for training** (Owner, 2026-12-19). FR-5.3 still governs: Adaption may receive only the Owner's own pseudonymised outgoing text.
    - *Synthetic runs.* EXP-001 and the hyperparameter or recipe search may run on AutoScientist with synthetic chats, as an alternative to Kaggle or the laptop.
    - *Real text, Owner-only.* A secondary style SFT run may train there on Owner-only text. Pairs are built only from the Owner's own messages: earlier Owner message(s) in the same thread → the next Owner message, or a fixed neutral instruction → the Owner message. No Counterpart text, no Vault Records, no frozen test-set items or their exchange neighbours (`FrozenTestSet.exclude`). Data augmentation is 0 domain and 0 general rows, so no generated text enters the training set.
@@ -18,7 +18,7 @@ Checked 2026-12-18; Owner decisions of the same day applied (section "Decisions"
 ## 0. Ground rules
 
 1. **Adaption.** Adaption receives only what FR-5.3 of `voice/design.md` permits: the Owner's own pseudonymised outgoing text, never Counterparts' words, Vault content or the pseudonym key.
-2. **Real text is trained on the Owner's own machine only, except the Owner-only AutoScientist style run (Amendment 2026-12-19, Deviation).** Nothing else is sent to a cloud GPU. Synthetic-data sweeps may run on Kaggle's free tier (section 4).
+2. **Real text is trained on the Owner's own machine or on Modal (Owner, 2026-12-20; pre-registration Amendment 1l), plus the Owner-only AutoScientist style run (Amendment 2026-12-19, Deviation).** Modal receives only pseudonymised Records inside A3's training-data scope and the frozen post-T prompts; never the pseudonym key, the Vault, raw exports or a real-name map. No other cloud GPU is used for real text. Synthetic-data sweeps may run on Kaggle's free tier (section 4).
 
 ## 1. Base model for the Voice model
 
@@ -86,7 +86,7 @@ Open weights on the Owner's own GPU give pinned artefacts and per-Owner replicat
 
 ## 4. Compute and cost
 
-**Where.** Real-text training (SFT, DPO, KTO, the canary audit model) runs only on the Owner's own machine: a 12 GB consumer laptop GPU of the NVIDIA Blackwell generation. Nothing is sent to a cloud GPU. Synthetic-data sweeps (EXP-001 on synthetic text, search-space dry runs) may run on Kaggle's free tier, because no Owner data is involved. Modal is no longer a candidate for real data.
+**Where.** Real-text training (SFT, DPO, KTO, the canary audit model) runs on the Owner's own machine (a 12 GB consumer laptop GPU of the NVIDIA Blackwell generation) or on Modal's cloud GPUs (Owner, 2026-12-20; pre-registration Amendment 1l, which fixes what may go there, retention and cost). Each run records where it ran, the GPU type and the library versions. Synthetic-data sweeps (EXP-001 on synthetic text, search-space dry runs) may run on Kaggle's free tier, because no Owner data is involved.
 
 **Compute note (Blackwell).** Blackwell needs CUDA 12.8 or newer and PyTorch 2.7 or newer. PyTorch 2.7's release post lists "support for the NVIDIA Blackwell GPU architecture and pre-built wheels for CUDA 12.8" and calls Blackwell support a prototype feature, shipping Triton 3.3 for it ([PyTorch 2.7 release](https://pytorch.org/blog/pytorch-2-7/)). [Certain] for that sentence. Later release notes say PyPI wheels moved to CUDA 13.0 and that CUDA 12.8 binaries stay on `download.pytorch.org` or were removed from the build matrix, depending on the version ([release notes](https://github.com/pytorch/pytorch/releases); the version of that page was not recorded) [Likely]: install a wheel built for CUDA 12.8 or newer, and record the exact wheel in the run JSON. The consumer-card compute capability (sm_120) and the minimum NVIDIA driver version are [U]: I did not read the NVIDIA release notes for them. A forum thread reports "sm_120" errors with a wrong wheel, so first run `torch.cuda.get_arch_list()` and a bf16 matmul ([thread](https://www.reddit.com/r/LocalLLaMA/comments/1law1go/rtx_5090_training_issues_pytorch_doesnt_support/), secondary source). bitsandbytes 4-bit, flash-attention and vLLM builds for this architecture are [U] and are part of the smoke run.
 
@@ -104,12 +104,13 @@ Open weights on the Owner's own GPU give pinned artefacts and per-Owner replicat
 
 | Option | Used for | Price / limit (page read 2026-12-18) |
 |---|---|---|
-| Owner's laptop GPU (12 GB) | **All real-text training and the canary audit** | No rental cost; electricity only |
+| Owner's laptop GPU (12 GB) | Real-text training and the canary audit | No rental cost; electricity only |
+| Modal (Amendment 1l) | Real-text training, the canary audit and A3's offline generation, within the scope of Amendment 1l | Free monthly credits of USD 30 only: estimate before each run, cheapest GPU that fits, one container, a timeout, workspace spend limit USD 0. Prices on Modal's pricing page, not read this session [U] |
 | Kaggle free | Synthetic-data sweeps only | T4×2 / P100; "GPU quota: 30 hours remaining" in a [Kaggle thread](https://www.kaggle.com/discussions/product-feedback/760923) (weekly quota has varied 30–43 h, [dataset](https://www.kaggle.com/datasets/headsortails/kaggle-weekly-gpu-quotas)) [Likely]. Queue delays reported |
 | Colab free | Backup for synthetic runs | "access to expensive resources like GPUs is heavily restricted", ≤12 h sessions ([FAQ](https://research.google.com/colaboratory/faq.html)) [Certain] |
 | Adaption AutoScientist | Synthetic EXP-001 and recipe search; one secondary Owner-only style SFT (Amendment 2026-12-19); only what FR-5.3 permits | Public docs state no price ("training credits"). SFT minimum 1,000 rows; **alignment needs ≥12,000 preference pairs** ([supported models](https://docs.adaptionlabs.ai/autoscientist/supported-models/)) [Certain]; our ~1k DPO pairs are far below that floor. Lists `Qwen3-4B-Base`, `Qwen3.5-4B/9B`, `gemma-3-4b-pt` |
 
-Paid GPU clouds (Modal, RunPod, Lambda, Together's managed tuning) are not used: they would see the training text in plain form. Expected cash cost: **$0**, except any AutoScientist credits (quote first, against the $100 budget).
+Other paid GPU clouds (RunPod, Lambda, Together's managed tuning) are not used. Modal sees the pseudonymised training text in plain form; the Owner accepted that on 2026-12-20. Expected cash cost: **$0** (Modal within its free credits), except any AutoScientist credits (quote first, against the $100 budget).
 
 ## 5. Logging and model card
 
@@ -144,7 +145,7 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 
 1. **Adaption and real text, decided.** Adaption receives only what FR-5.3 of `voice/design.md` permits: the Owner's own pseudonymised outgoing text, never Counterparts' words, Vault content or the pseudonym key.
 2. **Base model, adopted default.** EXP-001 with three arms (Qwen3-4B-Base, Qwen3.5-4B-Base, Gemma-4-E4B), logged as a Deviation before the run; Qwen3-4B-Base on a tie.
-3. **Where real text is trained, decided.** Only on the Owner's own 12 GB Blackwell-generation laptop GPU; nothing goes to a cloud GPU. Kaggle free tier for synthetic sweeps only.
+3. **Where real text is trained, decided.** Only on the Owner's own 12 GB Blackwell-generation laptop GPU; nothing goes to a cloud GPU. Kaggle free tier for synthetic sweeps only. **Changed 2026-12-20 (Owner):** Modal may also run real-text training and A3's generation, within pre-registration Amendment 1l.
 4. **Preference method, adopted default.** DPO for pairs, KTO for thumbs; ORPO and SimPO only as ablations.
 5. **Seeds and search budget, adopted default.** 5 seeds and at most 12 search configurations per method, all reported.
 6. **Who the weight-trained model serves, adopted default.** The Owner only until it wins (ADR 0006); the Grantee-serving model trains only on every-Grant-visible text. **2026-12-19:** A3's model is the Grantee-rated one, so it falls under the second clause (Amendment above).

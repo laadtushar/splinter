@@ -323,7 +323,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - Raw exports never enter the public repository. Real content stays on the Owner's machine and private store.
 - Names, phones and emails become stable pseudonyms. The pseudonym key is the Owner's own and is never rotated, because rotating it would change every pseudonym.
 - The Vault holds the Owner's most sensitive items and is never used for training or shown to a rater. Other people's health details and confided secrets are removed.
-- Real-text training runs only on the Owner's own laptop. Nothing real goes to a cloud GPU.
+- Real-text training runs on the Owner's own laptop or on Modal's cloud GPUs. Modal receives only pseudonymised Records inside the training scope and the frozen prompts, never the pseudonym key, the Vault or raw exports, and its copies are deleted after each run. [PLACEHOLDER: where each A3 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
 - Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028.
 
@@ -486,7 +486,7 @@ The main limit is that this is one person, so every result is about this Owner's
 
 **Temporal drift.** The Owner's style after T may shift, and the post-T design measures exactly that. A drop between pre-T and post-T performance mixes drift with model weakness. Control arm C helps only if enough real reply pairs exist.
 
-**A small model on a laptop GPU.** A3 is a 4B open model, fine-tuned on a 12 GB laptop GPU, with seeds and configurations limited by days of wall-clock time. Published systems used 7B and 8B models on years of one person's chat, so the match is partial. A 4B model may do worse than a larger one on facts and decisions. Training time and memory fit were unmeasured when the protocol was registered.
+**A small model on a laptop GPU.** A3 is a 4B open model, fine-tuned on a 12 GB laptop GPU or a free-tier cloud GPU, with seeds and configurations limited by days of wall-clock time. Published systems used 7B and 8B models on years of one person's chat, so the match is partial. A 4B model may do worse than a larger one on facts and decisions. Training time and memory fit were unmeasured when the protocol was registered.
 
 **Retrieval leakage.** Retrieval units contain neighbouring text, so a test item's answer could leak through its neighbours. The freeze guard removes items and their exchange neighbours, and the canary test checks it. A reworded copy of a vignette is not caught by the code guard; the overlap audit covers it, and its flag is noisy between short scenarios. A LoRA trained on replies to many Counterparts could also reproduce their content, which the canary and membership audits gate.
 
@@ -547,6 +547,7 @@ Nothing was posted when Amendments 1 to 1g were made, so they amend the draft an
 | 2026-12-19 | Amendment 1e: the embedding model is chosen on a pre-T development set by recall@10. |
 | 2026-12-19 | Amendment 1d: H2a counts world facts only, not the writer's own states or plans. |
 | 2026-12-19 | Amendment 1c: H2a is measured by a blinded extractor and judge, with Korn-Graubard bounds. |
+| 2026-12-20 | Amendment 1l: A3 may be trained and generated on Modal's cloud GPUs as well as the laptop; same data scope and recipe. |
 | 2026-12-19 | Amendment 1b: "Twin" means A3 in every hypothesis; rating waits for A3, with no fallback arm. |
 | 2026-12-19 | Amendment 1: A3 is the fine-tuned 4B model; 50 trials per arm; stranger contrast two-sided. |
 | 2026-12-19 | Replication is by configuration only, shown with a synthetic second Owner. |
