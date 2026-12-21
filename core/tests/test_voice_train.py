@@ -18,7 +18,9 @@ import pytest
 from splinter.voice import export as ex
 from splinter.voice import render
 from splinter.voice import train as tr
-from voice_fixtures import frozen, grants, rec, write_frozen, write_grants, write_records
+from datetime import timedelta
+
+from voice_fixtures import T, grants, rec, write_frozen, write_grants, write_records
 
 REPO = Path(tr.__file__).resolve().parents[4]
 PREF = REPO / "docs" / "examples" / "preference-export"
@@ -28,7 +30,7 @@ PREF = REPO / "docs" / "examples" / "preference-export"
 
 def test_defaults_follow_the_registered_recipe():
     c = tr.load_config("sft", {})
-    assert (c.lora_alpha, c.lora_dropout, c.val_fraction, c.gradient_checkpointing) == (2 * c.lora_rank, 0.05, 0.1, True)
+    assert (c.lora_alpha, c.lora_dropout, c.patience, c.gradient_checkpointing) == (2 * c.lora_rank, 0.05, 3, True)
     assert tr.load_config("sft", {"lora_rank": 64}).lora_alpha == 128
     assert tr.config_dict(tr.load_config("sft", {"lora_rank": 64}))["lora_alpha"] == 128
 
@@ -39,7 +41,10 @@ def test_defaults_follow_the_registered_recipe():
     ("sft", {"lora_rank": 0}, "lora_rank"),
     ("sft", {"lora_rank": "16"}, "lora_rank"),
     ("sft", {"lora_rank": True}, "lora_rank"),
-    ("sft", {"val_fraction": 0.9}, "val_fraction"),
+    ("sft", {"val_fraction": 0.1}, "val_fraction"),
+    ("sft", {"split_seed": 1}, "split_seed"),
+    ("sft", {"patience": 0}, "patience"),
+    ("dpo", {"patience": 0}, "patience"),
     ("sft", {"learning_rate": 0}, "learning_rate"),
     ("sft", {"epochs": 0}, "epochs"),
     ("sft", {"gradient_checkpointing": 1}, "gradient_checkpointing"),
@@ -62,23 +67,34 @@ def test_alpha_equal_to_twice_the_rank_is_accepted_and_the_config_hash_is_stable
 
 # --- the pure pieces ------------------------------------------------------------------------------------------------------
 
-EXAMPLES = [{"id": f"id{i}", "messages": [{"role": "assistant", "content": f"m{i}"}], "loss_turns": [0]} for i in range(50)]
+def ex_row(i, split):
+    return {"id": f"id{i}", "split": split, "messages": [{"role": "assistant", "content": f"m{i}"}], "loss_turns": [0]}
 
 
-def test_the_validation_split_is_ten_percent_seeded_disjoint_and_order_independent():
-    train, val = tr.split_validation(EXAMPLES, 0.1, 7)
-    assert len(val) == 5 and len(train) == 45 and not {e["id"] for e in train} & {e["id"] for e in val}
-    assert (train, val) == tr.split_validation(EXAMPLES, 0.1, 7)
-    t2, v2 = tr.split_validation(list(reversed(EXAMPLES)), 0.1, 7)
-    assert {e["id"] for e in v2} == {e["id"] for e in val}
-    assert {e["id"] for e in tr.split_validation(EXAMPLES, 0.1, 8)[1]} != {e["id"] for e in val}
+def test_partition_follows_the_exports_split_field():
+    rows = [ex_row(0, "train"), ex_row(1, "validation"), ex_row(2, "train")]
+    train, val = tr.partition(rows)
+    assert [e["id"] for e in train] == ["id0", "id2"] and [e["id"] for e in val] == ["id1"]
+    for bad in ([ex_row(0, "train")], [ex_row(0, "validation")], []):
+        with pytest.raises(tr.TrainError, match="both splits"):
+            tr.partition(bad)
 
 
-def test_the_split_always_holds_out_one_and_keeps_one():
-    assert [len(x) for x in tr.split_validation(EXAMPLES[:2], 0.1, 0)] == [1, 1]
-    assert [len(x) for x in tr.split_validation(EXAMPLES[:3], 0.5, 0)] == [1, 2]
-    with pytest.raises(tr.TrainError, match="at least 2"):
-        tr.split_validation(EXAMPLES[:1], 0.1, 0)
+def test_early_stopper_stops_after_patience_evaluations_without_a_new_best():
+    es = tr.EarlyStopper(3)
+    assert [es.update(x) for x in (3.0, 2.0)] == [(True, False), (True, False)]
+    assert [es.update(x) for x in (2.5, 2.0, 2.2)] == [(False, False), (False, False), (False, True)]  # equal is not an improvement
+    es = tr.EarlyStopper(3)
+    assert [es.update(x) for x in (3.0, 3.5, 3.4, 2.0, 2.1)] == [(True, False), (False, False), (False, False), (True, False), (False, False)]
+    assert tr.EarlyStopper(1).update(1.0) == (True, False) and tr.EarlyStopper(1).update(math.inf) == (False, True)
+
+
+def test_early_stop_summary_names_the_best_epoch_and_whether_it_stopped_early():
+    eps = [{"epoch": 1, "val_loss": 3.0}, {"epoch": 2, "val_loss": 2.0}, {"epoch": 3, "val_loss": 2.5}]
+    assert tr.early_stop_summary(eps, 3, 10) == {"patience": 3, "evaluated_every": "epoch", "n_evaluations": 3, "best_epoch": 2,
+                                                 "best_val_loss": 2.0, "stopped_early": True}
+    assert tr.early_stop_summary(eps, 3, 3)["stopped_early"] is False
+    assert tr.early_stop_summary([{"epoch": 1, "val_loss": None}], 3, 2)["best_epoch"] is None
 
 
 def test_cosine_schedule():
@@ -156,14 +172,15 @@ class FakeBackend:
         d = job.out_dir / "adapter"
         d.mkdir()
         (d / tr.ADAPTER_FILE).write_bytes(b"fake adapter weights")
-        return tr.Outcome([{"epoch": 1, "train_loss": 2.5, "val_loss": 2.75}, {"epoch": 2, "train_loss": 2.0, "val_loss": 2.5}],
+        return tr.Outcome([{"epoch": 1, "train_loss": 2.5, "val_loss": 2.75, "improved": True}, {"epoch": 2, "train_loss": 2.0, "val_loss": 2.5, "improved": True}],
                           d / tr.ADAPTER_FILE, "rev123", {"peak_vram_gb": 9.5})
 
 
 def make_export(tmp_path) -> Path:
     recs = []
-    for i in range(30):
-        recs += [rec(f"c{i}", 2 * i, author="Pia-aaaa"), rec(f"o{i}", 2 * i + 1)]
+    for i in range(30):  # three-day spacing: every pair is its own session; the last fourteen are in the validation window (T minus six weeks)
+        when = T - timedelta(days=3 * (30 - i))
+        recs += [rec(f"c{i}", author="Pia-aaaa", when=when, thread=f"th{i}"), rec(f"o{i}", when=when + timedelta(minutes=1), thread=f"th{i}")]
     write_records(tmp_path / "records.jsonl", recs)
     write_grants(tmp_path / "grants.json", grants(("general",)))
     sha = write_frozen(tmp_path / "frozen.json", ids=("sentinel",))
@@ -179,7 +196,8 @@ def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
     export = make_export(tmp_path)
     cfg = tr.load_config("sft", {"seed": 5})
     train, val, data = tr.plan_sft(cfg, export)
-    assert (len(train), len(val)) == (27, 3)
+    assert (len(train), len(val)) == (16, 14) and all(e["date"] < "2026-01-18T00:00:00+00:00" for e in train)
+    assert all(e["date"] >= "2026-01-18T00:00:00+00:00" for e in val)
     clock = iter([100.0, 7300.0])
     out = tmp_path / "run"
     run = tr.run_job("sft", cfg, train_rows=train, val_rows=val, data=data, where="modal", out_dir=out, backend=FakeBackend(), clock=lambda: next(clock))
@@ -187,14 +205,16 @@ def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
     assert on_disk == json.loads(json.dumps(run))
     assert stat.S_IMODE((out / "run.json").stat().st_mode) == 0o600
     assert on_disk["status"] == "completed" and on_disk["where"] == "modal" and on_disk["stage"] == "sft"
-    assert on_disk["seed"] == 5 and on_disk["split_seed"] == 0
+    assert on_disk["seed"] == 5 and "split_seed" not in on_disk
     assert on_disk["config"] == tr.config_dict(cfg) and on_disk["config_hash"] == tr.config_hash(cfg)
     assert on_disk["data"]["manifest_sha256"] == ex.load_training_dir(export)[2]
-    assert on_disk["data"]["n_train"] == 27 and len(on_disk["data"]["train_ids_sha256"]) == 64 and len(on_disk["data"]["val_ids_sha256"]) == 64
+    assert on_disk["data"]["n_train"] == 16 and on_disk["data"]["validation"]["weeks"] == 6 and len(on_disk["data"]["train_ids_sha256"]) == 64 and len(on_disk["data"]["val_ids_sha256"]) == 64
     assert on_disk["gpu_name"] == "Fake GPU 12GB" and on_disk["n_gpus"] == 2
     assert set(on_disk["versions"]) == {"torch", "transformers", "peft", "bitsandbytes", "accelerate"}
     assert on_disk["wall_time_s"] == 7200.0 and on_disk["gpu_hours"] == 4.0
-    assert [e["val_loss"] for e in on_disk["epochs"]] == [2.75, 2.5]
+    assert [e["val_loss"] for e in on_disk["epochs"]] == [2.75, 2.5] and all(e["improved"] for e in on_disk["epochs"])
+    assert on_disk["early_stopping"] == {"patience": 3, "evaluated_every": "epoch", "n_evaluations": 2, "best_epoch": 2, "best_val_loss": 2.5,
+                                         "stopped_early": True}  # 2 of the default 3 epochs ran
     assert on_disk["adapter_sha256"] == hashlib.sha256(b"fake adapter weights").hexdigest()
     assert on_disk["base_model"] == "Qwen/Qwen3-4B-Base" and on_disk["base_revision"] == "rev123"
     assert on_disk["template_sha256"] == render.TEMPLATE_SHA256 and on_disk["code_version"]
@@ -265,7 +285,7 @@ def test_cli_check_prints_the_plan_without_training(tmp_path, capsys):
     (tmp_path / "cfg.json").write_text(json.dumps({"lora_rank": 32}))
     assert tr.main(["sft", "--config", str(tmp_path / "cfg.json"), "--data", str(export), "--out", str(tmp_path / "o"), "--where", "laptop", "--check"]) == 0
     plan = json.loads(capsys.readouterr().out)
-    assert plan["data"]["n_train"] == 27 and plan["where"] == "laptop" and not (tmp_path / "o").exists()
+    assert plan["data"]["n_train"] == 16 and plan["where"] == "laptop" and not (tmp_path / "o").exists()
 
 
 def test_cli_trains_with_an_injected_backend_and_the_seed_flag_overrides_the_config(tmp_path, capsys):

@@ -37,7 +37,7 @@ def world(db_url):
     c = psycopg.connect(db_url, autocommit=True)
     for o in (OWNER_A, OWNER_B):
         store = PostgresRecordStore(c, o)
-        store.write_records([record(1, author="Pia-aaaa"), record(2)], facet_id="general")
+        store.write_records([record(1, author="Pia-aaaa"), record(2), record(5, when=T - timedelta(days=3))], facet_id="general")
         store.write_records([record(3, text="work only message")], facet_id="work")
         store.write_records([record(4, text="secret message")], facet_id="vault")
     for g, status, facets in ((G1, "active", ["general", "work"]), (G2, "invited", ["general"]), (G3, "revoked", ["work"])):
@@ -57,7 +57,7 @@ def read(conn, owner=OWNER_A):
 
 def test_the_reader_returns_the_owners_records_and_grants_only(world):
     src = read(world)
-    assert len(src.records) == 4 and {r.facet_id for r in src.records} == {"general", "work", "vault"}
+    assert len(src.records) == 5 and {r.facet_id for r in src.records} == {"general", "work", "vault"}
     assert {g.id: (g.status, g.facet_ids) for g in src.grants} == {G1: ("active", ("general", "work")), G2: ("invited", ("general",)), G3: ("revoked", ("work",))}
     assert all(len(r.content_hash) == 64 and r.event_date.tzinfo for r in src.records)
     assert not read(world, OWNER_B).grants  # another Owner sees only their own Grants (none here)
@@ -75,7 +75,8 @@ def test_from_the_database_only_every_grants_facets_reach_the_set(world):
     ts = ex.build_training_set(src.records, src.grants, frozen(ids=["nothing-here"]), T)
     # G3 is revoked, so the scope is general+work intersect general = {general}; the work and Vault messages stay out
     assert ts.scope.facets == frozenset({"general"})
-    assert [e["messages"][-1]["content"] for e in ts.examples] == ["synthetic voice db message 2"]
+    assert [e["messages"][-1]["content"] for e in ts.examples] == ["synthetic voice db message 2", "synthetic voice db message 5"]
+    assert [e["split"] for e in ts.examples] == ["train", "validation"]
     assert ts.pseudonyms == ["Pia-aaaa"] and ts.excluded["vault_facet"] == 1 and ts.excluded["facet_not_in_every_grant"] == 1
     narrower = ex.build_training_set(src.records, src.grants, frozen(ids=["nothing-here"]), T, ex.Settings(include_revoked_grants=True))
     assert narrower.examples == [] and narrower.scope.facets == frozenset()
@@ -92,4 +93,4 @@ def test_the_cli_reads_the_database_end_to_end(world, db_url, tmp_path, monkeypa
     assert ex.main(["--out", str(out), "--frozen", str(tmp_path / "frozen.json"), "--expect-sha256", sha, "--owner-id", OWNER_A,
                     "--claims-json", str(claims_file)]) == 0
     manifest, examples, _ = ex.load_training_dir(out)
-    assert manifest["n_examples"] == len(examples) == 1 and manifest["settings"]["n_grants"] == 2
+    assert manifest["n_examples"] == len(examples) == 2 and manifest["settings"]["n_grants"] == 2

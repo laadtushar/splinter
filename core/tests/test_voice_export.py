@@ -188,7 +188,7 @@ def test_token_labels_mask_everything_outside_the_span():
 
 def sample_records():
     return [rec("c1", 0, author="Raj-bbbb"), rec("o1", 1), rec("c2", 2, author="Pia-aaaa"), rec("o2", 3), rec("old-vault", 4, facet="vault"),
-            rec("late", 5, when=T + timedelta(days=2))]
+            rec("late", 5, when=T + timedelta(days=2)), rec("feb", thread="Feb-thread", when=T - timedelta(days=3))]
 
 
 def manifest_of(records, **kw):
@@ -198,9 +198,9 @@ def manifest_of(records, **kw):
 
 def test_manifest_fields_and_hashes():
     ts, m = manifest_of(sample_records())
-    assert m["format"] == ex.FORMAT and m["n_examples"] == 2 == len(ts.examples)
+    assert m["format"] == ex.FORMAT and m["n_examples"] == 3 == len(ts.examples)
     assert m["record_ids_sha256"] == hashlib.sha256("\n".join(sorted(ts.record_ids)).encode()).hexdigest()
-    assert set(ts.record_ids) == {rid("c1"), rid("o1"), rid("c2"), rid("o2")}
+    assert set(ts.record_ids) == {rid("c1"), rid("o1"), rid("c2"), rid("o2"), rid("feb")}
     assert m["pseudonyms"] == ["Pia-aaaa", "Raj-bbbb"]  # sorted; the Owner is not one
     assert m["cutoff_T"] == "2026-03-01T00:00:00+00:00" and m["frozen_manifest_sha256"] == "f" * 64
     assert m["data_version"] == "sft-" + m["record_ids_sha256"][:12]
@@ -227,8 +227,66 @@ def test_the_same_records_give_the_same_bytes_in_any_order():
         assert m == first[1]
 
 
+def test_manifest_records_the_validation_window_and_split_counts():
+    ts, m = manifest_of(sample_records())
+    assert m["validation"] == {"weeks": 6, "window_start": "2026-01-18T00:00:00+00:00", "n_train": 2, "n_validation": 1}
+    assert m["settings"]["validation_weeks"] == 6
+    assert m["n_examples"] == m["validation"]["n_train"] + m["validation"]["n_validation"]
+
+
 def test_a_changed_record_set_changes_the_ids_hash():
-    assert manifest_of(sample_records())[1]["record_ids_sha256"] != manifest_of(sample_records()[:3])[1]["record_ids_sha256"]
+    assert manifest_of(sample_records())[1]["record_ids_sha256"] != manifest_of(sample_records()[:4])[1]["record_ids_sha256"]
+
+
+# --- the validation split ------------------------------------------------------------------------------------------------
+
+START = T - timedelta(weeks=6)
+
+
+def splits(records, **kw):
+    return {e["id"]: e["split"] for e in build(records, **kw).examples}
+
+
+def test_validation_is_the_last_w_weeks_before_T_with_the_start_included():
+    got = splits([rec("old", thread="a", when=START - timedelta(microseconds=1)), rec("start", thread="b", when=START),
+                  rec("mid", thread="c", when=T - timedelta(days=1))])
+    assert got == {rid("old"): "train", rid("start"): "validation", rid("mid"): "validation"}
+
+
+def test_a_session_that_crosses_the_window_start_goes_wholly_to_validation():
+    recs = [rec("before", 0, thread="s", when=START - timedelta(minutes=2)), rec("after", 0, thread="s", when=START + timedelta(minutes=2)),
+            rec("days-earlier", thread="s", when=START - timedelta(days=4)),
+            rec("other-before", thread="t", when=START - timedelta(minutes=2)), rec("other-days-later", thread="t", when=START + timedelta(days=2))]
+    got = splits(recs)
+    assert got[rid("before")] == got[rid("after")] == "validation"  # one exchange unit across the start
+    assert got[rid("days-earlier")] == "train"  # a gap over six hours is another session
+    assert got[rid("other-before")] == "train" and got[rid("other-days-later")] == "validation"
+
+
+def test_sessions_never_straddle_the_splits():
+    recs = [rec(f"m{i}", thread=f"th{i % 5}", when=START + timedelta(hours=7 * i - 70)) for i in range(20)]
+    by_id = {e["id"]: e["split"] for e in build(recs).examples}
+    neighbours = ex.exchange_neighbours(recs)
+    for i, split in by_id.items():
+        assert all(by_id[n] == split for n in neighbours.get(i, ()) if n in by_id)
+
+
+def test_the_window_width_is_a_parameter_between_four_and_eight_weeks():
+    r = [rec("w5", thread="a", when=T - timedelta(weeks=5)), rec("w7", thread="b", when=T - timedelta(weeks=7))]
+    assert splits(r, validation_weeks=4) == {rid("w5"): "train", rid("w7"): "train"}
+    assert splits(r, validation_weeks=6) == {rid("w5"): "validation", rid("w7"): "train"}
+    assert splits(r, validation_weeks=8) == {rid("w5"): "validation", rid("w7"): "validation"}
+    for bad in (3, 9, 0, -1):
+        with pytest.raises(ex.ExportError, match="validation_weeks"):
+            ex.Settings(validation_weeks=bad)
+
+
+def test_each_example_carries_its_split_and_target_date():
+    (e,) = build([rec("x", when=T - timedelta(days=1))]).examples
+    assert e["split"] == "validation" and e["date"] == "2026-02-28T00:00:00+00:00"
+    bad = {**e, "split": "test"}
+    with pytest.raises(ex.ExportError, match="row 2"):
+        ex.check_example(bad, 2)
 
 
 # --- the CLI --------------------------------------------------------------------------------------------------------------
@@ -246,7 +304,7 @@ def test_cli_writes_a_private_manifest_and_examples_and_the_trainer_reads_them_b
     assert ex.main(["--out", str(out), *cli_inputs(tmp_path)]) == 0
     summary = json.loads(capsys.readouterr().out)
     manifest, examples, sha = ex.load_training_dir(out)
-    assert summary["n_examples"] == manifest["n_examples"] == len(examples) == 2
+    assert summary["n_examples"] == manifest["n_examples"] == len(examples) == 3
     assert summary["manifest_sha256"] == sha and manifest["cutoff_T"] == "2026-03-01T00:00:00+00:00"  # from the frozen manifest's t
     assert stat.S_IMODE((out / "train.jsonl").stat().st_mode) == 0o600
     assert ex.main(["--out", str(out), *cli_inputs(tmp_path)]) == 2  # nothing is overwritten
@@ -261,6 +319,9 @@ def test_cli_refuses_a_wrong_sha256_a_public_repo_out_and_an_empty_result(tmp_pa
     only_vault = [rec("v", 0, facet="vault")]
     assert ex.main(["--out", str(tmp_path / "o2"), *cli_inputs(tmp_path, records=only_vault)]) == 2
     assert "no example survives" in capsys.readouterr().err
+    all_train = [rec("t", 0)]
+    assert ex.main(["--out", str(tmp_path / "o3"), *cli_inputs(tmp_path, records=all_train)]) == 2
+    assert "validation window" in capsys.readouterr().err
 
 
 def test_errors_name_a_line_number_never_text(tmp_path):

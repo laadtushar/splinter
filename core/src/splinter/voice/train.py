@@ -13,10 +13,12 @@ public repo and must not exist. `--check` validates the config and the data and 
 warm-up then a cosine schedule to zero, gradient checkpointing with `use_reentrant=False`, bf16 autocast. The loss is the token mean
 over the Owner's target turn only (`loss_turns`); context turns and role headers are masked (`render.py`, the `plain-chatml-v1`
 template the local generator prompts with; its sha256 is in the export manifest, checked here, and in the run JSON). Seeds: `seed`
-sets the LoRA initialisation, dropout and data order; `split_seed` (default 0, independent of `seed`) picks the 10% validation split,
-so seeds can be compared on one validation set (section 3: "the best pre-T validation seed"). The validation split is by example,
-seeded (`split_validation`), as the task asked; training-protocol section 3 would also split by thread and time, which this does not do.
-No early stopping: the final epoch's adapter is saved and every epoch's losses are in the run JSON.
+sets the LoRA initialisation, dropout and data order; the validation split does not depend on it, so seeds are compared on one
+validation set (section 3: "the best pre-T validation seed").
+**Splits** are the export's (`train` and `validation` per example: the last W weeks before T, whole sessions; `voice/export.py`); the
+trainer only reads them. **Early stopping** (section 3: "Early-stop on validation loss (patience 3)"): the validation loss is evaluated
+once per epoch; training stops after `patience` (default 3) consecutive epochs without a new best; the adapter kept is the best one
+(saved whenever the loss improves). Every evaluation is in the run JSON's `epochs`, and `early_stopping` names the best epoch.
 
 **DPO** starts from the SFT adapter loaded as trainable; the reference is that adapter before the first update, so its log-probabilities
 are computed once, before training, with no second model in memory (section 4, "precomputed reference log-probabilities"). The loss is the
@@ -25,7 +27,7 @@ pure function tested without torch). Validation is the export's own validation s
 KTO is not built here.
 
 **The run JSON** (`<out>/run.json`, mode 600; Amendment 1l item 3 and training-protocol section 5): the resolved config and its sha256, `seed`,
-`split_seed`, the data manifest sha256, train and validation id hashes, `template_sha256`, `where`, GPU name and count, library versions
+the data manifest sha256, train and validation id hashes, `template_sha256`, `where`, GPU name and count, library versions
 (torch, transformers, peft, bitsandbytes, accelerate; read from package metadata), the code version, wall time, GPU-hours (wall time x
 GPUs), train and validation loss per epoch, the base model id and revision, and the adapter's sha256. A run that fails writes the same
 file with `status: "failed"` and the error's class name only. Heavy imports (torch, transformers, peft) happen inside `TorchBackend`, so
@@ -72,12 +74,11 @@ class SftConfig:
     base_model: str = "Qwen/Qwen3-4B-Base"
     base_revision: str | None = None
     seed: int = 0
-    split_seed: int = 0
-    val_fraction: float = 0.1
     max_seq_len: int = 512
     batch_size: int = 4
     grad_accum: int = 4
-    epochs: int = 2
+    epochs: int = 3
+    patience: int = 3  # evaluations (epochs) without a new best validation loss before training stops
     learning_rate: float = 2e-4
     warmup_ratio: float = 0.03
     weight_decay: float = 0.0
@@ -92,9 +93,8 @@ class SftConfig:
 
     def validate(self) -> None:
         _check(self.base_model.strip() != "", "base_model", "is empty")
-        _check(0 < self.val_fraction <= 0.5, "val_fraction", "must be in (0, 0.5]")
         _check(self.max_seq_len >= 16, "max_seq_len", "must be at least 16")
-        for k in ("batch_size", "grad_accum", "epochs", "lora_rank"):
+        for k in ("batch_size", "grad_accum", "epochs", "patience", "lora_rank"):
             _check(getattr(self, k) >= 1, k, "must be at least 1")
         _check(self.learning_rate > 0, "learning_rate", "must be positive")
         _check(0 <= self.warmup_ratio < 1, "warmup_ratio", "must be in [0, 1)")
@@ -111,6 +111,7 @@ class DpoConfig:
     batch_size: int = 2
     grad_accum: int = 8
     epochs: int = 2
+    patience: int = 3
     learning_rate: float = 2e-5  # section 2: sweep 5e-6 to 5e-5 [Guessing]
     warmup_ratio: float = 0.1
     weight_decay: float = 0.0
@@ -121,7 +122,7 @@ class DpoConfig:
     def validate(self) -> None:
         _check(self.base_model.strip() != "", "base_model", "is empty")
         _check(self.max_seq_len >= 16, "max_seq_len", "must be at least 16")
-        for k in ("batch_size", "grad_accum", "epochs"):
+        for k in ("batch_size", "grad_accum", "epochs", "patience"):
             _check(getattr(self, k) >= 1, k, "must be at least 1")
         _check(self.learning_rate > 0 and self.beta > 0, "learning_rate/beta", "must be positive")
         _check(0 <= self.warmup_ratio < 1, "warmup_ratio", "must be in [0, 1)")
@@ -173,15 +174,37 @@ def config_hash(cfg: SftConfig | DpoConfig) -> str:
 
 # --- pure pieces ------------------------------------------------------------------------------------------------------
 
-def split_validation(examples: Sequence[Mapping], fraction: float, seed: int) -> tuple[list[dict], list[dict]]:
-    """(train, validation): the `round(n x fraction)` examples (at least one) whose sha256(seed|id) ranks lowest are held in for
-    validation. It depends on the ids and the seed only, not on the order of the file. Needs at least 2 examples."""
-    if len(examples) < 2:
-        raise TrainError(f"{len(examples)} example(s): need at least 2 to hold one out for validation")
-    k = min(len(examples) - 1, max(1, round(len(examples) * fraction)))
-    rank = sorted(range(len(examples)), key=lambda i: hashlib.sha256(f"{seed}|{examples[i]['id']}".encode()).hexdigest())
-    val = set(rank[:k])
-    return [dict(e) for i, e in enumerate(examples) if i not in val], [dict(e) for i, e in enumerate(examples) if i in val]
+def partition(examples: Sequence[Mapping]) -> tuple[list[dict], list[dict]]:
+    """(train, validation) by each example's `split` field, as the export cut them. Both must be non-empty."""
+    train = [dict(e) for e in examples if e["split"] == "train"]
+    val = [dict(e) for e in examples if e["split"] == "validation"]
+    if not train or not val:
+        raise TrainError(f"{len(train)} train and {len(val)} validation example(s): both splits need examples")
+    return train, val
+
+
+class EarlyStopper:
+    """Patience on a validation loss that should fall: `update(loss)` returns (improved, stop). A new best resets the count; `stop` is
+    True after `patience` consecutive evaluations without one."""
+
+    def __init__(self, patience: int):
+        self.patience, self.best, self.bad = patience, math.inf, 0
+
+    def update(self, loss: float) -> tuple[bool, bool]:
+        if loss < self.best:
+            self.best, self.bad = loss, 0
+            return True, False
+        self.bad += 1
+        return False, self.bad >= self.patience
+
+
+def early_stop_summary(epochs: Sequence[Mapping], patience: int, max_epochs: int) -> dict:
+    """What the run JSON records of early stopping: one evaluation per epoch, the best one and whether training stopped before `max_epochs`."""
+    scored = [e for e in epochs if e.get("val_loss") is not None]
+    best = min(scored, key=lambda e: e["val_loss"], default=None)
+    return {"patience": patience, "evaluated_every": "epoch", "n_evaluations": len(scored),
+            "best_epoch": None if best is None else best["epoch"], "best_val_loss": None if best is None else best["val_loss"],
+            "stopped_early": len(epochs) < max_epochs}
 
 
 def ids_hash(ids: Sequence[str]) -> str:
@@ -306,7 +329,7 @@ def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], v
     out_dir.mkdir(parents=True, mode=0o700)
     started, t0 = _now(), clock()
     run: dict[str, Any] = {"format": RUN_FORMAT, "stage": stage, "status": "failed", "config": config_dict(cfg), "config_hash": config_hash(cfg),
-                           "seed": cfg.seed, "split_seed": getattr(cfg, "split_seed", None), "data": dict(data), "where": where,
+                           "seed": cfg.seed, "data": dict(data), "where": where,
                            "template_sha256": TEMPLATE_SHA256, "base_model": cfg.base_model, "code_version": code_version_now(),
                            "started_at": started}
     try:
@@ -315,6 +338,7 @@ def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], v
         outcome = backend.train(Job(stage, cfg, train_rows, val_rows, out_dir, init_adapter))
         wall = clock() - t0
         run.update(status="completed", base_revision=outcome.base_revision or cfg.base_revision, epochs=outcome.epochs,
+                   early_stopping=early_stop_summary(outcome.epochs, cfg.patience, cfg.epochs),
                    adapter_file=outcome.adapter_file.name, adapter_sha256=sha256_file(outcome.adapter_file), wall_time_s=round(wall, 3),
                    gpu_hours=round(wall * env.n_gpus / 3600, 6), counts=dict(outcome.extra))
         if init_adapter is not None:
@@ -332,10 +356,10 @@ def plan_sft(cfg: SftConfig, data_dir: Path) -> tuple[list[dict], list[dict], di
     manifest, examples, sha = load_training_dir(data_dir)
     if manifest.get("template_sha256") != TEMPLATE_SHA256:
         raise TrainError("the export was rendered for a different prompt template than this trainer's: re-export it")
-    train, val = split_validation(examples, cfg.val_fraction, cfg.split_seed)
+    train, val = partition(examples)
     data = {"kind": "sft", "manifest_sha256": sha, "data_version": manifest.get("data_version"), "n_examples": len(examples),
             "n_train": len(train), "n_val": len(val), "train_ids_sha256": ids_hash([e["id"] for e in train]),
-            "val_ids_sha256": ids_hash([e["id"] for e in val]), "frozen_manifest_sha256": manifest.get("frozen_manifest_sha256")}
+            "val_ids_sha256": ids_hash([e["id"] for e in val]), "frozen_manifest_sha256": manifest.get("frozen_manifest_sha256"), "validation": manifest.get("validation")}
     return train, val, data
 
 
@@ -462,7 +486,8 @@ class TorchBackend:
         params = [p for p in model.parameters() if p.requires_grad]
         opt, sched = self._schedule(torch, params, cfg, len(train))
         gen = torch.Generator().manual_seed(cfg.seed)  # data order
-        epochs = []
+        epochs, stopper = [], EarlyStopper(cfg.patience)
+        adapter_dir = job.out_dir / "adapter"
         torch.cuda.reset_peak_memory_stats()
         for epoch in range(1, cfg.epochs + 1):
             model.train()
@@ -481,9 +506,13 @@ class TorchBackend:
                 sched.step()
                 opt.zero_grad(set_to_none=True)
                 tok_sum += group_tokens
-            epochs.append({"epoch": epoch, "train_loss": nll_sum / tok_sum, "val_loss": self._val_loss(torch, model, val, cfg, pad)})
-        adapter_dir = job.out_dir / "adapter"
-        model.save_pretrained(str(adapter_dir))
+            val_loss = self._val_loss(torch, model, val, cfg, pad)
+            improved, stop = stopper.update(val_loss)
+            epochs.append({"epoch": epoch, "train_loss": nll_sum / tok_sum, "val_loss": val_loss, "improved": improved})
+            if improved:
+                model.save_pretrained(str(adapter_dir))  # the best adapter so far replaces the last
+            if stop:
+                break
         return Outcome(epochs, adapter_dir / ADAPTER_FILE, revision,
                        {"n_train_tokenised": len(train), "n_val_tokenised": len(val), "n_no_loss_token": no_loss,
                         "n_context_messages_dropped": dropped, "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 3)})
@@ -548,7 +577,8 @@ class TorchBackend:
             z = cfg.beta * ((lp[:, 0] - ref[:, 0]) - (lp[:, 1] - ref[:, 1]))
             return -F.logsigmoid(z), z
 
-        epochs = []
+        epochs, stopper = [], EarlyStopper(cfg.patience)
+        adapter_dir = job.out_dir / "adapter"
         torch.cuda.reset_peak_memory_stats()
         for epoch in range(1, cfg.epochs + 1):
             model.train()
@@ -576,9 +606,13 @@ class TorchBackend:
                         v_loss += loss.sum().item()
                         v_ok += int((z > 0).sum().item())
                 entry.update(val_loss=v_loss / len(val), val_reward_accuracy=v_ok / len(val))
+            improved, stop = stopper.update(entry["val_loss"]) if val else (True, False)  # no validation pairs: keep the last epoch
+            entry["improved"] = improved
             epochs.append(entry)
-        adapter_dir = job.out_dir / "adapter"
-        model.save_pretrained(str(adapter_dir))
+            if improved:
+                model.save_pretrained(str(adapter_dir))
+            if stop:
+                break
         return Outcome(epochs, adapter_dir / ADAPTER_FILE, revision,
                        {"n_train_pairs": len(train), "n_val_pairs": len(val), "n_skipped_too_long": skipped,
                         "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 3)})

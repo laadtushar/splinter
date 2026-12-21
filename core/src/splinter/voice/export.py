@@ -22,6 +22,13 @@ The rule applies to every Record whose text enters an example, the target and ea
 fails it ends the context there (the context is the unbroken run of in-scope turns before the target), so a Vault or post-T
 message never reaches a Grantee-rated model as context either.
 
+**The validation split** is the registered one (`training-protocol.md` section 3: "Train < validation window < T ... split by thread
+as well as time"). Validation is the last `--validation-weeks` W weeks before T (default 6, refused outside 4 to 8): an example is
+`validation` when its target falls in [T - W weeks, T), and `train` otherwise. A session, an exchange unit as `testset.exchange_context`
+cuts it (the store's retrieval unit, over every Record of the corpus), that has any member in the window goes wholly to validation, so
+a session that crosses the window start never has one side in each split. Each example carries `split` and its target's `date`. (A
+context turn can still come from the session before; the sessions of two examples never overlap.)
+
 **An example** is one target, an Owner Record that is trainable (`trainable=true`: the Owner's own non-empty turns; a
 Counterpart's Record never is), and up to `--context-turns` (N, default 1: `training-protocol.md` section 4, "one turn of
 context") turns before it in the same thread, in time order, ordered by (event_date, content_hash) as the store orders a thread.
@@ -49,7 +56,7 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..eval.frozen import FreezeError, VerifiedFreeze, load_verified
@@ -69,6 +76,8 @@ USER, ASSISTANT = "user", "assistant"
 REVOKED = "revoked"
 
 SCOPE_REASONS = ("vault_facet", "facet_not_in_every_grant", "not_before_cutoff", "frozen_item", "frozen_neighbour")
+SPLITS = ("train", "validation")
+VALIDATION_WEEKS = (4, 8)  # training-protocol section 3: "the most recent 4-8 weeks before T"
 TARGET_REASONS = ("not_owner", "not_trainable", "empty_text", "duplicate", "too_little_context")
 REASONS = SCOPE_REASONS + TARGET_REASONS
 
@@ -146,8 +155,11 @@ class Settings:
     min_context: int = 0
     include_revoked_grants: bool = False
     allow_no_grants: bool = False
+    validation_weeks: int = 6
 
     def __post_init__(self):
+        if not VALIDATION_WEEKS[0] <= self.validation_weeks <= VALIDATION_WEEKS[1]:
+            raise ExportError(f"validation_weeks must be {VALIDATION_WEEKS[0]} to {VALIDATION_WEEKS[1]}")
         if self.context_turns < 0 or self.min_context < 0 or self.min_context > self.context_turns:
             raise ExportError("need 0 <= min_context <= context_turns")
 
@@ -162,6 +174,7 @@ class TrainingSet:
     n_tokens_estimate: int
     n_with_context: int
     scope: Scope
+    window_start: datetime
 
 
 def _sorted_threads(records: Iterable[TrainRecord]) -> dict[str, list[TrainRecord]]:
@@ -173,14 +186,20 @@ def _sorted_threads(records: Iterable[TrainRecord]) -> dict[str, list[TrainRecor
     return threads
 
 
-def frozen_blocked(records: Sequence[TrainRecord], frozen: FrozenTestSet) -> tuple[set[str], set[str]]:
-    """(test items present, their neighbours): `frozen.blocks` over the manifest, plus the exchange units of these Records
-    rebuilt with `exchange_context` (the order is the store's) for every test item in them."""
+def exchange_neighbours(records: Sequence[TrainRecord]) -> dict[str, list[str]]:
+    """For each Record, the other Records of its exchange unit: `testset.exchange_context` over these Records in the store's order."""
     cands = []
     for rs in _sorted_threads(records).values():
         cands += [Candidate(r.content_hash, r.event_date, r.source_kind, "", "", False, (), r.text, r.thread, n, r.author)
                   for n, r in enumerate(rs)]
-    context = exchange_context(cands)
+    return exchange_context(cands)
+
+
+def frozen_blocked(records: Sequence[TrainRecord], frozen: FrozenTestSet,
+                   context: Mapping[str, list[str]] | None = None) -> tuple[set[str], set[str]]:
+    """(test items present, their neighbours): `frozen.blocks` over the manifest, plus the exchange units of these Records
+    for every test item in them."""
+    context = exchange_neighbours(records) if context is None else context
     items = {r.content_hash for r in records if frozen.contains(r.content_hash)}
     neighbours = {r.content_hash for r in records if frozen.blocks(r.content_hash)} - items
     for i in items:
@@ -197,7 +216,10 @@ def build_training_set(records: Sequence[TrainRecord], grants: Iterable[GrantSco
         raise ExportError("the cutoff T must be timezone-aware")
     scope = scope_of(grants, include_revoked=settings.include_revoked_grants, allow_no_grants=settings.allow_no_grants)
     records = list(records)
-    items, neighbours = frozen_blocked(records, frozen)
+    sessions = exchange_neighbours(records)
+    items, neighbours = frozen_blocked(records, frozen, sessions)
+    window_start = cutoff - timedelta(weeks=settings.validation_weeks)
+    dates = {r.content_hash: r.event_date for r in records}
 
     def refusal(r: TrainRecord) -> str | None:
         if is_vault_facet(r.facet_id):
@@ -250,15 +272,17 @@ def build_training_set(records: Sequence[TrainRecord], grants: Iterable[GrantSco
             msgs = [{"role": ASSISTANT if c.author == OWNER else USER, "content": c.text} for c in context]
             msgs.append({"role": ASSISTANT, "content": r.text})
             examples.append({"id": r.content_hash, "context_ids": [c.content_hash for c in context],
-                             "messages": msgs, "loss_turns": [len(msgs) - 1], "_date": r.event_date})
+                             "messages": msgs, "loss_turns": [len(msgs) - 1], "_date": r.event_date,
+                             "split": SPLITS[1] if any(window_start <= dates[m] < cutoff for m in (r.content_hash, *sessions.get(r.content_hash, ())))
+                             else SPLITS[0]})
             used.update([r.content_hash, *(c.content_hash for c in context)])
             pseudonyms.update(c.author for c in context if c.author != OWNER)
             tokens += sum(approx_tokens(m["content"]) for m in msgs)
     examples.sort(key=lambda e: (e["_date"], e["id"]))
     for e in examples:
-        del e["_date"]
+        e["date"] = e.pop("_date").astimezone(timezone.utc).isoformat()
     return TrainingSet(examples, sorted(used), sorted(pseudonyms), excluded, len(used), tokens,
-                       sum(bool(e["context_ids"]) for e in examples), scope)
+                       sum(bool(e["context_ids"]) for e in examples), scope, window_start)
 
 
 def check_example(ex: object, no: int, what: str = "example") -> None:
@@ -267,7 +291,7 @@ def check_example(ex: object, no: int, what: str = "example") -> None:
     ok = isinstance(ex, Mapping) and isinstance(ex.get("messages"), list) and ex["messages"] and isinstance(ex.get("loss_turns"), list)
     if ok:
         msgs, loss = ex["messages"], ex["loss_turns"]
-        ok = (all(isinstance(m, Mapping) and m.get("role") in (USER, ASSISTANT) and isinstance(m.get("content"), str) and m["content"].strip()
+        ok = ex.get("split") in SPLITS and (all(isinstance(m, Mapping) and m.get("role") in (USER, ASSISTANT) and isinstance(m.get("content"), str) and m["content"].strip()
                   for m in msgs)
               and msgs[-1]["role"] == ASSISTANT and loss == [len(msgs) - 1])
     if not ok:
@@ -298,10 +322,13 @@ def build_manifest(ts: TrainingSet, *, frozen_sha256: str, cutoff: datetime, set
         "frozen_manifest_sha256": frozen_sha256,
         "template": TEMPLATE_VERSION,
         "template_sha256": TEMPLATE_SHA256,
-        "settings": {"context_turns": settings.context_turns, "min_context": settings.min_context,
+        "settings": {"context_turns": settings.context_turns, "min_context": settings.min_context, "validation_weeks": settings.validation_weeks,
                      "n_grants": ts.scope.n_grants, "include_revoked_grants": settings.include_revoked_grants,
                      "facets_in_scope": None if ts.scope.facets is None else sorted(ts.scope.facets),
                      "loss": "target only", "roles": "owner=assistant, other=user"},
+        "validation": {"weeks": settings.validation_weeks, "window_start": ts.window_start.astimezone(timezone.utc).isoformat(),
+                       "n_train": sum(e["split"] == SPLITS[0] for e in ts.examples),
+                       "n_validation": sum(e["split"] == SPLITS[1] for e in ts.examples)},
         "n_records": ts.n_records,
         "n_with_context": ts.n_with_context,
         "excluded_by_reason": {r: ts.excluded.get(r, 0) for r in REASONS},
@@ -412,6 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--context-turns", type=int, default=1, help="preceding turns of the same thread given as context (default 1)")
     ap.add_argument("--min-context", type=int, default=0, help="drop targets with fewer context turns than this (default 0: keep them)")
     ap.add_argument("--data-version", help="a label for this set; default sft-<first 12 hex of record_ids_sha256>")
+    ap.add_argument("--validation-weeks", type=int, default=6, help="W: the last W weeks before T are validation, whole sessions (4 to 8, default 6)")
     ap.add_argument("--include-revoked-grants", action="store_true", help="also intersect the Facets of revoked Grants (narrower, safer)")
     ap.add_argument("--allow-no-grants", action="store_true", help="accept that no Grant is counted: every non-Vault Facet is then in scope")
     a = ap.parse_args(argv)
@@ -428,12 +456,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not t:
             ap.error("--cutoff is required when the frozen manifest has no t")
         cutoff = parse_cutoff(str(t))
-        settings = Settings(a.context_turns, a.min_context, a.include_revoked_grants, a.allow_no_grants)
+        settings = Settings(a.context_turns, a.min_context, a.include_revoked_grants, a.allow_no_grants, a.validation_weeks)
         source = TrainingSource(load_records(a.records), load_grants(a.grants)) if a.records else _source_from_db(a.owner_id, a.claims_json)
         ts = build_training_set(source.records, source.grants, verified.frozen, cutoff, settings)
         if not ts.examples:
             raise ExportError(f"no example survives the scope ({len(source.records)} Records read, excluded by reason: "
                               f"{json.dumps(ts.excluded, sort_keys=True)})")
+        n_val = sum(e["split"] == SPLITS[1] for e in ts.examples)
+        if n_val == 0 or n_val == len(ts.examples):
+            raise ExportError(f"{n_val} of {len(ts.examples)} examples fall in the validation window (from {ts.window_start.date()}): "
+                              "both splits need examples; check T and --validation-weeks")
         manifest = build_manifest(ts, frozen_sha256=verified.sha256, cutoff=cutoff, settings=settings, data_version=a.data_version)
         write_training_set(ts, manifest, a.out)
     except (PublicRepoError, FreezeError, ExportError) as e:
