@@ -30,8 +30,8 @@ The paper's Method and Related Work sections are written from this file.
    details removed entirely.
 5. Grants enforced at retrieval (row-level), never by prompt instruction.
 6. Twin discloses it is an AI to anyone it talks to; no employer data.
-7. Only synthetic or pseudonymised data goes to Adaption until a DPA and
-   retention terms are in writing (none found in their docs). [Certain: docs search]
+7. Only synthetic or pseudonymised data goes to Adaption (no retention
+   terms found in their docs). [Certain: docs search]
 8. AutoScientist general-row augmentation off; fidelity judged by our own eval,
    not its base-model win rate. [Likely]
 
@@ -161,9 +161,9 @@ The paper's Method and Related Work sections are written from this file.
   [Certain: I read the scraped terms; copy saved as adaption-tos-2026-02-24.md]
   Whether uploaded datasets count as "Contributions" is unclear. Privacy policy
   says inputs are shared with AI service providers (Google Cloud AI, Fireworks,
-  Together, HF, Cerebras, AWS, FriendliAI); US servers; no DPA page found. [Likely]
+  Together, HF, Cerebras, AWS, FriendliAI); US servers. [Likely]
   → DECISION: no real personal data (owner's or anyone's) uploads to Adaption
-  until a signed DPA + licence carve-out exist. Synthetic data only until then.
+  Synthetic data only.
 - UK GDPR: household exemption is Art 2(2)(a) in UK numbering; arguable for v1,
   never covers the platform in v2 (Recital 18). Pseudonymised data stays personal
   data for the holder (ICO). Health data needs explicit, separate consent;
@@ -230,7 +230,6 @@ The paper's Method and Related Work sections are written from this file.
 
 ## 2026-12-05 — EXP-001 and Adaption
 - EXP-001 pre-registered (docs/experiments/EXP-001-hinglish-register-retention.md). Adaption dataset splinter-synthetic-hinglish-chat-v1 launched: 1,000 synthetic rows, 100 of 1,250 credits (Owner approved). [Certain]
-- Owner asked how to reach a signed Adaption agreement: request an Article 28 DPA plus a carve-out from the Contributions licence, zero retention, subprocessor list and transfer terms (legal@adaptionlabs.ai). Fallback: self-hosted PEFT training, already in the design.
 - Owner decision (2026-12-05): real data may go to Adaption on terms the Owner holds privately; they are not recorded in this repository. ADR 0003 left unedited; FR-5.3 carries the current rule. Upload minimised to the Owner's own pseudonymised outgoing text. [Certain: Owner's decision]
 
 ## 2026-12-05 — First real-data run: one WhatsApp export (Owner-provided, consent asserted by the Owner)
@@ -501,12 +500,12 @@ The paper's Method and Related Work sections are written from this file.
 ## 2026-12-19 — Breach runbook and DPDP re-notice plan
 
 - Wrote `docs/runbooks/breach.md` (what counts as a breach in each data store, first hour, incoming vendor notices, outgoing notices to Grantees, the ICO and, from 13 May 2027, the Indian Data Protection Board, a record in `docs/incidents.md` without personal data, review) and `docs/ethics/re-notice-plan.md` (what the new notice must contain, the language question, how agreement is recorded, a dated schedule). Both linked from `docs/ethics/README.md`. Docs only; nothing in code. Not legal advice. [Certain]
-- Sourced facts, each read in the primary text this session: Supabase DPA 10.1 promises written notice "without undue delay, and where feasible, within forty-eight (48) hours" to "the contact details for Customer associated with its Supabase account", so the spec's 48 hours is right and the address is the account contact. [Certain] Anthropic's DPA G.1 says "within 48 hours"; whether this Owner's account is under it is not checked. [Certain: text; Guessing: coverage] Google's Cloud DPA gives no hours ("promptly and without undue delay"), sent to the Notification Email Address; that Cloud Run is a covered service is not fully checked. [Likely] Resend's DPA 8.6 says "without undue delay" and names no channel. [Certain]
+- Sourced facts, each read in the primary text this session: Supabase's published breach-notice terms (10.1) promise written notice "without undue delay, and where feasible, within forty-eight (48) hours" to "the contact details for Customer associated with its Supabase account", so the spec's 48 hours is right and the address is the account contact. [Certain] Anthropic's published terms (G.1) say "within 48 hours". [Certain: text] Google Cloud's published terms give no hours ("promptly and without undue delay"), sent to the Notification Email Address. [Likely] Resend's published terms (8.6) say "without undue delay" and names no channel. [Certain]
 - India: G.S.R. 843(E) switches on ss.3 to 5, s.6(1) to (8), ss.7 to 10 and others "eighteen months from the date of publication" (13 Nov 2025), so 13 May 2027; Rules 3 and 5 to 16 follow the same 18 months. [Certain] Rule 7: tell each affected person "without delay" with five items; tell the Board "without delay" and give detailed information "within seventy-two hours" or a longer period the Board allows. [Certain] Act s.3(c)(i) personal-purpose exemption and s.17(2)(b) research exemption exist; whether either covers this project is a legal question, open. [Guessing] The Rules name no channel for sending the Board notice. [Certain: not in the text]
 - UK GDPR: Art 33(1) notify the ICO within 72 hours "unless the personal data breach is unlikely to result in a risk"; Art 34(1) tell people when "likely to result in a high risk"; Art 2(2)(a) household exemption exists, and whether it covers a Twin that friends chat with is not settled by the text. [Certain: text; Guessing: application]
 - DECISION (proposed, for the ethics reviewer): tell affected Grantees of any exposure of their Transcripts, feedback, sign-in email or Records about them, whatever the law requires. [Likely]
 - DATED TASK: re-notice every Grantee before 13 May 2027. Send by 1 Mar 2027; hard deadline 12 Apr 2027, a 31-day margin; ethics reviewer reads the draft by 1 Feb 2027; re-check the Gazette in Feb and on 1 Apr 2027; the language choice (English only in v0) is revisited in the same message. Agreement is planned to be a new `access.consent_record` row when the notice version changes; the friend gate is not built, so this is not shipped. [Certain: date; Likely: mechanism] Plan: `docs/ethics/re-notice-plan.md`. (**Built since**: S4 friend gate merged; see the S4 entries.)
-- Not verified: the Board's reporting channel; the ICO form and phone line (the page was read, not the form); GitHub's breach terms; whether the Supabase DPA applies to the Free plan (it supplements the Terms of Service, which every customer accepts). [Likely]
+- Not verified: the Board's reporting channel; the ICO form and phone line (the page was read, not the form); GitHub's breach terms. [Likely]
 - Found: `docs/research/paper-method.md` and `docs/research/ethics-review-routes.md` point to `docs/research/supabase-terms-dpdp.md`, which is not on this branch (paper-method says it is on `research/supabase-dpdp`). [Certain]
 
 ## 2026-12-19 — Twin v0 S4a: friend gate, server side
@@ -651,7 +650,7 @@ The paper's Method and Related Work sections are written from this file.
 
 ## 2026-12-19 — Public docs carry no account-coverage status; dead links removed
 
-- Owner decision (2026-12-19): public docs keep vendors' published breach-notice terms but say nothing about whether this project's accounts are covered by any vendor agreement. `docs/runbooks/breach.md` lost two such lines (the Anthropic row and source S7); the status is kept in the private data repo.
+- Owner decision (2026-12-19): public docs keep vendors' published breach-notice terms and say nothing about the status of this project's vendor accounts; that status is kept in the private data repo.
 - Owner decision (2026-12-19): the links to `docs/research/supabase-terms-dpdp.md`, which exists only on the unmerged branch `research/supabase-dpdp`, are removed from `paper-method.md` and `ethics-review-routes.md` (the 2026-12-19 "Found" line above flagged them). The note is kept privately. The DPDP commencement claim (13 May 2027, G.S.R. 843(E)) stays in `paper-method.md`; its primary sources are S4 and S9 in `breach.md`.
 
 - Not done: the real run, which needs the frozen manifest. (Superseded the same day: the dev-set entry below replaces this command list, since the model is now chosen on a pre-T development set.) On the laptop, after the freeze: `python -m splinter.eval.retrieval_select --manifest <m.json> --expect-sha256 <sha> --corpus <records.jsonl> [--items <qa.jsonl>] --out <private dir> --threads 4`, then set `[embedding] model`, then `python -m splinter.store.embedding --owner-id <id> --frozen <m.json> --swap`, then `python -m splinter.eval.replay items …` and `run …`, then the grader. Estimate from `embedding-cpu-benchmark.md` (fp32, 256-token passages: 185–283 tok/s at 2 threads, 314–456 at 4): each model embeds the corpus about twice (messages, exchanges), so about 1.2–1.8 h per model per million corpus tokens at 4 threads (2–3 h at 2), about 4–5.5 h for all three [Guessing: short messages may embed at a different tok/s than 256-token passages]. Disk: Hugging Face caches of 1.12 + 4.25 + 1.06 GiB, about 6.4 GiB if all three are kept, at most 4.25 GiB if each is deleted after its run. Replays cost about $0.015–0.03 a turn (spec §9). Human H2b labels and the instrument's validation gate (Amendment 1c) are still to do.
@@ -1038,6 +1037,16 @@ The paper's Method and Related Work sections are written from this file.
 - DECISION (Owner): Grant routes stay outside the freeze lock, so a revoke always works. Narrowing Facets after the freeze is logged as a deviation.
 - DECISION (Owner): W1 compute. W1's adapter may run on Modal under pre-registration Amendment 1m (same limits as Amendment 1l: only W1's elicitation-package training examples, frozen prompts and public base weights; never the pseudonym key, the Vault, raw exports, a real-name map, held-out vignettes or E0's chat context beyond W1's registered training input; a dollar estimate before every run, the cheapest GPU, one container, a timeout, no warm containers, run JSON recorded as for A3). Hypotheses, arms, analyses and thresholds are unchanged.
 - Updated: `preregistration-draft.md` (Status line, Amendment 1g item 8, step 4b, new Amendment 1m), `training-protocol.md` (ground rule 2, §4 Where, the options table, decision 3), `paper-draft.md` (data handling, decision table), `paper-method.md` (Last updated), `scripts/modal_smoke.py` (docstring).
+
+## 2026-12-21 — Voice v0 slice 3: local 4B generator and the A3 replay path
+
+- Context: Amendment 1 item 4 makes A3 the full Twin pipeline (retrieval, As-of filter, Self-model brief, style pool, claim checker) with the fine-tuned 4B open model generating, offline (Amendment 1l). The replay had only A3o (Claude generating) and A1, so no memory-QA or must-abstain row could be labelled A3 (issue #117, first item). No model was loaded, no adapter exists yet and nothing ran on Modal; everything below was tested with a fake text backend and invented text, no GPU, no torch.
+- DECISION [Certain: tests]: `voice/generate.py` adds `LocalGenerator`, a `twin.generate.Generator` over a base model and an optional LoRA adapter (transformers + peft, 4-bit optional, imports lazy in `HFBackend`; a `TextBackend` seam takes a fake in tests). `AskService` is unchanged: A3 is the same service with another generator. The reply is returned as `ReplyContract(reply_text, claims=(), commitments=())`: a 4B model trained on plain replies tags no claims, so H2a counts claims with the blinded extractor (Amendment 1c, 1d), not generator tags.
+- DECISION [Certain: tests]: the prompt is a fixed plain template (ChatML-style turn markers written out by the file, not read from a tokenizer, because Qwen3-4B-Base guarantees no chat template). Its spec is hashed (`TEMPLATE_SHA256`) and recorded in `Generation.params`. The reply ends at the first end-of-turn marker and is stripped; an empty reply raises `UpstreamError`, the error a `ClaudeGenerator` invalid output raises. [Likely]: the training export of slice 1 must render its examples with this same template, or the adapter is prompted in a format it was not trained on; a mismatch is not detectable from here.
+- DECISION [Certain: tests]: decoding is fixed per run (`temperature`, `top_p`, `max_new_tokens`, `seed`; `--decoding` overrides, unknown keys refused) and the seed is set before each generation, so the same inputs, adapter and seed give the same reply on the same machine. [Guessing]: the defaults (temperature 0.7, top_p 0.9, 512 new tokens, seed 20261221) are placeholders; the A3 addendum registers the real ones, and nothing was tuned on any data.
+- DECISION [Certain: tests]: `params` and every results row's `generator` carry the base model name and revision (the cache snapshot hash or the config's commit hash, else "unpinned"), the adapter's sha256 (its weights file), the seed, the decoding settings and the template sha256: the A3 addendum's step 4b fields can be read off the results file. The turn's `model_id` is `local:<base>+lora-<first 12 of the adapter sha256>`. `twin.pricing.cost_usd` returns 0 for a `local:` model, so a local reply costs nothing, while the Haiku claim check and query expansion still do.
+- DECISION [Certain: tests]: `replay run --arm A3 --generator local --base-model PATH [--adapter PATH] [--decoding JSON]` writes rows with `arm: "A3"`; A3o's path and its rows are unchanged (no `generator` field). `--generator local` alone implies A3; A3 without it, and A3o or A1 with it, are refused. A results file holds one arm and now one generator: resuming with another adapter, base model or decoding is refused.
+- Not done (issue #117 stays open): the A2 replay (H3b's comparator); pairing A3 with A1 on one blind sheet (`must_abstain` and `arm_a1.pair_rows` still pair `A3o` with `A1`); `s9_grader` H2a and H2b still read only `A3o` rows, so A3's replies are not graded for H2a yet; the rehearsal test does not run an A3 replay; the freeze-day runbook still scores with `--twin-arm A3o` until A3 rows exist. The adapter itself (slices 1 and 2) is not built here.
 
 ## 2026-12-21 — Voice v0 slices 1 and 2: training-set export and QLoRA trainer
 
