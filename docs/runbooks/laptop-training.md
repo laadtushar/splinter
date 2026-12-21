@@ -109,7 +109,7 @@ What to compare with (Modal A10, memory capped at 12 GiB, torch 2.7.1+cu128, syn
 | Generation, adapter merged, one reply at a time | 14.5 tokens/s (1.44×) | `stages.generate.result.merged_single.tok_per_s` |
 | Generation, adapter merged, 8 replies per batch | 102.6 tokens/s (10.2×) | `stages.generate.result.merged_batched.tok_per_s` |
 
-A different GPU will not reproduce those numbers exactly; a large gap is a finding to record, not an error. The DPO row has nothing to compare against at full length: this run is its first measurement, on any card.
+A different GPU will not reproduce those numbers exactly; a large gap is a finding to record, not an error.
 
 **Done when:** the command exits 0, `verify_laptop.json` has `"where": "laptop"`, and this prints `True False` for `all_ok` and `any_oom`, `dpo_max_pair_tokens` at most 512, `n_skipped_too_long` below the number of pairs (`n_pairs_train_validation` is `[24, 6]`; a run where every pair was skipped would have stopped DPO with "no preference row survives tokenisation"), and every stage's peaks under 12 (GiB):
 
