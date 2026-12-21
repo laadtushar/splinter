@@ -156,7 +156,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C and the mixed-effects estimation model |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer, the mixed-effects estimation model's export and R script, control arm C's pair count and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C's trials (only its pairs are counted) |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
 | Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
@@ -201,7 +201,7 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 | B1 | A3 plus learned-profile adapter | Decisions only (H6a) |
 | B2 | A3 plus inference-time reranker | Decisions only; reported beside H6a without a test |
 | B3 | A3 plus weight-level DPO stage | Decisions only (H6b); no rater sees its output |
-| C | Control: two real Owner replies from different times | Noise ceiling, if enough pairs exist; not yet in the trial builder |
+| C | Control: two real Owner replies from different times | Noise ceiling, if enough pairs exist. Pairs can be counted (`eval/arm_c.py`); the pairing rule is not registered and no trial is built |
 | E0 | A3 as registered, reading chats and writing only | Elicitation baseline; H5's Twin |
 | E1 | E0 plus interview and questionnaire answers as Records | Step estimate |
 | E2 | E1 plus the learned profile | Step estimate |
@@ -277,7 +277,7 @@ With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (
 
 ### 4.6 Analysis plan
 
-- **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The scoring code does not implement the mixed-effects model; it is to be run in standard statistics software, or reported as not run (Amendment 1r).
+- **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The model is fitted in standard statistics software (Amendment 1r): R's lme4, by maximum likelihood with the Laplace approximation, on data exported from the scorer's inputs (`eval/mixed_model.py`, `mixed_model.R`); it has been run on synthetic data only. Each rater rates a prompt once, so the rater:item variance cannot be estimated from these binary trials and is left out.
 - **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking and decisions, and a sign-flip permutation test as a sensitivity run for the elicitation family.
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
 - **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs) or withdraws. The manifest is never extended after the freeze.

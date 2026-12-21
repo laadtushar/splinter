@@ -48,6 +48,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `exemplar_profile.json`, `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json`, `decisions_b_seal.json`, `decisions_b_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
 | `ratings.jsonl`, `covariates.jsonl`, `rating_score.json` | step 27 | the exported choices, confidences and rankings; the two covariate answers per rater; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
+| `mixed_model.csv`, `mixed_model.json` | step 27 | one row per Grantee style trial (correct, arm, side, rater code, item); the estimation model's coefficients and random-effect SDs | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 17 | the Owner's verified JWT claims | steps 17, 20 |
 
@@ -340,6 +341,12 @@ python -m splinter.eval.retrieval_select describe-frozen --manifest "$PRIV/froze
 ```
 
 **Done when:** `frozen_qa items` exits 0 and prints `qa_manifest_sha256` equal to `QA_SHA` and `items` equal to the memory-QA manifest's items; `describe-frozen` exits 0 and prints `"status": "descriptive"` with `frozen_manifest_sha256` equal to `SHA` and `dev_manifest_sha256` equal to `DEV_SHA`, and no `winner` key; `retrieval_frozen_descriptive.json` holds `selection.selection_report_sha256` equal to `sha256sum "$PRIV/selection/retrieval_selection.json"`.
+
+**Control arm C, a count only (optional, any time after step 5).** The registration names "two real Owner replies from different times, if data allow" and no pairing rule, so no arm C trial exists. This counts the pairs the frozen set allows, under each reading and time gap, and prints numbers only; add `--roster "$PRIV/roster.jsonl"` once the roster exists for the numbers per Grantee. Whether arm C runs, and how, is registered before any rating (RESEARCH_LOG 2026-12-21).
+
+```bash
+python -m splinter.eval.arm_c count --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl"
+```
 
 ## Step 16. Build the replay items
 
@@ -689,6 +696,15 @@ python -m splinter.eval.rating_score holm --family primary --p H1=0.01 --p H2a=0
 (Pass one `--trials` per rater file; the two above are the pattern. The `holm` values are placeholders: read H1's from `rating_score.json`.)
 
 **Done when:** `build` exits 0 and prints `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8` and `primary_family_input`, and `holm --family primary` exits 0 with the four adjusted p-values.
+
+**The estimation model (after scoring; it decides nothing).** `correct ~ arm + position + (1 | rater/item)` (preregistration §5) is fitted with R's lme4 (GPL, 2 or later) on the scorer's inputs. Install R, then in R `install.packages(c("lme4", "jsonlite"))`; nothing is added to the Python environment. Run the two commands from the public checkout's root:
+
+```bash
+python -m splinter.eval.mixed_model export --trials "$PRIV/rating_trials/trials_g1.jsonl" --trials "$PRIV/rating_trials/trials_g2.jsonl" --key "$PRIV/rating_key_returned.jsonl" --ratings "$PRIV/ratings.jsonl" --out "$PRIV/mixed_model.csv"
+Rscript core/src/splinter/eval/mixed_model.R "$PRIV/mixed_model.csv" "$PRIV/mixed_model.json"
+```
+
+(Pass every rater's `--trials`, as for `score`; the export refuses a file set that does not match the key.) The report names the step of the registered simplification order it kept, why the earlier ones were left, and that the rater:item intercept is left out when no rater rated an item twice. Report its `H1_wald` beside H1's t test; if they disagree, the t test decides. **Done when:** both commands exit 0 and `mixed_model.json` has `coefficients`; if R cannot be run, report the model as not run (Amendment 1r).
 
 ## What this runbook cannot rehearse
 

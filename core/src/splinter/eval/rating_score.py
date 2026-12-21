@@ -33,10 +33,9 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
 * A0o (Claude with the bio, Amendment 1q) is descriptive only: its detection rate with an interval and its difference to A3 with an interval, no test and
   no p-value; it is in no hypothesis and no family. Neither is any arm other than those named above.
 
-**Left out, and why.** The registered mixed-effects logistic (`correct ~ arm + position + (1 | rater/item)`, estimation only): it needs scipy or
-statsmodels, neither is a dependency of core, and a hand-rolled Laplace fit would be a new numerical method with no test oracle here. The rater-level
-tests above are the confirmatory ones (§5), so no confirmatory result waits on it. Also not implemented: the attention-check sensitivity run
-(no attention check is registered), and the sensitivity of H1 to unequal trial counts.
+**Elsewhere.** The registered mixed-effects logistic (`correct ~ arm + position + (1 | rater/item)`, estimation only) is not fitted here:
+`mixed_model` exports its data from the same join and `mixed_model.R` fits it with R's lme4; no confirmatory result waits on it.
+**Left out.** The attention-check sensitivity run (no attention check is registered), and the sensitivity of H1 to unequal trial counts.
 
 **Not registered; the choices made (needs registration).** The direction of the H4 pooled test and its minimum pairs; a test for H4's strata that
 treats pairs as independent (the per-stratum raters may be one; it is anticonservative with item clustering); the minimum completed trials for H7,
