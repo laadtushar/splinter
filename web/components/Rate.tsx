@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "../lib/supabase";
-import { loadRating, saveCovariates, saveRating, type RatingAnswer, type RatingError, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
+import { agreeRating, loadRating, saveCovariates, saveRating, withdraw, type RatingAnswer, type RatingError, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
 
 // The registered covariate questions and scales, word for word (preregistration Amendment 1 item 3). Do not reword.
 const TEXTING = {
@@ -35,11 +35,12 @@ function say(e: RatingError): string {
   }
 }
 
-export function Rate({ session }: { session: Session }) {
+export function Rate({ session, ratingOnly, onWithdrawn }: { session: Session; ratingOnly: boolean; onWithdrawn: () => void }) {
   const [state, setState] = useState<RatingState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [secondStarted, setSecondStarted] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const call = useCallback(async (run: (token: string) => Promise<RatingResult>) => {
     setBusy(true);
@@ -55,13 +56,31 @@ export function Rate({ session }: { session: Session }) {
 
   useEffect(() => { void call(loadRating); }, [call]);
 
+  async function doWithdraw() {
+    setBusy(true);
+    const out = await withdraw(await freshToken(session.access_token));
+    setBusy(false);
+    if (out.kind === "withdrawn") return onWithdrawn();
+    setError(say(out.error));
+  }
+
   const alert = <div role="alert" aria-live="assertive">{error && <p className="error">{error}</p>}</div>;
   if (!state) {
     if (!error) return <p role="status">Loading…</p>;
     return <>{alert}<button type="button" disabled={busy} onClick={() => void call(loadRating)}>Try again</button></>;
   }
   let body;
-  if (state.state === "not_assigned") body = <p>There is nothing for you to rate yet.</p>;
+  if (state.state === "notice") {
+    const { version, text } = state.notice;
+    body = (
+      <section aria-label="Before you start">
+        <div className="notice" tabIndex={0} aria-label="Notice text">{text}</div>
+        <div className="row">
+          <button type="button" className="primary" disabled={busy} onClick={() => void call((tok) => agreeRating(tok, version))}>I agree</button>
+        </div>
+      </section>
+    );
+  } else if (state.state === "not_assigned") body = <p>There is nothing for you to rate yet.</p>;
   else if (state.state === "done") body = <p role="status">All done. Your {state.total} answers are saved. Thank you.</p>;
   else if (state.state === "covariates") body = <Covariates busy={busy} save={(t, f) => void call((tok) => saveCovariates(tok, t, f))} />;
   else if (state.item.session === 2 && !state.session_started && !secondStarted) {
@@ -82,11 +101,25 @@ export function Rate({ session }: { session: Session }) {
   return (
     <>
       <h1>Rating</h1>
-      <p className="muted">“The Owner” is the person who invited you. You can stop at any time and continue later.</p>
+      <p className="muted">
+        {ratingOnly ? "“The Owner” is the person running this study; you are not expected to know them." : "“The Owner” is the person who invited you."}
+        {" "}You can stop at any time and continue later.
+      </p>
       {body}
       {alert}
+      {confirming && (
+        <section className="confirm" role="alertdialog" aria-label="Withdraw from the study?">
+          <p>If you withdraw, your access ends now and your answers are erased. It cannot be undone.</p>
+          <div className="row">
+            <button type="button" className="danger" disabled={busy} onClick={() => void doWithdraw()}>Yes, withdraw and erase my answers</button>
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        </section>
+      )}
       <div className="footer">
         <button type="button" onClick={() => void getSupabase().auth.signOut()}>Sign out</button>
+        {/* A Grantee withdraws from the chat page, which says all that it erases. */}
+        {ratingOnly && !confirming && <button type="button" className="danger" onClick={() => setConfirming(true)}>Withdraw</button>}
       </div>
     </>
   );

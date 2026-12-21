@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { json, makeAuth, SESSION, type AuthMock } from "./helpers";
+import { json, makeAuth, SESSION, type AuthMock, tokenSession } from "./helpers";
 
 let auth: AuthMock;
 vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
@@ -84,7 +84,7 @@ describe("the Owner's review page", () => {
   });
 
   it("shows a Grantee's session that the page is not for it, and sends nothing", async () => {
-    auth.getSession.mockResolvedValue({ data: { session: { ...SESSION, user: { id: "u2", app_metadata: { grant_id: "g1" } } } } });
+    auth.getSession.mockResolvedValue({ data: { session: tokenSession({ grant_id: "g1" }) } });
     render(<ReviewApp />);
     expect(await screen.findByText("This page is for the Owner only.")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();

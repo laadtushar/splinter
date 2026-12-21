@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { readConfig } from "../lib/config";
 import { getSupabase } from "../lib/supabase";
-import { Review, isGrantee } from "./Review";
+import { isGrantee } from "../lib/claims";
+import { Review } from "./Review";
 import { SignIn } from "./SignIn";
 
 /** The Owner's review page. A Grantee's session is told the page is not for it; the API refuses it with 403 anyway. */

@@ -56,7 +56,7 @@ class PostgresOwnerGrants:
         return code
 
     def set_facets(self, caller: Caller, grant_id: str, facet_ids: list[str]) -> str:
-        """'ok', 'not_found', 'revoked', 'empty', 'vault' or 'unknown_facet'; nothing changes unless 'ok'."""
+        """'ok', 'not_found', 'revoked', 'rating_only', 'empty', 'vault' or 'unknown_facet'; nothing changes unless 'ok'."""
         self._own(caller)
         with as_caller(self.conn, caller):
             (code,) = self.conn.execute("select access.owner_set_grant_facets(%s, %s)", [grant_id, facet_ids]).fetchone()

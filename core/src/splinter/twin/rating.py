@@ -1,6 +1,9 @@
 """The friends' rating sessions (laadtushar/splinter#146), behind `/v1/rating/*`.
 
-A rater is a Grantee: the sign-in and the Grant are the chat's. The Owner's token is `GranteeOnly` (HTTP 403 `forbidden`)
+A rater holds a Grant: a Grantee's, or a stranger's rating-only one (`access.grant.kind`, preregistration H8). The sign-in
+is the chat's. A stranger has not seen the chat's notice, so before anything else gets the rating notice
+(`templates/rating_notice.txt`; its version is its hash, so a changed text is agreed to again), and nothing is saved until
+the agreement is recorded as a consent record. A Grantee is not asked again. The Owner's token is `GranteeOnly` (HTTP 403 `forbidden`)
 before anything is read. A response holds the next unrated item and counts, never an arm, a real side or a score; a
 saved rating cannot be changed. Which item is next, and what may be saved, is decided in the database
 (`supabase/migrations/20261221000100_rating_sessions.sql`), as the rater's own JWT.
@@ -10,22 +13,39 @@ from __future__ import annotations
 
 from ..store.database import Database
 from .caller import Caller, GrantCaller
+from .config import OwnerConfig
 from .errors import GranteeOnly, GrantInactive, RatingRefused
+from .notice import LANGUAGE, Notice
+from .prompts import BundledPromptTemplates, fill
 from .telemetry import log_event
 
+PURPOSE = "rating: blind rating of replies, and study use of the saved answers"
+
 _REFUSED = {"not_assigned": 404, "not_found": 404, "already_rated": 409, "already_answered": 409, "covariates_first": 409,
-            "out_of_order": 409, "invalid": 422}
+            "out_of_order": 409, "notice_first": 409, "invalid": 422}
 
 
 class RatingService:
-    def __init__(self, database: Database, owner_id: str):
-        self.database, self.owner_id = database, owner_id
+    def __init__(self, database: Database, config: OwnerConfig):
+        self.database, self.config, self.owner_id = database, config, config.owner_id
+        template = BundledPromptTemplates().get(self.owner_id, "rating_notice")
+        text = fill(template, config, contact=config.contact_email)
+        self.notice = Notice(f"rating-{template.sha256[:12]}", LANGUAGE, text)
 
-    def _run(self, caller: Caller, write=None) -> dict:
+    def _run(self, caller: Caller, write=None, agree: str | None = None) -> dict:
         if not isinstance(caller, GrantCaller):
             raise GranteeOnly("rating is a rater's")
         with self.database.session() as conn:
             store = self.database.rating_store(conn, self.owner_id)
+            if store.notice_agreed(caller, self.notice.version) is False:  # an active stranger who has not agreed
+                if write is not None:
+                    raise RatingRefused("notice_first", _REFUSED["notice_first"])
+                if agree != self.notice.version:  # the first visit, or agreement to an older text
+                    return {"state": "notice", "notice": {"version": self.notice.version, "language": self.notice.language,
+                                                          "text": self.notice.text}}
+                store.agree_notice(caller, scope_version=self.config.consent_scope_version, notice_version=self.notice.version,
+                                   language=self.notice.language, purpose=PURPOSE)
+                log_event("consent_agreed", grant_id=caller.grant_id, notice_version=self.notice.version)
             if write is not None:
                 code = write(store)
                 if code == "grant_inactive":
@@ -46,6 +66,9 @@ class RatingService:
     def next(self, caller: Caller) -> dict:
         return self._run(caller)
 
+    def agree(self, caller: Caller, version: str) -> dict:
+        return self._run(caller, agree=version)
+
     def covariates(self, caller: Caller, texting: int, familiarity: int) -> dict:
         return self._run(caller, lambda store: store.covariates(caller, texting, familiarity))
 
@@ -59,6 +82,12 @@ def _scale(value: object, top: int) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= top:
         raise ValueError("scale")
     return value
+
+
+def parse_agreement(body: object) -> str:
+    if not isinstance(body, dict) or not isinstance(body.get("version"), str):
+        raise ValueError("version")
+    return body["version"]
 
 
 def parse_covariates(body: object) -> tuple[int, int]:

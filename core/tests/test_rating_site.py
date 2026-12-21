@@ -71,7 +71,7 @@ def world(db_url, trials, tmp_path, monkeypatch, capsys):
 
 def api(db_url):
     svc = service(db_url, FakeAnthropic())
-    return TestClient(create_app(svc, verifier=TokenVerifier(legacy_secret=JWT_SECRET), rating=RatingService(svc.database, svc.config.owner_id),
+    return TestClient(create_app(svc, verifier=TokenVerifier(legacy_secret=JWT_SECRET), rating=RatingService(svc.database, svc.config),
                                  rate_limiter=IpRateLimiter(per_minute=100000, burst=100000, trusted_hops=1)))
 
 
@@ -139,6 +139,10 @@ def test_build_load_rate_release_export_score(world, trials):
     assert rs.main(["score", "--trials", str(tmp / "trials_g0.jsonl"), "--trials", str(tmp / "trials_g1.jsonl"), "--key", str(tmp / "key.jsonl"),
                     "--ratings", str(out), "--report-out", str(report), "--reps", "20"]) == 0
     assert {"H1", "H1b", "H4", "H7", "H8"} <= set(json.loads(report.read_text()))
+    scored = tmp / "with_covariates.json"
+    assert rs.main(["score", "--trials", str(tmp / "trials_g0.jsonl"), "--trials", str(tmp / "trials_g1.jsonl"), "--key", str(tmp / "key.jsonl"),
+                    "--ratings", str(out), "--covariates", str(cov), "--report-out", str(scored), "--reps", "20"]) == 0
+    assert "covariate_correlations_exploratory" in json.loads(scored.read_text())
 
 
 # --- refusals --------------------------------------------------------------------------------------------------------
@@ -255,11 +259,11 @@ def test_load_refuses_the_key_a_row_with_an_arm_and_a_second_load(world, trials)
     assert not cols & {"arm", "real_side", "a3_side", "task", "seed", "correct", "score"}
 
 
-def test_prepare_refuses_a_stranger_and_a_missing_or_unused_assignment():
+def test_prepare_refuses_a_missing_or_unused_assignment():
     arms, texts, thread_of, answers, _, _ = make_world({"th0": 250})
     _, files, _ = rt.build(arms, texts, thread_of, answers, roster(1, 1), seed=1)
-    g0, s0 = ("g0", files["g0"]), ("s0", files["s0"])
-    for named, assign, why in (([s0], [f"s0={G0}"], "stranger"), ([g0], [f"g9={G0}"], "no --assign"),
+    g0 = ("g0", files["g0"])
+    for named, assign, why in (([g0], [f"g9={G0}"], "no --assign"),
                                ([g0], [f"g0={G0}", f"g9={G1}"], "no trial file"), ([g0], ["g0=nope"], "--assign takes")):
         with pytest.raises(rating_site.RatingSiteError, match=why):
             rating_site.prepare(named, assign)

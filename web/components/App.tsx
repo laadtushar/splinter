@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { redirect } from "next/navigation";
+import { isRatingOnly } from "../lib/claims";
 import { readConfig } from "../lib/config";
 import { getSupabase } from "../lib/supabase";
 import { Chat } from "./Chat";
@@ -65,5 +67,9 @@ export function App() {
     );
   }
   if (phase.name === "signed-out") return <SignIn notice={phase.notice} />;
+  if (isRatingOnly(phase.session)) {
+    redirect("/rate"); // a stranger rater has no chat (`redirect` throws; nothing below runs)
+    return null;
+  }
   return <Chat session={phase.session} onSignOut={signOut} onWithdrawn={afterWithdrawal} />;
 }

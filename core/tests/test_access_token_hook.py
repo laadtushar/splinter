@@ -68,6 +68,14 @@ def test_an_active_grantee_gets_both_claims_and_the_grant_is_unchanged(conn):
     assert (m["owner_id"], m["grant_id"]) == (OWNER_A, GRANT) and status(conn) == "active"
 
 
+@pytest.mark.parametrize("kind", ["grantee", "stranger"])
+def test_the_token_names_the_grants_kind_and_a_stored_one_is_not_believed(conn, kind):
+    add_grant(conn, status="invited", facets=("friends",) if kind == "grantee" else ())
+    conn.execute("update access.grant set kind = %s", [kind])
+    assert meta(run_hook(conn, event(app_metadata=grantee(grant_kind="other"))))["grant_kind"] == kind
+    assert "grant_kind" not in meta(run_hook(conn, event(email="nobody@example.com", app_metadata=grantee(grant_kind=kind))))
+
+
 def test_a_revoked_grantee_gets_an_inert_token_and_stays_revoked(conn):
     add_grant(conn, status="revoked")
     m = meta(run_hook(conn, event(app_metadata=grantee(), method="token_refresh")))

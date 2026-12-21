@@ -209,7 +209,7 @@ FROZEN_MANIFEST_SECRET=twin-<short>-frozen VAULT_INDEX_SECRET=twin-<short>-vault
 ALERT_FROM='Twin <alerts@your-domain>' RESEND_API_KEY_SECRET=twin-<short>-resend WEB_ORIGINS=https://<your-web-origin> scripts/deploy_owner.sh
 ```
 
-Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create ...`). The Grantee asks for a code on the web app.
+Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create ...`). The Grantee asks for a code on the web app. A stranger who only rates (preregistration H8) gets `create --rating-only`: the same sign-in, the rating page and nothing else (`docs/runbooks/freeze-day.md` step 27).
 
 **Done when:** the service starts (a missing friend-chat setting makes it exit with a message naming the variable), `python -m splinter.twin.grants list` shows the Grant `invited` and then `active` after the friend's first sign-in, and the friend sees the notice, agrees, and gets a reply. The runbooks for what can go wrong from here are in `docs/runbooks/`: `breach.md`, `withdrawal.md`, `restore.md`, `cost-pause.md`, `re-notice.md`.
 

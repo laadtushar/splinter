@@ -356,3 +356,21 @@ def test_cli_score_and_holm(built, tmp_path, capsys):
     assert rs.main(argv) == 2 and "refusing to score" in capsys.readouterr().err
     assert rs.main(["holm", "--family", "primary", "--p", "H1=0.01", "--p", "H2a=0.5", "--p", "H3a=0.5", "--p", "H5=0.5"]) == 0
     assert json.loads(capsys.readouterr().out)["adjusted"]["H1"] == pytest.approx(0.04)
+
+
+def test_the_covariate_correlations_are_spearmans_over_raters_with_no_p_value():
+    assert rs.spearman([1, 2, 3, 4], [0.1, 0.4, 0.5, 0.9]) == pytest.approx(1.0)
+    assert rs.spearman([1, 1, 2, 3], [3, 4, 2, 1]) == pytest.approx(-0.9486832980505138)  # ties take their mid-rank (scipy.stats.spearmanr)
+    assert rs.spearman([2, 2, 2], [1, 2, 3]) is None and rs.spearman([1, 2], [1, 2]) is None
+    trials = [{"rater": f"r{n}", "group": "stranger" if n > 2 else "grantee", "task": "opinion", "arm": "A0", "correct": i < 8 + n * 3}
+              for n in range(5) for i in range(20)]
+    answers = {f"r{n}": {"texting_frequency": n + 1, "ai_familiarity": 7 - n} for n in range(5)}
+    out = rs.covariate_correlations(trials, answers, reps=50)
+    assert set(out) == {"all/opinion/A0", "grantee/opinion/A0", "stranger/opinion/A0"}
+    cell = out["all/opinion/A0"]
+    assert cell["texting_frequency"]["spearman"] == pytest.approx(1.0) and cell["ai_familiarity"]["spearman"] == pytest.approx(-1.0)
+    assert cell["texting_frequency"]["raters"] == 5 and cell["texting_frequency"]["bootstrap_ci95"] == [pytest.approx(1.0)] * 2
+    assert not any(k.startswith("p_") for c in out.values() for v in c.values() for k in v)
+    assert rs.read_covariates(b'{"rater_id": "r0", "texting_frequency": 1, "ai_familiarity": 7}') == {"r0": {"texting_frequency": 1, "ai_familiarity": 7}}
+    with pytest.raises(rs.RatingScoreError):
+        rs.read_covariates(b'{"rater_id": "r0", "texting_frequency": 0, "ai_familiarity": 7}')

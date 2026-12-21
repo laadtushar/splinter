@@ -8,8 +8,9 @@
 `DATABASE_URL` names the Owner's Postgres; the claims file holds the Owner's verified JWT claims, so row-level security
 applies. `load` takes only blind trial files of `rating_trials build`: every row must hold exactly the blind fields, so the
 key file (arms, real sides, seed) is refused and never reaches the database. It checks every file before it writes
-anything, and never overwrites. `--assign` binds a file's rater code to the Grant of the person who signs in; a stranger
-has no Grant, so a stranger file cannot be loaded yet. `export` writes what `rating_score` reads, and is refused until
+anything, and never overwrites. `--assign` binds a file's rater code to the Grant of the person who signs in: a
+stranger's file takes a rating-only Grant (`splinter.twin.grants create --rating-only`), a Grantee's file a Grantee's,
+and the database refuses a mismatch. `export` writes what `rating_score` reads, and is refused until
 `release` has recorded the commit of the analysis script (Amendment 1r: nothing is looked at before it is committed).
 No command prints a text, a choice or a ranking.
 """
@@ -89,8 +90,6 @@ def prepare(files: Sequence[tuple[str, bytes]], assign: Sequence[str]) -> tuple[
     for name, data in files:
         rater, found = read_trial_file(data, name)
         rid = rater["rater_id"]
-        if rater["group"] == "stranger":
-            raise RatingSiteError(f"rater {rid}: a stranger has no Grant, and how strangers sign in is not decided")
         if rid not in grants:
             raise RatingSiteError(f"rater {rid}: no --assign gives their Grant")
         if any(r["rater_id"] == rid for r in raters):

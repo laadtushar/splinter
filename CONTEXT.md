@@ -108,6 +108,10 @@ _Avoid_: Scope, partition, persona, role
 The Owner's permission for one Grantee to talk to their Twin through a set of Facets until it expires or is revoked; a Grantee may hold several Grants, each a separate conversation context that never draws on another's Facets.
 _Avoid_: Share, access, invite, permission
 
+**Rating-only Grant**:
+A Grant of kind `stranger`: for a rater who does not know the Owner (preregistration H8). It names no Facet and allows the blind rating and withdrawal, nothing else.
+_Avoid_: Stranger account, guest
+
 **Role template**:
 A preset set of Facets the Owner can apply when creating a Grant, such as office or friend.
 _Avoid_: Role (alone), preset, persona

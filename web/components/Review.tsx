@@ -28,12 +28,6 @@ function say(e: ReviewError): string {
   }
 }
 
-/** True for a session that belongs to a Grantee (its token names a Grant). The server enforces the rule either way. */
-export function isGrantee(session: Session): boolean {
-  const meta = (session.user?.app_metadata ?? {}) as { grant_id?: string };
-  return Boolean(meta.grant_id);
-}
-
 export function Review({ session }: { session: Session }) {
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
   const [pairs, setPairs] = useState<Record<string, ReviewPair>>({});

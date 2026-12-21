@@ -1,14 +1,18 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { json, makeAuth, SESSION, type AuthMock } from "./helpers";
+import { json, makeAuth, NOTICE, SESSION, tokenSession, type AuthMock } from "./helpers";
 
 let auth: AuthMock;
 vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
+const redirect = vi.fn();
+vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
 
+import { App } from "../components/App";
 import { RateApp } from "../components/RateApp";
 
-const RATER = { ...SESSION, user: { id: "u1", app_metadata: { grant_id: "g" } } };
+const RATER = tokenSession({ grant_id: "g", grant_kind: "grantee" });
+const STRANGER = tokenSession({ grant_id: "s", grant_kind: "stranger" });
 const fetchMock = vi.fn();
 const TRIAL = { id: "g0-t001", kind: "trial", session: 1, question: "real", prompt: "dinner?", left: "haan chalo", right: "maybe later" };
 const POOL = { id: "g0-p001", kind: "pool", session: 1, prompt: "best season?", options: [{ option_id: "o1", text: "rain" }, { option_id: "o2", text: "winter" }] };
@@ -25,6 +29,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x");
   vi.stubEnv("NEXT_PUBLIC_TWIN_API_URL", "https://twin.example.test");
   fetchMock.mockReset();
+  redirect.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   auth = makeAuth(true);
   auth.getSession.mockResolvedValue({ data: { session: RATER } });
@@ -102,6 +107,35 @@ describe("the rating page", () => {
     auth.getSession.mockResolvedValue({ data: { session: SESSION } });
     render(<RateApp />);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("invited raters only"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a stranger the rating notice first and sends the agreement to that version", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json({ state: "notice", notice: NOTICE }), json(at(TRIAL)));
+    render(<RateApp />);
+    expect(await screen.findByLabelText("Notice text")).toHaveTextContent(NOTICE.text);
+    expect(screen.queryByText("dinner?")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "I agree" }));
+    await screen.findByText("dinner?");
+    expect(sent(1)).toEqual(["rating/agree", { version: "1" }]);
+  });
+
+  it("lets a stranger withdraw after a confirm step", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json(at(TRIAL)), json({ withdrawn: true }));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, withdraw and erase my answers" }));
+    expect(await screen.findByRole("heading", { name: "You have withdrawn" })).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/v1\/withdraw$/);
+    expect(auth.signOut).toHaveBeenCalled();
+  });
+
+  it("sends a rating-only user from the chat to the rating page and shows no chat", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    render(<App />);
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith("/rate"));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

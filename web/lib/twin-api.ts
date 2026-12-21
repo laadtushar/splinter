@@ -185,6 +185,7 @@ export type RatingItem = { id: string; session: 1 | 2; prompt: string } & (
   | { kind: "pool"; options: { option_id: string; text: string }[] }
 );
 export type RatingState =
+  | { state: "notice"; notice: Notice }
   | { state: "not_assigned" }
   | { state: "covariates" }
   | { state: "done"; done: number; total: number }
@@ -208,6 +209,7 @@ async function rating(path: string, token: string, body: unknown): Promise<Ratin
 }
 
 export const loadRating = (token: string) => rating("next", token, {});
+export const agreeRating = (token: string, version: string) => rating("agree", token, { version });
 export const saveCovariates = (token: string, textingFrequency: number, aiFamiliarity: number) =>
   rating("covariates", token, { texting_frequency: textingFrequency, ai_familiarity: aiFamiliarity });
 export const saveRating = (token: string, answer: RatingAnswer) => rating("answer", token, answer);

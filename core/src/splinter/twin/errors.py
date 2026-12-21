@@ -60,7 +60,8 @@ class GrantNotFound(LookupError):
 
 
 class GrantAdminInvalid(ValueError):
-    """A narrowing the Owner's Facets cannot satisfy: HTTP 422 with `code` (`empty_facets`, `vault_facet`, `unknown_facet`)."""
+    """A narrowing the Owner's Facets cannot satisfy: HTTP 422 with `code` (`empty_facets`, `vault_facet`, `unknown_facet`,
+    `rating_only`)."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -81,7 +82,7 @@ class GranteeOnly(PermissionError):
 
 class RatingRefused(Exception):
     """A rating the database did not record: `status` with `code` (`not_assigned`, `not_found`, `already_rated`,
-    `already_answered`, `covariates_first`, `out_of_order`, `invalid`)."""
+    `already_answered`, `covariates_first`, `notice_first`, `out_of_order`, `invalid`)."""
 
     def __init__(self, code: str, status: int):
         super().__init__(code)

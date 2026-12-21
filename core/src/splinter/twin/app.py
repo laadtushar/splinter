@@ -83,21 +83,26 @@ it needs the Pseudonym key and the Supabase admin key, which the server never ho
   POST /v1/grants/facets   {"grant_id", "facet_ids": [str]}   Replaces the Grant's Facets (narrow, or widen back); takes effect on the
       Grantee's next query. The set must be non-empty, never name the Vault, and be among the Owner's non-Vault Facets or the Grant's own.
       200 {"grant_id", "facet_ids"}; 404 `grant_not_found`; 409 `grant_revoked`; 422 `empty_facets`, `vault_facet`, `unknown_facet`,
-      or `invalid_request` (a malformed body).
+      `rating_only` (a stranger's Grant takes no Facet), or `invalid_request` (a malformed body).
 
 The rating sessions (`rating.py`, laadtushar/splinter#146; only when the service is built with a `RatingService`). All POST
 with a JSON body, Grantee bearer token only: the Owner's token is 403 `forbidden`; a Grant that is not active is 403
-`grant_inactive`. No response names an arm, a real side or a score.
+`grant_inactive`. A stranger's rating-only Grant (`access.grant.kind = 'stranger'`) may call these and `/v1/withdraw` only:
+the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `grant_inactive` and the Owner's routes 403
+`forbidden`. No response names an arm, a real side or a score.
   POST /v1/rating/next        {}
-      200 {"state": "not_assigned"} | {"state": "covariates"} | {"state": "done", "done", "total"} |
+      200 {"state": "notice", "notice": {"version", "language", "text"}} (a stranger who has not agreed to it) |
+      {"state": "not_assigned"} | {"state": "covariates"} | {"state": "done", "done", "total"} |
       {"state": "item", "done", "total", "session_started", "item": {"id", "kind": "trial"|"pool", "session": 1|2, "prompt",
        then "question": "real"|"style", "left", "right" for a trial, "options": [{"option_id", "text"}] for a pool}}
       The item is the next unrated one in the file's order, every ranking pool first. `session_started` is true once a rating
       of that item's session is saved.
+  POST /v1/rating/agree       {"version"}   a stranger's "I agree": writes the consent record; 200 as `next`. Another version
+      than the current notice's records nothing and returns the notice.
   POST /v1/rating/covariates  {"texting_frequency": 1..7, "ai_familiarity": 1..7}   once, before the first item; 200 as `next`.
   POST /v1/rating/answer      {"id", "choice": "left"|"right", "confidence": 1..5} or, for a pool, {"id", "ranking": [option ids,
       the most likely real answer first]}; 200 as `next`. A saved rating cannot be changed: 409 `already_rated`; also 409
-      `covariates_first`, `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
+      `covariates_first`, `notice_first` (a stranger who has not agreed), `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
       (no such item of this rater, so another rater's too); 422 `invalid` or `invalid_request`.
 
 A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is
@@ -132,7 +137,7 @@ from .cors import middleware_options
 from .errors import (ConversationNotFound, FriendChatClosed, GrantAdminConflict, GrantAdminInvalid, GrantInactive, GrantNotFound, OwnerOnly,
                      RatingRefused, ReviewClosed, ReviewConflict, ReviewInvalid, TurnNotFound, TurnNotRatable, UpstreamError, VignettesUnavailable)
 from .grantadmin import GrantAdminService, parse_grant_id
-from .rating import RatingService, parse_answer, parse_covariates
+from .rating import RatingService, parse_agreement, parse_answer, parse_covariates
 from .ratelimit import IpRateLimiter
 from .review import DEFAULT_LIMIT, ReviewService
 from .telemetry import log_event
@@ -298,6 +303,10 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
     def rating_next_call(caller, body):
         return lambda: rating.next(caller)
 
+    def rating_agree_call(caller, body):
+        version = parse_agreement(body)
+        return lambda: rating.agree(caller, version)
+
     def rating_covariates_call(caller, body):
         texting, familiarity = parse_covariates(body)
         return lambda: rating.covariates(caller, texting, familiarity)
@@ -417,7 +426,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
                    (("list", grants_list_call), ("revoke", grants_revoke_call), ("facets", grants_facets_call))]
     if rating is not None:
         routes += [Route(f"/v1/rating/{name}", rating_route(call), methods=["POST"]) for name, call in
-                   (("next", rating_next_call), ("covariates", rating_covariates_call), ("answer", rating_answer_call))]
+                   (("next", rating_next_call), ("agree", rating_agree_call), ("covariates", rating_covariates_call), ("answer", rating_answer_call))]
     app = Starlette(routes=routes)
     app.add_middleware(BodyLimitMiddleware)  # innermost: it counts what the routes would read, and a 413 still passes the limiter and CORS
 

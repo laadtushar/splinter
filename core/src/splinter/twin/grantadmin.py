@@ -23,7 +23,7 @@ from .telemetry import log_event
 
 MAX_FACETS = 100
 MAX_FACET_CHARS = 80
-_INVALID = {"empty": "empty_facets", "vault": "vault_facet", "unknown_facet": "unknown_facet"}
+_INVALID = {"empty": "empty_facets", "vault": "vault_facet", "unknown_facet": "unknown_facet", "rating_only": "rating_only"}
 
 
 class GrantAdminService:
@@ -57,7 +57,7 @@ class GrantAdminService:
 
     def set_facets(self, caller: Caller, grant_id: str, facet_ids: list[str]) -> dict:
         """Replace the Grant's Facets. `GrantNotFound`, `GrantAdminConflict('grant_revoked')`, `GrantAdminInvalid`
-        (`empty_facets`, `vault_facet`, `unknown_facet`); nothing changes unless it returns."""
+        (`empty_facets`, `vault_facet`, `unknown_facet`, `rating_only`); nothing changes unless it returns."""
         self._owner(caller)
         if len(facet_ids) > MAX_FACETS or any(len(f) > MAX_FACET_CHARS for f in facet_ids):
             raise GrantAdminInvalid("unknown_facet")

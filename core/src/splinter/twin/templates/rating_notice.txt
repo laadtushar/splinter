@@ -1,0 +1,9 @@
+Please read this before you start.
+
+This is a research study run by {owner_name}, who has built an AI that imitates their own writing. You are invited to rate replies: you will see a message and choose which of two replies is the real one, say how sure you are, and put some replies in order. Some of the replies were written by an AI. You do not chat with the AI, you write no messages, and no reply you see is attributed to you.
+
+What is stored: your email address (to sign you in) and the name you were invited under; your answers to two questions (how often you text with {owner_name}, and how familiar you are with AI chat assistants); each choice, confidence and order you save, with its time; and that you agreed to this notice. Your answers are kept under a code, and results are reported only as figures over raters.
+
+Taking part is your choice and you can stop at any time. "Withdraw" on this page ends your access and erases your answers and your trials from the study's database. The record that you agreed and withdrew, which holds no answer, is kept.
+
+Questions or complaints: {contact}

@@ -48,7 +48,7 @@ class PostgresRatingStore:
         """'grant_inactive', 'not_assigned', or where this rater is."""
         self._own(caller)
         with as_caller(self.conn, caller):
-            (active,) = self.conn.execute("select access.active_grant_facets() is not null").fetchone()
+            (active,) = self.conn.execute("select access.active_grant_kind() is not null").fetchone()
             if not active:
                 return "grant_inactive"
             rater = self.conn.execute("select covariates_at is not null from twin.rating_rater where grant_id = %s", [caller.grant_id]).fetchone()
@@ -70,6 +70,24 @@ class PostgresRatingStore:
                     "select exists (select 1 from twin.rating_item i join twin.rating_response p using (owner_id, item_id)"
                     " where i.grant_id = %s and i.session = %s)", [caller.grant_id, session]).fetchone()
         return RaterState(rater[0], done, total, started, item)
+
+    def notice_agreed(self, caller: Caller, version: str) -> bool | None:
+        """None when no notice is owed (not an active stranger); else whether this version was agreed to."""
+        self._own(caller)
+        with as_caller(self.conn, caller):
+            (stranger, agreed) = self.conn.execute(
+                "select access.active_grant_kind() = 'stranger', exists (select 1 from access.consent_record where grant_id = %s"
+                " and kind = 'rating' and event = 'agreed' and notice_version = %s)", [caller.grant_id, version]).fetchone()
+        return agreed if stranger else None
+
+    def agree_notice(self, caller: Caller, *, scope_version: str, notice_version: str, language: str, purpose: str) -> None:
+        """A stranger's `agreed` consent record of the rating notice."""
+        self._own(caller)
+        with as_caller(self.conn, caller):
+            self.conn.execute(
+                "insert into access.consent_record (owner_id, grant_id, kind, scope_version, notice_version, language, purpose, event)"
+                " values (%s, %s, 'rating', %s, %s, %s, %s, 'agreed')",
+                [self.owner_id, caller.grant_id, scope_version, notice_version, language, purpose])
 
     def covariates(self, caller: Caller, texting: int, familiarity: int) -> str:
         self._own(caller)
@@ -103,7 +121,8 @@ class PostgresRatingStore:
         except errors.UniqueViolation:
             raise RatingLoadError("a rater, a Grant or an item is already loaded; nothing was written (a load never overwrites)") from None
         except errors.ForeignKeyViolation:
-            raise RatingLoadError("an assigned Grant is not a Grant of this Owner; nothing was written") from None
+            raise RatingLoadError("an assigned Grant is not a Grant of this Owner, or its kind is not the file's rater group (a stranger's file needs a "
+                                  "rating-only Grant, a Grantee's file a Grantee's Grant); nothing was written") from None
 
     def progress(self, caller: Caller) -> list[dict]:
         self._own(caller)

@@ -90,5 +90,5 @@ def build_app():
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
     grants = GrantAdminService(service.database, service.config.owner_id)
-    rating = RatingService(service.database, service.config.owner_id)
+    rating = RatingService(service.database, service.config)
     return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review, grants=grants, rating=rating)
