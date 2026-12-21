@@ -10,9 +10,14 @@ import; the pure helpers (comparators, sizing, runbook parsing) are in `splinter
 Checks (name: what it settles):
   greedy_equivalence      greedy token ids, 8 prompts x 64 new tokens: unmerged batch 1 vs merged batch 1 vs merged batch 8 (Amendment 1n)
   sampled_reproducibility registered sampling (temp 0.7, top_p 0.9, seed 20261221): same seed twice; merged vs unmerged
+  ordered_batches         `OrderedBatch` at batch 8: the same turns twice give the same sampled replies; tok/s (#132)
+  decision_scoring        p_a (first-token probabilities, both option orders) and five samples per decision item (#134)
+  stop_tokens             does a reply end, is it chat text, and does the backend's stopping give the replies transformers' stop_strings gives
   load_in_4bit_generation `load_in_4bit` + adapter, batch 1: tok/s, peak memory, non-empty replies, greedy agreement with bf16
   sft_determinism         two SFT runs from scratch, same seed and data: adapter sha256 and validation loss equal?
   epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
+  token_cap               16 examples per step, at most 2,048 padded tokens per micro-batch (#138)
+  micro_batch_sweep       the slice at micro-batch 8 x 2 and 16 x 1, same effective batch of 16 (#138)
   full_scale_epoch        ONE epoch of the registered recipe at ~1.8M train tokens (30k examples x ~60 tokens): time, tokens/s, peak memory
   gpu_monitor_command     the runbook's nvidia-smi logging command, run for real, field by field
   library_versions        torch/transformers/peft/bitsandbytes/accelerate/CUDA/driver, GPU name and compute capability
@@ -58,14 +63,21 @@ GPU_MONITOR = "gpu_monitor_command"
 CHECKS = {
     "greedy_equivalence": (300, 1200, "greedy ids: unmerged b1 vs merged b1 vs merged b8"),  # 40 start + ~100 SFT + 3 loads 45 + gen 51+35+5
     "sampled_reproducibility": (380, 1200, "sampled: same seed twice; merged vs unmerged"),  # as above with unmerged twice (51 x 2)
+    "ordered_batches": (260, 900, "replay batches in turn order: the same turns twice give the same sampled replies; tok/s at batch 8, unmerged and merged"),  # SFT ~100 + 2 loads + 4 x ~20
+    "decision_scoring": (220, 900, "p_a and five samples per decision item: seconds, memory at three prompt lengths, agreement with generate"),
+    "stop_tokens": (480, 900, "end-token probability, the Twin's real prompt on adapter and base model, stopping against stop_strings: same replies, seconds per call"),
     "load_in_4bit_generation": (400, 1200, "4-bit + adapter: tok/s, memory, greedy agreement with bf16"),  # SFT + 4-bit gen + 4-bit greedy + bf16 greedy
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
     "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
+    "token_cap": (420, 1200, "16 examples per step in micro-batches of at most 2,048 tokens: rate on short examples, peak memory on full-length ones"),
+    "micro_batch_sweep": (1150, 2400, "the epoch slice at micro-batch 8 x 2 and 16 x 1, no token cap (4 x 4 measured by epoch_slice before Amendment 1o): rate, peak memory, validation loss"),  # 2 x (554 measured at 4 x 4 + load)
     "full_scale_epoch": (2700, 5400, "1 epoch at ~1.8M train tokens, registered recipe. FAILED on Modal at the 5400 s timeout (returned nothing): do not rerun before the slice's rate is known"),  # 1.8M / 702 tok/s = 2564 s + val + load; 702 was at 475-token examples
     GPU_MONITOR: (100, 300, "the runbook's nvidia-smi logging command, run for real"),  # 70 s of logging + field queries
     "library_versions": (30, 300, "library, CUDA, driver and GPU versions"),
 }
 ALL_CHECKS = tuple(CHECKS)
+LONG_REPEAT = 24  # as scripts/modal_verify_voice.py: examples up to 475 tokens
+MICRO_BATCHES = ((8, 2), (16, 1))  # (batch_size, grad_accum), each 16 examples per step, like the 4 x 4 that was the default until Amendment 1o
 if modal is not None:
     app = modal.App("splinter-verify-claims")
     # the same image as modal_verify_voice (model layer shared) + that module's file, so `import modal_verify_voice` works in the container
@@ -187,11 +199,11 @@ def timed_backend(ctx):
     return TimedBackend()
 
 
-def train_sft(ctx, files, name, *, epochs=1, seed=0, backend=None):
-    """`train.main sft` (the real trainer, shipped defaults except `epochs`) on `files`; returns `(run directory, run summary)`."""
+def train_sft(ctx, files, name, *, epochs=1, seed=0, backend=None, overrides=None):
+    """`train.main sft` (the real trainer, shipped defaults except `epochs` and `overrides`) on `files`; returns `(run directory, run summary)`."""
     data = ctx.vf.write_files(files, ctx.work / f"{name}_export")
     cfg = ctx.work / f"{name}.json"
-    cfg.write_text(json.dumps({"base_model": ctx.model_path, "epochs": epochs}), encoding="utf-8")
+    cfg.write_text(json.dumps({"base_model": ctx.model_path, "epochs": epochs} | (overrides or {})), encoding="utf-8")
     out = ctx.work / f"{name}_out"
     rc = ctx.train.main(["sft", "--config", str(cfg), "--data", str(data), "--out", str(out), "--where", ctx.where, "--seed", str(seed)],
                         backend=backend or ctx.train.TorchBackend())
@@ -205,8 +217,8 @@ class generator:
     """`with generator(ctx, adapter, merge=True) as (g, backend):` a real `LocalGenerator` and its loaded `HFBackend`; freed on exit.
     `self.load_s` and `self.load_peak_gib` describe the load."""
 
-    def __init__(self, ctx, adapter, *, merge=False, four_bit=False):
-        self.c, self.adapter, self.kw = ctx, adapter, {"merge_adapter": merge, "load_in_4bit": four_bit}
+    def __init__(self, ctx, adapter, *, merge=False, four_bit=False, batch_size=1):
+        self.c, self.adapter, self.kw = ctx, adapter, {"merge_adapter": merge, "load_in_4bit": four_bit, "batch_size": batch_size}
 
     def __enter__(self):
         c = self.c
@@ -314,6 +326,189 @@ def check_sampled_reproducibility(c):
     return res
 
 
+def check_ordered_batches(c):
+    """`OrderedBatch` on the real model (#132): 16 turns in two chunks of 8, each turn one registered sampled reply and every third turn a second one (as the
+    claim check regenerates), threads started in a shuffled order, the whole thing twice per path. The replies must be the same both times; the rate is output tokens
+    over wall time for the generator alone (a real replay also waits on Claude for the query expansion and the claim check)."""
+    import random
+    from concurrent.futures import ThreadPoolExecutor
+
+    out, summ = train_sft(c, c.vf.build_sft_export(), "sft")
+    prompts = [f"{p} ({k})" for k in ("first", "second") for p in c.vf.PROMPTS[:N_PROMPTS]]
+
+    def run(g, seed):
+        replies, calls, tokens, rng = {}, [], 0, random.Random(seed)
+
+        def turn(batch, slot, i, wait):
+            with batch.slot(slot):
+                c.time.sleep(wait)
+                gens = [g.generate([], [{"role": "user", "content": prompts[i]}])]
+                if i % 3 == 0:
+                    gens.append(g.generate([], [{"role": "user", "content": prompts[i] + " Say it again, shorter."}]))
+                return [x.reply for x in gens], sum(x.usage.output_tokens for x in gens)
+
+        c.sync()
+        t = c.time.time()
+        for lo in range(0, len(prompts), N_PROMPTS):
+            batch = g.ordered_batch(N_PROMPTS)
+            with ThreadPoolExecutor(N_PROMPTS) as pool:
+                futures = [pool.submit(turn, batch, k, lo + k, rng.random() * 0.05) for k in range(N_PROMPTS)]
+            for k, f in enumerate(futures):
+                replies[lo + k], n = f.result()
+                tokens += n
+            calls.append(batch.calls)
+        c.sync()
+        dt = c.time.time() - t
+        return [replies[i] for i in range(len(prompts))], calls, {"seconds": round(dt, 2), "output_tokens": tokens, "tok_per_s": round(tokens / dt, 1)}
+
+    res = {"train": summ, "sampling": SAMPLING, "max_new_tokens": GEN_NEW_TOKENS}
+    for name, merge in (("unmerged", False), ("merged", True)):
+        with generator(c, out / "adapter", merge=merge, batch_size=N_PROMPTS) as (g, _):
+            r1, calls1, rate1 = run(g, 1)
+            r2, calls2, rate2 = run(g, 2)
+        res[name] = {"run1": rate1, "run2": rate2, "same_batches": calls1 == calls2, "batches": calls1,
+                     "n_turns_same_replies": sum(a == b for a, b in zip(r1, r2)), "n_turns": len(prompts), **c.peaks()}
+    return res
+
+
+def check_decision_scoring(c):
+    """`p_a` and the five samples of the decision runner (#134) on the real model: seconds per item and peak memory at three prompt lengths, whether the first-token
+    probabilities equal the ones `generate` itself computes for that prompt, and whether both repeat exactly. Unmerged adapter: the path the runner takes."""
+    out, summ = train_sft(c, c.vf.build_sft_export(), "sft")
+    item = ("You are at the station and the bus is about to leave.\n\nOption A: {}\nOption B: {}\n\nWhich would you choose? "
+            "Begin your reply with the single letter A or B, then give your reason in one sentence.")
+    filler = "Evidence line: we met near the old bridge and talked about the lantern. "
+    res = {"train": summ, "n_samples": 5, "sample_tokens": 16}
+    with generator(c, out / "adapter") as (g, be):
+        for words in (0, 120, 280):
+            q = [[{"role": "user", "content": filler * words + item.format(*o)}] for o in (("run for it", "take the next one"), ("take the next one", "run for it"))]
+            prompt = c.generate.render_prompt([], q[0])
+            enc = be.tokenizer(prompt, return_tensors="pt").to(be.model.device)
+            c.reset_peaks()
+            c.sync()
+            t = c.time.time()
+            probs = [g.first_token_probs([], m, ["A", "B"]) for m in q]
+            c.sync()
+            t_probs = c.time.time() - t
+            samples = g.sample_starts([], q[0], n=5, seed=SAMPLING["seed"] + 1, max_new_tokens=16)
+            c.sync()
+            t_all, peaks = c.time.time() - t, c.peaks()
+            with c.torch.no_grad():
+                step = be.model.generate(**enc, max_new_tokens=1, do_sample=False, output_logits=True, return_dict_in_generate=True).logits[0][0].float()
+            ref = [float(c.torch.softmax(step, -1)[be.tokenizer(x, add_special_tokens=False)["input_ids"][0]]) for x in (" A", " B")]
+            res[f"prompt_{int(enc['input_ids'].shape[1])}_tokens"] = {
+                "letter_probs": probs, "generate_probs": ref, "max_abs_difference": max(abs(a - b) for a, b in zip(probs[0], ref)),
+                "seconds_two_orders": round(t_probs, 2), "seconds_item": round(t_all, 2), "sample_starts": samples, **peaks,
+                "repeats_exactly": probs == [g.first_token_probs([], m, ["A", "B"]) for m in q]
+                and samples == g.sample_starts([], q[0], n=5, seed=SAMPLING["seed"] + 1, max_new_tokens=16)}
+    return res
+
+
+# Invented people and messages. (evidence lines, message)
+PIPELINE_CASES = (
+    (("[R1] 2026-03-02 friend: are you still going to the climbing gym", "[R2] 2026-03-02 Owner: yes twice a week, tuesday and friday"), "climbing this week?"),
+    (("[R1] 2026-02-11 colleague: did the deploy go out", "[R2] 2026-02-11 Owner: it did, took three tries though"), "how did that deploy end up going"),
+    (("[R1] 2026-01-20 friend: what did you cook", "[R2] 2026-01-20 Owner: dal and rice, burnt the first batch"), "what was that thing you burnt"),
+    (("[R1] 2026-04-05 friend: movie on saturday?", "[R2] 2026-04-05 Owner: cant, visiting my cousin"), "free on saturday?"),
+    (("[R1] 2026-03-15 friend: which laptop did you get", "[R2] 2026-03-15 Owner: the refurbished one, half the price"), "is the new laptop any good"),
+    (("[R1] 2026-02-27 friend: hows the plant", "[R2] 2026-02-27 Owner: dead. i forgot it for two weeks"), "how is your plant doing"),
+    (("[R1] 2026-05-01 friend: did you finish the book", "[R2] 2026-05-01 Owner: halfway, the middle drags"), "should i read that book you had"),
+    (("[R1] 2026-03-30 friend: tea or coffee", "[R2] 2026-03-30 Owner: tea always, coffee makes me jittery"), "coffee tomorrow?"),
+)
+
+
+def pipeline_prompts(c) -> dict[str, list[str]]:
+    """The 8 cases as the replay sends them (`as_sent`: persona without its answer format, evidence block, message, the shipped template), and the two
+    prompts it replaced: `with_json`, the persona with its "Answer format" part, and `chatml`, `as_sent` in ChatML turns (templates v1 and v2).
+    `a0`: the same messages as arm A0 sends them, its instruction and an invented bio and no evidence (Amendment 1q)."""
+    from datetime import datetime, timezone
+
+    from splinter.eval import arm_a0
+    from splinter.twin import prompts as tp
+
+    bio = arm_a0.Bio("They like routine, keep messages short and dry, tease close friends and decide quickly on small things. They avoid making plans far ahead.",
+                     "0" * 64, "2026-06-01", "0" * 64)
+    full, asof = tp.BundledPromptTemplates().get("o", "system"), datetime(2026, 6, 1, tzinfo=timezone.utc)
+    persona = {"json": full.text, "text": tp.without_answer_format(full).text}
+    persona = {k: v.replace("{owner_name}", "Sam").strip() for k, v in persona.items()}
+    users = [tp.user_block(m, "\n".join(e), asof) for e, m in PIPELINE_CASES]
+    ours = {k: [c.generate.render_prompt([p], [{"role": "user", "content": u}]) for u in users] for k, p in (("as_sent", persona["text"]), ("with_json", persona["json"]))}
+    ours["a0"] = [c.generate.render_prompt([arm_a0.system_text(bio, asof)], [{"role": "user", "content": m}]) for _, m in PIPELINE_CASES]
+    return ours | {"chatml": [f"<|im_start|>system\n{persona['text']}<|im_end|>\n<|im_start|>user\n{u}<|im_end|>\n<|im_start|>assistant\n" for u in users]}
+
+
+def check_stop_tokens(c):
+    """Whether the local models end their replies, on an adapter of the epoch slice (2,720 examples) and on the base model (arms A0 and A2).
+    `p_end`: the probability of the end token where 16 validation replies really end. `replies`: the prompts of `pipeline_prompts` at the
+    registered decoding and limit; `n_ended` counts replies that stopped before the limit, `n_marker` those with a stop marker in the text, `n_json`
+    those written as JSON. `stopping`: the backend's own stopping against transformers' `stop_strings` on the same calls: equal replies, and seconds."""
+    measure = _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10, overrides=TOKEN_CAP, name="stop")
+    c.free()
+    out, summ = c.work / "stop_out", {k: measure[k] for k in ("train", "tok_per_s", "n_train_examples")}
+    cfg = c.train.load_config("sft", {"base_model": c.model_path, "epochs": 1} | TOKEN_CAP)
+    val = c.train.plan_sft(cfg, c.work / "stop_export")[1][:16]
+    short = [c.generate.render_prompt([], [{"role": "user", "content": p}]) for p in c.vf.PROMPTS[:N_PROMPTS]]
+    twin, stops, limit = pipeline_prompts(c), c.generate.STOP_MARKERS, c.generate.DEFAULT_DECODING["max_new_tokens"]
+    kw = {k: SAMPLING[k] for k in ("temperature", "top_p", "seed")} | {"stop": stops}
+    res = {"train": summ, "template": c.generate.TEMPLATE_VERSION, "p_end": {}, "replies": {}, "stopping": {}}
+    shipped = c.generate.HFBackend._stop_kwargs
+
+    def by_strings(be, stop, width):
+        return {"stop_strings": list(stop), "tokenizer": be.tokenizer}, [], list(stop)
+
+    with generator(c, out / "adapter", batch_size=N_PROMPTS) as (_, be):
+        end_ids, texts = c.generate.split_stops(be.tokenizer, stops)
+        res["stops"] = {"ids": end_ids, "texts": texts, "text_tokens": [len(be.tokenizer(t, add_special_tokens=False)["input_ids"]) for t in texts]}
+
+        def p_end():
+            ps = []
+            for e in val:
+                ids, labels, _ = c.train.TorchBackend._encode(be.tokenizer, e["messages"], e["loss_turns"], cfg.max_seq_len)
+                at = max(i for i, x in enumerate(labels) if x != -100)
+                if ids[at] != end_ids[0]:
+                    raise RuntimeError("a validation target does not end on the end marker")
+                with c.torch.no_grad():
+                    logits = be.model(input_ids=c.torch.tensor([ids[:at]], device=be.model.device)).logits[0, -1].float()
+                ps.append(round(float(c.torch.softmax(logits, -1)[end_ids[0]]), 4))
+            return {"min": min(ps), "median": sorted(ps)[len(ps) // 2], "max": max(ps)}
+
+        def replies(prompts):
+            done = be.complete_batch(prompts, max_new_tokens=limit, **kw)
+            cut = [c.generate.cut_reply(x.text) for x in done]
+            return {"n": len(done), "n_ended": sum(x.output_tokens < limit for x in done), "n_marker": sum(any(m in x.text for m in stops) for x in done),
+                    "n_json": sum(t.startswith(("{", "```")) or '"reply_text"' in t for t in cut), "output_tokens": [x.output_tokens for x in done],
+                    "prompt_tokens": max(x.input_tokens for x in done), "replies": [t[:120] for t in cut]}
+
+        def compare(prompts, tokens, singles):
+            """Both ways twice, alternating, and the second pass is timed: the first pays for first-call costs."""
+            got, secs = {}, {}
+            try:
+                for name, fn in (("stop_strings", by_strings), ("shipped", shipped)) * 2:
+                    c.generate.HFBackend._stop_kwargs = fn
+                    c.sync()
+                    t = c.time.time()
+                    one = [be.complete(p, max_new_tokens=tokens, **kw) for p in prompts] if singles else []
+                    c.sync()
+                    t1 = c.time.time()
+                    many = be.complete_batch(prompts, max_new_tokens=tokens, **kw)
+                    c.sync()
+                    secs[name] = {"batch_of_8": round(c.time.time() - t1, 2)} | ({"per_single_call": round((t1 - t) / len(prompts), 2)} if singles else {})
+                    got[name] = [c.generate.cut_reply(x.text) for x in [*one, *many]]
+            finally:
+                c.generate.HFBackend._stop_kwargs = shipped
+            return {"n": len(got["shipped"]), "n_equal": sum(a == b for a, b in zip(*got.values())), "seconds": secs, "limit": tokens}
+
+        res["p_end"]["adapter"] = p_end()
+        res["replies"]["adapter"] = {k: replies(twin[k]) for k in ("as_sent", "with_json")}
+        res["stopping"]["adapter"] = compare(short, GEN_NEW_TOKENS, True)
+        with be.model.disable_adapter():
+            res["p_end"]["base"] = p_end()
+            res["replies"]["base"] = {k: replies(v) for k, v in twin.items()}
+            res["replies"]["base"]["message_only"] = replies(short)  # no persona: where a base model is most likely to run on
+            res["stopping"]["base"] = compare(short, 128, False)
+    return res
+
+
 def check_load_in_4bit_generation(c):
     out, summ = train_sft(c, c.vf.build_sft_export(), "sft")
     adapter, ps = out / "adapter", list(c.vf.PROMPTS[:N_PROMPTS])
@@ -370,7 +565,24 @@ def check_epoch_slice(c):
     return res
 
 
-def _epoch_measure(c, target):
+def check_micro_batch_sweep(c):
+    """The epoch slice at larger micro-batches and the same effective batch (#138): the optimiser sees the same groups of examples in the same
+    order, only the padding, the dropout draws and the order of floating-point sums change. The baseline is `epoch_slice`. One size's failure (an out-of-memory
+    error under the 12 GiB cap is a finding) does not lose the other's result."""
+    res = {}
+    for size, accum in MICRO_BATCHES:
+        name = f"{size}x{accum}"
+        try:
+            res[name] = _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10, overrides={"batch_size": size, "grad_accum": accum, "max_batch_tokens": 0}, name=f"micro{name}")
+            res[name]["sizing"].pop("trace", None)
+        except Exception as e:  # noqa: BLE001
+            res[name] = {"error": type(e).__name__, "error_message": str(e)[:300], **c.peaks()}
+        print(f"micro-batch {name}: {json.dumps(to_jsonable(res[name]))}", file=sys.stderr, flush=True)
+        c.free()
+    return res
+
+
+def _epoch_measure(c, target, overrides=None, name="full"):
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(c.model_path)  # the REAL tokenizer: the sizing counts tokens exactly as the trainer sees them
@@ -380,12 +592,12 @@ def _epoch_measure(c, target):
     backend = timed_backend(c)
     c.reset_peaks()
     t0 = c.time.time()
-    out, summ = train_sft(c, files, "full", epochs=1, backend=backend)  # exactly 1 epoch, every other field the shipped default
+    out, summ = train_sft(c, files, name, epochs=1, backend=backend, overrides=overrides)  # exactly 1 epoch; every field not in `overrides` is the shipped default
     wall = c.time.time() - t0
-    cfg = c.train.load_config("sft", {"base_model": c.model_path, "epochs": 1})
-    rows, _, _ = c.train.plan_sft(cfg, c.work / "full_export")
+    cfg = c.train.load_config("sft", {"base_model": c.model_path, "epochs": 1} | (overrides or {}))
+    rows, _, _ = c.train.plan_sft(cfg, c.work / f"{name}_export")
     lens = [len(c.train.TorchBackend._encode(tok, e["messages"], e["loss_turns"], cfg.max_seq_len)[0]) for e in rows]  # as the trainer encodes them
-    res = {"sizing": sized, "train": summ, "recipe": {"max_seq_len": cfg.max_seq_len, "batch_size": cfg.batch_size, "grad_accum": cfg.grad_accum, "epochs": 1,
+    res = {"sizing": sized, "train": summ, "recipe": {"max_seq_len": cfg.max_seq_len, "batch_size": cfg.batch_size, "grad_accum": cfg.grad_accum, "max_batch_tokens": cfg.max_batch_tokens, "epochs": 1,
                                                       "lora_rank": cfg.lora_rank, "learning_rate": cfg.learning_rate},
            "n_train_examples": len(rows), "train_tokens_trainer_encoding": sum(lens), "max_example_tokens": max(lens), "wall_s_incl_load_and_data": round(wall, 1),
            "load_s": round(backend.load_s, 1), "train_s_incl_validation": round(backend.train_s, 1), **c.peaks(),
@@ -393,6 +605,22 @@ def _epoch_measure(c, target):
            "compare_measured_702_tok_per_s": "702 tok/s was measured at examples up to 475 tokens; these are ~60 tokens, so a lower rate is expected"}
     res["extrapolated_3_epochs"] = vc.extrapolate_epochs(backend.train_s, backend.load_s, 3)
     res["extrapolated_3_epochs"]["note"] = "ARITHMETIC from one measured epoch, not a measured 3-epoch run (and early stopping could end it sooner)"
+    return res
+
+
+TOKEN_CAP = {"batch_size": 16, "grad_accum": 1, "max_batch_tokens": 2048}  # the shipped default since Amendment 1o, spelled out
+
+
+def check_token_cap(c):
+    """16 examples per step as micro-batches of at most 2,048 padded tokens (#138): the epoch slice (short examples, rate and losses) and the
+    200 + 30 full-length fixture (up to 475 tokens), where a plain 16 x 1 would put about 7,600 tokens in one batch."""
+    res = {"overrides": TOKEN_CAP, "slice": _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10, overrides=TOKEN_CAP, name="cap")}
+    res["slice"]["sizing"].pop("trace", None)
+    c.free()
+    c.reset_peaks()
+    backend = timed_backend(c)
+    _, res["full_length"] = train_sft(c, c.vf.build_sft_export(repeat=LONG_REPEAT), "caplong", backend=backend, overrides=TOKEN_CAP)
+    res["full_length"] |= {"train_s_incl_validation": round(backend.train_s, 1), **c.peaks()}
     return res
 
 
@@ -474,12 +702,16 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
         traceback.print_exc(file=sys.stderr)
     rec["wall_s"] = round(time.time() - t0, 1)
     rec["estimated_usd_at_a10_rates"] = base.estimate_usd(rec["wall_s"] + 40)  # + container start and imports
-    return to_jsonable(rec)
+    rec = to_jsonable(rec)
+    print("RESULT " + json.dumps(rec), flush=True)  # the log keeps it when the return value cannot be delivered (a large one goes through a blob upload, which can be refused)
+    return rec
 
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
+             "ordered_batches": check_ordered_batches, "decision_scoring": check_decision_scoring,
+             "ordered_batches": check_ordered_batches, "stop_tokens": check_stop_tokens,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
-             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
+             "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "micro_batch_sweep": check_micro_batch_sweep, "token_cap": check_token_cap, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
 
 
 def runbook_commands():
@@ -560,6 +792,17 @@ if modal is not None:
     def sampled_reproducibility():
         return run_check("sampled_reproducibility", check_sampled_reproducibility)
 
+    @app.function(**_opts("ordered_batches"))
+    def ordered_batches():
+        return run_check("ordered_batches", check_ordered_batches)
+
+    @app.function(**_opts("decision_scoring"))
+    def decision_scoring():
+        return run_check("decision_scoring", check_decision_scoring)
+    @app.function(**_opts("stop_tokens"))
+    def stop_tokens():
+        return run_check("stop_tokens", check_stop_tokens)
+
     @app.function(**_opts("load_in_4bit_generation"))
     def load_in_4bit_generation():
         return run_check("load_in_4bit_generation", check_load_in_4bit_generation)
@@ -576,6 +819,14 @@ if modal is not None:
     def epoch_slice():
         return run_check("epoch_slice", check_epoch_slice)
 
+    @app.function(**_opts("token_cap"))
+    def token_cap():
+        return run_check("token_cap", check_token_cap)
+
+    @app.function(**_opts("micro_batch_sweep"))
+    def micro_batch_sweep():
+        return run_check("micro_batch_sweep", check_micro_batch_sweep)
+
     @app.function(**_opts(GPU_MONITOR))
     def gpu_monitor_command(commands: list):
         return run_check(GPU_MONITOR, check_gpu_monitor, "", "modal", commands)
@@ -584,8 +835,7 @@ if modal is not None:
     def library_versions():
         return run_check("library_versions", check_library_versions)
 
-    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "load_in_4bit_generation": load_in_4bit_generation,
-              "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
+    REMOTE = {n: gpu_monitor_command if n == GPU_MONITOR else globals()[n] for n in FUNCTIONS}  # each check's function above carries its name
 
     @app.local_entrypoint()
     def main(checks: str = "", dry_run: bool = False, collect: str = ""):

@@ -60,6 +60,18 @@ retrieval, As-of filter, brief, claim check and query expansion are A3's. Its ro
 (adapter sha256 null, `style_layer` false) and a top-level `style_layer: false`; A2 without the local generator is refused. Its rows
 add `generator`: the model id and every parameter the A3 addendum records (adapter sha256, base model revision, seed, decoding
 settings, prompt template sha256). A results file holds one generator: resuming it with another adapter or decoding is refused.
+`run --arm A0 --generator local --base-model PATH [--decoding JSON] --bio FILE --expect-bio-sha256 SHA` and `run --arm A0o --bio FILE
+--expect-bio-sha256 SHA` (Amendment 1q, `arm_a0`: H1's comparator and its descriptive Claude twin) replay the style items through one
+generation call with a fixed instruction, the As-of date and the sealed bio, and nothing else. A0 is the untrained base (`--adapter` is
+refused, its rows record an adapter sha256 of null), A0o needs Claude (`--generator local` is refused); both refuse memory-QA and
+must-abstain items and an item As-of before the bio's cutoff. Every row carries `bio_sha256` and `instruction_sha256`; resuming a file with
+another bio or instruction is refused.
+`--batch-size N` (N > 1) replays the items in chunks of N, cut from the items file in its order. The turns of a chunk run at once and
+their generate calls go to the model as one batch, in item order (`voice.generate.OrderedBatch`); the claim check's regenerations of a
+chunk form its next batch. A sampled reply depends on the prompts it shares a batch with (RESEARCH_LOG 2026-12-21), so each row
+adds `generator_batches`: the item ids, in order, of every batch the item was in. A chunk's rows are written, in item order, when the whole
+chunk is done; the spend ceiling is checked before each chunk. Chunk borders depend on the items file only, so a resumed run cuts the same
+chunks, but a chunk that was left part-done re-runs only its missing items, in a smaller batch, which `generator_batches` shows.
 `--decoding` is a JSON object (or a path to one) laid over `DEFAULT_DECODING`. A local reply costs nothing (the Haiku claim
 check and the query expansion still do), and carries no claim tags: H2a counts claims with the blinded extractor.
 
@@ -84,6 +96,7 @@ import os
 import sys
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -97,8 +110,10 @@ TWIN_ARM = "A3o"  # the live path, `s9_grader.LIVE_ARM`; a results row without `
 ARM_A3 = "A3"  # the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`), the registered arm
 ARM_A1 = "A1"  # the persona prompt, no retrieval (`arm_a1`)
 ARM_A2 = "A2"  # A3's pipeline with the base 4B model, no adapter and no style block (Amendment 1n): H3b's comparator
-ARMS = (TWIN_ARM, ARM_A3, ARM_A2, ARM_A1)
-LOCAL_ARMS = (ARM_A3, ARM_A2)  # the arms the local 4B generates
+ARM_A0 = "A0"  # the untrained 4B base with a bio from the sealed brief, one call, no retrieval (Amendment 1q, `arm_a0`): H1's comparator
+ARM_A0O = "A0o"  # the same prompt with Claude generating (Amendment 1q): descriptive only
+ARMS = (TWIN_ARM, ARM_A3, ARM_A2, ARM_A1, ARM_A0, ARM_A0O)
+LOCAL_ARMS = (ARM_A3, ARM_A2, ARM_A0)  # the arms the local 4B generates
 MUST_ABSTAIN_KIND = "must_abstain"  # `must_abstain.MUST_ABSTAIN_KIND`: H3a's items, replayed on the evaluation index like memory QA
 EVALUATION_KINDS = (MEMORY_QA_KIND, MUST_ABSTAIN_KIND)
 
@@ -258,7 +273,8 @@ def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, st
 class ReplayBackend(Protocol):
     def replay(self, item: ReplayItem) -> dict[str, Any]:
         """Run one item through the Twin; return the result fields (everything but the run's own provenance). A backend
-    may name its arm in an `arm` attribute (default `TWIN_ARM`)."""
+    may name its arm in an `arm` attribute (default `TWIN_ARM`). One with a `batch_size` above 1 is replayed in chunks: its
+    `ordered_batch(n)` returns a `voice.generate.OrderedBatch`, and each `replay` of the chunk runs in one of its slots."""
 
 
 class TwinReplayBackend:
@@ -280,6 +296,14 @@ class TwinReplayBackend:
         if (arm == ARM_A2) == bool(getattr(ask_service, "style_layer", True)):
             raise ValueError("arm A2 needs a service with the style layer off, and the other arms need it on")
         self.ask, self.caller, self.arm = ask_service, caller, arm
+
+    @property
+    def batch_size(self) -> int:
+        """How many items the generator takes per batch: the local generator's `batch_size`, 1 for Claude."""
+        return self.ask.generator.batch_size if self.arm in LOCAL_ARMS else 1
+
+    def ordered_batch(self, n: int):
+        return self.ask.generator.ordered_batch(n)
 
     def provenance(self) -> dict | None:
         """The generator's recorded parameters (A3), None for the Claude generator."""
@@ -355,6 +379,32 @@ def load_results(lines: Iterable[str]) -> list[dict]:
     return rows
 
 
+def _replay_one(backend, item: ReplayItem) -> dict[str, Any] | Exception:
+    try:
+        return backend.replay(item)
+    except Exception as e:  # noqa: BLE001 - the caller logs its class and goes on
+        return e
+
+
+def _replay_chunk(backend, items: Sequence[ReplayItem]) -> list[dict[str, Any] | Exception]:
+    """One chunk, its turns at once: each item's result (or the exception it failed with), in item order."""
+    batch = backend.ordered_batch(len(items))
+
+    def one(i: int) -> dict[str, Any]:
+        with batch.slot(i):
+            return backend.replay(items[i])
+
+    with ThreadPoolExecutor(len(items), thread_name_prefix="replay") as pool:
+        futures = [pool.submit(one, i) for i in range(len(items))]
+    out: list[dict[str, Any] | Exception] = []
+    for i, future in enumerate(futures):
+        error = future.exception()
+        if error is not None and not isinstance(error, Exception):
+            raise error
+        out.append(error or future.result() | {"generator_batches": [[items[j].item_id for j in call] for call in batch.calls if i in call]})
+    return out
+
+
 def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBackend, manifest_sha256: str,
                run_id: str | None = None, code_version: str | None = None, max_cost_usd: float | None = None,
                stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None,
@@ -362,7 +412,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd). A memory-QA run
     passes its memory-QA manifest's sha256, a must-abstain run its must-abstain manifest's; every row then carries it, and
     a results file of another one is refused. Every row carries the backend's arm; a results file of another arm is
-    refused. A new results file is created mode 600."""
+    refused. A backend with a `batch_size` above 1 is replayed in chunks of that many items (module docstring). A new results file is
+    created mode 600."""
     log = log if log is not None else sys.stderr
     arm = getattr(backend, "arm", TWIN_ARM)
     if arm not in ARMS:
@@ -376,6 +427,9 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
         raise ReplayMismatch("the results file holds replays of another must-abstain manifest (or of other items); use a new --out file")
     if any(arm_of(r) != arm for r in existing):
         raise ReplayMismatch(f"the results file holds replays of another arm, not {arm}; use a new --out file")
+    fixed = dict(getattr(backend, "fixed_fields", None) or {})  # what every row of an arm carries (A0, A0o: the bio's and instruction's sha256)
+    if any(r.get(k) != v for r in existing for k, v in fixed.items()):
+        raise ReplayMismatch("the results file holds replays with another bio or instruction (or none); use a new --out file")
     gen = backend.provenance() if hasattr(backend, "provenance") else None
     if gen is not None and any(r.get("generator") != gen for r in existing):
         raise ReplayMismatch("the results file holds replays of another generator (adapter, base model or decoding); use a new --out file")
@@ -386,39 +440,41 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     spent = sum(float(r.get("cost_usd", 0)) for r in existing)
     skipped = replayed = failed = 0
     stopped = None
+    size = getattr(backend, "batch_size", 1)
     with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
-        for item in items:
-            if item.item_id in done:
-                skipped += 1
+        for start in range(0, len(items), size):
+            chunk = [i for i in items[start:start + size] if i.item_id not in done]
+            skipped += len(items[start:start + size]) - len(chunk)
+            if not chunk:
                 continue
             if max_cost_usd is not None and spent >= max_cost_usd:
                 stopped = "max_cost"
                 break
-            try:
-                result = backend.replay(item)
-            except Exception as e:  # noqa: BLE001 - one item's failure must not lose the others; re-run retries it
-                failed += 1
-                print(f"replay failed: item_id={item.item_id} error={type(e).__name__}", file=log)
-                continue
-            row = {"item_id": item.item_id, "arm": arm, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
-                   "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result
-            if item.kind is not None:
-                row["kind"] = item.kind
-            if item.abstain_kind is not None:
-                row["abstain_kind"] = item.abstain_kind
-            if qa_manifest_sha256 is not None:
-                row["qa_manifest_sha256"] = qa_manifest_sha256
-            if abstain_manifest_sha256 is not None:
-                row["abstain_manifest_sha256"] = abstain_manifest_sha256
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-            replayed += 1
-            spent += float(result.get("cost_usd", 0))
-            if stop_on_step_down and result.get("step_down"):
-                stopped = "step_down"
-                print(f"replay stopped: item_id={item.item_id} was generated by the step-down model; raise the ceiling and re-run",
-                      file=log)
+            for item, result in zip(chunk, _replay_chunk(backend, chunk) if size > 1 else [_replay_one(backend, chunk[0])]):
+                if isinstance(result, Exception):  # one item's failure must not lose the others; re-run retries it
+                    failed += 1
+                    print(f"replay failed: item_id={item.item_id} error={type(result).__name__}", file=log)
+                    continue
+                row = {"item_id": item.item_id, "arm": arm, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
+                       "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result | fixed
+                if item.kind is not None:
+                    row["kind"] = item.kind
+                if item.abstain_kind is not None:
+                    row["abstain_kind"] = item.abstain_kind
+                if qa_manifest_sha256 is not None:
+                    row["qa_manifest_sha256"] = qa_manifest_sha256
+                if abstain_manifest_sha256 is not None:
+                    row["abstain_manifest_sha256"] = abstain_manifest_sha256
+                f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+                replayed += 1
+                spent += float(result.get("cost_usd", 0))
+                if stop_on_step_down and result.get("step_down"):
+                    stopped = "step_down"  # the rest of its chunk was run beside it: written too, being the same model's replies
+                    print(f"replay stopped: item_id={item.item_id} was generated by the step-down model; raise the ceiling and re-run",
+                          file=log)
+            if stopped:
                 break
     return ReplaySummary(len(items), skipped, replayed, failed, round(spent, 6), stopped)
 
@@ -535,9 +591,10 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--load-in-4bit", action="store_true", help="local generator: load the base model in 4-bit")
     run.add_argument("--merge-adapter", action="store_true", help="local generator: merge the LoRA into the base weights at load "
                      "(faster decoding; not with --load-in-4bit; recorded in every row)")
-    run.add_argument("--batch-size", type=int, default=1, help="local generator: sequences per generate call (default 1). Recorded "
-                     "in every row; the replay's Twin pipeline asks for one reply at a time, so only batch callers "
-                     "(LocalGenerator.generate_batch) gain from it")
+    run.add_argument("--batch-size", type=int, default=1, help="local generator: replay the items in chunks of N, in file order, "
+                     "each chunk's replies generated as one batch (default 1). Recorded in every row; a resumed run must use the same value")
+    run.add_argument("--bio", type=Path, help="arms A0 and A0o: the sealed bio (`arm_a0 build-bio`)")
+    run.add_argument("--expect-bio-sha256", help="arms A0 and A0o: the bio's sha256 published in the freeze addendum")
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)
@@ -610,31 +667,41 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         if args.arm is None:
             args.arm = ARM_A3 if local else TWIN_ARM
         if (args.arm in LOCAL_ARMS) != local:
-            raise ReplayInputError("arms A3 and A2 need --generator local (and --generator local runs those arms only)")
-        if args.arm == ARM_A2 and args.adapter is not None:
-            raise ReplayInputError("arm A2 is the base model: --adapter is refused")
+            raise ReplayInputError("arms A3, A2 and A0 need --generator local (and --generator local runs those arms only)")
+        if args.arm in (ARM_A2, ARM_A0) and args.adapter is not None:
+            raise ReplayInputError(f"arm {args.arm} is the base model: --adapter is refused")
         if local and args.base_model is None:
             raise ReplayInputError("--generator local needs --base-model")
         if not local and (args.load_in_4bit or args.merge_adapter or args.batch_size != 1
                           or any(x is not None for x in (args.base_model, args.adapter, args.decoding))):
             raise ReplayInputError("--base-model, --adapter, --decoding, --load-in-4bit, --merge-adapter and --batch-size go with --generator local")
+        if (args.bio is not None or args.expect_bio_sha256 is not None) != (args.arm in (ARM_A0, ARM_A0O)):
+            raise ReplayInputError("--bio and --expect-bio-sha256 go with arms A0 and A0o, and those arms need both")
+        generator = None
+        if local:
+            from ..voice.generate import LocalGenerator
+
+            try:
+                generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding),
+                                           load_in_4bit=args.load_in_4bit, merge_adapter=args.merge_adapter,
+                                           batch_size=args.batch_size)
+            except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
+                raise ReplayInputError(str(e)) from None
         if args.arm == ARM_A1:
             from .arm_a1 import PersonaReplayBackend
 
             # A1 retrieves nothing, so it reads no index: the live service's database for the budget and the turn only
             default = lambda: PersonaReplayBackend(_build_service(args.owner_id, v.frozen), caller)  # noqa: E731
+        elif args.arm in (ARM_A0, ARM_A0O):
+            from .arm_a0 import A0ReplayBackend, check_items, load_bio
+
+            if qa is not None or ab is not None:
+                raise ReplayInputError("arms A0 and A0o are replayed on the style items only")
+            bio = load_bio(args.bio, args.expect_bio_sha256)
+            check_items(items, bio)  # an item As-of before the bio's cutoff stops the run before any reply
+            default = lambda: A0ReplayBackend(_build_service(args.owner_id, v.frozen, generator=generator), caller, bio, arm=args.arm)  # noqa: E731
         else:
             evaluation_caller = caller if qa is not None or ab is not None else None
-            generator = None
-            if local:
-                from ..voice.generate import LocalGenerator
-
-                try:
-                    generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding),
-                                               load_in_4bit=args.load_in_4bit, merge_adapter=args.merge_adapter,
-                                               batch_size=args.batch_size)
-                except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
-                    raise ReplayInputError(str(e)) from None
             default = lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller,  # noqa: E731
                                                                generator=generator, style_layer=args.arm != ARM_A2), caller, arm=args.arm)
         backend = (backend_factory or default)()

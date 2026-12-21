@@ -36,8 +36,8 @@ def test_compare_ids_reports_per_prompt():
         vc.compare_ids([[1]], [[1], [2]])
 
 
-def test_approx_tokenizer_counts_markers_as_one_token():
-    assert vc.approx_count_tokens("<|im_start|>abcd<|im_end|>", 4.0) == 3
+def test_approx_tokenizer_counts_the_end_token_as_one():
+    assert vc.approx_count_tokens("abcd<|endoftext|>", 4.0) == 2
     assert vc.approx_count_tokens("a" * 9, 4.0) == 3
 
 

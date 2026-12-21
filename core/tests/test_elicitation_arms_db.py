@@ -42,12 +42,22 @@ class FakeText:
 
     def __init__(self, replies: dict[str, str] | None = None):
         self.prompts: list[str] = []
+        self.scored: list[str] = []
+        self.sampled: list[tuple] = []
         self.replies = replies or {}
 
     def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
+        if max_new_tokens == dr.SAMPLE_TOKENS:
+            self.sampled.append((prompt, seed))
+            return vg.Completion(("A.", "B.", "A.", "A.", "hmm")[(len(self.sampled) - 1) % 5] + "<|endoftext|>", 11, 2)
         self.prompts.append(prompt)
         text = next((v for k, v in self.replies.items() if k in prompt), "A. invented reason")
-        return vg.Completion(text + " <|im_end|>", 11, 5)
+        return vg.Completion(text + " <|endoftext|>", 11, 5)
+
+    def next_token_probs(self, prompt, tokens):
+        assert tokens == [" A", " B"]
+        self.scored.append(prompt)
+        return [0.6, 0.2]  # leans to the letter A whatever the order
 
 
 def passive_rows() -> list[dict]:
@@ -214,6 +224,18 @@ def test_the_decision_runner_runs_all_eight_arms_and_decisions_seals_the_files(s
         assert {r["id"] for r in rows} == {"h1", "h2", "h3"} and all(r["arm"] == arm and r["items_sha256"] == inp.files.items_sha for r in rows)
         assert {r["id"]: r["choice"] for r in rows} == {"h1": "B", "h2": None, "h3": "A"}
         assert all(r["decision_template_sha256"] and r["generator"]["adapter_sha256"] for r in rows)
+        # the letter A at .75 in both orders is option A at .75, then at .25: no preference between the options
+        assert all(r["p_a"] == pytest.approx(0.5) and r["samples"] == ["A", "B", "A", "A", None] for r in rows)
+        assert all(r["letter_probs"] == {"stored": {"A": 0.6, "B": 0.2}, "swapped": {"A": 0.6, "B": 0.2}} for r in rows)
+        assert {i: (r.p_a, r.samples) for i, r in dec.load_replies(out).items()} == {r["id"]: (r["p_a"], tuple(r["samples"])) for r in rows}
+    decision_prompts = [p for p in text.prompts if "Which would you choose?" in p]
+    assert text.scored[::2] == decision_prompts and [p for p, _ in text.sampled] == [p for p in decision_prompts for _ in range(5)]
+    assert [s for _, s in text.sampled] == [vg.DEFAULT_DECODING["seed"] + k for k in range(1, 6)] * len(decision_prompts)
+    for a, b in zip(text.scored[::2], text.scored[1::2]):  # the swapped prompt differs in the two option lines and nothing else
+        x, y = a.splitlines(), b.splitlines()
+        diff = [i for i, (p, q) in enumerate(zip(x, y)) if p != q]
+        assert len(x) == len(y) and len(diff) == 2 and x[diff[0]].removeprefix("Option A: ") == y[diff[1]].removeprefix("Option B: ")
+        assert x[diff[1]].removeprefix("Option B: ") == y[diff[0]].removeprefix("Option A: ")
     bare = dr.load_rows(outs["Cø"])
     assert all(r["context"]["elicited_visible"] is False for r in bare) and "turn_id" not in bare[0]
     assert all(r["turn_id"] for r in dr.load_rows(outs["E0"]))

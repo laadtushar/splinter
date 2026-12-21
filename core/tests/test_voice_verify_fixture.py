@@ -29,7 +29,7 @@ def test_sft_export_loads_with_the_trainers_own_loader(tmp_path):
     assert sum(e["split"] == "validation" for e in examples) == 30
     assert all(len(e["messages"]) == 2 and e["loss_turns"] == [1] for e in examples)  # one context turn, loss on the target only
     for e in examples:  # every example renders with the trainer's template
-        text, spans = render.render_chatml(e["messages"], e["loss_turns"])
+        text, spans = render.render_example(e["messages"], e["loss_turns"])
         assert text and len(spans) == 1
 
 
