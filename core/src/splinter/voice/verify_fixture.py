@@ -54,15 +54,16 @@ def _rid(name: str) -> str:
     return hashlib.sha256(name.encode()).hexdigest()
 
 
-def _counterpart_text(rng: random.Random) -> str:
-    return f"{rng.choice(_OPENERS)} the {rng.choice(_THINGS)} near {rng.choice(_PLACES)}?"
+def _counterpart_text(rng: random.Random, repeat: int = 1) -> str:
+    return " ".join(f"{rng.choice(_OPENERS)} the {rng.choice(_THINGS)} near {rng.choice(_PLACES)}?" for _ in range(repeat))
 
 
-def _owner_text(rng: random.Random) -> str:
-    return f"{rng.choice(_OWNER_HEADS)} the {rng.choice(_THINGS)} is at {rng.choice(_PLACES)} {rng.choice(_OWNER_TAILS)}"
+def _owner_text(rng: random.Random, repeat: int = 1) -> str:
+    return " ".join(f"{rng.choice(_OWNER_HEADS)} the {rng.choice(_THINGS)} is at {rng.choice(_PLACES)} {rng.choice(_OWNER_TAILS)}"
+                    for _ in range(repeat))
 
 
-def _records(rng: random.Random, n_train_sessions: int, n_val_sessions: int, turns: int) -> list[TrainRecord]:
+def _records(rng: random.Random, n_train_sessions: int, n_val_sessions: int, turns: int, repeat: int = 1) -> list[TrainRecord]:
     out: list[TrainRecord] = []
     # Train sessions: one a day-triple, ending long before the validation window (the last 6 weeks before T).
     starts = [T - timedelta(weeks=26) + timedelta(days=3 * i) for i in range(n_train_sessions)]
@@ -71,15 +72,16 @@ def _records(rng: random.Random, n_train_sessions: int, n_val_sessions: int, tur
         thread = f"Thread-{s:04d}"
         for t in range(2 * turns):  # the Counterpart speaks, then the Owner answers
             who = COUNTERPART if t % 2 == 0 else OWNER
-            text = _counterpart_text(rng) if who == COUNTERPART else _owner_text(rng)
+            text = _counterpart_text(rng, repeat) if who == COUNTERPART else _owner_text(rng, repeat)
             out.append(TrainRecord(_rid(f"verify-{s}-{t}"), start + timedelta(minutes=t), who, thread, text, "whatsapp", FACET, who == OWNER))
     return out
 
 
-def build_sft_export(seed: int = 0, n_train_sessions: int = 20, n_val_sessions: int = 3, turns: int = 10) -> dict[str, bytes]:
-    """`{"train.jsonl": bytes, "manifest.json": bytes}`: by default 200 train and 30 validation examples, one context turn each."""
+def build_sft_export(seed: int = 0, n_train_sessions: int = 20, n_val_sessions: int = 3, turns: int = 10, repeat: int = 1) -> dict[str, bytes]:
+    """`{"train.jsonl": bytes, "manifest.json": bytes}`: by default 200 train and 30 validation examples, one context turn each.
+    `repeat` joins that many invented sentences per message, so examples reach the trainer's `max_seq_len` (memory at full length)."""
     rng = random.Random(seed)
-    records = _records(rng, n_train_sessions, n_val_sessions, turns)
+    records = _records(rng, n_train_sessions, n_val_sessions, turns, repeat)
     frozen = FrozenTestSet([_rid("verify-sentinel-test-item")], sha256=FROZEN_SHA)
     grants = [GrantScope("g0", "active", (FACET,))]
     settings = Settings()

@@ -44,6 +44,7 @@ if _SRC.is_dir():  # run from a checkout: the real package, no install
     sys.path.insert(0, str(_SRC))
 
 CAP_GIB = 12  # the laptop card
+LONG_REPEAT = 24  # invented sentences per message: examples reach max_seq_len 512, so peak memory is measured at full length
 EPOCHS = 2
 N_PROMPTS = 8
 GEN_NEW_TOKENS = 64
@@ -157,7 +158,7 @@ def measure(model_path="/model", where="modal"):
         return s
 
     sft_dir, pref_dir = work / "sft_export", work / "pref_export"
-    vf.write_files(vf.build_sft_export(), sft_dir)
+    vf.write_files(vf.build_sft_export(repeat=LONG_REPEAT), sft_dir)
     vf.write_files(vf.build_preference_export(), pref_dir)
     (work / "sft.json").write_text(json.dumps({"base_model": model_path, "epochs": EPOCHS}), encoding="utf-8")  # every other field: the shipped default
     (work / "dpo.json").write_text(json.dumps({"base_model": model_path}), encoding="utf-8")
