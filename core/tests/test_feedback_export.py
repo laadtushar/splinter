@@ -16,10 +16,14 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 import preference_fixtures as fx
+from elicitation_fixtures import bank_files
 from splinter.eval.testset import FrozenTestSet
 from splinter.feedback import export as exp
 from splinter.feedback.build import REASONS, FrozenSetNotLoaded, build_export
 from splinter.feedback.model import ExportSource
+from splinter.twin.guidance import ExemplarSet
+from splinter.twin.vignettes import HeldOutSet, VignetteBank
+from splinter.voice.train import load_preference_dir
 
 REPO = Path(__file__).resolve().parents[2]
 EXAMPLE = REPO / "docs" / "examples" / "preference-export"
@@ -435,3 +439,44 @@ def test_the_export_package_imports_no_database_driver():
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
             assert not any(n.split(".")[0] in ("psycopg", "psycopg_pool") for n in names), f.name
+
+
+# --- the exemplar bank's pairs (arm B3) --------------------------------------------------------------------------------
+
+def _exemplars(tmp_path):
+    f = bank_files(tmp_path)
+    return f, ExemplarSet.build(VignetteBank.load(f.bank), read_jsonl(f.answers), heldout=HeldOutSet.load(f.manifest))
+
+
+def test_exemplar_pairs_join_the_dpo_train_file_in_both_orders_with_the_letter_alone(tmp_path):
+    _, ex = _exemplars(tmp_path)
+    out = tmp_path / "out"
+    base, m = write(fx.mixed_source(), tmp_path / "base"), write(fx.mixed_source(), out, exemplars=ex)
+    n = len(ex.items)
+    assert n and m["rows"]["dpo"]["train"] == base["rows"]["dpo"]["train"] + 2 * n and m["rows"]["dpo"]["validation"] == base["rows"]["dpo"]["validation"]
+    assert m["rows_by_source"]["decision"] == 2 * n and "exemplars" not in base
+    assert m["exemplars"] == {"exemplar_set_sha256": ex.sha256, "pairs": n, "pairs_with_frozen_text": 0}
+    _, train, _, _ = load_preference_dir(out)  # the trainer reads it
+    rows = [r for r, meta in zip(train, read_jsonl(out / "dpo.train.meta.jsonl")) if meta["source"] == "decision"]
+    for r in rows:
+        check_trl(r, "dpo")
+    assert sorted(r["chosen"][0]["content"] for r in rows) == ["A."] * n + ["B."] * n  # neither letter is favoured
+    for e in ex.items:
+        mine = {r["chosen"][0]["content"][0]: r["prompt"][0]["content"] for r in rows if e.scenario in r["prompt"][0]["content"]}
+        assert all(f"Option {letter}: {e.chosen}" in text for letter, text in mine.items()) and set(mine) == {"A", "B"}
+
+
+def test_an_exemplar_pair_holding_frozen_text_is_dropped_and_none_left_is_refused(tmp_path):
+    _, ex = _exemplars(tmp_path)
+    src = dataclasses.replace(fx.mixed_source(), frozen_texts=[ex.items[0].scenario])
+    held = sum(ex.items[0].scenario in e.scenario for e in ex.items)
+    assert write(src, tmp_path / "out", exemplars=ex)["exemplars"]["pairs_with_frozen_text"] == held
+    with pytest.raises(ValueError, match="no decision pair"):
+        write(dataclasses.replace(src, frozen_texts=[e.scenario for e in ex.items]), tmp_path / "none", exemplars=ex)
+
+
+def test_the_cli_takes_the_three_exemplar_files_together(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        exp.main(["--out", str(tmp_path / "o"), "--frozen", "m", "--owner-id", fx.OWNER, "--claims-json", "c", "--validation-start", "2026-05-01",
+                  "--exemplar-bank", "b"])
+    assert "go together" in capsys.readouterr().err

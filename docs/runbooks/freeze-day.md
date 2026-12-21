@@ -596,14 +596,16 @@ Every row also carries `p_a` (the probability on option A, averaged over both op
 | B2 | E0's context; a reranker fitted on the exemplar pairs picks between candidates | A3's adapter |
 | B3 | E0's context | the DPO adapter trained on top of A3's (`voice.train dpo`) |
 
-Three choices are not registered and have no default. Decide them, and write them in the elicitation addendum, **before the first `decisions score` of step 26** (they are flags below): what B2 picks between (`$B2_CANDIDATES`: `samples` or `options`), which of B1 and B2 is H6a's "best" (`$H6A_BEST`, never chosen on held-out answers), and which answer counts (`$H6_ITEMS`: `stable`, `w1` or `w2`). The baseline is `$H6A_BASELINE` (`E0`). B3 needs the DPO run, which needs feedback: it runs last. An arm that never runs is recorded as not run, a deviation, and its `--replies` is left out below; the scorer puts its hypothesis in the family at p = 1.
+The choices below are registered in Amendment 1t (baseline E0, "best" adapter B1, stable items, B2 picks between A3's reply and its samples); the commands take them as flags and the seal records them. B3 needs its own preference export, made after the exemplar bank is answered (step 20's export was written before), and its DPO run on A3's adapter (`laptop-training.md` step 5, with `--data "$PRIV/export_b3"`). An arm that never runs is recorded as not run, a deviation, and its `--replies` is left out below; the scorer puts its hypothesis in the family at p = 1.
 
 ```bash
-# The values below are the recommendations, not registered defaults: replace each with what the elicitation addendum says.
-export B2_CANDIDATES=samples      # samples or options
+# Registered in Amendment 1t.
+export B2_CANDIDATES=samples
 export H6A_BASELINE=E0
-export H6A_BEST=B1                # B1 or B2
-export H6_ITEMS=stable            # stable, w1 or w2
+export H6A_BEST=B1
+export H6_ITEMS=stable
+# B3's training data: the Owner's rewrites and picks plus the exemplar pairs. Run its DPO stage on it, then set B3_ADAPTER.
+python -m splinter.feedback.export --out "$PRIV/export_b3" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start 2026-05-01 --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json"
 export B3_ADAPTER=PASTE_THE_DPO_ADAPTER_DIRECTORY
 python -m splinter.eval.elicitation_arms build-exemplar-profile --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/exemplar_profile.json"
 export B1_PROFILE_SHA=PASTE_THE_profile_sha256_THAT_BUILD_PRINTED
@@ -614,7 +616,7 @@ python -m splinter.eval.decisions seal --replies E0="$PRIV/decisions_e0.jsonl" -
 python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --items "$PRIV/heldout_items.jsonl" --answers "$PRIV/heldout_answers.jsonl" --replies E0="$PRIV/decisions_e0.jsonl" --replies B1="$PRIV/decisions_b1.jsonl" --replies B2="$PRIV/decisions_b2.jsonl" --replies B3="$PRIV/decisions_b3.jsonl" --report-out "$PRIV/decisions_b_score.json"
 ```
 
-B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it. The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family is unscored by design; step 26's report is the one for H9 to H10a.
+B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family is unscored by design; step 26's report is the one for H9 to H10a.
 
 **Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
 

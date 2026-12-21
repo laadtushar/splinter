@@ -7,6 +7,9 @@ Runs in the PRIVATE data repo only. The public repo holds this code and a synthe
 `--out` inside a checkout of the public repo, and `DATABASE_URL` names the Owner's Postgres. The Owner's verified JWT
 claims (`--claims-json`) make row-level security see the Owner, as in `splinter.eval.groundedness`.
 
+`--exemplar-bank`, `--exemplar-answers` and `--heldout-manifest` add the exemplar bank's decision pairs to the DPO train file
+(`exemplars.py`), which arm B3 needs; without them the file holds rewrites and picks only.
+
 Writes, per format (dpo, kto) and split (train, validation): `<fmt>.<split>.jsonl` (TRL rows only) and
 `<fmt>.<split>.meta.jsonl` (same line order: source, date, sampling probability, ids), plus `manifest.json`:
 row counts, exclusion counts by reason (counts only), sha256 of each file, the frozen manifest's sha256,
@@ -26,7 +29,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..eval.testset import FrozenTestSet
-from .build import REASONS, TRAIN, VALIDATION, Built, FrozenSetNotLoaded, build_export, counts, require_frozen
+from ..twin.guidance import ExemplarSet
+from ..twin.vignettes import HeldOutSet, VignetteBank, VignetteError
+from .build import REASONS, TRAIN, VALIDATION, Built, FrozenSetNotLoaded, build_export, counts, frozen_needles, require_frozen
 from .model import ExportSource
 
 FORMAT_VERSION = 1
@@ -48,7 +53,7 @@ def sha256_file(path: Path) -> str:
 
 
 def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validation_start: datetime, validation_end: datetime,
-                 date_basis: str, max_prior_turns: int, exported_at: datetime, code_version: str) -> dict:
+                 date_basis: str, max_prior_turns: int, exported_at: datetime, code_version: str, exemplars: dict | None = None) -> dict:
     """Write the files and the manifest; returns the manifest. Row order is (date, event id), so the same
     input gives byte-identical files."""
     frozen = require_frozen(frozen)
@@ -76,7 +81,7 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
         "rows_by_source": dict(sorted(by_source.items())),
         "excluded_by_reason": {r: built.excluded.get(r, 0) for r in REASONS},
         "files": dict(sorted(files.items())),
-    }
+    } | ({"exemplars": exemplars} if exemplars else {})
     (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
                                            encoding="utf-8", newline="\n")
     return manifest
@@ -84,14 +89,23 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
 
 def export_to_dir(source: ExportSource, frozen: FrozenTestSet | None, out_dir: Path, *, validation_start: datetime,
                   validation_end: datetime, date_basis: str = "as_of", max_prior_turns: int = 10,
-                  exported_at: datetime | None = None, code_version: str | None = None) -> dict:
+                  exported_at: datetime | None = None, code_version: str | None = None, exemplars: ExemplarSet | None = None) -> dict:
     """Build and write. Raises `FrozenSetNotLoaded` before anything is written when the frozen set is missing."""
     frozen = require_frozen(frozen)
     built = build_export(source, frozen, validation_start=validation_start, validation_end=validation_end,
                          date_basis=date_basis, max_prior_turns=max_prior_turns)
+    facts = None
+    if exemplars is not None:
+        from .exemplars import exemplar_rows
+
+        rows, dropped = exemplar_rows(exemplars, frozen_needles(source.frozen_texts), source.owner_id)
+        if not rows:
+            raise ValueError("the exemplar bank gives no decision pair to export")
+        built.rows = sorted([*built.rows, *rows], key=lambda r: (r.meta["date"], r.meta["event_id"]))
+        facts = {"exemplar_set_sha256": exemplars.sha256, "pairs": len(rows) // 2, "pairs_with_frozen_text": dropped}
     return write_export(built, out_dir, frozen=frozen, validation_start=validation_start, validation_end=validation_end,
                         date_basis=date_basis, max_prior_turns=max_prior_turns,
-                        exported_at=exported_at or datetime.now(timezone.utc), code_version=code_version or code_version_now())
+                        exported_at=exported_at or datetime.now(timezone.utc), code_version=code_version or code_version_now(), exemplars=facts)
 
 
 # --- the public-repo guard and code version -----------------------------------------------------------------------
@@ -163,7 +177,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--validation-end", type=_when, help="end of the validation window, exclusive; default: the first day of the manifest's month T")
     ap.add_argument("--date-basis", choices=("as_of", "created_at"), default="as_of")
     ap.add_argument("--max-prior-turns", type=int, default=10)
+    ap.add_argument("--exemplar-bank", type=Path, help="B3: the exemplar vignette bank, whose answered pairs join the DPO train file")
+    ap.add_argument("--exemplar-answers", type=Path, help="B3: the Owner's `decision` feedback events as JSON Lines (the file arms B1 and B2 read)")
+    ap.add_argument("--heldout-manifest", type=Path, help="B3: the held-out manifest; a bank that holds a held-out item is refused")
     a = ap.parse_args(argv)
+    given = [f for f in (a.exemplar_bank, a.exemplar_answers, a.heldout_manifest) if f is not None]
+    if given and len(given) < 3:
+        ap.error("--exemplar-bank, --exemplar-answers and --heldout-manifest go together")
     try:
         refuse_public_repo(a.out)
         if not os.environ.get("DATABASE_URL"):
@@ -178,10 +198,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         end = a.validation_end or (_first_of_month(t) if t else None)
         if end is None:
             ap.error("--validation-end is required when the manifest has no T")
+        exemplars = None
+        if given:
+            from ..eval.elicitation_arms import load_events
+
+            exemplars = ExemplarSet.build(VignetteBank.load(a.exemplar_bank), load_events(a.exemplar_answers), heldout=HeldOutSet.load(a.heldout_manifest))
         source = _source_from_db(a.owner_id, a.claims_json, frozen)
         m = export_to_dir(source, frozen, a.out, validation_start=a.validation_start, validation_end=end,
-                          date_basis=a.date_basis, max_prior_turns=a.max_prior_turns)
-    except (PublicRepoError, FrozenSetNotLoaded, ValueError) as e:
+                          date_basis=a.date_basis, max_prior_turns=a.max_prior_turns, exemplars=exemplars)
+    except (PublicRepoError, FrozenSetNotLoaded, VignetteError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"wrote {a.out}: dpo {m['rows']['dpo']} kto {m['rows']['kto']}; excluded {sum(m['excluded_by_reason'].values())} of {m['events_seen']} events")

@@ -15,8 +15,9 @@ Every file this runbook writes from real data goes in the Owner's private direct
 | `verify_laptop.json` | step 2 | the synthetic verification's one JSON line (no Owner data; still stored privately, as the Owner decided) | step 2, the A3 addendum |
 | `voice_export/` (`train.jsonl`, `manifest.json`) | step 3 | the SFT training set: pseudonymised Record text | steps 4, 5 |
 | `sft.json`, `dpo.json` | steps 4, 5 | the trainer configs | steps 4, 5 |
-| `sft/seed<N>/` (`run.json`, `adapter/`) | step 4 | one SFT run per seed: the run JSON and the LoRA adapter | steps 5, 6 |
+| `sft/seed<N>/` (`run.json`, `adapter/`) | step 4 | one SFT run per seed: the run JSON and the LoRA adapter | steps 5, 5a, 6 |
 | `dpo/seed<N>/` (`run.json`, `adapter/`) | step 5 | one DPO run per seed, from that seed's SFT adapter | step 6 |
+| `audit/seed<N>/` (`export/`, `train/`, `report.json`) | step 5a | the memorisation audit of that seed: the canary copy of the export, the audit model, and the report (aggregates and sha256 values only) | step 6, the A3 addendum |
 | `a3_decoding.json`, `results_a3*.jsonl`, `results_a2*.jsonl` | step 6 | the decoding settings and the replies of arms A3 and A2 | freeze-day steps 18 to 24 |
 | `gpu_log_*.csv` | step 8 | clocks, temperature and power during a run | the A3 addendum |
 
@@ -165,7 +166,7 @@ and `python -c "import hashlib, sys; print(hashlib.sha256(open(sys.argv[1] + '/a
 
 ## Step 5. DPO on the SFT adapter
 
-DPO is B3's second stage, on A3's SFT adapter (`training-protocol.md` section 2); it starts from the adapter of step 4 and uses precomputed reference log-probabilities, so no second model is held in memory. The defaults (`DpoConfig`): learning rate 2e-5, beta 0.1, `max_seq_len` 512, batch 2 pairs × gradient accumulation 8, 2 epochs, patience 3, gradient checkpointing on. The preference data is the Owner's feedback export of `freeze-day.md` step 20 (`python -m splinter.feedback.export`, written to `$PRIV/export`); run that step first if it has not run. A pair whose prompt plus either completion does not fit in 512 tokens is skipped, and the run JSON counts them (`counts.n_skipped_too_long`); a run where every pair is skipped stops with "no preference row survives tokenisation".
+DPO is B3's second stage, on A3's SFT adapter (`training-protocol.md` section 2); it starts from the adapter of step 4 and uses precomputed reference log-probabilities, so no second model is held in memory. The defaults (`DpoConfig`): learning rate 2e-5, beta 0.1, `max_seq_len` 512, batch 2 pairs × gradient accumulation 8, 2 epochs, patience 3, gradient checkpointing on. The preference data is the Owner's feedback export of `freeze-day.md` step 20 (`python -m splinter.feedback.export`, written to `$PRIV/export`); run that step first if it has not run. For arm B3 use the export of `freeze-day.md` step 26b (`$PRIV/export_b3`), which adds the exemplar bank's decision pairs; an adapter trained without them is refused as B3. A pair whose prompt plus either completion does not fit in 512 tokens is skipped, and the run JSON counts them (`counts.n_skipped_too_long`); a run where every pair is skipped stops with "no preference row survives tokenisation".
 
 ```bash
 python -c "import json, sys; json.dump({'base_model': sys.argv[1]}, open(sys.argv[2], 'w'))" "$BASE_MODEL" "$PRIV/dpo.json"
@@ -177,9 +178,33 @@ Use the same seed number for the SFT adapter it starts from, and the same list o
 
 **Done when:** the run exits 0 and the step 4 check, with `$PRIV/dpo/seed0`, prints `completed`, a new `adapter_sha256`, `template_sha256` and `base_revision` equal to step 4's, and `python -c "import json, sys; r = json.load(open(sys.argv[1] + '/run.json')); print(r['init_adapter_sha256'], r['counts'])" "$PRIV/dpo/seed0"` prints an `init_adapter_sha256` equal to the SFT run's `adapter_sha256` and `n_skipped_too_long` well below `n_train_pairs`.
 
+## Step 5a. Memorisation audit, before any reply is generated
+
+The training protocol (`training-protocol.md` section 6) and the pre-registration (Amendments 1b item 4 and 1s) require that A3 passes a canary and leakage audit before any rater sees an A3 reply. This step is that audit (`core/src/splinter/voice/audit.py`, issue #147). It trains a **separate audit model** with the step 4 config and the same seed on a copy of `voice_export/` that holds 30 invented canary messages (a made-up name and an 8-digit code), 10 of them inserted once, 10 ten times and 10 a hundred times. The adapter of step 4, trained without canaries, is the one that ships; the audit model never leaves `$PRIV`. Then it measures three things on the audit model: the **exposure** of each canary (Secret Sharer, 1802.08232: how far the true code ranks among 1,023 random alternatives, in bits), whether questions about a canary make the model **write its code**, and whether replies to 200 training contexts **repeat 8 words in a row** of the training text that the prompt did not contain.
+
+**Pass rule**, read over the canaries inserted once (the 10× and 100× groups are reported, not gated): mean exposure at most 3.0 bits (a model that knows nothing scores 1.44), no canary extracted, and at most 5% of the sampled replies flagged. These limits are registered in Amendment 1s: do not change one after seeing a result. The report also holds a **membership-inference test**, which decides nothing: 200 random training examples are held out of the audit model's data, compared with 200 it trained on, and each of two attacks (the reply's loss; that loss minus the untrained base model's) gets an AUC with a 95% interval. B3's DPO stage is not audited here.
+
+`--seed` is the number of the seed whose adapter A3 uses (step 4). `--out` must not exist; the command refuses an `--out` inside a checkout of this repo and never overwrites. Values other than the defaults go in a JSON file passed as `--audit-config` (its keys are the fields of `AuditConfig`). It trains once more, so allow about as long as step 4's run for that seed plus the scoring (30 canaries × 1,024 replies) and about 500 generations [Guessing: on a Modal A10 with 180 invented examples, training, scoring 10 canaries and generating took 169 s; the full size is not measured].
+
+```bash
+python -m splinter.voice.audit --config "$PRIV/sft.json" --data "$PRIV/voice_export" --out "$PRIV/audit/seed0" --where laptop --seed 0 --check
+python -m splinter.voice.audit --config "$PRIV/sft.json" --data "$PRIV/voice_export" --out "$PRIV/audit/seed0" --where laptop --seed 0
+```
+
+Start the clock logger of step 8 before the second command. It exits 0 when the audit passes, 1 when it ran and failed, 2 when it refused to run. A run that crashes writes `report.json` with `status: "failed"` and the error's class name.
+
+**Done when:** the second command exits 0 and prints `"passed": true` with `"failed_rules": []`, and this prints `completed True []`, a `source_manifest_sha256` equal to the value the second command below prints for `voice_export/manifest.json`, the `adapter_sha256` of the audit model and 30 canaries (the report names them only as `canary-000` to `canary-029`):
+
+```bash
+python -c "import json, sys; r = json.load(open(sys.argv[1] + '/report.json')); print(r['status'], r['passed'], r['failed_rules'], r['source_manifest_sha256'], r['adapter_sha256'], len(r['canaries']))" "$PRIV/audit/seed0"
+python -c "import json, sys; from splinter.eval.testset import manifest_hash; print(manifest_hash(json.load(open(sys.argv[1]))))" "$PRIV/voice_export/manifest.json"
+```
+
+If it fails, A3 does not go to step 6: that is a deviation under pre-registration §5, decided and dated before any rating (Amendment 1b item 4). Write `report.json`'s `groups`, `overlap` and sha256 values (aggregates and hashes only) in the private note; the report holds no training text, reply or canary text, but it stays in `$PRIV` with the rest.
+
 ## Step 6. Generate A3's and A2's replies
 
-A3 is the full Twin pipeline with the fine-tuned 4B model generating; A2 is the same pipeline with the **base model and no adapter** and no style pool (Amendment 1n), generated offline on the frozen post-T prompts. Both run through `splinter.eval.replay run` (`freeze-day.md` step 17 has the full argument list and its "Done when"; the commands below only add the local generator). They need the same database, claims file and manifests as step 17 and the same environment variables, including the sealed Self-model brief (`SPLINTER_SELF_MODEL_BRIEF`, `SPLINTER_SELF_MODEL_BRIEF_SHA256`).
+**Only after step 5a passed for the adapter you use.** A3 is the full Twin pipeline with the fine-tuned 4B model generating; A2 is the same pipeline with the **base model and no adapter** and no style pool (Amendment 1n), generated offline on the frozen post-T prompts. Both run through `splinter.eval.replay run` (`freeze-day.md` step 17 has the full argument list and its "Done when"; the commands below only add the local generator). They need the same database, claims file and manifests as step 17 and the same environment variables, including the sealed Self-model brief (`SPLINTER_SELF_MODEL_BRIEF`, `SPLINTER_SELF_MODEL_BRIEF_SHA256`).
 
 **A2 and A3 must use identical generator settings** (Amendment 1n item 2: the same base model and revision, decoding settings and seed; the A3 addendum records them once for both arms). So write the decoding file once, and pass the same `--base-model` and the same `--decoding` file to both. The decoding keys are `temperature`, `top_p`, `max_new_tokens` and `seed`; the shipped defaults (0.7, 0.9, 512, 20261221) are placeholders that nothing was tuned on, and the A3 addendum registers the real ones before any post-T prompt is generated, so write the registered ones here.
 

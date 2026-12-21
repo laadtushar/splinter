@@ -93,7 +93,8 @@ def adapters(tmp_path, **run_changes) -> tuple[Path, Path]:
         paths.append(p)
     a3, b3 = paths
     run = {"stage": "dpo", "status": "completed", "adapter_sha256": hashlib.sha256(b"dpo weights").hexdigest(),
-           "init_adapter_sha256": hashlib.sha256(b"sft weights").hexdigest()}
+           "init_adapter_sha256": hashlib.sha256(b"sft weights").hexdigest(),
+           "data": {"rows_by_source": {"decision": 4}, "exemplars": {"exemplar_set_sha256": "e" * 64, "pairs": 2, "pairs_with_frozen_text": 0}}}
     (b3 / "run.json").write_text(json.dumps(run | run_changes), encoding="utf-8")
     return b3, a3
 
@@ -140,6 +141,10 @@ def test_b3_refuses_a3s_own_adapter_and_an_adapter_that_is_not_a_dpo_stage_on_it
     for key, value in (("stage", "sft"), ("status", "failed"), ("init_adapter_sha256", "0" * 64), ("adapter_sha256", "0" * 64)):
         adapters(tmp_path, **{key: value})
         with pytest.raises(ea.ArmError, match=key):
+            ea.check_b3_adapter(b3, a3)
+    for data in ({}, {"exemplars": None}, {"exemplars": {"pairs": 0, "exemplar_set_sha256": "e" * 64}}):
+        adapters(tmp_path, data=data)
+        with pytest.raises(ea.ArmError, match="exemplar decision pair"):
             ea.check_b3_adapter(b3, a3)
     (b3 / "run.json").unlink()
     with pytest.raises(ea.ArmError, match="run.json"):

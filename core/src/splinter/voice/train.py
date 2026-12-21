@@ -402,7 +402,8 @@ def plan_dpo(data_dir: Path, adapter: Path) -> tuple[list[dict], list[dict], dic
     if not (adapter / ADAPTER_FILE).is_file() or not (adapter / "adapter_config.json").is_file():
         raise TrainError(f"--adapter must hold {ADAPTER_FILE} and adapter_config.json (the SFT adapter)")
     data = {"kind": "dpo", "manifest_sha256": sha, "n_train": len(train), "n_val": len(val),
-            "frozen_manifest_sha256": manifest.get("frozen_manifest_sha256")}
+            "frozen_manifest_sha256": manifest.get("frozen_manifest_sha256"), "rows_by_source": manifest.get("rows_by_source"),
+            "exemplars": manifest.get("exemplars")}
     return train, val, data
 
 

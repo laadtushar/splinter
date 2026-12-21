@@ -17,7 +17,7 @@ Every arm answers through the same Twin pipeline, As-of the replay date, with A3
   | B3   | B3        | E0's context; the DPO adapter trained on top of A3's (`voice.train dpo`), checked to be so and not A3's own |
 
 The B arms read no elicited Record, as E0 does ("they read no interview or battery answer", Amendment 1g item 7). B1's profile and
-B2's pairs are the exemplar bank's decision pairs; B3's data is whatever its DPO run read (its run.json is checked, not its rows).
+B2's pairs are the exemplar bank's decision pairs; B3's DPO data must hold them too (its run.json is checked, not its rows).
 
 **Hiding is by Record id.** "E0 reads no elicited answer" is enforced where the frozen test set is: the arm's service is given an
 `ArmFrozen`, the frozen set plus the elicited Records' ids, so retrieval, the claim check's Record loading and the style pool never
@@ -64,7 +64,7 @@ from .testset import _hex
 ELICITATION = "elicitation"  # the source kind of the elicited Records (`ingestion.parsers.elicitation`)
 PROFILE_FORMAT = "elicited_profile/1"
 EXEMPLAR_PROFILE_FORMAT = "exemplar_profile/1"  # B1's
-B2_CANDIDATES = ("samples", "options")  # what B2 picks between (`decision_runner`); no default: the choice is not registered
+B2_CANDIDATES = ("samples", "options")  # what B2 picks between (`decision_runner`); registered: `samples` (Amendment 1t)
 CLEN_SEED = 20261221
 MIN_FILLER_TOKENS = 3  # a last Record is cut only to fit at least this many tokens; less is left out
 
@@ -244,7 +244,7 @@ def load_exemplar_profile(path: Path, expect_sha256: str, exemplars: ExemplarSet
 
 def check_b3_adapter(adapter: str | Path, a3_adapter: str | Path) -> dict:
     """B3's provenance, or ArmError. The adapter must not be A3's, and the `run.json` `voice.train dpo` wrote beside it must say it
-    is a completed DPO run that produced these weights starting from A3's. Returns the hashes every row records."""
+    is a completed DPO run that produced these weights starting from A3's, on data holding the exemplar decision pairs. Returns the hashes every row records."""
     try:
         own, a3 = adapter_sha256(adapter), adapter_sha256(a3_adapter)
     except (ValueError, OSError) as e:
@@ -261,7 +261,12 @@ def check_b3_adapter(adapter: str | Path, a3_adapter: str | Path) -> dict:
     wrong = [k for k, v in want.items() if not isinstance(run, dict) or run.get(k) != v]
     if wrong:
         raise ArmError(f"arm B3: the adapter's run.json does not show a DPO stage on A3's adapter (differs in: {', '.join(wrong)})")
-    return {"b3_adapter_sha256": own, "a3_adapter_sha256": a3, "b3_run_sha256": file_sha256(path)}
+    data = run.get("data")
+    exemplars = data.get("exemplars") if isinstance(data, dict) else None
+    if not (isinstance(exemplars, dict) and exemplars.get("pairs") and exemplars.get("exemplar_set_sha256")):
+        raise ArmError("arm B3: its DPO data held no exemplar decision pair (export it with --exemplar-bank, --exemplar-answers and --heldout-manifest)")
+    return {"b3_exemplar_set_sha256": exemplars["exemplar_set_sha256"], "b3_exemplar_pairs": exemplars["pairs"], "b3_rows_by_source": data.get("rows_by_source"),
+            "b3_adapter_sha256": own, "a3_adapter_sha256": a3, "b3_run_sha256": file_sha256(path)}
 
 
 # --- hiding and filling ----------------------------------------------------------------------------------------------------

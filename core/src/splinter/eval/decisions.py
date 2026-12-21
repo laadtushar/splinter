@@ -30,9 +30,9 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
     the others' adjusted p larger.
   An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
 
-**H6a and H6b** (§2 and §5; the *secondary* family, not this file's elicitation family). The registration does not say which arm
-is the baseline, how the "best" non-weight adapter is chosen or which wave is "correct", so all three are given to `seal`, before
-the answers are opened, and have no default: `--h6a-baseline`, `--h6a-best`, `--h6-items`.
+**H6a and H6b** (§2 and §5; the *secondary* family, not this file's elicitation family). Amendment 1t registers the baseline (E0),
+the "best" non-weight adapter (B1) and the items (stable). They are still given to `seal`, without a default, so the seal records
+them before the answers are opened: `--h6a-baseline`, `--h6a-best`, `--h6-items`.
   * H6a best > baseline: exact one-sided McNemar; `difference_at_least_5pp` says whether the registered 5 points are met.
   * H6b B3 > best, one-sided: H6b is *falsified* when B3 is significantly better.
   Their raw p-values are in `secondary_family_input`; the decision needs the Holm step over the whole secondary family
