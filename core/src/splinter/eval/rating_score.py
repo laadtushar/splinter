@@ -466,7 +466,7 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
                  "ranking_mean_rank": rank["contrast_A0_minus_A3_mean_rank"]["p_two_sided"]}
     secondary |= {f"H4:{s}": v["p_one_sided"] for s, v in res4["strata"].items()}
     secondary |= {f"H8:{a}:{k}": res8[a][f"p_vs_{k}_two_sided"] for a in res8 for k in ("chance", "grantees")}
-    return {"key_sha256": joined["key_sha256"], "seed_of_assignment": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
+    return {"key_sha256": joined["key_sha256"], "seed_of_sides_and_order": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
             "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
             "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),

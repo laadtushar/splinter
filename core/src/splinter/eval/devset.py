@@ -164,7 +164,7 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
     if not p.pool:
         raise ValueError("no Record qualifies for the dev set (before T, eligible, and clear of the frozen set)")
     s = sample(p.pool, total=size, floor=floor, seed=seed)
-    frozen_mix = Counter(str((it.get("strata") or {}).get("relationship_class", "?")) for it in m["items"] if isinstance(it, dict))
+    frozen_mix = Counter(str((it.get("strata") or {}).get("relationship_class", "?")) for it in m["items"] if isinstance(it, dict) and not it.get("top_up"))
     as_of = {rid: answerable_as_of(dates[rid], [dates[n] for n in p.context.get(rid, []) if n in dates]).isoformat()
              for ids in s.picked.values() for rid in ids}
     return DevSample(t, freeze.sha256, seed, size, floor, min_tokens, s.picked, s.pooled, p.excluded, len(p.pool),

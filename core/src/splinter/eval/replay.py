@@ -153,6 +153,7 @@ class ReplayItem:
     relationship: str | None = None
     kind: str | None = None
     abstain_kind: str | None = None  # a must-abstain item's As-of kind (future_leak, historical_state, pre_knowledge)
+    top_up: bool = False  # a rating top-up (Amendment 1y): its row says so, and the graders of the stratified sample leave it out
 
 
 def _jsonl(lines: Iterable[str], what: str):
@@ -188,7 +189,7 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
             raise ReplayInputError(f"items line {no}: duplicate item_id")
         seen.add(r["item_id"])
         items.append(ReplayItem(r["item_id"], r["prompt_message"], as_of, tuple(r["record_ids"]), r.get("relationship"), r.get("kind"),
-                                r.get("abstain_kind")))
+                                r.get("abstain_kind"), bool(set(r["record_ids"]) & getattr(frozen, "top_up_ids", frozenset()))))
     if not items:
         raise ReplayInputError("no items")
     return items
@@ -224,9 +225,11 @@ def load_topics(path: Path, manifest: dict, expected_sha256: str | None) -> dict
     return out
 
 
-def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, str] | None = None) -> tuple[list[dict], dict[str, int]]:
+def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, str] | None = None, *,
+                top_ups: bool = False) -> tuple[list[dict], dict[str, int]]:
     """Replay items from the manifest and the private Records (JSON Lines rows with content_hash, event_date, thread,
-    order, text and optionally author). Returns (items, counts of items skipped by reason).
+    order, text and optionally author). Returns (items, counts of items skipped by reason). Rating top-ups (Amendment 1y) are
+    left out unless `top_ups`: these are the items of the stratified sample; `rating_trials assign` lists the top-ups per arm.
 
     * an item with a `query` (memory QA) asks the query As-of the item's `as_of`;
     * a `style_topic` item (the Owner's own writing, Amendment 1f) sends its Owner-approved topic (`topics`, record id
@@ -242,6 +245,8 @@ def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, st
     topics = topics or {}
     out, skipped = [], {"no_record": 0, "no_prompt": 0, "no_as_of": 0, "no_topic": 0}
     for n, it in enumerate(manifest["items"]):
+        if it.get("top_up") and not top_ups:
+            continue
         item_id = str(it.get("item_id", f"manifest:{n}"))
         strata = it.get("strata") or {}
         rel = strata.get("relationship_class")
@@ -469,6 +474,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                        "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result | fixed
                 if item.kind is not None:
                     row["kind"] = item.kind
+                if item.top_up:
+                    row["top_up"] = True
                 if item.abstain_kind is not None:
                     row["abstain_kind"] = item.abstain_kind
                 if qa_manifest_sha256 is not None:

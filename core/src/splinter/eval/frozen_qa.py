@@ -99,7 +99,7 @@ def manifest_test_records(manifest: Mapping) -> dict[str, list[str]]:
     """{record id: its context_ids} for every single-Record test item that is not already a memory-QA item."""
     out: dict[str, list[str]] = {}
     for it in manifest["items"]:
-        if not isinstance(it, dict) or it.get("kind") == MEMORY_QA_KIND:
+        if not isinstance(it, dict) or it.get("kind") == MEMORY_QA_KIND or it.get("top_up"):  # the stratified sample only
             continue
         ids = it.get("record_ids")
         if isinstance(ids, list) and len(ids) == 1 and isinstance(ids[0], str):

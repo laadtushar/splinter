@@ -17,7 +17,6 @@ from starlette.testclient import TestClient  # noqa: E402
 
 from splinter.eval import rating_score as rs  # noqa: E402
 from splinter.eval import rating_site  # noqa: E402
-from splinter.eval import rating_trials as rt  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.rating import RatingService  # noqa: E402
@@ -25,7 +24,7 @@ from splinter.twin.ratelimit import IpRateLimiter  # noqa: E402
 
 from pg_harness import as_session, claims  # noqa: E402
 from test_friend_gate import post, rows, service  # noqa: E402
-from test_rating_trials import make_world, roster  # noqa: E402
+from test_rating_trials import build, make_world, roster  # noqa: E402
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic  # noqa: E402
 from twin_fixtures import OWNER_A, OWNER_B  # noqa: E402
 
@@ -41,7 +40,7 @@ BLIND_WORDS = re.compile(r'"(arm|real_side|a3_side|task|seed|correct|score|strat
 @pytest.fixture(scope="module")
 def trials():
     arms, texts, thread_of, answers, _, _ = make_world({"th0": 250, "th1": 250})
-    key, files, _ = rt.build(arms, texts, thread_of, answers, roster(2, 0), seed=20261221)
+    key, files, _ = build(arms, texts, thread_of, answers, roster(2, 0), seed=20261221)
     return key, files
 
 
@@ -271,7 +270,7 @@ def test_load_refuses_the_key_a_row_with_an_arm_and_a_second_load(world, trials)
 
 def test_prepare_refuses_a_missing_or_unused_assignment():
     arms, texts, thread_of, answers, _, _ = make_world({"th0": 250})
-    _, files, _ = rt.build(arms, texts, thread_of, answers, roster(1, 1), seed=1)
+    _, files, _ = build(arms, texts, thread_of, answers, roster(1, 1), seed=1)
     g0 = ("g0", files["g0"])
     for named, assign, why in (([g0], [f"g9={G0}"], "no --assign"),
                                ([g0], [f"g0={G0}", f"g9={G1}"], "no trial file"), ([g0], ["g0=nope"], "--assign takes")):

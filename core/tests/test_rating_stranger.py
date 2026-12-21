@@ -15,7 +15,6 @@ import psycopg  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 from splinter.eval import rating_site  # noqa: E402
-from splinter.eval import rating_trials as rt  # noqa: E402
 from splinter.store.database import Database  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
@@ -27,7 +26,7 @@ from splinter.twin.review import ReviewService  # noqa: E402
 
 from pg_harness import as_session, claims  # noqa: E402
 from test_friend_gate import post, rows, service  # noqa: E402
-from test_rating_trials import make_world, roster  # noqa: E402
+from test_rating_trials import build, make_world, roster  # noqa: E402
 from test_rls import FRIEND_A, seed_owner  # noqa: E402
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic  # noqa: E402
 from twin_fixtures import OWNER_A  # noqa: E402
@@ -39,7 +38,7 @@ STRANGER = "00000000-0000-4000-8000-0000000000f1"
 @pytest.fixture(scope="module")
 def files():
     arms, texts, thread_of, answers, _, _ = make_world({"th0": 250})
-    return rt.build(arms, texts, thread_of, answers, roster(1, 1), seed=20261221)[1]
+    return build(arms, texts, thread_of, answers, roster(1, 1), seed=20261221)[1]
 
 
 @pytest.fixture()

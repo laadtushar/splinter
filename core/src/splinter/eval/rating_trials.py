@@ -1,42 +1,53 @@
 """The rating trials (H1, H1b, H4, H7, H8 and the ranking subtask): a blind trial file per rater and one separate key file.
 
+  python -m splinter.eval.rating_trials assign --manifest m.json --expect-sha256 <sha> --records records.jsonl \
+      --roster roster.jsonl --out-dir assignment/ [--h4-pairs 20]
   python -m splinter.eval.rating_trials build --manifest m.json --expect-sha256 <sha> --records records.jsonl \
-      --roster roster.jsonl --opinion-manifest opinion_manifest.json --expect-opinion-sha256 <sha> \
-      --opinion-answers opinion_answers.jsonl --results A0=r_a0.jsonl --results A0=r_opinion_a0.jsonl --results A0o=r_a0o.jsonl \
-      --results A1=r_a1.jsonl --results A2=r_a2.jsonl --results A3=r_a3.jsonl --results A3o=r_a3o.jsonl \
-      --out-dir trials/ --key-out key/rating_key.jsonl [--h4-pairs 20]
+      --roster roster.jsonl --assignment assignment/assignment.jsonl --opinion-manifest opinion_manifest.json \
+      --expect-opinion-sha256 <sha> --opinion-answers opinion_answers.jsonl --results A0=r_a0.jsonl --results A0=r_opinion_a0.jsonl \
+      --results A0o=r_a0o.jsonl --results A1=r_a1.jsonl --results A2=r_a2.jsonl --results A3=r_a3.jsonl --results A3o=r_a3o.jsonl \
+      --out-dir trials/ --key-out key/rating_key.jsonl [--accept-missing]
 
-**Inputs.** The verified frozen manifest (`frozen.load_verified`); the freeze builder's Records file (`content_hash`, `text`, `thread`;
-the real reply of an item is its Record's text); each arm's replay results files, all of the same frozen manifest (A0, A0o, A1, A2,
-A3, A3o; the format `replay run` writes, `arm` on every row; `--results` repeats for an arm, and no item may be in two of its
-files); a roster,
-one private JSON line per rater: `{rater_id, group: "grantee"|"stranger", threads: [...]}` (a Grantee's conversations, the `thread`
-values of their own chat; strangers have none); the opinion manifest and the Owner-written answers `{item_id, real_answer}`, both
-from `opinions build`. Opinion prompts are rows with `kind: "opinion"` in results files of A0, A2 and A3 (`replay run
---opinion-manifest`, a file of their own); the build is refused unless every such row and every answer match the verified manifest.
+**Two steps (Amendment 1y).** `assign` runs after the freeze and **before the replays**: it gives each Grantee's prompts to arms
+and writes `assignment.jsonl` and one `items_<arm>.jsonl` per arm for `replay run`, so Claude arms answer only what is rated.
+A0o and A1 get every prompt assigned to them; A0, A2, A3 and A3o (`SAMPLE_ARMS`) have answered the whole stratified sample, so
+their files hold only the assigned rating top-ups. The draw uses the manifest's seed, so it cannot be redrawn. `build` runs once
+the replies exist.
 
-**What it writes.** `trials_<rater_id>.jsonl` per rater: a header (`rater_id`, `group`, `key_sha256`) then, per trial, `{trial_id,
-session, position, question, prompt, left, right}`, and per ranking pool `{pool_id, prompt, options: [{option_id, text}]}`. Nothing in it
-says an arm, which side is real or which task a prompt is. The arm, the real side, the item, the stratum and the seed are only in the
-key (`rating_key.jsonl`, one file for every rater, a path of its own: it goes to the trusted person who holds it until the analysis
-script is committed). The key's sha256 is written into every trial file's header, so the ratings side never needs the key and the
-scorer refuses a key that does not hash to it. Every output is new (never overwritten), mode 600, and refused inside the public repo.
-The printed report holds the sha256 of every input and every output.
+**Inputs.** The verified frozen manifest (`frozen.load_verified`); the freeze builder's Records file; each arm's replay results
+files, all of the same frozen manifest (the format `replay run` writes, `arm` on every row; `--results` repeats for an arm, and no
+item may be in two of its files); a roster, one private JSON line per rater: `{rater_id, group: "grantee"|"stranger", threads:
+[...]}` (a Grantee's conversations, the `thread` values of their own chat; strangers have none); the opinion manifest and the
+Owner-written answers `{item_id, real_answer}`, both from `opinions build`. Opinion prompts are rows with `kind: "opinion"` in
+results files of A0, A2 and A3 (`replay run --opinion-manifest`, a file of their own); the build is refused unless every such row
+and every answer match the verified manifest.
 
-**Registered rules implemented.** D5 and Amendments 1, 1b and 1q: a Grantee does 50 A0, 50 A3 and 30 each of A1, A2, A3o and A0o trials
-(A0o, Claude with the same bio, is descriptive only); each trial's prompt is a distinct prompt from the Grantee's own conversation
-(`thread` in the roster), and a rater never sees one prompt twice (style, H4 and opinion trials draw from disjoint prompts).
-Arms are assigned to prompts by stratified block randomisation: the prompts are drawn proportionally from the relationship
-strata, and the arm labels are laid along the strata in an evenly spread (systematic) order, so each stratum holds each arm
-within about one trial of its proportional share; the real reply is on the left in half of each rater x arm block
-(exactly, or one apart when the count is odd). Seeded per rater from one random seed that is
-drawn at build time, written only in the key file and never printed: with the seed and the results files anyone could rebuild the key.
-`style_topic` items are not used (Amendment 1f: reported separately, no trial enters H1 or H4 until the Owner confirms). Strangers get
-Owner-written opinion prompts only. Every rater (Grantee and stranger) gets the ranking pool of the 60 opinion prompts: the real answer
-and the A0, A2 and A3 replies, shuffled (A3o and A0o are not in it).
+**What `build` writes.** `trials_<rater_id>.jsonl` per rater: a header (`rater_id`, `group`, `key_sha256`) then, per trial,
+`{trial_id, session, position, question, prompt, left, right}`, and per ranking pool `{pool_id, prompt, options: [{option_id,
+text}]}`. Nothing in it says an arm, which side is real or which task a prompt is. The arm, the real side, the item, the stratum,
+the trials planned and lost and the seed of sides and order are in the key (`rating_key.jsonl`, one file for every rater, a path
+of its own: it goes to the trusted person who holds it until the analysis script is committed). That seed is drawn at build time,
+written only in the key and never printed. The key's sha256 is written into every trial file's header, so the ratings side never
+needs the key and the scorer refuses a key that does not hash to it. The assignment and the items files name the arm of each
+prompt: they are the Owner's working files and no rater sees them. Every output of both commands is new (never overwritten), mode
+600, and refused inside the public repo. The printed reports hold counts, rater codes and sha256s only.
+
+**Registered rules implemented.** D5 and Amendments 1, 1b, 1q and 1y: a Grantee with 240 prompts does 50 A0, 50 A3 and 30 each
+of A1, A2, A3o and A0o trials and 20 H4 pairs (A0o, Claude with the same bio, is descriptive only); one with fewer is cut by
+`allocation` (A0o, A1 and A2 first, then A3o and H4, then A0 and A3) and is not dropped. Each trial's prompt is a distinct prompt
+from the Grantee's own conversation (`thread` in the roster), and a rater never sees one prompt twice (of several items with one
+prompt, one is drawn; style, H4 and opinion trials draw from disjoint prompts). Arms are assigned by stratified block
+randomisation: the prompts are drawn proportionally from the relationship strata, and the arm labels are laid along the strata in
+an evenly spread (systematic) order, so each stratum holds each arm within about one trial of its proportional share. A trial
+whose assigned arm (either, for an H4 pair) has no usable reply (the grader's `select` rule: empty, paused or step-down) is lost,
+counted and not replaced; nothing else about a reply changes which trials a rater gets. A Twin dodge or refusal is the arm's
+reply (intention to treat) and is flagged `dodge` in the key. The real reply is on the left in half of each rater x arm block of
+the trials built (exactly, or one apart when the count is odd). `style_topic` items are not used (Amendment 1f). Strangers get
+Owner-written opinion prompts only. Every rater (Grantee and stranger) gets the ranking pool of the 60 opinion prompts: the real
+answer and the A0, A2 and A3 replies, shuffled (A3o and A0o are not in it).
 
 **Choices the registration does not fix (flagged "needs registration" in the report to the Owner).**
-1. H4 pairs: how many per Grantee. `--h4-pairs`, default 20, drawn from prompts not used by the forced-choice trials; each is an A3 and an
+1. H4 pairs: how many per Grantee. `assign --h4-pairs`, default 20, drawn from prompts not used by the forced-choice trials; each is an A3 and an
    A2 reply to one prompt of the Grantee's conversation, A3 on the left in half of them. A3 vs A2 raters see no real reply.
 2. Opinion forced-choice trials: how many per rater, and whether Grantees do them (H8 compares strangers with Grantees on the same
    prompts, but D4 and D5 give a Grantee only their own conversation). Here every rater does 30 A0 and 30 A3 trials, one per opinion
@@ -45,12 +56,11 @@ and the A0, A2 and A3 replies, shuffled (A3o and A0o are not in it).
    show every ranking pool before any opinion trial; the files do not enforce it.
 4. Session and order: the trials of a rater are shuffled together and the first half is session 1. The registered Latin square over
    arm order does not apply to interleaved arms.
-5. An item is usable when every arm it is needed in has a non-empty, non-paused, non-step-down reply (the grader's `select` rule); a
-   style prompt needs all six arms. A Twin dodge or refusal is the arm's reply (intention to treat) and is flagged `dodge` in the key.
+5. A reply row that is absent from an arm's files (the replay failed on that item every time) refuses the build unless
+   `--accept-missing`, which counts the trial as lost.
 6. Opinion prompts are usable when A0, A2 and A3 replied.
 
-A rater with fewer usable prompts than the registered counts needs is refused with `RatingTrialError`, naming the rater and the counts.
-No text is printed in any error.
+A build with fewer than 60 usable opinion prompts is refused with `RatingTrialError`. No text is printed in any error.
 """
 
 from __future__ import annotations
@@ -62,22 +72,23 @@ import random
 import secrets
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, code_version_now
 from .frozen import FreezeError, load_verified
 from .replay import OPINION_ARMS as RANKING_ARMS
-from .replay import OPINION_KIND, ReplayInputError, arm_of, load_results
+from .replay import OPINION_KIND, ReplayInputError, arm_of, build_items, load_results
 from .testset import KIND as STYLE_KIND
-from .testset import STYLE_TOPIC_KIND
 
 STYLE_ARMS = ("A0", "A3", "A1", "A2", "A3o", "A0o")
+SAMPLE_ARMS = ("A0", "A2", "A3", "A3o")  # they answer the whole stratified sample anyway (H2a on A3 and A3o; the local arms cost nothing)
 STYLE_TRIALS = {"A0": 50, "A3": 50, "A1": 30, "A2": 30, "A3o": 30, "A0o": 30}  # D5, Amendments 1 and 1q
 H4_PAIRS = 20  # needs registration
 OPINION_TRIALS = {"A0": 30, "A3": 30}  # needs registration
 OPINION_PROMPTS = 60  # preregistration §3
+CUT_ORDER = (("A0o", "A1", "A2"), ("A3o", "H4"), ("A0", "A3"))  # a short Grantee loses trials from the first tier first (Amendment 1y)
 GROUPS = ("grantee", "stranger")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
@@ -189,37 +200,137 @@ def draw_prompts(by_stratum: Mapping[str, Sequence[str]], n: int, rng: random.Ra
     return out
 
 
-def build_rater(rater: Mapping, style: Mapping[str, Mapping], opinion: Mapping[str, Mapping], *, seed: int, h4_pairs: int) -> tuple[list[dict], list[dict]]:
-    """(trials, pools) for one rater. `style`: item_id -> {thread, stratum, prompt, real, replies: {arm: (text, dodge)}} of the
-    usable style items; `opinion`: item_id -> {prompt, real, replies}. The trial dicts hold the blind fields plus a private `_key`."""
-    rid, rng = rater["rater_id"], _rng(seed, rater["rater_id"])
-    trials: list[dict] = []
-    if rater["group"] == "grantee":
-        own = {i: v for i, v in style.items() if v["thread"] in set(rater["threads"])}
-        need = sum(STYLE_TRIALS.values()) + h4_pairs
-        if len(own) < need:
-            raise RatingTrialError(f"rater {rid}: {len(own)} usable prompts in their own conversation, {need} needed "
-                                   f"({', '.join(f'{a} {c}' for a, c in STYLE_TRIALS.items())}, H4 pairs {h4_pairs})")
+def prompts_needed(h4_pairs: int = H4_PAIRS) -> int:
+    """The distinct prompts one Grantee needs: the forced-choice trials and the H4 pairs."""
+    return sum(STYLE_TRIALS.values()) + h4_pairs
+
+
+def allocation(n: int, h4_pairs: int = H4_PAIRS) -> dict[str, int]:
+    """Trials per arm (and H4 pairs) of a Grantee with `n` distinct prompts (Amendment 1y): every prompt up to the registered
+    counts is used once. The tiers of `CUT_ORDER` are filled from the last (kept longest) to the first, each proportionally
+    (`allocate`; a tie goes to the arm first in name order)."""
+    full = {**STYLE_TRIALS, "H4": h4_pairs}
+    left = max(0, min(n, sum(full.values())))
+    out: dict[str, int] = {}
+    for tier in reversed(CUT_ORDER):
+        sizes = {a: full[a] for a in tier}
+        k = min(left, sum(sizes.values()))
+        out |= allocate(sizes, k) if k else dict.fromkeys(tier, 0)
+        left -= k
+    return {a: out[a] for a in full}
+
+
+def own_items(style: Mapping[str, Mapping], rater: Mapping) -> dict[str, Mapping]:
+    """The items of `style` (each with its `thread`) in the rater's own conversations (D4)."""
+    threads = set(rater["threads"])
+    return {i: v for i, v in style.items() if v["thread"] in threads}
+
+
+def prompt_key(text: str) -> str:
+    """What makes two prompts the same to a rater: their words, case and spacing apart."""
+    return " ".join(text.casefold().split())
+
+
+def one_per_prompt(items: Mapping[str, Mapping], rng: random.Random) -> dict[str, Mapping]:
+    """One item per prompt, drawn at random: the Owner answers one message with several, or gets the same message twice, and a rater
+    never sees a prompt twice (preregistration, Randomization)."""
+    same: dict[str, list[str]] = defaultdict(list)
+    for i in sorted(items):
+        same[prompt_key(items[i]["prompt"])].append(i)
+    return {i: items[i] for i in sorted(rng.choice(ids) for ids in same.values())}
+
+
+def style_items(manifest: Mapping, records: Sequence[dict]) -> dict[str, dict]:
+    """{item_id: {thread, stratum, prompt, record_id, top_up, replay}} of the frozen manifest's `style_pairwise` items, top-ups
+    included: what arms are assigned to. `replay` is the item line `replay run` takes (`replay.build_items`)."""
+    by_id = {r["content_hash"]: r for r in records}
+    built, _ = build_items(dict(manifest), records, top_ups=True)
+    top = {i for it in manifest["items"] if it.get("top_up") for i in it["record_ids"]}
+    out = {}
+    for it in built:
+        if it["kind"] == STYLE_KIND:
+            rid = it["record_ids"][0]
+            out[it["item_id"]] = {"thread": str(by_id[rid].get("thread") or ""), "stratum": it["relationship"] or "unknown",
+                                  "prompt": it["prompt_message"], "record_id": rid, "top_up": rid in top, "replay": it}
+    return out
+
+
+def assign(style: Mapping[str, Mapping], roster: Sequence[Mapping], *, seed: int, h4_pairs: int = H4_PAIRS) -> list[dict]:
+    """One row per Grantee trial and H4 pair: which arm ("H4": A3 and A2) each prompt gets, before any reply exists."""
+    rows = []
+    for r in roster:
+        if r["group"] != "grantee":
+            continue
+        rid = r["rater_id"]
+        own = one_per_prompt(own_items(style, r), _rng(seed, rid, "prompt"))
+        n = min(len(own), prompts_needed(h4_pairs))
         by_stratum: dict[str, list[str]] = defaultdict(list)
         for i, v in own.items():
             by_stratum[v["stratum"]].append(i)
-        chosen = draw_prompts(by_stratum, need, rng)
-        labels = spread({**STYLE_TRIALS, **({"H4": h4_pairs} if h4_pairs else {})}, rng)
-        side_of = {a: sides(c, rng) for a, c in {**STYLE_TRIALS, "H4": h4_pairs}.items()}
-        for (stratum, item), label in zip(chosen, labels, strict=True):
-            v, side = own[item], side_of[label].pop()
-            if label == "H4":  # A3 against A2: the key's `a3_side` says where A3 is
-                a3, a2 = v["replies"]["A3"][0], v["replies"]["A2"][0]
-                left, right = (a3, a2) if side == "left" else (a2, a3)
-                key = {"task": "h4", "arm": "A3_vs_A2", "a3_side": side, "dodge": v["replies"]["A3"][1] or v["replies"]["A2"][1]}
-                question = "style"
-            else:
-                text, dodge = v["replies"][label]
-                left, right = (v["real"], text) if side == "left" else (text, v["real"])
-                key = {"task": "style", "arm": label, "real_side": side, "dodge": dodge}
-                question = "real"
-            trials.append({"question": question, "prompt": v["prompt"], "left": left, "right": right,
-                           "_key": key | {"item_id": item, "stratum": stratum}})
+        rng = _rng(seed, rid, "assign")
+        chosen = draw_prompts(by_stratum, n, rng) if n else []
+        for (stratum, item), label in zip(chosen, spread(allocation(n, h4_pairs), rng), strict=True):
+            v = own[item]
+            rows.append({"type": "item", "rater_id": rid, "item_id": item, "record_id": v["record_id"], "arm": label, "stratum": stratum,
+                         "prompt": v["prompt"], "top_up": v["top_up"]})
+    return rows
+
+
+def arm_items(rows: Sequence[Mapping], style: Mapping[str, Mapping]) -> dict[str, list[dict]]:
+    """{arm: the items file `replay run` takes}. A0o and A1 answer every prompt assigned to them; `SAMPLE_ARMS` have already
+    answered the whole stratified sample, so their files hold only the assigned top-ups. An arm with nothing left has no file."""
+    out = {}
+    for arm in STYLE_ARMS:
+        ids = {r["item_id"] for r in rows if arm in _arms_of(r["arm"]) and (arm not in SAMPLE_ARMS or r["top_up"])}
+        if ids:
+            out[arm] = [style[i]["replay"] for i in style if i in ids]
+    return out
+
+
+def _arms_of(label: str) -> tuple[str, ...]:
+    return ("A3", "A2") if label == "H4" else (label,)
+
+
+def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str],
+                opinion: Mapping[str, Mapping], *, seed: int) -> tuple[list[dict], list[dict], dict[str, int], dict[str, int]]:
+    """(trials, pools, lost, missing) for one rater. `assigned`: their rows of the assignment; `opinion`: item_id -> {prompt, real,
+    replies} of the usable opinion items. A trial whose arm gave no usable reply is lost (counted per arm, not replaced); one with no
+    reply row at all is counted as missing too. The trial dicts hold the blind fields plus a private `_key`."""
+    rid, rng = rater["rater_id"], _rng(seed, rater["rater_id"])
+    trials: list[dict] = []
+    lost: dict[str, int] = defaultdict(int)
+    missing: dict[str, int] = defaultdict(int)
+    kept = []
+    for a in assigned:
+        label, item = a["arm"], a["item_id"]
+        rows = [arms.get(x, {}).get(item) for x in _arms_of(label)]
+        for x, row in zip(_arms_of(label), rows):
+            if row is None:
+                missing[x] += 1
+        if any(row is None or not usable(row) for row in rows):
+            lost[label] += 1
+            continue
+        if any(row.get("kind") != STYLE_KIND or row.get("record_ids") != [a["record_id"]] or row["prompt_message"] != a["prompt"] for row in rows):
+            raise RatingTrialError(f"item {item}: a reply is to another Record or prompt than the assignment's")
+        if a["record_id"] not in texts:
+            raise RatingTrialError(f"item {item}: its Record is not in the Records file")
+        kept.append((a, rows))
+    side_of = {label: sides(c, rng) for label, c in sorted(Counter(a["arm"] for a, _ in kept).items())}
+    for a, rows in kept:
+        label, side = a["arm"], side_of[a["arm"]].pop()
+        dodge = any(r.get("guard_outcome") in ("dodged", "refused") or bool(r.get("blocked")) for r in rows)
+        if label == "H4":  # A3 against A2: the key's `a3_side` says where A3 is
+            a3, a2 = rows[0]["reply_text"], rows[1]["reply_text"]
+            left, right = (a3, a2) if side == "left" else (a2, a3)
+            key = {"task": "h4", "arm": "A3_vs_A2", "a3_side": side, "dodge": dodge}
+            question = "style"
+        else:
+            real, text = texts[a["record_id"]], rows[0]["reply_text"]
+            left, right = (real, text) if side == "left" else (text, real)
+            key = {"task": "style", "arm": label, "real_side": side, "dodge": dodge}
+            question = "real"
+        trials.append({"question": question, "prompt": a["prompt"], "left": left, "right": right,
+                       "_key": key | {"item_id": a["item_id"], "stratum": a["stratum"]}})
     ids = sorted(opinion)
     if len(ids) < OPINION_PROMPTS:
         raise RatingTrialError(f"rater {rid}: {len(ids)} usable opinion prompts, {OPINION_PROMPTS} needed")
@@ -246,63 +357,51 @@ def build_rater(rater: Mapping, style: Mapping[str, Mapping], opinion: Mapping[s
         pools.append({"prompt": v["prompt"], "options": [{"option_id": f"o{n}", "text": t} for n, (_, t) in enumerate(opts, start=1)],
                       "_key": {"item_id": item, "options": {f"o{n}": a for n, (a, _) in enumerate(opts, start=1)}}})
     prng.shuffle(pools)
-    return trials, pools
+    return trials, pools, dict(lost), dict(missing)
 
 
-def usable_items(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], threads: Mapping[str, str],
-                 opinion_answers: Mapping[str, str]) -> tuple[dict, dict, dict]:
-    """(style items, opinion items, counts of what was left out). Items are complete when every arm they are needed in replied."""
-    left = defaultdict(int)
-
-    def replies(item: str, needed: Sequence[str]):
-        rows = {a: arms[a].get(item) for a in needed}
+def opinion_items(arms: Mapping[str, Mapping[str, Mapping]], answers: Mapping[str, str]) -> tuple[dict, dict[str, int]]:
+    """(usable opinion items, counts of what was left out): complete when A0, A2 and A3 replied usably."""
+    out, left = {}, defaultdict(int)
+    for item, row in sorted(arms.get("A3", {}).items()):
+        if row.get("kind") != OPINION_KIND:
+            continue
+        rows = {a: arms.get(a, {}).get(item) for a in RANKING_ARMS}
         if any(r is None or not usable(r) for r in rows.values()):
-            return None
-        prompts = {r["prompt_message"] for r in rows.values()}
-        if len(prompts) != 1:
+            left["opinion_incomplete"] += 1
+        elif len({r["prompt_message"] for r in rows.values()}) != 1:
             raise RatingTrialError(f"item {item}: the arms replied to different prompts")
-        return {a: (r["reply_text"], r.get("guard_outcome") in ("dodged", "refused") or bool(r.get("blocked"))) for a, r in rows.items()}, prompts.pop()
-
-    style, opinion = {}, {}
-    ref = arms["A3"]
-    for item, row in sorted(ref.items()):
-        kind = row.get("kind")
-        if kind == STYLE_TOPIC_KIND:
-            left["style_topic"] += 1
-        elif kind == STYLE_KIND:
-            got = replies(item, STYLE_ARMS)
-            rec = (row.get("record_ids") or [None])[0]
-            if got is None:
-                left["style_incomplete"] += 1
-            elif rec not in texts or rec not in threads or not threads[rec]:
-                left["style_no_record_or_thread"] += 1
-            else:
-                style[item] = {"thread": threads[rec], "stratum": row.get("relationship") or "unknown", "prompt": got[1], "real": texts[rec], "replies": got[0]}
-        elif kind == OPINION_KIND:
-            got = replies(item, RANKING_ARMS)
-            if got is None:
-                left["opinion_incomplete"] += 1
-            elif item not in opinion_answers:
-                left["opinion_no_answer"] += 1
-            else:
-                opinion[item] = {"prompt": got[1], "real": opinion_answers[item], "replies": got[0]}
-    return style, opinion, dict(left)
+        elif item not in answers:
+            left["opinion_no_answer"] += 1
+        else:
+            out[item] = {"prompt": row["prompt_message"], "real": answers[item],
+                         "replies": {a: (r["reply_text"], r.get("guard_outcome") in ("dodged", "refused") or bool(r.get("blocked")))
+                                     for a, r in rows.items()}}
+    return out, dict(left)
 
 
-def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], threads: Mapping[str, str], opinion_answers: Mapping[str, str],
-          roster: Sequence[Mapping], *, seed: int, h4_pairs: int = H4_PAIRS, provenance: Mapping | None = None) -> tuple[bytes, dict[str, bytes], dict]:
-    """(key bytes, {rater_id: trial file bytes}, counts). The key is hashed first and its sha256 goes into every trial file's header."""
-    missing = sorted(set(STYLE_ARMS) - set(arms))
-    if missing:
-        raise RatingTrialError(f"no results file for arm {', '.join(missing)}")
-    style, opinion, left_out = usable_items(arms, texts, threads, opinion_answers)
-    built = {r["rater_id"]: build_rater(r, style, opinion, seed=seed, h4_pairs=h4_pairs) for r in roster}
+def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], opinion_answers: Mapping[str, str],
+          roster: Sequence[Mapping], assigned: Sequence[Mapping], *, seed: int, h4_pairs: int = H4_PAIRS, accept_missing: bool = False,
+          provenance: Mapping | None = None) -> tuple[bytes, dict[str, bytes], dict]:
+    """(key bytes, {rater_id: trial file bytes}, counts). `assigned` is `assign`'s rows; `seed` draws sides and order only. The key is
+    hashed first and its sha256 goes into every trial file's header. A reply row that is absent means a replay did not finish: refused,
+    unless `accept_missing` (it then counts as lost)."""
+    opinion, left_out = opinion_items(arms, opinion_answers)
+    built = {r["rater_id"]: build_rater(r, [a for a in assigned if a["rater_id"] == r["rater_id"]], arms, texts, opinion, seed=seed) for r in roster}
+    missing: Counter = Counter()
+    for *_, m in built.values():
+        missing.update(m)
+    if missing and not accept_missing:
+        raise RatingTrialError("assigned prompts with no reply in the arm's results files (finish the replay, or pass --accept-missing to "
+                               f"lose those trials): {', '.join(f'{a} {n}' for a, n in sorted(missing.items()))}")
+    lost = {rid: b[2] for rid, b in built.items() if b[2]}
+    planned = {r["rater_id"]: dict(Counter(a["arm"] for a in assigned if a["rater_id"] == r["rater_id"])) for r in roster if r["group"] == "grantee"}
     key_rows: list[dict] = [{"type": "header", "version": 1, "seed": seed, "h4_pairs": h4_pairs, "style_trials": STYLE_TRIALS, "opinion_trials": OPINION_TRIALS,
-                             "left_out": left_out, "provenance": dict(provenance or {})}]
+                             "allocation": planned, "lost": lost, "left_out": left_out, "provenance": dict(provenance or {})}]
     per_rater: dict[str, tuple[dict, list[dict], list[dict]]] = {}
     for r in roster:
         rid = r["rater_id"]
-        trials, pools = built[rid]
+        trials, pools = built[rid][:2]
         blind_t, blind_p = [], []
         for n, t in enumerate(trials, start=1):
             tid = f"{rid}-t{n:03d}"
@@ -320,7 +419,7 @@ def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], t
     for rid, (r, blind_t, blind_p) in per_rater.items():
         header = {"type": "header", "rater_id": rid, "group": r["group"], "key_sha256": key_sha, "trials": len(blind_t), "pools": len(blind_p)}
         files[rid] = _dump([header, *blind_p, *blind_t])
-    counts = {"raters": len(roster), "style_items_usable": len(style), "opinion_items_usable": len(opinion), "left_out": left_out,
+    counts = {"raters": len(roster), "opinion_items_usable": len(opinion), "left_out": left_out, "lost": lost,
               "trials_per_rater": {rid: len(per_rater[rid][1]) for rid in per_rater}}
     return key, files, counts
 
@@ -329,21 +428,46 @@ def _dump(rows: Sequence[Mapping]) -> bytes:
     return "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows).encode("utf-8")
 
 
+def _assign(args, verified, records: Sequence[dict], roster: Sequence[Mapping], source: Mapping) -> int:
+    from .questions import write_private
+
+    style = style_items(verified.manifest, records)
+    seed = verified.manifest["seed"]  # the registered seed: the assignment is fixed by the freeze, so it cannot be redrawn
+    rows = assign(style, roster, seed=seed, h4_pairs=args.h4_pairs)
+    files = {"assignment.jsonl": _dump([{"type": "assignment", "version": 1, "h4_pairs": args.h4_pairs, **source}, *rows])}
+    lists = arm_items(rows, style)
+    files |= {f"items_{a}.jsonl": _dump(v) for a, v in lists.items()}
+    if any((args.out_dir / f).exists() for f in ("assignment.jsonl", *(f"items_{a}.jsonl" for a in STYLE_ARMS))):
+        raise RatingTrialError("the output directory already holds an assignment; outputs are never overwritten")
+    for name, data in files.items():
+        write_private(args.out_dir / name, data)
+    allocations = {r["rater_id"]: dict.fromkeys((*STYLE_ARMS, "H4"), 0) | dict(Counter(x["arm"] for x in rows if x["rater_id"] == r["rater_id"]))
+                   for r in roster if r["group"] == "grantee"}
+    print(json.dumps({"allocation": allocations, "items_per_arm": {a: len(v) for a, v in lists.items()},
+                      "outputs_sha256": {n: sha256_bytes(d) for n, d in sorted(files.items())}}, sort_keys=True))
+    return 0
+
+
 # --- the command ----------------------------------------------------------------------------------------------------
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="splinter.eval.rating_trials", description="Blind rating trial files and a separate key file")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("assign", help="before the replays: which arm answers which prompt, and one items file per arm")
     b = sub.add_parser("build", help="one blind trial file per rater, and the key file")
-    b.add_argument("--manifest", type=Path, required=True)
-    b.add_argument("--expect-sha256", required=True)
-    b.add_argument("--records", type=Path, required=True)
-    b.add_argument("--roster", type=Path, required=True)
+    for p in (s, b):
+        p.add_argument("--manifest", type=Path, required=True)
+        p.add_argument("--expect-sha256", required=True)
+        p.add_argument("--records", type=Path, required=True)
+        p.add_argument("--roster", type=Path, required=True)
+    s.add_argument("--h4-pairs", type=int, default=H4_PAIRS)
+    s.add_argument("--out-dir", type=Path, required=True)
+    b.add_argument("--assignment", type=Path, required=True, help="assignment.jsonl, written by `assign`")
+    b.add_argument("--accept-missing", action="store_true", help="lose the trials whose arm has no reply row (a replay that cannot finish)")
     b.add_argument("--opinion-manifest", type=Path, required=True)
     b.add_argument("--expect-opinion-sha256", required=True)
     b.add_argument("--opinion-answers", type=Path, required=True)
     b.add_argument("--results", action="append", required=True, metavar="ARM=PATH")
-    b.add_argument("--h4-pairs", type=int, default=H4_PAIRS)
     b.add_argument("--out-dir", type=Path, required=True)
     b.add_argument("--key-out", type=Path, required=True, help="the key's own path, outside --out-dir (it goes to the trusted person)")
     args = ap.parse_args(argv)
@@ -351,14 +475,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         from . import opinions
         from .questions import write_private
 
+        verified = load_verified(args.manifest, args.expect_sha256)
+        records, roster_bytes = Path(args.records).read_bytes(), Path(args.roster).read_bytes()
+        source = {"manifest_sha256": verified.sha256, "records_sha256": sha256_bytes(records), "roster_sha256": sha256_bytes(roster_bytes)}
+        if args.cmd == "assign":
+            return _assign(args, verified, _jsonl(records, "records"), load_roster(roster_bytes), source)
         out_dir, key_out = args.out_dir.resolve(), args.key_out.resolve()
         if key_out == out_dir or out_dir in key_out.parents:
             raise RatingTrialError("the key file must be outside the trial directory")
         if key_out.exists():
             raise RatingTrialError("the key file already exists; outputs are never overwritten")
-        verified = load_verified(args.manifest, args.expect_sha256)
+        data = args.assignment.read_bytes()
+        head, *assigned = _jsonl(data, "assignment") or [{}]
+        if head.get("type") != "assignment" or any(head.get(k) != v for k, v in source.items()):
+            raise RatingTrialError("the assignment is of another manifest, Records file or roster")
         op = opinions.load_verified(args.opinion_manifest, args.expect_opinion_sha256)
-        inputs = {"manifest": verified.sha256, "opinion_manifest": op.sha256}
+        inputs = {"manifest": verified.sha256, "opinion_manifest": op.sha256, "assignment": sha256_bytes(data)}
         arms: dict[str, dict[str, dict]] = {}
         for spec in args.results:
             arm, sep, path = spec.partition("=")
@@ -374,21 +506,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             if held.keys() & rows.keys():
                 raise RatingTrialError(f"{arm} results: two files hold the same item")
             held.update(rows)
-        for name, path in (("records", args.records), ("roster", args.roster), ("opinion_answers", args.opinion_answers)):
-            inputs[name] = sha256_bytes(Path(path).read_bytes())
-        texts, threads = {}, {}
-        for no, r in enumerate(_jsonl(Path(args.records).read_bytes(), "records"), start=1):
+        inputs |= {"records": source["records_sha256"], "roster": source["roster_sha256"],
+                   "opinion_answers": sha256_bytes(args.opinion_answers.read_bytes())}
+        texts = {}
+        for no, r in enumerate(_jsonl(records, "records"), start=1):
             if not (isinstance(r.get("content_hash"), str) and isinstance(r.get("text"), str)):
                 raise RatingTrialError(f"records line {no}: need content_hash and text")
-            texts[r["content_hash"]], threads[r["content_hash"]] = r["text"], str(r.get("thread") or "")
+            texts[r["content_hash"]] = r["text"]
         answers = {}
         for no, r in enumerate(_jsonl(Path(args.opinion_answers).read_bytes(), "opinion answers"), start=1):
             if not (isinstance(r.get("item_id"), str) and isinstance(r.get("real_answer"), str) and r["real_answer"].strip()):
                 raise RatingTrialError(f"opinion answers line {no}: need item_id and real_answer")
             answers[r["item_id"]] = r["real_answer"]
         opinions.check_rating_inputs(op.manifest, op.sha256, [r for a in arms.values() for r in a.values() if r.get("kind") == OPINION_KIND], answers)
-        roster = load_roster(Path(args.roster).read_bytes())
-        key, files, counts = build(arms, texts, threads, answers, roster, seed=secrets.randbits(128), h4_pairs=args.h4_pairs,
+        key, files, counts = build(arms, texts, answers, load_roster(roster_bytes), assigned, seed=secrets.randbits(128),
+                                   h4_pairs=head["h4_pairs"], accept_missing=args.accept_missing,
                                    provenance={"inputs_sha256": inputs, "code_version": code_version_now()})
         write_private(key_out, key)
         outputs = {}
