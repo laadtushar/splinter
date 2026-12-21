@@ -1800,6 +1800,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             c.execute("insert into access.grant (id, owner_id, grantee_email_hash, grantee_pseudonym, grantee_display_name, facet_ids, status)"
                       " values (%s, %s, %s, %s, 'Friend', '{general}', 'active')", [grant_id, OWNER_A, f"h{n}", f"Person-{'qr'[n] * 8}"])
     trained = False
+    not_made: set[str] = set()  # results files of the top-up commands the runbook says to skip
 
     for kind, *item in steps[start:]:
         if kind == "export":
@@ -1822,6 +1823,18 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             continue
         if (module, sub) == ("splinter.eval.retrieval_select", "select"):
             continue
+
+        if module == "splinter.eval.replay" and any(t.startswith("$PRIV/assignment/items_") for t in tokens):
+            items = Path(_expand(tokens[tokens.index("--items") + 1], env))
+            if not items.exists():  # step 17b: "skip a command whose items file `assign` did not write"
+                arm = items.stem.removeprefix("items_")
+                assert not printed[("splinter.eval.rating_trials", "assign")]["items_per_arm"].get(arm), arm
+                not_made.add(tokens[tokens.index("--out") + 1])
+                continue
+        if (module, sub) == ("splinter.eval.rating_trials", "build"):  # step 27: "Leave out a `--results` for a file you did not make"
+            drop = {i for i, t in enumerate(tokens) if "=" in t and t.partition("=")[2] in not_made}
+            assert len(drop) == len(not_made)
+            tokens = [t for i, t in enumerate(tokens) if i not in drop and i + 1 not in drop]
 
         if module == "splinter.store.embedding" and "--check-pin" in tokens:  # step 14: the Owner writes the winner and its pin into the config
             text = toml.read_text(encoding="utf-8")

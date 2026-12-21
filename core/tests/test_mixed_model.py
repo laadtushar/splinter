@@ -17,7 +17,7 @@ import pytest
 from splinter.eval import mixed_model as mm
 from splinter.eval import rating_score as rs
 from splinter.eval import rating_trials as rt
-from test_rating_trials import ACC, make_world, roster, simulate
+from test_rating_trials import ACC, build, make_world, roster, simulate
 
 SCRIPT = Path(mm.__file__).with_name("mixed_model.R")
 HAS_R = bool(shutil.which("Rscript")) and subprocess.run(["Rscript", "-e", "library(lme4); library(jsonlite)"], capture_output=True).returncode == 0
@@ -26,7 +26,7 @@ needs_r = pytest.mark.skipif(not HAS_R, reason="needs R with lme4 and jsonlite")
 
 def test_export_is_the_grantee_style_trials_of_the_model_arms(tmp_path, capsys):
     arms, texts, thread_of, answers, _, _ = make_world({"th0": 250, "th1": 250})
-    key, files, _ = rt.build(arms, texts, thread_of, answers, roster(2, 1), seed=20261221)
+    key, files, _ = build(arms, texts, thread_of, answers, roster(2, 1), seed=20261221)
     ratings = simulate(key, ACC, seed=1)
     args = ["export", "--key", str(tmp_path / "k"), "--ratings", str(tmp_path / "r"), "--out", str(tmp_path / "out" / "model.csv")]
     (tmp_path / "k").write_bytes(key)
