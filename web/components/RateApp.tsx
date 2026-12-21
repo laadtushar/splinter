@@ -13,6 +13,7 @@ export function RateApp() {
   const configured = readConfig() !== null;
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [withdrawn, setWithdrawn] = useState(false);
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     if (!configured) return;
@@ -27,14 +28,16 @@ export function RateApp() {
   if (withdrawn) {
     return (
       <>
-        <h1>You have withdrawn</h1>
+        <h1 tabIndex={-1} ref={(el) => el?.focus()}>You have withdrawn</h1>
         <p role="status">Your access has ended and your answers have been erased. You have been signed out. You can close this page.</p>
       </>
     );
   }
   if (session === undefined) return <p role="status">Loading…</p>;
-  if (session === null) return <SignIn />;
+  if (session === null) return <SignIn notice={expired ? "Your session has ended. Please sign in again." : undefined} />;
   if (!isGrantee(session)) return <p role="alert" className="error">This page is for invited raters only.</p>;
   const afterWithdrawal = () => { setWithdrawn(true); void getSupabase().auth.signOut(); };
-  return <Rate session={session} ratingOnly={isRatingOnly(session)} onWithdrawn={afterWithdrawal} />;
+  // The API refused the token: drop the stored session, so the sign-in form is there again.
+  const onSessionEnded = () => { setExpired(true); setSession(null); void getSupabase().auth.signOut({ scope: "local" }); };
+  return <Rate key={session.user.id} session={session} ratingOnly={isRatingOnly(session)} onWithdrawn={afterWithdrawal} onSessionEnded={onSessionEnded} />;
 }

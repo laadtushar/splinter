@@ -17,7 +17,8 @@ Terms (Owner, Grantee, Grant, Record, Vault, Transcript) are in `CONTEXT.md`. Us
 2. sets the Grant to `revoked`;
 3. empties the text of every Transcript turn of that Grant (the turn rows stay, with their cost, so spend history is whole) and of every candidate (alternative reply);
 4. deletes the Grantee's feedback rows;
-5. inserts one `access.erasure_tombstone` row holding counts only (conversations, turns, feedback), never text.
+5. inserts one `access.erasure_tombstone` row holding counts only (conversations, turns, feedback), never text;
+6. deletes the rater's trials, ratings and covariate answers (`/rate`), and writes a second `withdrawn` record, of kind `rating`, if they had agreed to the rating notice.
 
 `python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` (or Revoke on the web `/grants` page) is **not** a withdrawal. It ends access and nothing else: the Transcript text stays. Use it to stop a Grantee quickly (see `re-notice.md`); use this runbook to erase.
 
@@ -44,7 +45,7 @@ psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 \
 
 `$ADMIN_DATABASE_URL` is the Owner's own admin connection (a role that may `set role authenticated`). Never the service's `twin_core` connection. The script re-activates a Grant that was only revoked, runs the function as that Grantee, and prints a result row. It is safe to run twice: a Grant that already has a tombstone is left alone.
 
-Done when the printed row reads `grant_status = revoked`, `turns_still_holding_text = 0`, `feedback_left = 0`, `tombstones = 1`, `withdrawn_records = 1`. (`core/tests/test_runbook_sql.py` runs this script on a throwaway database and checks it leaves the same state as the button.)
+Done when the printed row reads `grant_status = revoked`, `turns_still_holding_text = 0`, `feedback_left = 0`, `tombstones = 1`, `withdrawn_records = 1` (`2` for a Grantee who had agreed to the rating notice). (`core/tests/test_runbook_sql.py` runs this script on a throwaway database and checks it leaves the same state as the button.)
 
 ## 3. Check from the Grantee's side
 

@@ -45,7 +45,10 @@ async function errorFor(res: Response): Promise<ApiError> {
   return { code: "unavailable" };
 }
 
-async function post(path: string, token: string, body?: unknown): Promise<Response | null> {
+// A rating answer is a short database write; a cold start of the service takes up to 30 seconds (deploy/README.md).
+const RATING_TIMEOUT_MS = 45_000;
+
+async function post(path: string, token: string, body?: unknown, timeoutMs?: number): Promise<Response | null> {
   const config = readConfig();
   if (!config) return null;
   try {
@@ -53,6 +56,7 @@ async function post(path: string, token: string, body?: unknown): Promise<Respon
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return null;
@@ -195,7 +199,7 @@ export type RatingError = ApiError | { code: "conflict"; reason: string };
 export type RatingResult = { kind: "ok"; data: RatingState } | { kind: "error"; error: RatingError };
 
 async function rating(path: string, token: string, body: unknown): Promise<RatingResult> {
-  const res = await post(`/v1/rating/${path}`, token, body);
+  const res = await post(`/v1/rating/${path}`, token, body, RATING_TIMEOUT_MS);
   if (!res) return { kind: "error", error: { code: "network" } };
   if (res.ok) {
     const data = await res.json().catch(() => null);
