@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from .facets import RESERVED_VAULT_FACET
+
 if TYPE_CHECKING:
     from psycopg import Connection
 
-RESERVED_VAULT_FACET = "vault"
-"""The Vault is no Facet (ADR 0002); a Records Facet that carries this name is treated as Vault-like and never granted by default."""
 
 
 class GrantExists(Exception):

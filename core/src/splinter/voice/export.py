@@ -65,7 +65,7 @@ from ..eval.retrieval_bench import approx_tokens
 from ..eval.strata import OWNER
 from ..eval.testset import Candidate, FrozenTestSet, canonical_bytes, exchange_context, manifest_hash
 from ..feedback.export import PublicRepoError, refuse_public_repo
-from ..store.grants import RESERVED_VAULT_FACET
+from ..store.facets import RESERVED_VAULT_FACET
 from ..store.retrieval import is_empty_media
 from .render import TEMPLATE_SHA256, TEMPLATE_VERSION
 
