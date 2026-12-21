@@ -565,6 +565,8 @@ The frozen memory-QA anchors of steps 6 to 24 are the Owner's own Records. This 
 
 **Which Records.** A Record that sits in the same exchange as a frozen test item, written by a Counterpart at the full consent level, dated at or after T, not Vault, at least three words; one Record per exchange, picked by the seed, then the usual stratified draw. These Records are already held back by the frozen set (they are the test items' `context_ids`), so the frozen manifest and everything hidden from tuning, training, retrieval selection and export are unchanged. A Counterpart marked context-only or none is never asked about.
 
+If a Counterpart withdraws consent before the replay, delete their rows from `cqa_queries.jsonl` and build again to a new file: an anchor without a question is left out.
+
 **Nothing is drafted by a model.** `questions draft --set counterpart` writes blank rows and sends no text anywhere; the Owner writes each question in the review file (decision `edit`), or rejects the row. At a guess of one minute a question, 150 questions take about 2.5 hours [Guessing], in as many sittings as the Owner likes.
 
 ```bash
