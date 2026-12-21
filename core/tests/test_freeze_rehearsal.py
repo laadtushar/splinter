@@ -1873,7 +1873,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 while state["state"] == "item":
                     state, n = call(rater, "answer", answer_for(state["item"], n)), n + 1
                 assert state["state"] == "done" and state["done"] == state["total"] == n > 0, (rater, state)
-        if (module, sub) == ("splinter.eval.rating_score", "score"):
+        if (module, sub) in (("splinter.eval.rating_score", "score"), ("splinter.eval.mixed_model", "export")):
             shutil.copy(priv / "rating_key" / "rating_key.jsonl", priv / "rating_key_returned.jsonl")  # the trusted person returns it
             tokens = tokens[:4] + ["--trials", "$PRIV/rating_trials/trials_s1.jsonl"] + tokens[4:]
 

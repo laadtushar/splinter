@@ -1,7 +1,7 @@
 """Run the H2a instrument over a set of replies and keep what it said (pre-registration Amendment 1d, item 3).
 
   python -m splinter.eval.h2a extract --items items.jsonl --out extractions.jsonl
-  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl [--holm-alpha 0.0125]
+  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl --items items.jsonl [--holm-alpha 0.0125]
   python -m splinter.eval.h2a annotation-sheets --items items.jsonl --human-out sheets.jsonl --adjudication-out adj.jsonl [--extractions extractions.jsonl]
 
 Items, one per line: {"reply_id", "prompt_message", "reply_text", "evidence_lines": [str, ...]}.
@@ -84,6 +84,16 @@ def load_extractions(lines: Iterable[str]) -> list[dict]:
         seen.add(row["reply_id"])
         rows.append(row)
     return rows
+
+
+def check_complete(items: Sequence["Item"], rows: Sequence[dict]) -> None:
+    """ItemsError unless the extractions are exactly the items' replies, made by one instrument."""
+    want, got = {i.reply_id for i in items}, {r["reply_id"] for r in rows}
+    if want != got:
+        raise ItemsError(f"{len(want - got)} of {len(want)} items have no extraction and {len(got - want)} extractions are of no item: "
+                         "H2a is scored on every item or not at all")
+    if len({r["instrument_sha256"] for r in rows}) > 1:
+        raise ItemsError("the extractions come from more than one instrument")
 
 
 def extraction_clusters(rows: Sequence[dict]) -> list[tuple[int, int]]:

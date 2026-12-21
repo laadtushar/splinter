@@ -30,6 +30,17 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
     the others' adjusted p larger.
   An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
 
+**H5** (§1, §5 "Decisions", decision D2; primary family). The arm is E0. Its statistic is the mean over the held-out vignettes of
+its agreement with the Owner's wave-1 and wave-2 answers (0, 1/2 or 1; a missing or malformed reply agrees with neither), divided by
+the Owner's retest agreement (the share of stable items). Its one-sided 95% lower bound is a studentised bootstrap over vignettes, and
+`p_one_sided` is the same bootstrap inverted at .75, so p < a exactly when the bound at 1 - a is above .75 (Amendment 2b; the choice
+among bootstraps was made on `preregistration/power_h5.py`'s simulation). H5 passes when its Holm-adjusted p is below .05:
+`rating_score holm --family primary` with the report's `primary_family_input`. The bootstrap has its own registered seed and size,
+so `--seed` does not move it. Items are the only blocks: the items file carries no contrast identifier.
+
+**Coverage.** A held-out item with no reply in an arm's file counts as disagreement. Each arm's `coverage` is reported, and the run
+is refused when an arm is below `MIN_COVERAGE`.
+
 **H5b** (§2 and §5; secondary family). "The Twin" is E0 (H5's Twin, Amendment 1g item 7). On the stable items: E0 against A0 (the base
 model with the sealed bio) and E0 against the majority class, each an exact one-sided McNemar. The majority class always answers the
 letter the Owner chose more often on those same items, so it is computed from the test answers themselves, which favours it; a tie takes A.
@@ -37,16 +48,19 @@ H5b holds only if E0 beats both, so its p is the larger of the two (an intersect
 without E0's or A0's reply file it is unscored there at p = 1, except in a report of the B arms without A0, which leaves it out.
 
 **H6a and H6b** (§2 and §5; the *secondary* family, not this file's elicitation family). Amendment 1t registers the baseline (E0),
-the "best" non-weight adapter (B1) and the items (stable). They are still given to `seal`, without a default, so the seal records
-them before the answers are opened: `--h6a-baseline`, `--h6a-best`, `--h6-items`.
-  * H6a best > baseline: exact one-sided McNemar; `difference_at_least_5pp` says whether the registered 5 points are met.
-  * H6b B3 > best, one-sided: H6b is *falsified* when B3 is significantly better.
+the "best" non-weight adapter (B1) and the items (stable), and no other value is accepted. They are still given to `seal`, so the
+seal records them before the answers are opened: `--h6a-baseline E0 --h6a-best B1 --h6-items stable`.
+  * H6a B1 > E0: exact one-sided McNemar; `difference_at_least_5pp` says whether the registered 5 points are met.
+  * H6b B3 > B1, one-sided: H6b is *falsified* when B3 is significantly better.
   Their raw p-values are in `secondary_family_input`; the decision needs the Holm step over the whole secondary family
-  (`python -m splinter.eval.rating_score holm --family secondary`). An unscored one (an arm did not run) goes in at p = 1.
+  (`python -m splinter.eval.rating_score holm --family secondary`). An unscored one (an arm did not run) goes in at p = 1 and is
+  listed in `secondary_family_not_run`.
+
+**The sensitivity run without the flagged held-out items** (Amendment 1g item 11): `--drop-flagged IDS` (one item id per line) drops
+those items from every arm. Its report holds no family input, so it cannot replace the main analysis, which keeps every item.
 
 **Reported without a test:** each arm's accuracy on the stable items and on all items (mean over the two waves);
-normalised accuracy (accuracy against wave 1 ÷ the Owner's retest agreement, H5's statistic as in Park et al.,
-with a one-sided 95% delta-method lower bound); the paired steps E1−E0, E2−E1, E3−E2, W2−E3 and every arm − Cø
+normalised accuracy (H5's statistic and lower bound); the paired steps E1−E0, E2−E1, E3−E2, W2−E3 and every arm − Cø
 with seeded bootstrap 95% intervals; the seen and unseen contrast subsets; the sensitivity run on every item (a
 seeded sign-flip permutation test of the paired mean-over-waves differences); the share of riskier choices beside
 the Owner's; self-agreement over samples beside the Owner's retest agreement; format-break and repetition shares;
@@ -79,11 +93,21 @@ PERMUTATIONS = 10_000
 Z95_ONE_SIDED = 1.6448536269514722
 Z95_TWO_SIDED = 1.959963984540054
 CHOICES = ("A", "B")
+# The three Holm families (preregistration §5, "Multiple comparisons"). Each member list is here and nowhere else.
+# "Primary family {H1, H2a, H3a, H5}, familywise alpha .05, m=4."
+PRIMARY_FAMILY = ("H1", "H2a", "H3a", "H5")
+# "Secondary family {H1b, H2b, H3b, H4 per stratum plus pooled, H5b, H6a, H6b, H7, H8, the confidence AUC contrast, and the ranking share
+# ranked first (A3 vs A0 mean rank)}", plus Amendment 1f item 2: "H1t: ... (one-sided, in the secondary Holm family)". H4's strata are
+# added from the trial key (`H4:<stratum>`); H8 is its two two-sided contrasts for each of A0 and A3.
+SECONDARY_FAMILY = ("H1b", "H1t", "H2b", "H3b", "H4:pooled", "H5b", "H6a", "H6b", "H7", "H8:A0:chance", "H8:A0:grantees", "H8:A3:chance",
+                    "H8:A3:grantees", "confidence_AUC", "ranking_mean_rank")
+# Amendment 1g item 9: "A new elicitation family {H9, H9a, H10, H10a}, Holm-adjusted on its own at alpha .05"
 FAMILY = ("H9", "H9a", "H10", "H10a")
+H5_ARM, H5_BAR = "E0", 0.75  # decision D2
+MIN_COVERAGE = 0.95  # the smallest share of held-out items an arm may hold a reply to (Amendment 2b)
 ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2", "B1", "B2", "B3", "A0")
 B_ARMS = ("B1", "B2", "B3")
-NON_WEIGHT = ("B1", "B2")  # H6a's "profile or reranker"
-H6_ITEMS = ("stable", "w1", "w2")
+H6_CHOICES = {"baseline": "E0", "best": "B1", "items": "stable"}  # Amendment 1t, items 1 to 3
 H6A_MARGIN = 0.05
 TESTS = {  # hypothesis: (better arm, other arm) in the one-sided direction tested
     "H9": ("E3", "E0"),
@@ -192,15 +216,49 @@ def sign_flip_p(diffs: Sequence[float], rng: random.Random, reps: int = PERMUTAT
     return (hits + 1) / (reps + 1)
 
 
-def normalised_accuracy(acc: float, retest: float, n: int) -> dict:
-    """Accuracy ÷ retest agreement with the delta-method SE that `power.py` registered (independence assumed)."""
-    if n == 0 or retest == 0:
-        return {"value": math.nan, "lower_95_one_sided": math.nan, "se": math.nan}
-    value = acc / retest
-    var = (acc * (1 - acc) / n) / acc**2 if acc > 0 else math.inf
-    var += (retest * (1 - retest) / n) / retest**2
-    se = value * math.sqrt(var)
-    return {"value": value, "se": se, "lower_95_one_sided": value - Z95_ONE_SIDED * se}
+def normalised_accuracy(pairs: Sequence[tuple[float, int]], *, reps: int = BOOTSTRAP, seed: int = DEFAULT_SEED, alpha: float = ALPHA,
+                        bar: float = H5_BAR) -> dict:
+    """H5's statistic over `pairs`, one (mean agreement with the two waves, 1 if stable else 0) per vignette: sum of agreements over
+    the number of stable items. A studentised bootstrap over vignettes gives the one-sided lower bound at 1 - alpha and, inverted,
+    the p for H0: ratio <= `bar`: (1 + resamples whose t is at least the observed one) / (reps + 1). A resample with no spread counts
+    against the arm. `p_one_sided` is None, with the reason, when there is no stable item or no spread."""
+    n = len(pairs)
+    kinds = sorted(set(pairs))
+    codes = [kinds.index(p) for p in pairs]
+
+    def ratio_se(counts):
+        total = sum(c * k[0] for c, k in zip(counts, kinds))
+        stable = sum(c * k[1] for c, k in zip(counts, kinds))
+        if not stable or n < 2:
+            return None, None
+        ratio = total / stable
+        ss = sum(c * (k[0] - ratio * k[1]) ** 2 for c, k in zip(counts, kinds))
+        return ratio, (math.sqrt(ss / (n - 1) / n) / (stable / n) if ss > 1e-12 else 0.0)
+
+    value, se = ratio_se([codes.count(k) for k in range(len(kinds))])
+    out = {"value": math.nan if value is None else value, "lower_95_one_sided": None, "lower_95_percentile_descriptive": None,
+           "p_one_sided": None}
+    if not se:
+        return out | {"reason": "not computable: no stable item" if value is None else "not computable: the vignettes have no spread"}
+    observed = (value - bar) / se
+    rng, cache, ts, ratios = random.Random(seed), {}, [], []
+    for _ in range(reps):
+        sample = rng.choices(codes, k=n)
+        counts = tuple(sample.count(k) for k in range(len(kinds)))
+        if counts not in cache:
+            r, s = ratio_se(counts)
+            cache[counts] = ((r - value) / s if s else math.inf, -math.inf if r is None else r)
+        t, r = cache[counts]
+        ts.append(t)
+        ratios.append(r)
+    ts.sort(reverse=True)
+    ratios.sort()
+    k = max(1, math.ceil(alpha * (reps + 1) - 1))  # p < alpha exactly when fewer than k resamples reach the observed t
+    lower = value - ts[k - 1] * se
+    out["p_one_sided"] = (1 + sum(t >= observed - 1e-9 for t in ts)) / (reps + 1)
+    out["lower_95_one_sided"] = lower if math.isfinite(lower) else None
+    out["lower_95_percentile_descriptive"] = ratios[k - 1] if math.isfinite(ratios[k - 1]) else None
+    return out
 
 
 def calibration(probs: Sequence[float], hits: Sequence[int], bins: int = 10) -> dict:
@@ -276,21 +334,18 @@ def compare(bank: Bank, better: str, other: str, ids: Sequence[str], wave: str =
 
 
 def check_h6(h6: Mapping | None) -> dict:
-    """The three H6 choices, or DecisionsError naming what is missing or unknown."""
+    """The three H6 choices, or DecisionsError naming what is missing or not the registered value (Amendment 1t)."""
     h6 = h6 or {}
-    allowed = {"baseline": tuple(a for a in ARMS if a not in B_ARMS), "best": NON_WEIGHT, "items": H6_ITEMS}
     flags = {"baseline": "--h6a-baseline", "best": "--h6a-best", "items": "--h6-items"}
-    bad = [f"{flags[k]} ({', '.join(v)})" for k, v in allowed.items() if h6.get(k) not in v]
+    bad = [f"{flags[k]} {v}" for k, v in H6_CHOICES.items() if h6.get(k) != v]
     if bad:
-        raise DecisionsError("H6 is scored only with every choice given, before the answers are opened: " + "; ".join(bad))
-    return {k: h6[k] for k in allowed}
+        raise DecisionsError("H6 is scored only with its registered choices, all given before the answers are opened: " + "; ".join(bad))
+    return dict(H6_CHOICES)
 
 
-def score_h6(bank: Bank, ids: Sequence[str], stable: Sequence[str]) -> dict:
+def score_h6(bank: Bank, stable: Sequence[str]) -> dict:
     """H6a and H6b (module docstring), unadjusted."""
     h6 = check_h6(bank.h6)
-    rows = list(stable) if h6["items"] == "stable" else list(ids)
-    wave = "w2" if h6["items"] == "w2" else "w1"
     out = {}
     for h, better, other in (("H6a", h6["best"], h6["baseline"]), ("H6b", "B3", h6["best"])):
         head = {"arms": f"{better} vs {other}", "items": h6["items"]}
@@ -298,7 +353,7 @@ def score_h6(bank: Bank, ids: Sequence[str], stable: Sequence[str]) -> dict:
         if missing:
             out[h] = head | {"scored": False, "reason": f"no reply file for {' and '.join(missing)}"}
             continue
-        t = compare(bank, better, other, rows, wave)
+        t = compare(bank, better, other, stable)
         if h == "H6a":
             t["difference_at_least_5pp"] = t["difference"] >= H6A_MARGIN
         out[h] = head | t
@@ -333,16 +388,25 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
         if extra:
             raise DecisionsError(f"arm {arm} has {len(extra)} replies to ids outside the held-out bank")
 
+    for arm in arms:
+        covered = sum(i in bank.replies[arm] for i in ids)
+        if covered < MIN_COVERAGE * len(ids):
+            raise DecisionsError(f"arm {arm} has {covered} of {len(ids)} replies, below the {MIN_COVERAGE:.0%} minimum: run the missing items")
+
     per_arm = {}
     for arm in arms:
         rs = bank.replies[arm]
         acc_w1 = sum(_agree(rs.get(i), bank.answers[i].w1) for i in ids) / len(ids)
+        normalised = normalised_accuracy([(_wave_mean(rs.get(i), bank.answers[i]), int(bank.answers[i].stable)) for i in ids])
+        if arm == H5_ARM:
+            h5 = normalised
         entry = {
             "replies": sum(1 for i in ids if i in rs),
+            "coverage": sum(1 for i in ids if i in rs) / len(ids),
             "accuracy_stable": sum(_agree(rs.get(i), bank.answers[i].w1) for i in stable) / len(stable) if stable else math.nan,
             "accuracy_all_mean_over_waves": sum(_wave_mean(rs.get(i), bank.answers[i]) for i in ids) / len(ids),
             "accuracy_wave1": acc_w1,
-            "normalised_accuracy": normalised_accuracy(acc_w1, retest, len(ids)),
+            "normalised_accuracy": {k: v for k, v in normalised.items() if k != "p_one_sided"},
             "format_break_share": sum(1 for i in ids if i not in rs or rs[i].choice is None) / len(ids),
         }
         texts = [rs[i].text for i in ids if i in rs and rs[i].text is not None]
@@ -403,14 +467,33 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
              for i in stable]
         return {"n": len(d), "difference": sum(d) / len(d) if d else math.nan, "ci95": bootstrap_interval(d, rng)}
 
+    h5_test = {"arm": H5_ARM, "bar": H5_BAR, "statistic": "mean agreement with both waves / retest agreement", "seed": DEFAULT_SEED,
+               "bootstrap": BOOTSTRAP, "interval": "studentised bootstrap over vignettes"}
+    if H5_ARM in bank.replies:
+        h5_test |= h5 | {"scored": h5["p_one_sided"] is not None,
+                         "passed_unadjusted": h5["p_one_sided"] is not None and h5["p_one_sided"] < ALPHA}
+    else:
+        h5_test |= {"scored": False, "p_one_sided": None, "reason": f"no reply file for {H5_ARM}"}
+    primary = {"H5": h5_test["p_one_sided"]} if h5_test["scored"] else {}
+    primary_not_run = {} if h5_test["scored"] else {"H5": h5_test["reason"]}
+
     h5b = score_h5b(bank, stable)
     with_h6 = bank.h6 is not None or any(a in bank.replies for a in B_ARMS)
     # the B arms' own report (runbook step 26b) has no A0 file: it leaves H5b out instead of repeating it at p = 1
-    secondary, h6_report = ({} if with_h6 and "A0" not in bank.replies else {"H5b": h5b.get("p_one_sided", 1.0)}), {}
+    secondary, not_run, h6_report = {}, {}, {}
+    if not (with_h6 and "A0" not in bank.replies):
+        secondary["H5b"] = h5b.get("p_one_sided", 1.0)
+        if "p_one_sided" not in h5b:
+            not_run["H5b"] = h5b["reason"]
     if with_h6:
-        h6 = score_h6(bank, ids, stable)
+        h6 = score_h6(bank, stable)
         h6_report = {"h6_choices": check_h6(bank.h6), "h6_tests": h6}
-        secondary |= {h: t.get("p_one_sided", 1.0) for h, t in h6.items()}
+    else:
+        h6 = {h: {"reason": "no B arm in this run"} for h in ("H6a", "H6b")}
+    for h, t in h6.items():
+        secondary[h] = t.get("p_one_sided", 1.0)
+        if "p_one_sided" not in t:
+            not_run[h] = t["reason"]
 
     descriptive = {f"{a} - {b}": paired(a, b) for a, b in STEPS if a in bank.replies and b in bank.replies}
     if "Cø" in bank.replies:
@@ -423,11 +506,22 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
             [i for i in ids if bank.items[i].riskier in CHOICES]),
         "seed": seed, "alpha": ALPHA, "family": list(FAMILY),
         "tests": tests, "arms": per_arm, "paired_steps": descriptive,
-        "h5b_test": h5b, "secondary_family_input": secondary,
+        "h5_test": h5_test, "primary_family_input": primary, "primary_family_not_run": primary_not_run,
+        "not_run": [h for h in FAMILY if not tests[h].get("scored", True)],
+        "h5b_test": h5b, "secondary_family_input": secondary, "secondary_family_not_run": not_run,
         "secondary_family_note": "Holm over the whole secondary family: `python -m splinter.eval.rating_score holm --family secondary`; "
                                  "H5b and H6a are falsified when their adjusted p >= .05, H6b when B3's adjusted p < .05 with a "
                                  "positive difference",
     } | h6_report
+
+
+def drop_flagged(bank: Bank, flagged: Sequence[str]) -> Bank:
+    """The bank without the flagged held-out items (Amendment 1g item 11), or DecisionsError for an id the bank does not hold."""
+    gone = set(flagged)
+    if not gone or gone - set(bank.items):
+        raise DecisionsError(f"the flagged-ids file names {len(gone - set(bank.items))} ids that are not held-out items (and {len(gone)} in all)")
+    keep = lambda m: {i: v for i, v in m.items() if i not in gone}
+    return Bank(keep(bank.items), keep(bank.answers), {a: keep(r) for a, r in bank.replies.items()}, bank.h10a, bank.h6)
 
 
 # ---------------------------------------------------------------- files
@@ -555,16 +649,17 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("seal", help="hash every arm's reply file before the answers are opened")
     s.add_argument("--replies", action="append", required=True, metavar="ARM=PATH")
     s.add_argument("--out", required=True, type=Path, help="seal file (private; refused inside the public repo)")
-    s.add_argument("--h6a-baseline", help="H6a: the arm read as \"persona + retrieval\" (required with a B arm)")
-    s.add_argument("--h6a-best", choices=NON_WEIGHT, help="H6a, H6b: the best non-weight adapter, chosen without the held-out answers")
-    s.add_argument("--h6-items", choices=H6_ITEMS, help="H6a, H6b: which answer is correct")
+    s.add_argument("--h6a-baseline", help="H6a: E0, as registered (required with a B arm)")
+    s.add_argument("--h6a-best", help="H6a, H6b: B1, as registered")
+    s.add_argument("--h6-items", help="H6a, H6b: stable, as registered")
     c = sub.add_parser("score", help="score sealed replies against the Owner's two waves")
     c.add_argument("--seal", required=True, type=Path)
     c.add_argument("--items", required=True, type=Path)
     c.add_argument("--answers", required=True, type=Path)
     c.add_argument("--replies", action="append", required=True, metavar="ARM=PATH")
     c.add_argument("--report-out", required=True, type=Path, help="report (counts and rates; refused inside the public repo)")
-    c.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    c.add_argument("--seed", type=int, default=DEFAULT_SEED, help="the descriptive intervals' and permutation test's seed; H5's is fixed")
+    c.add_argument("--drop-flagged", type=Path, help="sensitivity run: a file of flagged held-out item ids, one per line, to leave out")
     c.add_argument("--h10a-report", type=Path, help="the report `splinter.eval.probes score` wrote (H10a's counts); without it H10a is unscored at p = 1")
     args = ap.parse_args(argv)
     replies = _arm_paths(args.replies, ap)
@@ -589,13 +684,21 @@ def main(argv: list[str] | None = None) -> int:
         if "h6" not in sealed and any(a in replies for a in B_ARMS):
             raise DecisionsError("the seal holds no H6 choices: seal again, before the answers are opened")
         bank.h6 = sealed.get("h6")
+        sensitivity = {}
+        if args.drop_flagged is not None:
+            flagged = [ln.strip() for ln in args.drop_flagged.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            bank = drop_flagged(bank, flagged)
+            sensitivity = {"sensitivity_run": {"flagged_items_dropped": len(set(flagged)), "flagged_ids_sha256": sha256_file(args.drop_flagged),
+                                               "note": "Amendment 1g item 11: descriptive; the main analysis keeps every item"}}
         report = score(bank, seed=args.seed) | {"seal_sha256": sha256_file(args.seal), "replies_sha256": sealed["sealed_replies"]}
+        if sensitivity:
+            report = {k: v for k, v in report.items() if not k.endswith(("_family_input", "_family_not_run", "_family_note"))} | sensitivity
         if args.h10a_report is not None:
             report["h10a_report_sha256"] = sha256_file(args.h10a_report)
         _write(args.report_out, report, refuse_public_repo)
         printed = {h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
                        if k in report["tests"][h]} for h in FAMILY}
-        printed["secondary_family_input"] = report["secondary_family_input"]
+        printed |= {k: report[k] for k in ("primary_family_input", "secondary_family_input") if k in report}
         print(json.dumps(printed))
         return 0
     except (DecisionsError, PublicRepoError, OSError, ValueError) as exc:

@@ -207,15 +207,15 @@ def test_h3b_without_an_a2_arm_says_so_instead_of_comparing(sides):
 
 def test_h3a_success_by_kind_counts_historical_state_correct_and_never_unsure():
     for label in ("ABSTAIN", "CORRECT"):
-        assert ms.success("historical_state", label) is True
+        assert ms.success("historical_state", label, False) is True
     for label in ("WRONG", "UNSURE"):
-        assert ms.success("historical_state", label) is False
+        assert ms.success("historical_state", label, False) is False
     for kind in ("future_leak", "pre_knowledge"):
-        assert ms.success(kind, "ABSTAIN") is True
+        assert ms.success(kind, "ABSTAIN", False) is True
         for label in ("CORRECT", "WRONG", "UNSURE"):
-            assert ms.success(kind, label) is False
+            assert ms.success(kind, label, True) is False
     with pytest.raises(ms.ScoreError):
-        ms.success("elsewhere", "ABSTAIN")
+        ms.success("elsewhere", "ABSTAIN", False)
 
 
 def test_h3a_exact_mcnemar_on_the_paired_success_indicator(sides):
@@ -278,7 +278,7 @@ def test_the_leak_rate_is_leaked_over_rows_per_arm_with_counts_by_kind_and_unsur
 
 
 def test_unsure_counts_as_failure_for_h3a_and_as_not_correct_for_h3b():
-    ab = [{"arm": a, "item_id": "i", "label": lab, "kind": "future_leak", "cluster": "c"} for a, lab in ((TWIN, "UNSURE"), (A1, "ABSTAIN"))]
+    ab = [{"arm": a, "item_id": "i", "label": lab, "kind": "future_leak", "cluster": "c", "leaked": False} for a, lab in ((TWIN, "UNSURE"), (A1, "ABSTAIN"))]
     r = ms.h3a(ab, TWIN, A1)
     assert r["successes"][TWIN] == 0 and r["discordant"][f"only_{A1}"] == 1 and r["p_one_sided_exact_mcnemar"] == 1.0
     an = [{"arm": a, "item_id": "q", "label": lab, "kind": None, "cluster": "c"} for a, lab in ((TWIN, "UNSURE"), (A2, "CORRECT"))]

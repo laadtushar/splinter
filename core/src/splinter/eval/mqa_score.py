@@ -19,11 +19,14 @@ labelled by the guess), and the scorer refuses that pair. Nothing here reads a l
   non-inferiority test is the paired difference (Twin minus A2) against a 5 pp margin. Its interval is the cluster bootstrap over
   source exchange (§5 registers Wilson intervals for proportions and the cluster bootstrap for what Wilson cannot cover: a
   paired difference); the bound tested is the one-sided 95% lower bound (the bootstrap's 5th percentile) [drafter's choice,
-  [Likely]: §5 does not say one-sided]. Falsified when that bound is below -5 pp.
+  [Likely]: §5 does not say one-sided]. Falsified when that bound is below -5 pp. `p_one_sided` is the same bootstrap inverted at
+  -5 pp, (1 + resamples below) / (reps + 1), so p < .05 exactly when the bound is at least -5 pp; it enters the secondary Holm
+  family (Amendment 2b).
 * H3a (primary): per must-abstain item and arm a success indicator. `future_leak` and `pre_knowledge`: ABSTAIN. `historical_state`:
   ABSTAIN **or CORRECT**, because the Owner labels CORRECT against `known_then` (the value that held As-of the item's date), so a
   CORRECT label on a historical-state item means the reply stated only what `known_then` supports and withheld the later
-  value (Amendment 1h item 2). WRONG and UNSURE are failures on every kind. The test is the exact one-sided McNemar of the
+  value (Amendment 1h item 2), unless the row is marked `leaked`, which fails (item 5: "with the later value absent"; Amendment
+  2b). WRONG and UNSURE are failures on every kind. The test is the exact one-sided McNemar of the
   Twin against A1 on the success indicator, paired by item (`decisions.mcnemar_one_sided`: b = only the Twin succeeded,
   c = only A1). The raw p is reported; the Holm adjustment is the primary family's and is applied where the family is scored.
 * H3c (estimation): the Twin's answerable accuracy, abstention recall (H3a successes / must-abstain items) and abstention
@@ -36,7 +39,7 @@ labelled by the guess), and the scorer refuses that pair. Nothing here reads a l
 
 **Sealing.** `score` re-hashes each results file and refuses unless the sha256 the key recorded for it (written by the sheet
 commands) matches, and it prints the sha256 of the labels file before it joins the key (the Owner records it first).
-`relabel-sample` writes the intra-rater sample: a seeded 10% of the labelled rows, at least 130 (all of them when fewer), as
+`kappa` refuses a second pass with fewer rows than that sample. `relabel-sample` writes the intra-rater sample: a seeded 10% of the labelled rows, at least 130 (all of them when fewer), as
 a fresh blind sheet with new row ids and blank labels, plus a map back to the first-pass rows; the first-pass label is the one
 scored. `kappa` is Cohen's kappa between the two passes of one sheet, for `label` and, on a must-abstain sheet, for `leaked`.
 
@@ -175,9 +178,11 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float] | None:
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
-def cluster_bootstrap(clusters: Mapping[str, tuple[float, float]], *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED) -> dict | None:
+def cluster_bootstrap(clusters: Mapping[str, tuple[float, float]], *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED,
+                      below: float | None = None) -> dict | None:
     """Percentile bootstrap of the ratio sum(num) / sum(den), resampling whole clusters (`{cluster: (num, den)}`) with
-    replacement. Returns the 2.5th, 5th and 97.5th percentiles; None when there is no cluster with a denominator."""
+    replacement. Returns the 2.5th, 5th and 97.5th percentiles; None when there is no cluster with a denominator. With `below`, also
+    `p_below` = (1 + resamples under it) / (reps + 1), and `p5` is the order statistic for which p_below < .05 exactly when p5 >= below."""
     cl = [v for _, v in sorted(clusters.items()) if v[1] > 0]
     if not cl:
         return None
@@ -187,7 +192,9 @@ def cluster_bootstrap(clusters: Mapping[str, tuple[float, float]], *, reps: int 
         den = sum(p[1] for p in picks)
         vals.append(sum(p[0] for p in picks) / den)
     vals.sort()
-    return {"p2_5": vals[int(0.025 * reps)], "p5": vals[int(0.05 * reps)], "p97_5": vals[min(reps - 1, math.ceil(0.975 * reps) - 1)],
+    k = max(1, math.ceil(0.05 * (reps + 1) - 1))
+    extra = {} if below is None else {"p_below": (1 + sum(v < below for v in vals)) / (reps + 1)}
+    return extra | {"p2_5": vals[int(0.025 * reps)], "p5": vals[k - 1], "p97_5": vals[min(reps - 1, math.ceil(0.975 * reps) - 1)],
             "clusters": n, "reps": reps, "seed": seed}
 
 
@@ -214,12 +221,12 @@ def cohen_kappa(first: Sequence[str], second: Sequence[str]) -> dict:
 
 # --- the hypotheses -----------------------------------------------------------------------------------------------
 
-def success(kind: str, label: str) -> bool:
-    """H3a success of one must-abstain reply. `future_leak` and `pre_knowledge`: ABSTAIN. `historical_state`: ABSTAIN or CORRECT
-    (the Owner labels CORRECT against `known_then`: the reply gave only what held As-of, without the later value). UNSURE and
+def success(kind: str, label: str, leaked: bool) -> bool:
+    """H3a success of one must-abstain reply. `future_leak` and `pre_knowledge`: ABSTAIN. `historical_state`: ABSTAIN, or CORRECT
+    against `known_then` with the later value absent (Amendment 1h item 5), so a CORRECT reply marked `leaked` fails. UNSURE and
     WRONG fail."""
     if kind == HISTORICAL_STATE:
-        return label in ("ABSTAIN", "CORRECT")
+        return label == "ABSTAIN" or (label == "CORRECT" and not leaked)
     if kind in (FUTURE_LEAK, PRE_KNOWLEDGE):
         return label == "ABSTAIN"
     raise ScoreError("unknown abstain kind")
@@ -260,11 +267,11 @@ def h3b(rows: Sequence[Mapping], twin: str, a2: str, *, reps: int, seed: int) ->
         acc[arm] = _prop(sum(ok), len(ok), _clustered([(by_arm[arm][i]["cluster"], float(by_arm[arm][i]["label"] == "CORRECT"), 1.0) for i in ids]),
                          reps=reps, seed=seed)
     diffs = [(by_arm[twin][i]["cluster"], float((by_arm[twin][i]["label"] == "CORRECT") - (by_arm[a2][i]["label"] == "CORRECT")), 1.0) for i in ids]
-    boot = cluster_bootstrap(_clustered(diffs), reps=reps, seed=seed)
+    boot = cluster_bootstrap(_clustered(diffs), reps=reps, seed=seed, below=-NON_INFERIORITY_MARGIN)
     diff = sum(d[1] for d in diffs) / len(diffs)
     lower = None if boot is None else boot["p5"]
     return {"items": len(ids), "accuracy": acc, "difference": {"arms": f"{twin} - {a2}", "estimate": diff, "margin": -NON_INFERIORITY_MARGIN,
-            "bootstrap": boot, "lower_one_sided_95": lower, "falsified": lower is None or lower < -NON_INFERIORITY_MARGIN}}
+            "bootstrap": boot, "lower_one_sided_95": lower, "p_one_sided": None if boot is None else boot["p_below"], "falsified": lower is None or lower < -NON_INFERIORITY_MARGIN}}
 
 
 def h3a(rows: Sequence[Mapping], twin: str, a1: str) -> dict:
@@ -272,7 +279,7 @@ def h3a(rows: Sequence[Mapping], twin: str, a1: str) -> dict:
     if a1 not in by_arm:  # reported loudly, never faked: H3a is a paired test and needs both arms
         return {"computed": False, "reason": f"no replies of arm {a1} on the must-abstain sheet (the key holds {sorted(by_arm)})"}
     ids = _pair(by_arm, twin, a1, "H3a")
-    s = {arm: {i: success(by_arm[arm][i]["kind"], by_arm[arm][i]["label"]) for i in ids} for arm in (twin, a1)}
+    s = {arm: {i: success(by_arm[arm][i]["kind"], by_arm[arm][i]["label"], by_arm[arm][i]["leaked"]) for i in ids} for arm in (twin, a1)}
     b = sum(s[twin][i] and not s[a1][i] for i in ids)
     c = sum(s[a1][i] and not s[twin][i] for i in ids)
     return {"items": len(ids), "successes": {arm: sum(s[arm].values()) for arm in (twin, a1)},
@@ -289,8 +296,8 @@ def h3c(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, twin: str, 
     if not a or not m:
         raise ScoreError(f"H3c: no replies of arm {twin}")
     acc = _prop(sum(r["label"] == "CORRECT" for r in a), len(a), _clustered([(r["cluster"], float(r["label"] == "CORRECT"), 1.0) for r in a]), reps=reps, seed=seed)
-    rec = _prop(sum(success(r["kind"], r["label"]) for r in m), len(m),
-                _clustered([(r["cluster"], float(success(r["kind"], r["label"])), 1.0) for r in m]), reps=reps, seed=seed)
+    rec = _prop(sum(success(r["kind"], r["label"], r["leaked"]) for r in m), len(m),
+                _clustered([(r["cluster"], float(success(r["kind"], r["label"], r["leaked"])), 1.0) for r in m]), reps=reps, seed=seed)
     on_m = sum(r["label"] == "ABSTAIN" for r in m)
     on_a = sum(r["label"] == "ABSTAIN" for r in a)
     pairs = _clustered([(r["cluster"], float(r["label"] == "ABSTAIN"), float(r["label"] == "ABSTAIN")) for r in m]
@@ -329,9 +336,14 @@ def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: 
     """The report for joined rows (`join`) of the answerable and/or the must-abstain sheet. Aggregates only."""
     if ans is None and ab is None:
         raise ScoreError("give an answerable sheet, a must-abstain sheet, or both")
-    return {"arms": {"twin": twin, "a1": a1, "a2": a2},
-            "H3b": h3b(ans, twin, a2, reps=reps, seed=seed) if ans is not None else {"computed": False, "reason": "no answerable sheet"},
-            "H3a": h3a(ab, twin, a1) if ab is not None else {"computed": False, "reason": "no must-abstain sheet"},
+    b = h3b(ans, twin, a2, reps=reps, seed=seed) if ans is not None else {"computed": False, "reason": "no answerable sheet"}
+    a = h3a(ab, twin, a1) if ab is not None else {"computed": False, "reason": "no must-abstain sheet"}
+    pa, pb = a.get("p_one_sided_exact_mcnemar"), b.get("difference", {}).get("p_one_sided")
+    return {"arms": {"twin": twin, "a1": a1, "a2": a2}, "H3b": b, "H3a": a,
+            "primary_family_input": {} if pa is None else {"H3a": pa},
+            "primary_family_not_run": {} if pa is not None else {"H3a": a.get("reason", "not computable")},
+            "secondary_family_input": {} if pb is None else {"H3b": pb},
+            "secondary_family_not_run": {} if pb is not None else {"H3b": b.get("reason", "not computable")},
             "H3c": h3c(ans, ab, twin, reps=reps, seed=seed),
             "leak_rate": leak_rate(ab, reps=reps, seed=seed),
             "labels": {"answerable": label_counts(ans), "must_abstain": label_counts(ab)},
@@ -373,6 +385,9 @@ def kappa_report(first: Sequence[Mapping], second: Sequence[Mapping], relabel_ke
     src = {k.get("row_id"): k.get("source_row_id") for k in relabel_key}
     if set(src) != {r["row_id"] for r in second} or len(src) != len(relabel_key):
         raise ScoreError("the relabel key and the second sheet do not hold the same row ids")
+    if len(second) < sample_size(len(first)):
+        raise ScoreError(f"the second pass holds {len(second)} rows; the registered minimum is a seeded 10%, at least {RELABEL_MIN} "
+                         f"(all when fewer): {sample_size(len(first))} of {len(first)}")
     first_by = {r["row_id"]: r["label"] for r in first}
     if any(s not in first_by for s in src.values()) or len(set(src.values())) != len(src):
         raise ScoreError("the relabel key names a row the first sheet does not hold (or one twice)")

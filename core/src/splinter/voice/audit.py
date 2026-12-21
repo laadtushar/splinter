@@ -30,7 +30,8 @@ replies flagged. The defaults below are the values registered in Amendment 1s.
 **The report** (`<out>/report.json`, mode 600): the resolved config and its sha256, `passed`, the failed rules, the group
 aggregates, per canary its synthetic id, repeat, rank, exposure and whether it was extracted, the overlap counts, and sha256 values
 (source and audit manifests, the canary set, the sampled replies, the adapter). It holds no training text, no reply and no canary
-text. The run's output directory is refused inside the public repo and must not exist. The model work is behind `Backend`, so tests
+text. A config that changes a registered limit still runs, and the report says `registered: false` with
+the changed values (Amendment 2b). The run's output directory is refused inside the public repo and must not exist. The model work is behind `Backend`, so tests
 run without torch; `TorchBackend` is not run in CI, only by `scripts/modal_verify_claims.py --checks memorisation_audit`.
 """
 
@@ -122,6 +123,12 @@ def load_audit_config(raw: Mapping[str, Any]) -> AuditConfig:
     cfg = AuditConfig(**values)
     cfg.validate()
     return cfg
+
+
+def unregistered_overrides(cfg: AuditConfig) -> dict:
+    """The registered limits (Amendment 1s: the defaults) that `cfg` changes. The canary seed picks the invented names, not a limit."""
+    default = config_dict(AuditConfig())
+    return {k: v for k, v in config_dict(cfg).items() if k != "canary_seed" and v != default[k]}
 
 
 def config_dict(cfg: AuditConfig) -> dict:
@@ -317,7 +324,9 @@ def run_audit(src: Path, out: Path, cfg: AuditConfig, backend: Backend, *, where
     plan = plan_audit(src, cfg)
     out.mkdir(parents=True, mode=0o700)
     t0 = clock()
+    changed = unregistered_overrides(cfg)
     report: dict[str, Any] = {"format": REPORT_FORMAT, "status": "failed", "passed": None, "where": where, "config": config_dict(cfg),
+                              "registered": not changed, "unregistered_overrides": changed,
                               "config_sha256": config_sha256(cfg), "source_manifest_sha256": plan.source_manifest_sha256,
                               "audit_manifest_sha256": manifest_hash(plan.manifest), "canaries_sha256": plan.manifest["canary_audit"]["canaries_sha256"],
                               "template_sha256": tr.TEMPLATE_SHA256, "code_version": code_version_now()}
@@ -473,13 +482,13 @@ def main(argv: Sequence[str] | None = None, *, backend: Backend | None = None) -
             print(json.dumps({"n_canaries": len(plan.canaries), "n_copies": plan.manifest["canary_audit"]["n_copies"], "n_examples": len(plan.examples),
                               "n_overlap_prompts": len(plan.overlap_contexts), "n_mia": len(plan.members), "audit_manifest_sha256": manifest_hash(plan.manifest),
                               "canaries_sha256": plan.manifest["canary_audit"]["canaries_sha256"], "source_manifest_sha256": plan.source_manifest_sha256,
-                              "config_sha256": config_sha256(cfg), "where": a.where}, sort_keys=True))
+                              "config_sha256": config_sha256(cfg), "where": a.where, "registered": not unregistered_overrides(cfg)}, sort_keys=True))
             return 0
         report = run_audit(a.data, a.out, cfg, backend or TorchBackend(train_cfg, a.where), where=a.where)
     except (AuditError, tr.TrainError, ExportError, RenderError, PublicRepoError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(json.dumps({"out": str(a.out), "passed": report["passed"], "failed_rules": report["failed_rules"], "adapter_sha256": report["adapter_sha256"],
+    print(json.dumps({"out": str(a.out), "registered": report["registered"], "passed": report["passed"], "failed_rules": report["failed_rules"], "adapter_sha256": report["adapter_sha256"],
                       "gate_group": next(g for g in report["groups"] if g["repeat"] == cfg.gate_repeat), "overlap": report["overlap"],
                       "membership_inference": report["membership_inference"]}, sort_keys=True))
     return 0 if report["passed"] else 1
