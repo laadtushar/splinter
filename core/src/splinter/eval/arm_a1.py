@@ -57,6 +57,7 @@ class PersonaReplayBackend:
     mailer and budget settings): one generation call per item, no Record in context."""
 
     arm = ARM_A1
+    pool = ARM_A1_POOL  # `arm_a0.A0ReplayBackend` shares `replay` and changes only the prompt, these and the row fields
 
     def __init__(self, ask_service, caller):
         if getattr(caller, "grant_id", None) is not None:
@@ -76,10 +77,17 @@ class PersonaReplayBackend:
         messages = [{"role": "user", "content": user_block(item.prompt_message, render_evidence([], cfg).text, item.as_of)}]
         return template, system_blocks(template, cfg, brief_text=brief_text), messages, used
 
+    def turn_params(self, gen, used_brief) -> dict:
+        from ..twin.brief import with_brief_params
+
+        return with_brief_params(gen.params, self.ask.brief, used_brief)
+
+    def extra_fields(self) -> dict[str, Any]:
+        return {}
+
     def replay(self, item: ReplayItem) -> dict[str, Any]:
         from ..store.twin_log import TurnRecord
         from ..twin.ask import usage_summary
-        from ..twin.brief import with_brief_params
         from ..twin.budget import Budget
         from ..twin.guard import CallRecord
         from ..twin.leak import contains_pseudonym, swap_names
@@ -94,7 +102,7 @@ class PersonaReplayBackend:
             now = svc.clock()
             state = budget.state(caller, now, bs)
             model = bs.step_down_model if state.step_down else bs.generation_model
-            cid = turns.create_conversation(caller, as_of=item.as_of, notice_version=cfg.notice_version, style_pool_id=ARM_A1_POOL)
+            cid = turns.create_conversation(caller, as_of=item.as_of, notice_version=cfg.notice_version, style_pool_id=self.pool)
             gen = svc.generator.generate(system, messages, model=model)
             swap = swap_names(gen.reply, None, cfg)
             reply, guard, blocked = swap.text, "ok", False
@@ -104,13 +112,13 @@ class PersonaReplayBackend:
             turn_id, _ = turns.write_turn(caller, TurnRecord(
                 conversation_id=cid, user_message=item.prompt_message, as_of=item.as_of, rendered_prompt=gen.rendered_prompt,
                 template_sha=template.sha256, evidence_ids=(), expanded_query="", reply_text=reply, model_id=gen.model,
-                step_down=state.step_down, params=with_brief_params(gen.params, svc.brief, used_brief), usage=usage, style_pool_id=ARM_A1_POOL, guard_outcome=guard,
+                step_down=state.step_down, params=self.turn_params(gen, used_brief), usage=usage, style_pool_id=self.pool, guard_outcome=guard,
                 replay=True))
             budget.alert(caller, now, bs)  # after the turn's own cost is in the ledger, as the Twin does
         answer = {}
         if item.kind in EVALUATION_KINDS:  # A1 reads no index: the answer is never shown and never reachable
             answer = {"index": "none", "answer_retrieved": False, "answer_reachable": False}
-        return answer | {"embed_model": None, "embed_revision": None, "turn_id": turn_id, "conversation_id": cid,
+        return answer | self.extra_fields() | {"embed_model": None, "embed_revision": None, "turn_id": turn_id, "conversation_id": cid,
                          "model_id": gen.model, "step_down": state.step_down, "guard_outcome": guard, "blocked": blocked,
                          "cost_usd": usage["total_cost_usd"], "reply_text": reply, "evidence_ids": [], "evidence_lines": [],
                          "claims": [], "claim_checks": []}
