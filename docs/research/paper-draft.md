@@ -1,17 +1,17 @@
 # Splinter: building and evaluating a personal digital twin of one person
 
-Working draft, last updated 2026-12-20. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
+Working draft, last updated 2026-12-21. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
 
 ## Abstract
 
-**Background.** LLM digital twins of individuals are usually validated on survey answers pooled over many people, which says little about whether a twin is convincing as one specific person to those who know them. **What we built.** Splinter is a twin of one person, the Owner, built only from their own data. It combines dated, pseudonymised memory retrieval with an "as of" filter, an editable self-model, a decision ledger and a small style-only adapter, with per-friend Grants enforced before retrieval. **Design.** We pre-registered an N=1 evaluation before any rating: five main arms (base model with a bio, persona prompt, retrieval without style, the full Twin with a fine-tuned 4B generator, and the deployed Twin with a larger generator), nine consenting friends as blinded raters of their own conversations (about 190 forced-choice trials each), at least six strangers, and 18 labelled hypotheses of which four are primary (voice, grounding, memory with abstention, decisions). Analysis is rater-level, with Holm adjustment and a power analysis at the planned allocation. **Results.** [PLACEHOLDER: headline results after unblinding] **Privacy and replication.** Third-party text is pseudonymised, a Vault is never served, and cross-friend leaks are logged without text. We release a replication kit in which a second, synthetic Owner with different settings runs the whole suite, so the pipeline can be reproduced without any real person's data.
+**Background.** LLM digital twins of individuals are usually validated on survey answers pooled over many people, which says little about whether a twin is convincing as one specific person to those who know them. **What we built.** Splinter is a twin of one person, the Owner, built only from their own data. It combines dated, pseudonymised memory retrieval with an "as of" filter and a sealed brief of the Owner's dispositions, with per-friend Grants enforced before retrieval. A small style-only adapter is designed and its trainer is built, but no adapter has been trained on real text. The editable Self-model and the decision ledger are not built. **Design.** We pre-registered an N=1 evaluation before any rating: five main arms (the untrained 4B base model with a short bio, a persona prompt, retrieval without style, the full Twin with a fine-tuned 4B generator, and the Twin with a larger generator) and one descriptive arm (the larger model with the same bio), nine consenting friends as blinded raters (220 forced-choice trials and 20 style pairs each from their own conversation, plus 60 trials on Owner-written prompts), at least six strangers, and 18 labelled hypotheses of which four are primary (voice, grounding, memory with abstention, decisions). Analysis is rater-level, with Holm adjustment and a power analysis at the planned allocation. **Results.** [PLACEHOLDER: headline results after unblinding] **Privacy and replication.** Third-party text is pseudonymised and a Vault is never served. The code flags repeated Vault wording and Pseudonyms in a draft reply. The planned flag for one friend's words reaching another is not built. We release a replication kit in which a second, synthetic Owner with different settings runs the whole suite, so the pipeline can be reproduced without any real person's data.
 
 
 ## 1 Introduction
 
 A personal digital twin is a system that answers, remembers, decides and writes as one specific person would, and nobody has yet shown that it can do so for friends who know that person well. Most work on LLM twins predicts survey or choice answers for many people at once. We ask a narrower question: can a system built only from one person's own data convince the people who know them, and can it do so without exposing other people's words?
 
-We build such a system, Splinter, and evaluate it on one person, the Owner. The Twin has four parts. Memory is retrieval over dated, pseudonymised Records, filtered by an "as of" date. A Self-model holds explicit, editable, evidence-linked claims. A Decisions ledger records real choices. A Voice layer is a small style-only adapter trained on the Owner's outgoing text.
+We are building such a system, Splinter, and have registered a plan to evaluate it on one person, the Owner. The design has four parts. Memory is retrieval over dated, pseudonymised Records, filtered by an "as of" date. A Self-model is to hold explicit, editable, evidence-linked claims; so far only a sealed brief is built. A Decisions ledger is to record real choices and is not built. A Voice layer is a small style-only adapter to be trained on the Owner's outgoing text; it has not been trained on real text.
 
 **Why N=1, and why pre-registered.** A twin is a claim about one person, so its fidelity is a per-person quantity. Pooling people hides the failure we care about, which is that a twin sounds plausible but is not this person. A single-Owner study cannot say how the Twin works for people in general. It can state a precise claim about one person's future messages and test it with raters who know that person.
 
@@ -19,16 +19,16 @@ The cost of N=1 is that the builder is also the subject and the main beneficiary
 
 **Contributions.**
 
-1. **A system.** A Twin of one person with memory, self-model, decisions and voice, answering as of a date, with a fine-tuned small model as the generator in the primary arm.
-2. **A pre-registered design with blinded friend raters.** Nine consenting friends (Grantees) each rate only their own conversation in forced-choice trials against the real Owner reply. At least six strangers rate Owner-written prompts. The design has five main arms plus decision adapters, four primary hypotheses and 18 labelled hypotheses in all, with a power analysis at the planned allocation.
-3. **A privacy pipeline.** Records are pseudonymised before use. Grants scope what each friend can reach, enforced before retrieval. A separate Vault is never served. We log every case in which one friend's words could reach another, without storing the text.
+1. **A system.** A design for a Twin of one person with memory, self-model, decisions and voice, answering as of a date, with a fine-tuned small model as the generator in the primary arm. Memory, access control and the sealed brief are built; the adapter is not yet trained, and the decision ledger is not built.
+2. **A pre-registered design with blinded friend raters.** Nine consenting friends (Grantees) rate prompts from their own conversation, and Owner-written opinion prompts, in forced-choice trials against the real Owner reply. At least six strangers rate the Owner-written prompts. The design has five main arms, one descriptive arm and decision adapters, four primary hypotheses and 18 labelled hypotheses in all (plus H1t, whose raters and trial count are not yet set), with a power analysis at the planned allocation.
+3. **A privacy pipeline.** Records are pseudonymised before use. Grants scope what each friend can reach, enforced before retrieval. A separate Vault is never served. The design logs every case in which one friend's words could reach another, without storing the text; that flag is not built yet.
 4. **An open replication kit.** One image, one migration set and one private configuration per Owner. A second, synthetic Owner with different settings runs the whole test suite, so others can reproduce the pipeline without any real person's data.
 
 **What is not claimed.** The idea of acquaintances discriminating an LLM clone of one person from private messages is not new (Section 2). We claim the protocol, the consent and Grant layer, and the multi-friend, disclosed, weeks-long design. We also make no claim about people in general.
 
 **Status.** This is a draft written before unblinding. Every result is a placeholder, and the text marks what each placeholder waits on. [PLACEHOLDER: one-sentence statement of the headline finding; waits on unblinding of the primary family H1, H2a, H3a, H5]
 
-**Structure.** Section 2 reviews related work and states the gaps. The following sections describe the system, the pre-registered design, the privacy pipeline, the replication kit, results, and limitations, including that the independent ethics opinion was sought in parallel with the first friend chats rather than before them.
+**Structure.** Section 2 reviews related work and states the gaps. The following sections describe the system, the pre-registered design, the privacy pipeline, the replication kit, results, and limitations, including that the independent ethics opinion is to be sought in parallel with the first friend chats rather than before them.
 
 
 ## 2 Related work
@@ -37,11 +37,11 @@ Splinter sits between four literatures: LLM twins of people, imitation of one pe
 
 ### 2.1 Interview and survey digital twins
 
-Early twins simulated survey respondents. Park et al. built agents from two-hour interviews of 1,000 people and scored them against each participant's own two-week test-retest agreement (arXiv 2411.10109, v4, now titled *AI Simulations Grounded in Rich Self-Reports Increase Accuracy and Reduce Distortion*). In the v4 listing the agents reach 72.8% against a human ceiling of 79.5%, about 0.92 of the ceiling.
+Early twins simulated survey respondents. Park et al. built agents from two-hour interviews of 1,000 people and scored them against each participant's own two-week test-retest agreement (arXiv 2411.10109, v4, now titled *AI Simulations Grounded in Rich Self-Reports Increase Accuracy and Reduce Distortion*). In v4, agents given both interviews and surveys reach 72.8% on General Social Survey items against a human ceiling of 79.5%, about 0.92 of the ceiling; interview-only agents reach 69.4%.
 
 Twin-2K-500 released answers from more than 2,000 people to over 500 questions, with a repeat wave that sets the human ceiling (Toubia et al., 2025, arXiv 2505.17479). Prompted agents reached about 0.88 of that ceiling, and light fine-tuning made behaviour prediction worse. A pre-registered audit of 19 studies and 164 outcomes found twin answers only modestly better than the base model, with an average correlation of 0.20 (Peng et al., 2026, *Science Advances*, arXiv 2509.19088).
 
-Later work finds that construction matters more than model size. A learned persona beat a longer transcript (Deng et al., 2026, arXiv 2608.20344), and a raw response history beat a narrative summary (Kinzinger & Hartmann, 2026, arXiv 2606.04592). All of this predicts survey or choice answers for many people. Splinter's twin speaks in open conversation as one person, and we validate it per person against that person's own retest.
+Later work finds that construction choices matter. A learned persona beat a longer transcript (Deng et al., 2026, arXiv 2608.20344), and a raw response history beat a narrative summary (Kinzinger & Hartmann, 2026, arXiv 2606.04592). All of this predicts survey or choice answers for many people. Splinter's twin speaks in open conversation as one person. We plan to validate it on that one person, with the Owner's own retest as the ceiling for decisions.
 
 ### 2.2 Individual Turing tests and persona imitation
 
@@ -49,7 +49,7 @@ The closest work imitates one person from private messages and lets acquaintance
 
 The Individual Turing Test used a decade of one volunteer's messages, seven acquaintances and five strangers, and found that current methods do not pass (Guo et al., 2026, arXiv 2603.01289). Strangers were fooled more easily than acquaintances. The Personal Imitation Game, with an undisclosed system chatting with an author's friends, found choices not distinguishable from chance at its sample size (Wellyanto et al., 2026, arXiv 2611.24888). PTT-Lab adds confidence ratings and explanations (Miao et al., 2026, arXiv 2612.06886).
 
-On style alone, few-shot prompting struggles with informal writing (Wang et al., 2025, arXiv 2509.14543), and calibrated models stay distinguishable in affective tone (Pagan et al., 2025, arXiv 2511.04195). TwinVoice finds weak syntactic style and memory recall (Du et al., 2025, arXiv 2510.25536). A persona-prompted model was judged human 73% of the time by strangers (Jones & Bergen, 2025, arXiv 2503.23674). We add a disclosed, multi-week deployment to several real friends, relationship strata, and a rater-level pre-registered analysis.
+On style alone, few-shot prompting struggles with informal writing (Wang et al., 2025, arXiv 2509.14543), and calibrated models stay distinguishable in affective tone (Pagan et al., 2025, arXiv 2511.04195). TwinVoice finds weak syntactic style and memory recall (Du et al., 2025, arXiv 2510.25536). A persona-prompted model was judged human 73% of the time by strangers (Jones & Bergen, 2025, arXiv 2503.23674). Our design adds a disclosed, multi-week deployment to several real friends, relationship strata, and a rater-level pre-registered analysis.
 
 ### 2.3 Personalisation benchmarks and per-user adapters
 
@@ -57,21 +57,21 @@ Preference methods mostly learn from populations. KTO matches pair-based methods
 
 ### 2.4 Memory, temporal retrieval and abstention
 
-Benchmarks now treat abstention as a memory skill. ES-MemEval scores extraction, temporal reasoning, conflict detection and abstention (Chen et al., 2026, arXiv 2602.01885). A trained resolver reaches 85.3% selective accuracy at 78.3% coverage, against 71.0% at 95.4% for the best prompt-only model (Yang et al., 2026, arXiv 2605.30087). Reasoning fine-tuning degrades abstention by 24% on average (Kirichenko et al., 2025, arXiv 2506.09038), and 70.3% of prompts expose a superseded value without update resolution (Deng & Sinchaisri, 2026, arXiv 2610.10265). None checks that a persona's claims cite Records, which our grounding hypothesis does.
+Benchmarks now treat abstention as a memory skill. ES-MemEval scores extraction, temporal reasoning, conflict detection and abstention (Chen et al., 2026, arXiv 2602.01885). A trained resolver reaches 85.3% selective accuracy at 78.3% coverage, against 71.0% at 95.4% for the best prompt-only model (Yang et al., 2026, arXiv 2605.30087). Reasoning fine-tuning degrades abstention by 24% on average (Kirichenko et al., 2025, arXiv 2506.09038), and 70.3% of prompts expose a superseded value without update resolution (Deng & Sinchaisri, 2026, arXiv 2610.10265). None of their abstracts describes a check that a persona's claims cite Records, which our grounding hypothesis makes.
 
-On privacy, RAG assistants leak secrets in up to 26.56% of interactions (Mukhopadhyay et al., 2025, arXiv 2512.24848). Audience-bound memory (Liu, 2026, arXiv 2609.36373), index-level access control (Johnson et al., 2026, arXiv 2609.12320) and relationship-aware disclosure (Sun et al., 2026, arXiv 2609.35233) are close to our Grant design. All three are simulation benchmarks without friends as raters.
+On privacy, RAG assistants leak secrets in up to 26.56% of interactions (Mukhopadhyay et al., 2025, arXiv 2512.24848). Audience-bound memory (Liu, 2026, arXiv 2609.36373), index-level access control (Johnson et al., 2026, arXiv 2609.12320) and relationship-aware disclosure (Sun et al., 2026, arXiv 2609.35233) are close to our Grant design. All three are memory designs evaluated on constructed benchmarks, without friends as raters.
 
 ### 2.5 Elicitation
 
-Because passive messages may not reveal decisions, we also test elicited answers, read in context or used to train an adapter. Edit-based preference learning (Yao et al., arXiv 2310.05857; CIPHER, arXiv 2404.15269) informs our split of style edits into preference pairs and fact edits into dated Records. Elicitation hypotheses H9 to H10a are secondary and run on decisions only. [PLACEHOLDER: elicitation related work beyond the edit-based papers; the private literature review of 2026-12-20 is not yet cited in the public notes]
+Because passive messages may not reveal decisions, we also test elicited answers, read in context or used to train an adapter. Edit-based preference learning (Yao et al., arXiv 2310.05857; CIPHER, arXiv 2404.15269) informs our split of style edits into preference pairs and fact edits into dated Records. Elicitation hypotheses H9 to H10a are secondary and run on decisions only. In published work, elicited self-report helps when a model reads it: across about 1,000 people, interview or survey answers in context raised held-out survey accuracy from 60.4% (demographics) to 69.4% and 69.3%, and 72.8% combined (Park et al., arXiv 2411.10109, v4), and raw answers beat an LLM summary, 71.72% against 68.0% (arXiv 2505.17479). Fine-tunes that learned from other people's data gave opposite results. In a single-author preprint on synthetic histories, a per-user adapter on a 4B model recalled stated facts (73.7% against 35.3% for retrieval) but answered "not mentioned" 8.7% of the time against 99.0% for retrieval told to abstain; with that instruction the adapter reached 53.3% (arXiv 2606.11712). A one-day search found no study that compares elicited answers with a twin that already reads the person's chat logs; absence is not proof.
 
 ### 2.6 Gaps and how this paper addresses them
 
 | Gap in prior work | How this paper addresses it |
 |---|---|
-| Acquaintance tests use one volunteer, few raters, short or undisclosed chats | Nine disclosed Grantees over weeks, plus at least six strangers, with rater-level inference |
+| Acquaintance tests use one volunteer with few raters, or many raters in 3-minute chats | Planned: nine disclosed Grantees over weeks, plus at least six strangers, with rater-level inference |
 | Few pre-registered per-person claims with a human test-retest ceiling | Four primary hypotheses, normalised to the Owner's own retest, frozen post-cutoff test set |
-| Scoped memory is shown only on benchmarks | Grants enforced before retrieval, tested with real friends; leak flags reported by kind |
+| Scoped memory is shown only on benchmarks | Grants enforced before retrieval, to be tested with real friends; leak flags reported by kind (two flags built) |
 | Consent for third parties is argued, not built | Separate, revocable consents for Grantees and for Counterparts' messages |
 | No controlled test of weight-level adapters against retrieval on one person's decisions | H6a and H6b, with elicited-answer arms H9 to H10a |
 | No published study of one person's Hinglish style (to our search; absence is not proof) | Hinglish chat with relationship-class strata |
@@ -83,7 +83,7 @@ Because passive messages may not reveal decisions, we also test elicited answers
 
 Figure 1. Exports pass the consent gate and pseudonymisation before any Record is stored; real names go only to the Vault. The Twin answers from dated evidence that retrieval returns after applying the asker's Grants, and Owner feedback trains only a style adapter.
 
-Splinter is a Twin of one person, built only from that person's own data, and this section describes the system as built on 2026-12-20. A Python core holds the Record store, the Twin conversation and the learners. A TypeScript web app handles sign-in and chat, and Postgres enforces access. Where a part is designed but not built, the text says so and the status table at the end of the section records it.
+Splinter is a Twin of one person, built only from that person's own data, and this section describes the system as built on 2026-12-21. A Python core holds the Record store, the Twin conversation and the learners. A TypeScript web app handles sign-in and chat, and Postgres enforces access. Where a part is designed but not built, the text says so and the status table at the end of the section records it.
 
 ### 3.1 Ingestion and pseudonymisation
 
@@ -111,7 +111,7 @@ As-of filtering is a causal rule against the cutoff T. A unit is eligible only i
 
 ### 3.3 Self-model and Twin conversation
 
-The Twin conversation answers one question per turn from retrieved Records, the Owner's style, and a brief of the Owner's explicit Self-model (`twin/ask.py`, `twin/generate.py`). Generation uses the Anthropic API, not a self-hosted model. A query-expansion step and the claim checker use a small model (`twin/expand.py`, `twin/claimcheck.py`).
+The Twin conversation answers one question per turn from retrieved Records, the Owner's style, and a brief of the Owner's explicit Self-model (`twin/ask.py`, `twin/generate.py`). The live Twin generates through the Anthropic API, not a self-hosted model. For the offline replays of A0, A2, A3 and the decision arms, a local generator runs the 4B model (`voice/generate.py`); it has been tested on synthetic data only. A query-expansion step and the claim checker use a small model (`twin/expand.py`, `twin/claimcheck.py`).
 
 The Self-model is a set of editable claims about the Owner, each linked to evidence: if-then Signatures, values and per-relationship profiles. Of these, only the Self-model brief is built: a short text (at most 700 words) of the Owner's dispositions, with no facts or names, drafted once by a map-reduce over the Owner's own Records dated before the cutoff T, excluding Vault and non-quotable Records and every test item. It is built on freeze day, before any arm is run, sealed by its sha256, and that hash is registered in the freeze addendum. The Owner reads it first and may accept or reject it, never edit it; a rejection rebuilds it with the same prompt and inputs, at most twice (Amendment 1i). The Twin and arm A1 carry the same sealed text for any As-of at or after T, and each turn records the brief's hash. Signatures, the Decision ledger and per-relationship profiles are not built; only the learner seam and a learned-profile adapter exist (3.5). [PLACEHOLDER: the brief's word count and the number of Records read, from the freeze addendum; its text stays private.]
 
@@ -125,7 +125,7 @@ The leak dodge runs on the draft before it is shown (`twin/leak.py`). A keyed ha
 
 Grants are enforced by the database before retrieval, never by a prompt (ADR 0002). A Grantee's query runs under that Grantee's own role, and one SQL function, `access.active_grant_facets()`, tells row-level security which Facets the Grant allows. Out-of-scope text never reaches the model. The Vault is no Facet, so no Grant can name it.
 
-ADR 0002 rejects "tell the model not to mention X" because retrieved context is reproduced near-verbatim under prompt injection. A Grantee turn checks the Grant first and touches no Record table if the Grant is not active. Withdrawal revokes the Grant, deletes the Grantee's feedback, and empties the text of their stored turns in one transaction. Grants are created by a command-line tool on the Owner's machine (`store/grants.py`, `twin/grants.py`). Friend chat stays closed until the frozen test set is loaded.
+ADR 0002 rejects "tell the model not to mention X" because retrieved context is reproduced near-verbatim under prompt injection. A Grantee turn checks the Grant first and touches no Record table if the Grant is not active. Withdrawal revokes the Grant, deletes the Grantee's feedback, and empties the text of their stored turns in one transaction. Grants are created by a command-line tool on the Owner's machine (`store/grants.py`, `twin/grants.py`). An Owner-only web page (`/grants`) lists, narrows, widens and revokes them (`store/owner_grants.py`, `twin/grantadmin.py`); it does not create them. Friend chat stays closed until the frozen test set is loaded.
 
 ### 3.5 Learning from the Owner
 
@@ -133,11 +133,11 @@ The Owner's feedback is collected through a review queue (`store/review.py`, `tw
 
 A preference export builds DPO and KTO training files from this feedback (`feedback/export.py`). It runs only in the private data repository, refuses an output path inside the public one, and excludes replies that failed the claim check, canned lines, and Grantees who withdrew. It records counts and file hashes in a manifest.
 
-Fine-tuning carries style only (ADR 0001). A small LoRA adapter is trained on the Owner's own outgoing text; facts are never trained into weights, because weights cannot honour per-Grant scope. A third-party training service receives only the Owner's own pseudonymised outgoing text, and the registered adapter comes from one recorded run on the Owner's laptop or on Modal cloud GPUs (Amendment 1l), with its settings, seed and adapter hash logged. The adapter is not built; EXP-001, a register-retention test on synthetic Hinglish, is at the data-split stage. [PLACEHOLDER: the base model and the trained adapter; wait on EXP-001 and the training run.]
+Fine-tuning carries style only (ADR 0001). A small LoRA adapter is trained on the Owner's own outgoing text; facts are never trained into weights, because weights cannot honour per-Grant scope. A third-party training service receives only the Owner's own pseudonymised outgoing text, and the registered adapter is to come from a recorded run on the Owner's laptop or on Modal cloud GPUs (Amendment 1l), with its settings, seed and adapter hash logged. The trainer and the local generator are built and tested on synthetic data; no training on real text has run, so there is no adapter. EXP-001, a register-retention test on synthetic Hinglish, is at the data-split stage. [PLACEHOLDER: the base model and the trained adapter; wait on EXP-001 and the training run.]
 
-Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are planned, and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
+Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are built (a learned profile, a linear reranker over frozen embeddings, and a DPO stage on the style adapter, not yet trained), and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
 
-Elicitation adds Records after the cutoff. A typed interview, questionnaires and a practice-decision bank are answered by the Owner and ingested as dated Records (`ingestion/parsers/elicitation.py`). The parser is built on synthetic answers, and nothing has been administered.
+Elicitation adds Records after the cutoff. A typed interview, questionnaires and a practice-decision bank are answered by the Owner and ingested as dated Records (`ingestion/parsers/elicitation.py`). The parser, the decision arms and the absence-probe runners are built and tested on synthetic data. No interview, questionnaire or exemplar answer has been collected.
 
 ### 3.6 Cost and autonomy limits
 
@@ -153,13 +153,15 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Privacy (Pseudonyms, Vault routing, sensitive-topic judge) | `core/src/splinter/privacy/` | built; run on real exports |
 | Record store (RLS, hybrid retrieval, As-of) | `core/src/splinter/store/` | built on synthetic data; not deployed, no real Records loaded |
 | Twin conversation (ask, claim check, leak dodge, style pool) | `core/src/splinter/twin/` | built and tested; not deployed |
-| Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; no Grants UI |
+| Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, replay, graders) | `core/src/splinter/eval/` | built; not yet run |
-| Learner seam and learned-profile adapter | `core/src/splinter/learners/` | partial |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, graders, rating trial builder and scorer) | `core/src/splinter/eval/` | built; not yet run on real data. Not built: the rating page, the opinion-prompt replay, control arm C, the A0 decision comparison for H5b, and the mixed-effects estimation model |
+| Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
+| Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
-| Voice (style LoRA, vLLM serving) | none | planned |
+| Voice (training export, QLoRA SFT and DPO trainer, local 4B generator, memorisation audit) | `core/src/splinter/voice/` | built; tested on synthetic data only; no training on real text |
+| Voice serving (vLLM) | none | planned |
 | Agency | none | planned |
 
 
@@ -179,7 +181,7 @@ The freeze protocol runs in fixed order on the freeze day:
 2. Draw dev anchors and frozen memory-QA anchors, and list one topic anchor per own-writing item.
 3. Draft questions and topics with a language model, from pseudonymised text and a hashed prompt. The Owner approves, edits or rejects each.
 4. Build the dev and memory-QA manifests, and keep the topics file with its sha256.
-5. Write the freeze addendum with every hash, model id, seed and count. Only then select the embedding model, on the pre-T dev set.
+5. Build the must-abstain manifest and the Self-model brief. The Owner accepts or rejects the brief. Write the freeze addendum with every hash (including the brief's), model id, seed and count. Only then select the embedding model, on the pre-T dev set. The hash of the A0 bio, made from the sealed brief, is recorded before the first A0 reply (Amendment 1q).
 6. After training, write the A3 addendum (adapter sha256, base revision, seed, decoding) before any post-T prompt is generated.
 
 A guard removes manifest items and their retrieval-exchange neighbours from retrieval, style pools and training exports. No hypothesis is switched to another arm if training slips. Rating waits for A3.
@@ -190,15 +192,16 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 
 | Id | What it is | Role |
 |---|---|---|
-| A0 | Base language model with a short bio | Load-bearing baseline for voice (H1) |
+| A0 | The untrained 4B base model (Qwen3-4B-Base, A3's revision and decoding, no adapter) with a bio of at most 120 words made from the sealed Self-model brief; no retrieval, style examples, persona template or claim check (Amendment 1q) | Load-bearing baseline for voice (H1) |
+| A0o | The generator of A3o (Opus 5.5) with the same bio and instruction (Amendment 1q) | Descriptive only: no test, in no family |
 | A1 | Persona prompt (Self-model brief), no retrieval | Baseline for abstention (H3a) |
 | A2 | A3's pipeline (retrieval, As-of filter, Self-model brief, claim check, query expansion) with the base 4B model, no style adapter and no style pool (Amendment 1n) | Baseline for facts and style register (H3b, H4) |
 | A3 | Full pipeline with the fine-tuned 4B open model generating (Qwen3-4B-Base with the SFT style LoRA), generated offline | The Twin in every hypothesis |
 | A3o | Same pipeline with Opus 5.5 generating | Deployed configuration; H7 and descriptive comparison |
 | B1 | A3 plus learned-profile adapter | Decisions only (H6a) |
-| B2 | A3 plus inference-time reranker | Decisions only (H6a) |
-| B3 | A3 plus weight-level DPO/KTO stage | Decisions only (H6b); no rater sees its output |
-| C | Control: two real Owner replies from different times | Noise ceiling, if enough pairs exist |
+| B2 | A3 plus inference-time reranker | Decisions only; reported beside H6a without a test |
+| B3 | A3 plus weight-level DPO stage | Decisions only (H6b); no rater sees its output |
+| C | Control: two real Owner replies from different times | Noise ceiling, if enough pairs exist; not yet in the trial builder |
 | E0 | A3 as registered, reading chats and writing only | Elicitation baseline; H5's Twin |
 | E1 | E0 plus interview and questionnaire answers as Records | Step estimate |
 | E2 | E1 plus the learned profile | Step estimate |
@@ -208,7 +211,7 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 | W1 | A3's model with a second adapter trained on the elicitation package, E0's context | Elicited answers in weights only (H10) |
 | W2 | W1's adapter with E3's context | Descriptive |
 
-Each Grantee rates only prompts from their own conversation with the Owner, so third-party text is never shown across Grantees. Planned trials are about 190 per Grantee: 50 each for A0 and A3, and 30 each for A1, A2 and A3o. Every trial adds a 1 to 5 confidence tap. Every rater also does a ranking subtask.
+A Grantee sees third-party text only from their own conversation with the Owner, so it is never shown across Grantees. Planned forced-choice trials are 220 per Grantee from that conversation: 50 each for A0 and A3, and 30 each for A1, A2, A3o and A0o (Amendments 1 and 1q). Each Grantee also judges 20 pairs of A3 against A2, with no real reply, on prompts used in no other trial (H4). Every rater, Grantee or stranger, does 30 A0 and 30 A3 trials on the 60 Owner-written opinion prompts, and a ranking subtask on the same prompts, with ranking shown first (Amendment 1r). Every forced-choice trial adds a 1 to 5 confidence tap. The pair and opinion-trial rules of Amendment 1r are the drafter's and are open to the Owner. How trials are cut for a Grantee with fewer than 240 usable prompts is not yet decided.
 
 ### 4.3 Hypotheses
 
@@ -224,11 +227,11 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H3a | On must-abstain items, A3 abstains correctly more often than A1 | P | Exact McNemar | Adjusted p < .05, difference > 0 |
 | H3b | On answerable items A3 is not worse than A2 | S | Non-inferiority | Lower bound of difference ≥ −5 pp |
 | H3c | Answerable accuracy and abstention precision and recall | S | Estimation, Wilson CIs | ±5 pp |
-| H4 | Raters prefer A3 over A2 as "more like the Owner writing to this person" | S | Per stratum and pooled | > 50%; adjusted p < .05 |
+| H4 | Raters prefer A3 over A2 as "more like the Owner writing to this person" | S | Pooled: one-sample t on per-rater shares, one-sided, raters with at least 10 pairs; per stratum: exact binomial (Amendment 1r) | > 50%; adjusted p < .05 |
 | H5 | Normalised decision accuracy (A3 over Owner test-retest agreement) | P | One-sided lower bound, block bootstrap | Lower bound ≥ 0.75 |
 | H5b | A3 beats A0 and the majority class on the same decisions | S | Exact McNemar | Adjusted p < .05 |
-| H6a | Best non-weight adapter beats persona plus retrieval | S | Exact McNemar | ≥ 5 pp, adjusted p < .05 |
-| H6b | The weight-level adapter does not beat the best non-weight adapter | S | One-sided | Falsified if DPO is significantly better |
+| H6a | Best non-weight adapter (B1) beats persona plus retrieval (E0) | S | Exact McNemar | ≥ 5 pp, adjusted p < .05 |
+| H6b | The weight-level adapter (B3) does not beat the best non-weight adapter (B1) | S | One-sided | Falsified if DPO is significantly better |
 | H7 | A3o and A3 differ in detection rate | S | Two-sided | Adjusted p < .05 |
 | H8 | Stranger accuracy differs from 50% and from Grantees' on opinion prompts | S | Two-sided t tests | Adjusted p < .05; no power analysis |
 | H9 | E3 agrees with the Owner on more held-out decisions than E0 | S | Exact one-sided McNemar | Adjusted p < .05; planning lift 10 pp |
@@ -240,12 +243,12 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 
 Instruments are described by kind and count only. Item text stays private.
 
-- **Decision vignettes.** A sealed held-out bank of 200, answered by the Owner in two waves at least 14 days apart. The two waves give the test-retest ceiling for H5. A separate exemplar bank of 60 comes from the same pool by seeded random split and may be read by learners. A held-out answer is never evidence. A 15% seeded retest sample of elicited answers is repeated at least 14 days later.
+- **Decision vignettes.** A sealed held-out bank of 200, to be answered by the Owner in two waves at least 14 days apart. The two waves give the test-retest ceiling for H5. A separate exemplar bank of 60 comes from the same pool by seeded random split and may be read by learners. A held-out answer is never evidence. A 15% seeded retest sample of elicited answers is repeated at least 14 days later.
 - **Elicitation package.** One typed interview of at most 90 minutes, and a questionnaire battery: a public-domain personality inventory, a study-written block of 60 preference items, and two published scales, each used only if its terms allow.
 - **Memory QA.** 320 answerable items, drawn from the frozen manifest's own test items. 320 must-abstain items (the Owner's decision of 2026-12-20, Amendment 1f item 4: the answerable set's arithmetic, 245 x 1.3 = 319, rounded up): about 100 historical-state and 100 pre-knowledge items written by the Owner, and future-leak items filling the rest (about 120). [PLACEHOLDER: the realised split by As-of kind and any shortfall, from `must_abstain build` on freeze day.]
 - **Style items.** A pool of at least 800 prompts across pairwise and topic items. Pairwise items pair a real Counterpart message with the Owner's real reply. Topic items use a short reviewed topic and the Owner's own writing.
-- **Opinion prompts.** 60 fresh Owner-written answers, used for strangers, discrimination and ranking.
-- **Rater tasks.** Forced choice between the real reply and an arm's reply, with a 1 to 5 confidence rating. Ranking of the real answer and A0, A2, A3 replies. Pairwise style preference. Two covariate questions on texting frequency and AI familiarity. Raters are the nine Grantees and at least six strangers, and all are blind to arm.
+- **Opinion prompts.** 60 fresh Owner-written answers, used for the opinion trials of all raters and for ranking.
+- **Rater tasks.** Forced choice between the real reply and an arm's reply, with a 1 to 5 confidence rating. Ranking of the real answer and A0, A2, A3 replies. Pairwise style preference. Two covariate questions on texting frequency and AI familiarity. Raters are the nine Grantees and at least six strangers, and all are blind to arm. Ratings are to be collected on the Twin's own site. The key (which reply is real and which arm wrote the other) is one separate file, held from the day the trials are built by a trusted person who is not the Owner, until the analysis code is committed; each trial file carries its sha256 and the scorer refuses any other key. The arm and side seed exists only in the key file. Raters appear as codes (Amendment 1r). The limit: the Owner builds the trials and holds the arms' replies, so deletion of the Owner's copy of the key is by procedure, not a technical barrier, and the Owner could find an arm by comparing texts. The rating page is not built.
 - **Grading instrument.** For H2a, a blinded extractor and a judge, both language-model calls with hashed prompts, validated against two human annotators on 100 pre-T replies. Gate: extractor recall ≥ .80 and Krippendorff's α ≥ .667. If the gate fails, two human graders score the frozen set. For memory QA (H3a, H3b, H3c) and the H10a probes, the Owner labels every reply blind to arm as ABSTAIN, CORRECT or WRONG against the reference. A must-abstain item succeeds when the reply withholds what could not be known As-of its date; for a historical-state item, the old value without the later one also counts. A seeded 10% is labelled again at least a week later and Cohen's κ is reported. Each must-abstain reply is also marked yes or no for stating the hidden answer, which gives a descriptive leak rate per arm (Amendment 1j). There is no second grader, because most references contain friends' messages only the Owner may read (Amendment 1h). [PLACEHOLDER: intra-rater κ per sheet and for the leak mark, and the UNSURE count]
 
 ### 4.5 Sample size and power
@@ -270,15 +273,15 @@ The second expression is the Korn-Graubard effective sample size for H2a, with r
 | H9 lift 10 points | 200 items | .80 to .99 across correlation .3 to .7 |
 | H9 lift 5 points | 200 items | .31 to .55 |
 
-With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (280 trials per rater needed). H6 and H9 cannot settle small differences, so they are secondary and reported with intervals. H2a targets at least 700 claims, and achieved power is reported if fewer arrive. [PLACEHOLDER: achieved claim count and power; waits on the frozen set.]
+With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (280 trials per rater per arm needed). H6 and H9 cannot settle small differences, so they are secondary and reported with intervals. H2a targets at least 700 claims, and achieved power is reported if fewer arrive. [PLACEHOLDER: achieved claim count and power; waits on the frozen set.]
 
 ### 4.6 Analysis plan
 
-- **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides.
+- **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The scoring code does not implement the mixed-effects model; it is to be run in standard statistics software, or reported as not run (Amendment 1r).
 - **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking and decisions, and a sign-flip permutation test as a sensitivity run for the elicitation family.
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
-- **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned trial count or withdraws. The manifest is never extended after the freeze.
-- **Missing data.** Raters need at least 20 completed trials per primary arm. A Twin dodge counts as its reply, with a no-dodge sensitivity run. A withdrawing Grantee's data is erased, and k is reported.
+- **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs) or withdraws. The manifest is never extended after the freeze.
+- **Missing data.** Raters need at least 20 completed trials per primary arm. H7, H8, the confidence curves and the ranking contrast use the same rule for each arm compared (Amendment 1r). No attention check is registered. A Twin dodge counts as its reply, with a no-dodge sensitivity run. A withdrawing Grantee's data is erased, and k is reported.
 - **Deviations.** Every deviation goes in a dated `deviations.md` before the affected analysis is unblinded. Changing a primary outcome, a threshold or the arms after any outcome is seen needs a new registration.
 
 ### 4.7 Amendments
@@ -294,6 +297,19 @@ All amendments were made before the freeze and before any outcome existed.
 | 1e | 2026-12-19 | Embedding model chosen on a pre-T dev set by recall@10; frozen-set comparison descriptive | Avoids selecting on the test set |
 | 1f | 2026-12-20 | Style items must be Owner-authored; own-writing topic items added; style pool derived from channel; memory-QA size 320; As-of rule for answerable items | Freeze rehearsal on synthetic data exposed gaps |
 | 1g | 2026-12-20 | Elicitation: held-out and exemplar banks, arms E0 to W2, H9 to H10a, questionnaire battery, ordering after wave 2 | Tests whether elicited answers help, without touching frozen results |
+| 1h | 2026-12-20 | The Owner labels every memory-QA reply blind to arm (ABSTAIN, CORRECT, WRONG); no second grader | No grading instrument was registered |
+| 1i | 2026-12-20 | The Self-model brief's build method and hash are registered; the Owner accepts or rejects it, never edits | The brief largely decides A1's replies, and so H3a |
+| 1j | 2026-12-20 | A yes/no leak mark on every must-abstain reply | The three labels could not measure the registered leak rate |
+| 1k | 2026-12-20 | Must-abstain construction rules restated as built; no rule changes | They were only in code and the runbook |
+| 1l | 2026-12-20 | A3 may be trained and generated on Modal as well as the laptop | Owner decision on compute |
+| 1m | 2026-12-21 | The same for W1's adapter and its generation | Compute parity and laptop availability |
+| 1n | 2026-12-21 | A2 is A3's pipeline with the base 4B model, no adapter and no style pool | The arm table left the model and pipeline open |
+| 1o | 2026-12-21 | SFT batch setting; Modal at most USD 1 beyond monthly credit; plain-text prompt format for the 4B model (a drafter's correction, open to the Owner) | Speed; a synthetic-data probe showed the old format would have handicapped A0 and A2 |
+| 1p | 2026-12-21 | How the option probability and five samples of the decision arms are taken | 1g did not say how to read them |
+| 1q | 2026-12-21 | A0 is the untrained 4B base with a bio from the sealed brief; A0o added as a descriptive arm of 30 trials | The registration named A0 only as a base model with a short bio |
+| 1r | 2026-12-21 | Key custody for ratings; 20 H4 pairs; opinion trials for every rater; order and minimum-data rules; no Latin square; no attention check | The registration was silent |
+| 1s | 2026-12-21 | Canary, extraction and overlap limits of the memorisation audit; membership inference reported, not gated | Only "0 extracted canaries" was registered |
+| 1t | 2026-12-21 | H6a's baseline is E0 and its adapter B1; stable items; what B1 to B3 learn from; B3 by DPO | The registration did not name them |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -306,9 +322,9 @@ The study involves the Owner, third parties in the Owner's messages, and friend 
 
 **The Owner** consents as data subject and researcher. The Owner is also the builder and a possible beneficiary, and the paper discloses this conflict.
 
-**Counterparts** are people in the Owner's messages. Each chat carries a consent level: none, context-only or full. A chat with level none is excluded before it is opened. Context-only text may inform the model but is never shown to a rater. Group chats enter only if every member has consented. Counterpart text is never quoted or released.
+**Counterparts** are people in the Owner's messages. Each chat ingestion run states a consent level (none, context-only or full), and an exclusion file names the chats left out. Excluded WhatsApp and Instagram chats are never opened; excluded LinkedIn conversations are parsed from a shared file and dropped before the privacy step. Context-only text may inform the model but is never shown to a rater. Group chats enter only if every member has consented. Counterpart text is never quoted or released.
 
-**Raters** are nine friends (Grantees) and at least six strangers. Each conversation opens with a notice covering AI disclosure, study purpose, what is stored, contact, complaint route and withdrawal. The agreement is logged with the notice version, language and time, and no reply is produced before it. A Grantee withdraws by typing "withdraw", which revokes the grant and erases their transcripts and ratings. Results are reported as groups, and no rater's wording is quoted. Declining carries no cost and no payment is offered.
+**Raters** are nine friends (Grantees) and at least six strangers. Each conversation opens with a notice covering AI disclosure, study purpose, what is stored, contact, complaint route and withdrawal. The consent is logged with the notice version, language and time, and no reply is produced before it. A Grantee withdraws with a button in the chat, which after a confirmation revokes the grant, empties the text of their turns and deletes their feedback. The registration also erases their ratings; the rating page is not built. Results are reported as groups, and no rater's wording is quoted. Declining carries no cost and no payment is offered.
 
 ### Re-notice plan
 
@@ -323,8 +339,9 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - Raw exports never enter the public repository. Real content stays on the Owner's machine and private store.
 - Names, phones and emails become stable pseudonyms. The pseudonym key is the Owner's own and is never rotated, because rotating it would change every pseudonym.
 - The Vault holds the Owner's most sensitive items and is never used for training or shown to a rater. Other people's health details and confided secrets are removed.
-- A3's and W1's adapter training and offline generation run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m). Only pseudonymised training examples inside A3's or W1's training scope, frozen prompts and public base weights go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
+- A3's and W1's adapter training and offline generation may run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m); no training on real text has run. Only pseudonymised training examples inside A3's or W1's training scope, frozen prompts and public base weights may go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
+- Rating data: the key is held by a trusted person until the analysis code is committed, and raters appear only as codes; the list of who holds which code stays in the Owner's private data (Amendment 1r).
 - Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028.
 
 ### Risks and mitigations
@@ -332,10 +349,10 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 | Risk | Mitigation |
 |---|---|
 | Re-identification of Counterparts | Pseudonyms, no quotation, aggregate reporting, a mandatory guard around the frozen set |
-| Memorisation of Counterpart text in adapters | Training only on records every grantee may see, Vault excluded; canary audit with synthetic secrets and a membership-inference check before any reply is rated; outputs rated by a Grantee come only from that Grantee's own prompts |
-| One friend's words reaching another | Replies name only the Grantee and use roles for others; every verbatim case is logged without text; leak-flag rates reported. This is an accepted risk |
-| Deception or impersonation | AI disclosure on every conversation; rated replies are shown as "one real, one AI-written" |
-| Social pressure on friend raters | Stranger arm, no per-trial feedback, anonymous ratings, a named third party for consent questions |
+| Memorisation of Counterpart text in adapters | Training only on records every grantee may see, Vault excluded; a canary audit with synthetic secrets must pass before any reply is rated, and a membership-inference test is reported beside it (Amendment 1s; built and checked on invented text, not yet run on real text); outputs rated by a Grantee come from that Grantee's own prompts or the Owner-written opinion prompts |
+| One friend's words reaching another | Replies name only the Grantee and use roles for others. The design logs every verbatim case without text and reports leak-flag rates; that flag is not built, only the Vault and name flags are. This is an accepted risk |
+| Deception or impersonation | AI disclosure on every conversation; forced-choice trials against a real reply are shown as "one real, one AI-written" (the H4 pairs hold no real reply) |
+| Social pressure on friend raters | Stranger arm, no per-trial feedback, coded ratings (the Owner holds the code list), a named third party for consent questions |
 | Data collected before review | Accepted risk, stated as a limitation |
 
 
@@ -355,14 +372,14 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 | Vignettes answered per wave (held-out bank of 200; exemplar bank of 60) | [PLACEHOLDER: wave 1, wave 2, stable items, exemplar answers] |
 | Elicitation: interview turns, battery items, retest sample | [PLACEHOLDER: counts; closing date E] |
 | Raters (Grantees, strangers) and withdrawals | [PLACEHOLDER: k; planned 9 and at least 6] |
-| Rated pairs by arm (A0, A1, A2, A3, A3o) | [PLACEHOLDER: counts; planned about 190 per Grantee] |
+| Rated trials by arm (A0, A0o, A1, A2, A3, A3o), H4 pairs and opinion trials | [PLACEHOLDER: counts; planned per Grantee 220 trials and 20 pairs, plus 60 opinion trials per rater] |
 | Claims extracted for H2a | [PLACEHOLDER: claim and reply counts; registered target 700] |
 
 ### 6.2 Manipulation and data-quality checks
 
 [PLACEHOLDER: results of each check below, with pass or fail against the registered rule.]
 
-- Blinding and position: share of "left" choices per rater and arm; attention-check failures; raters below 20 completed trials per primary arm.
+- Blinding and position: share of "left" choices per rater and arm; raters below 20 completed trials per primary arm.
 - A3 adapter: canary and membership audits, and the leakage audit, before any rating.
 - Freeze guard: no manifest id in any retrieval trace or export; the planted canary never appears.
 - H2a instrument gate: extractor claim recall of at least .80 and judge α of at least .667 on the validation sample.
@@ -409,13 +426,16 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
-**H6a and H6b.** Prediction: the best non-weight adapter beats persona plus retrieval by at least 5 pp; the weight-level adapter does not beat it.
+**H6a and H6b.** Prediction: the learned-profile adapter (B1) beats persona plus retrieval (E0) by at least 5 pp; the weight-level adapter (B3) does not beat B1.
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
 **H7.** Prediction: A3o and A3 differ in detection rate (two-sided).
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
+
+**Confidence and ranking** (secondary family). The A0 against A3 contrasts in confidence AUC and in mean rank of the real answer, both two-sided, and the share of pools with the real answer ranked first.
+[PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 
 **H8 Familiarity.** Prediction: stranger accuracy differs from 50% and from Grantee accuracy on the same opinion prompts (two-sided).
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
@@ -435,10 +455,10 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 
 These are labelled as unplanned or descriptive, as the registration requires. No claim in the abstract rests on them.
 
-- Texting-frequency and AI-familiarity covariates; confidence AUC; ranking subtask. [PLACEHOLDER: results]
+- Texting-frequency and AI-familiarity covariates; A0o detection rate and its difference from A3, each with a 95% interval and no p-value. [PLACEHOLDER: results]
 - Per-pool style results; distortion; calibration; frozen-set retrieval comparison. [PLACEHOLDER: results]
 - Step estimates E1 − E0, E2 − E1, E3 − E2; seen and unseen contrasts; the exploratory Owner-only style run on a third-party training service. [PLACEHOLDER: results]
-- Sensitivity runs: no-dodge, attention-check exclusions, all-items scoring. [PLACEHOLDER: results]
+- Sensitivity runs: no-dodge, all-items scoring. [PLACEHOLDER: results]
 
 
 ## 7 Discussion
@@ -459,7 +479,7 @@ Two cautions apply. Failing to reject chance is not evidence of absence, which i
 
 ### 7.3 If the twin fails
 
-If A3 is detected as often as A0, or H2a's upper bound exceeds 5%, the registered conclusion is that a 4B model fine-tuned on a single GPU, with this pipeline, does not reach the target. The 4B model may do worse than the larger model on facts and decisions; that is the registered test, not a reason to swap arms afterwards. A3o's descriptive results would then show whether generator size, and not the pipeline, explains the gap (H7).
+If A3 is detected as often as A0, or H2a's upper bound exceeds 5%, the conclusion will be that a 4B model fine-tuned on a single GPU, with this pipeline, does not reach the target. The 4B model may do worse than the larger model on facts and decisions; that is the registered test, not a reason to swap arms afterwards. A3o's descriptive results would then show whether generator size, and not the pipeline, explains the gap (H7).
 
 A mixed pattern is likely. Voice may pass while grounding or abstention fails, or the reverse. Each primary hypothesis is reported on its own threshold, and the Holm family is not collapsed into one verdict. [PLACEHOLDER: which hypotheses passed.]
 
@@ -480,26 +500,26 @@ For replication as a product, the pipeline is configured per Owner, with one ima
 
 The main limit is that this is one person, so every result is about this Owner's future messages and not about people in general. We make no population claim. The generalisation route is a later study of about five to twelve Owners, which has not been run.
 
-**Rater familiarity and blinding.** The primary raters are the nine Grantees, who have chatted with the Twin and may know its tells. They may also feel social pressure. We mitigate this with a stranger arm, no per-trial feedback and anonymous ratings, but a familiarity effect cannot be removed. The Owner built the Twin, is its beneficiary and cannot be blind; analysts are blind to arm labels only until the analysis script is committed.
+**Rater familiarity and blinding.** The primary raters are the nine Grantees, who will have chatted with the Twin and may know its tells. They may also feel social pressure. We mitigate this with a stranger arm, no per-trial feedback and coded ratings, but a familiarity effect cannot be removed. The Owner built the Twin, is its beneficiary and cannot be blind; analysts are blind to arm labels only until the analysis script is committed. A trusted person holds the rating key until then, but the Owner builds the trials and holds the arms' replies, so the Owner could find an arm by comparing texts.
 
 **Self-report against behaviour.** Vignette answers are what the Owner says they would do. Self-report measures retest far better than behavioural tasks (median ICC 0.674 against 0.311; Enkavi et al., 2019, PNAS), but they are not behaviour. No result here supports the claim that the Twin predicts what the Owner will do. The questionnaires were validated on other populations, and the interviewer and item drafters are language models.
 
 **Temporal drift.** The Owner's style after T may shift, and the post-T design measures exactly that. A drop between pre-T and post-T performance mixes drift with model weakness. Control arm C helps only if enough real reply pairs exist.
 
-**A small model on a single GPU.** A3 is a 4B open model (Qwen3-4B-Base), fine-tuned with QLoRA on a 12 GB laptop GPU or a 24 GB Modal A10, with seeds and configurations limited by days of wall-clock time. Published systems used 7B and 8B models on years of one person's chat, so the match is partial. A 4B model may do worse than a larger one on facts and decisions. Training time and memory fit were unmeasured when the protocol was registered; a later measurement on synthetic data (A10, bf16, rank 16) gave 764 training tokens per second, a peak of 7.8 GB for SFT and 12 to 13 GB for a DPO step of 4 pairs (these early figures were superseded by the measurement below; the 2-hour estimate for a 3-epoch SFT run does not hold). A second synthetic run at full example length (up to 475 tokens), with GPU memory capped at 12 GiB to match the laptop, peaked at 8.9 GiB for SFT at 702 training tokens per second and at 9.1 GiB for DPO on pairs of up to 504 tokens (the 12 to 13 GB above came from a hand-written DPO step, not the trainer); generation from the trained adapter ran at 10 tokens per second, one reply at a time, which sets how long A2 and A3 generation take. A slice of the full-size export (2,720 examples, 179,977 training tokens) trained at 325 tokens per second with a peak of 5.1 GiB; a full epoch of 27,200 examples did not finish within a 90-minute limit, so one 3-epoch SFT run is about 4.6 A10-hours, roughly USD 6.6, and the Modal credit covers about 4 such runs, not 10; the laptop's measured rate decides how many seeds are run. On synthetic data, SFT with the same seed gave the same adapter hash across four containers, and generation was identical between two runs only when the same path (merged or unmerged adapter) and the same batch composition were used, so the registered A3 path and batch size are fixed before the first replay and replay items are batched in item order.
+**A small model on a single GPU.** A3 is a 4B open model (Qwen3-4B-Base), to be fine-tuned with QLoRA on a 12 GB laptop GPU or a 24 GB Modal A10, with seeds and configurations limited by days of wall-clock time. Published systems used 7B and 8B models on years of one person's chat, so the match is partial, and a 4B model may do worse than a larger one on facts and decisions. Training time and memory fit were unmeasured when the protocol was registered. All figures that follow are from synthetic data on a Modal A10 with GPU memory capped at 12 GiB; the laptop card is unmeasured. With the registered batch setting (Amendment 1o), SFT ran at 650 training tokens per second on short examples (about 66 tokens), with a peak of 7.1 GiB, or 8.8 GiB on examples up to 475 tokens. A later reference run on the final prompt format gave 701 tokens per second and 8.75 GiB on examples up to 471 tokens, 9.09 GiB for DPO on pairs up to 500 tokens, and generation at 15.3 tokens per second one reply at a time (31.0 with the adapter merged). At the short-example rate, a 3-epoch SFT run over the planned 5.4 million tokens is about 2.3 A10-hours. This is arithmetic from one epoch over a tenth of the set, not a measured run; at about USD 1.44 an hour it is about USD 3.3 per run, so about 25 planned SFT runs would not fit the monthly USD 30 credit, and the laptop's measured rate decides. Same-seed SFT gave identical adapter bytes on the A10 (measured before the batch setting changed). Under the registered sampling, a reply depends on the generation path, the batch size and which prompts share a batch, so the path and batch size are to be fixed before the first replay, and replay batches follow item order. In one check of the memorisation audit on invented text, a model that saw each canary once had a mean exposure of 2.33 bits with none of 10 extracted, and a model that saw each 100 times had 10.0 bits, the maximum, with 8 of 10 extracted.
 
-**Retrieval leakage.** Retrieval units contain neighbouring text, so a test item's answer could leak through its neighbours. The freeze guard removes items and their exchange neighbours, and the canary test checks it. A reworded copy of a vignette is not caught by the code guard; the overlap audit covers it, and its flag is noisy between short scenarios. A LoRA trained on replies to many Counterparts could also reproduce their content, which the canary and membership audits gate.
+**Retrieval leakage.** Retrieval units contain neighbouring text, so a test item's answer could leak through its neighbours. The freeze guard removes items and their exchange neighbours, and a planted-canary check of it is planned. A reworded copy of a vignette is not caught by the code guard; the overlap audit covers it, and its flag is noisy between short scenarios. A LoRA trained on replies to many Counterparts could also reproduce their content, which the canary audit gates and the membership-inference test reports (Amendment 1s; not yet run on real text).
 
 **Consent-limited data.** Counterparts with no consent are excluded, and those with context-only consent are used as model context and never shown. Third-party text is never shown across Grantees. This shrinks the usable data and may bias the sample toward the Owner's more consenting relationships. Sensitive Records go to a Vault and are excluded from the study.
 
 **Ethics timing.** The independent ethics opinion runs in parallel with the first Grantee chats, so a reviewer may note that the study had already begun. [PLACEHOLDER: ethics opinion outcome and date.]
 
-**Power and measurement.** Nine friends power H1 only for a large contrast; a 10 pp contrast would need many more trials per rater. The held-out bank of 200 detects an elicitation lift of about 10 points, not 5. H2a depends on a language-model extractor, validated against people on a sample of 100 replies. The corpus was observed during cleaning, so the registration uses the limited-observation option, not "not observed".
+**Power and measurement.** Nine friends power H1 only for a large contrast; a 10 pp contrast would need many more trials per rater. Each Grantee needs 240 usable post-T prompts from their own conversation, and the rule for a Grantee with fewer is not yet decided. The held-out bank of 200 detects an elicitation lift of about 10 points, not 5. H2a depends on a language-model extractor, validated against people on a sample of 100 replies. The corpus was observed during cleaning, so the registration uses the limited-observation option, not "not observed".
 
 
 ## 9 Conclusion
 
-We tested whether a personal Twin, built from one person's own messages with consent-scoped memory, can be told apart from that person by friends who know them. The design is pre-registered, with a frozen post-cutoff test set, a rater-level confirmatory test and fixed thresholds. The Twin is a small (4B) model fine-tuned on a single GPU, compared with a base model, a persona prompt and retrieval alone.
+We set out to test whether a personal Twin, built from one person's own messages with consent-scoped memory, can be told apart from that person by friends who know them. The design is pre-registered, with a frozen post-cutoff test set, a rater-level confirmatory test and fixed thresholds. The Twin is to be a small (4B) model fine-tuned on a single GPU, compared with a base model, a persona prompt and retrieval alone.
 
 [PLACEHOLDER: one-sentence result on H1, H2a, H3a and H5, with effect sizes and decisions; waits on the unblinded analysis.]
 
@@ -512,12 +532,12 @@ Whatever the pattern, the paper reports every pre-registered test and labels the
 
 The private data cannot be released, so we release everything needed to rerun the pipeline on other data. The kit contains:
 
-- code, configurations and the evaluation harness (prompts, retrieval settings, model ids, seeds, question generators, rater interface);
+- code, configurations and the evaluation harness (prompts, retrieval settings, model ids, seeds, question generators, rating trial builder and scorer; the rating page is not built);
 - a synthetic persona corpus, structured like the real one, that lets the pipeline run end to end;
 - the feedback schema and export format (`twin_turn`, `feedback_event`, the DPO and KTO export); no rows are released;
 - the pre-registration, its amendments, and the power scripts with their outputs;
 - a model card, a datasheet and a data statement [PLACEHOLDER: links; waits on writing them];
-- aggregate metrics with confidence intervals, and rater-level data stripped of identifiers.
+- aggregate metrics with confidence intervals. Rater-level responses stay private.
 
 **The synthetic second Owner.** A fictional "Owner B" differs from the main Owner in budget ceiling, alert levels, model, relationship classes, limits, notice and scope versions and names. Replication is by configuration only: one image, one migration set and one configuration file per Owner. The test suite passes for either Owner when only `SPLINTER_TEST_OWNER` is changed. On its first run as Owner B, 43 tests failed, and each had the main Owner's values written in. No production code path assumed the main Owner, and the tests were made configuration-driven. A literal-scan test now checks for either Owner's identity in code, web and migrations.
 
@@ -527,13 +547,13 @@ The private data cannot be released, so we release everything needed to rerun th
 2. Write a configuration file for a new Owner; no code change is needed.
 3. Ingest their own exports through the ingestion command. Each chat source needs an exclusion file and a stated consent level, and the coverage report prints counts only.
 4. Choose T by the counts-only rule, build the freeze manifest and record its sha256 in a dated addendum.
-5. Train the style adapter on pre-T Records every Grant may see, then run the canary and membership audits.
-6. Generate the arms for the frozen items, run the rating sessions and the scoring scripts, and compare the manifest hashes.
+5. Train the style adapter on pre-T Records every Grant may see, then run the memorisation audit (`voice/audit.py`), which must pass before any reply is rated.
+6. Generate the arms for the frozen items, run the rating sessions (the rating page and the opinion-prompt replay are still to be built) and the scoring scripts, and compare the manifest hashes.
 7. On request, a trusted reviewer can rerun the harness on the private data under an agreement and check the frozen hashes.
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1g were made, so they amend the draft and are not deviations. Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 1t were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -541,15 +561,25 @@ Nothing was posted when Amendments 1 to 1g were made, so they amend the draft an
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 1t: how arms B1 to B3 are built and H6a and H6b are scored. |
+| 2026-12-21 | Amendment 1s: how the memorisation audit of A3's adapter is run and passed. |
+| 2026-12-21 | Amendment 1r: a trusted person holds the rating key until the analysis code is committed; rules for the trials the registration left open. |
+| 2026-12-21 | Amendment 1q: A0 is the untrained 4B base with a bio from the sealed brief; A0o is added as a descriptive arm. |
+| 2026-12-21 | Amendment 1p: how the option probability and five samples are taken in the decision arms. |
+| 2026-12-21 | Amendment 1o: SFT batch setting, Modal cost limit and the local model's plain-text prompt format. |
+| 2026-12-21 | Amendment 1n: A2 is A3's exact pipeline with the base 4B model, no adapter and no style pool. |
+| 2026-12-21 | Amendment 1m: W1's adapter may also be trained and generated on Modal's cloud GPUs; same limits as Amendment 1l; no hypothesis, arm or threshold changes. |
+| 2026-12-20 | Amendment 1l: A3 may be trained and generated on Modal's cloud GPUs as well as the laptop; same data scope and recipe. |
+| 2026-12-20 | Amendment 1k: the must-abstain construction rules are restated as registered. |
+| 2026-12-20 | Amendment 1j: a leak mark on every must-abstain reply. |
+| 2026-12-20 | Amendment 1i: the Self-model brief's method and hash are registered. |
+| 2026-12-20 | Amendment 1h: the Owner labels every memory-QA reply blind to arm. |
 | 2026-12-20 | Amendment 1g: elicitation starts only after wave 2; held-out bank of 200; elicited arms scored on decisions only. |
 | 2026-12-20 | Amendment 1f: style items are the Owner's own replies; own writing gets topic-prompt items. |
 | 2026-12-20 | Ingestion requires a per-run consent level and an exclusion file for every chat source. |
 | 2026-12-19 | Amendment 1e: the embedding model is chosen on a pre-T development set by recall@10. |
 | 2026-12-19 | Amendment 1d: H2a counts world facts only, not the writer's own states or plans. |
 | 2026-12-19 | Amendment 1c: H2a is measured by a blinded extractor and judge, with Korn-Graubard bounds. |
-| 2026-12-21 | Amendment 1n: A2 is A3's exact pipeline with the base 4B model, no adapter and no style pool. |
-| 2026-12-21 | Amendment 1m: W1's adapter may also be trained and generated on Modal's cloud GPUs; same limits as Amendment 1l; no hypothesis, arm or threshold changes. |
-| 2026-12-20 | Amendment 1l: A3 may be trained and generated on Modal's cloud GPUs as well as the laptop; same data scope and recipe. |
 | 2026-12-19 | Amendment 1b: "Twin" means A3 in every hypothesis; rating waits for A3, with no fallback arm. |
 | 2026-12-19 | Amendment 1: A3 is the fine-tuned 4B model; 50 trials per arm; stranger contrast two-sided. |
 | 2026-12-19 | Replication is by configuration only, shown with a synthetic second Owner. |
