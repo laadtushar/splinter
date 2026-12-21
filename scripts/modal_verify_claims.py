@@ -419,16 +419,21 @@ PIPELINE_CASES = (
 
 def pipeline_prompts(c) -> dict[str, list[str]]:
     """The 8 cases as the replay sends them (`as_sent`: persona without its answer format, evidence block, message, the shipped template), and the two
-    prompts it replaced: `with_json`, the persona with its "Answer format" part, and `chatml`, `as_sent` in ChatML turns (templates v1 and v2)."""
+    prompts it replaced: `with_json`, the persona with its "Answer format" part, and `chatml`, `as_sent` in ChatML turns (templates v1 and v2).
+    `a0`: the same messages as arm A0 sends them, its instruction and an invented bio and no evidence (Amendment 1q)."""
     from datetime import datetime, timezone
 
+    from splinter.eval import arm_a0
     from splinter.twin import prompts as tp
 
+    bio = arm_a0.Bio("They like routine, keep messages short and dry, tease close friends and decide quickly on small things. They avoid making plans far ahead.",
+                     "0" * 64, "2026-06-01", "0" * 64)
     full, asof = tp.BundledPromptTemplates().get("o", "system"), datetime(2026, 6, 1, tzinfo=timezone.utc)
     persona = {"json": full.text, "text": tp.without_answer_format(full).text}
     persona = {k: v.replace("{owner_name}", "Sam").strip() for k, v in persona.items()}
     users = [tp.user_block(m, "\n".join(e), asof) for e, m in PIPELINE_CASES]
     ours = {k: [c.generate.render_prompt([p], [{"role": "user", "content": u}]) for u in users] for k, p in (("as_sent", persona["text"]), ("with_json", persona["json"]))}
+    ours["a0"] = [c.generate.render_prompt([arm_a0.system_text(bio, asof)], [{"role": "user", "content": m}]) for _, m in PIPELINE_CASES]
     return ours | {"chatml": [f"<|im_start|>system\n{persona['text']}<|im_end|>\n<|im_start|>user\n{u}<|im_end|>\n<|im_start|>assistant\n" for u in users]}
 
 
