@@ -7,7 +7,7 @@ linear layers, 512-token packed sequences, batch 4, gradient checkpointing
 (training-protocol.md section 4).
 
 Data: only the public synthetic EXP-001 file (data/exp-001/train.jsonl). Never
-point this at real Records; real-data runs follow Amendment 1l.
+point this at real Records; real-data runs follow Amendments 1l and 1m.
 
 Cost: one GPU container, 15-minute timeout. On an A10 (about USD 1.44/h with
 4 cores and 32 GiB) a full run is about USD 0.20 to 0.35 (2026-12-21).
