@@ -8,7 +8,7 @@ Follow this on the day the held-out test set is frozen and the S9 pipeline runs 
 
 Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/research/preregistration-draft.md` (§3 for the sampling and the guard, §7 for the timeline, Amendment 1e for where the embedding model is chosen). The decisions behind each tool are in `docs/RESEARCH_LOG.md` (the S9 and dev-set entries of 2026-12-19).
 
-**Who does what.** Steps 4, 8, 12, 19, 22, 23, 25 and 26 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
+**Who does what.** Steps 4, 8, 12, 19, 22, 23, 25, 26 and 27 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
 
 **Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
 
@@ -42,6 +42,8 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `elicited.jsonl`, `elicited_profile.json` | steps 25, 26 | the elicited Records' export (the ingestion CLI's output for the interview and battery; a file of E's addendum entry) and E2's learned profile (statements citing those Records, the model and prompt hash) | steps 25, 26 |
 | `exemplar_bank.json`, `exemplar_answers.jsonl`, `heldout_manifest.json`, `heldout_items.jsonl`, `heldout_answers.jsonl` | step 26 | the exemplar vignette bank, the Owner's `decision` events on it, the held-out manifest, the held-out bank's items (`id`, `scenario`, `options`, plus the `eval.decisions` fields) and the Owner's two waves | step 26 |
 | `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
+| `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating site; step 27 |
+| `ratings.jsonl`, `rating_score.json` | step 27 | the collected choices, confidences and rankings; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 17 | the Owner's verified JWT claims | steps 17, 20 |
 
@@ -557,6 +559,28 @@ python -m splinter.eval.decisions score --seal "$PRIV/decisions_seal.json" --ite
 No arm gives `p_a` or `samples` (the local generator returns text, not token probabilities, and its seed is fixed per call): the continuous scores and the self-consistency measure are reported unscored, which the registration allows ("where `p_a` is given").
 
 **Done when:** every `run` exits 0 with `written` equal to the item count (`format_breaks` is reported in the addendum, not hidden), `seal` exits 0 and prints `sealed` 8, the seal file's sha256 is in the private note before `score` runs, and `score` exits 0 and writes `$PRIV/decisions_score.json` with H9, H9a, H10 and H10a, each with its Holm-adjusted p. Exit 2 from `run` is a refusal (the message names what differs), not a result.
+
+## Step 27. Build the rating trials, hand the key to the trusted person, and score the ratings **[HUMAN]**
+
+The forced-choice trials (H1, H1b, H4, H7, H8, the confidence ROC and the ranking subtask) are rated by the Grantees and the strangers on the Twin's own site, never on the Owner's machine. The Owner builds the trials once every arm's replies exist, and **a trusted person holds the key** (which side is real, which arm) until the analysis script is committed (Amendment 1r). Before this step the replay results must exist for **six arms on the style items**: A3 (step 17), A1 and A2 (`replay run --arm A1` and `--arm A2 --generator local` on `$PRIV/replay_items.jsonl`; step 17 runs A2 on the memory-QA items only), and A0 and A0o, which have no runner yet (issue #145; their files must be in the format `replay run` writes, with `"arm": "A0"` and `"arm": "A0o"`), plus A3o (the live replay), and for the 60 opinion prompts the replies of A0, A2 and A3 as rows with `"kind": "opinion"` (no runner replays them yet). Also needed: the roster (`$PRIV/roster.jsonl`, one private line per rater, `{rater_id, group, threads}`; the `thread` values are the Grantee's conversations in `records.jsonl`) and the Owner's 60 opinion answers (`$PRIV/opinion_answers.jsonl`, `{item_id, real_answer}`). `rating_trials build` refuses a rater with fewer usable prompts than the registered counts (50 A0, 50 A3, 30 each of A1, A2, A3o and A0o, and 20 H4 pairs, so 240 distinct prompts from the Grantee's own conversation) and names the rater and the counts.
+
+```bash
+export RATING_SEED=20261221
+python -m splinter.eval.rating_trials build --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --roster "$PRIV/roster.jsonl" --opinion-answers "$PRIV/opinion_answers.jsonl" --results A0="$PRIV/results_a0.jsonl" --results A0o="$PRIV/results_a0o.jsonl" --results A1="$PRIV/results_a1.jsonl" --results A2="$PRIV/results_a2.jsonl" --results A3="$PRIV/results_a3.jsonl" --results A3o="$PRIV/results.jsonl" --seed "$RATING_SEED" --out-dir "$PRIV/rating_trials" --key-out "$PRIV/rating_key/rating_key.jsonl"
+```
+
+It writes `trials_<rater_id>.jsonl` per rater (blind: no arm, no real side, no seed; each header carries the key's sha256) and the key file on a path of its own, and prints the sha256 of every input and output. Put the printed `key_sha256`, the seed and the trial files' hashes in the freeze addendum. Upload the trial files to the Twin's rating site. **Hand `rating_key.jsonl` to the trusted person, then delete the Owner's copy** (`rm "$PRIV/rating_key/rating_key.jsonl"`); the site and the Owner never need it. The ratings the site collects are JSON lines `{rater_id, trial_id, choice, confidence}` and `{rater_id, pool_id, ranking}` (`rating_score.py`'s docstring has the format). Ranking pools must be shown before the opinion trials (the real answer is the same).
+
+Once the analysis script (`rating_score.py`) is committed, get the key back from the trusted person and score. The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over the primary family needs H1's `p_one_sided` with the H2a, H3a and H5 p-values from steps 18, 24 and 26 (all four, or it refuses).
+
+```bash
+python -m splinter.eval.rating_score score --trials "$PRIV/rating_trials/trials_g1.jsonl" --trials "$PRIV/rating_trials/trials_g2.jsonl" --key "$PRIV/rating_key_returned.jsonl" --ratings "$PRIV/ratings.jsonl" --report-out "$PRIV/rating_score.json"
+python -m splinter.eval.rating_score holm --family primary --p H1=0.01 --p H2a=0.02 --p H3a=0.03 --p H5=0.04
+```
+
+(Pass one `--trials` per rater file; the two above are the pattern. The `holm` values are placeholders: read H1's from `rating_score.json`.)
+
+**Done when:** `build` exits 0 and prints `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8` and `primary_family_input`, and `holm --family primary` exits 0 with the four adjusted p-values.
 
 ## What this runbook cannot rehearse
 

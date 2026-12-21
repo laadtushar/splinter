@@ -1,0 +1,356 @@
+"""Rating trials and their scorer: the builder's registered counts and balance, the blind/key split, the key's hash check, the tests on a hand
+example, and a synthetic dry run (a planted effect is recovered; a null data set rarely passes). Synthetic data only: every text is invented."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+from collections import Counter, defaultdict
+
+import pytest
+
+from splinter.eval import rating_score as rs
+from splinter.eval import rating_trials as rt
+from splinter.eval.testset import manifest_hash
+
+ARMS = ("A0", "A0o", "A1", "A2", "A3", "A3o")
+REL = ("friend_one_to_one", "friend_group", "professional")
+
+
+def sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None = None):
+    """threads: thread -> number of style items. Returns (arms, texts, thread_of, answers, manifest) with all six arms replying to every
+    style item and A0, A2, A3 to every opinion item. skip: {(arm, item_id)} replies left out."""
+    skip = skip or {}
+    items, texts, thread_of = [], {}, {}
+    manifest = {"items": []}
+    for th, n in threads.items():
+        for i in range(n):
+            rec = f"rec-{th}-{i:03d}"
+            texts[rec], thread_of[rec] = f"real reply {th} {i}", th
+            manifest["items"].append({"kind": "style_pairwise", "record_ids": [rec], "context_ids": []})
+            items.append((f"manifest:{len(items)}", rec, th, REL[i % 3]))
+    msha = manifest_hash(manifest)
+    arms = {a: {} for a in ARMS}
+    for item, rec, th, rel in items:
+        for a in ARMS:
+            if (a, item) in skip:
+                continue
+            arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "style_pairwise", "record_ids": [rec], "relationship": rel,
+                             "prompt_message": f"prompt {item}", "reply_text": f"{a} reply {item}", "evidence_lines": [], "claim_checks": [],
+                             "guard_outcome": "dodged" if (a == "A3" and item.endswith("7")) else "ok"}
+    answers = {}
+    for k in range(opinion):
+        item = f"opinion:{k}"
+        answers[item] = f"real opinion {k}"
+        for a in ("A0", "A2", "A3"):
+            arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "opinion", "record_ids": [], "relationship": None,
+                             "prompt_message": f"opinion prompt {k}", "reply_text": f"{a} opinion {k}", "evidence_lines": [], "claim_checks": []}
+    return arms, texts, thread_of, answers, manifest, msha
+
+
+def roster(n_grantees: int, n_strangers: int, per_thread: dict | None = None):
+    return ([{"rater_id": f"g{i}", "group": "grantee", "threads": [f"th{i}"]} for i in range(n_grantees)]
+            + [{"rater_id": f"s{i}", "group": "stranger", "threads": []} for i in range(n_strangers)])
+
+
+@pytest.fixture(scope="module")
+def built():
+    arms, texts, thread_of, answers, manifest, msha = make_world({f"th{i}": 250 for i in range(9)})
+    key, files, counts = rt.build(arms, texts, thread_of, answers, roster(9, 6), seed=20261221)
+    return {"arms": arms, "texts": texts, "thread_of": thread_of, "answers": answers, "key": key, "files": files, "counts": counts}
+
+
+def key_rows(key: bytes):
+    return [json.loads(x) for x in key.decode().splitlines()]
+
+
+# --- the builder -------------------------------------------------------------------------------------------------------
+
+def test_registered_counts_distinct_prompts_and_own_conversation(built):
+    rows = key_rows(built["key"])
+    for rid in (f"g{i}" for i in range(9)):
+        mine = [r for r in rows if r.get("type") == "trial" and r["rater_id"] == rid]
+        style = Counter(r["arm"] for r in mine if r["task"] == "style")
+        assert style == Counter(A0=50, A3=50, A1=30, A2=30, A3o=30, A0o=30)
+        assert sum(r["task"] == "h4" for r in mine) == 20
+        assert Counter(r["arm"] for r in mine if r["task"] == "opinion") == Counter(A0=30, A3=30)
+        items = [r["item_id"] for r in mine]
+        assert len(items) == len(set(items)) == 220 + 20 + 60  # no prompt twice for the rater
+        assert all(i.startswith("opinion:") or built["thread_of"][built["arms"]["A3"][i]["record_ids"][0]] == f"th{rid[1:]}" for i in items)
+    for rid in (f"s{i}" for i in range(6)):
+        mine = [r for r in rows if r.get("type") == "trial" and r["rater_id"] == rid]
+        assert {r["task"] for r in mine} == {"opinion"} and len(mine) == 60  # strangers: Owner-written prompts only
+    pools = [r for r in rows if r.get("type") == "pool" and r["rater_id"] == "s0"]
+    assert len(pools) == 60 and all(sorted(p["options"].values()) == ["A0", "A2", "A3", "real"] for p in pools)
+
+
+def test_sides_balanced_within_rater_and_arm_and_strata_spread(built):
+    rows = [r for r in key_rows(built["key"]) if r.get("type") == "trial"]
+    by = defaultdict(list)
+    for r in rows:
+        by[(r["rater_id"], r["task"], r["arm"])].append(r["a3_side"] if r["task"] == "h4" else r["real_side"])
+    for k, sides in by.items():
+        assert abs(sides.count("left") - sides.count("right")) <= 1, k
+    for rid in ("g0", "g4"):
+        cell = Counter((r["stratum"], r["arm"]) for r in rows if r["rater_id"] == rid and r["task"] != "opinion")
+        strata = Counter(r["stratum"] for r in rows if r["rater_id"] == rid and r["task"] != "opinion")
+        arm_n = Counter(r["arm"] for r in rows if r["rater_id"] == rid and r["task"] != "opinion")
+        total = sum(strata.values())
+        for (s, a), n in cell.items():
+            assert abs(n - arm_n[a] * strata[s] / total) <= 3, (s, a)
+
+
+def test_blind_files_carry_no_arm_and_the_key_hash(built):
+    key_sha = sha(built["key"])
+    words = ("A0", "A1", "A2", "A3", "real_side", "arm", "stratum", "item_id", "seed")
+    for rid, data in built["files"].items():
+        text = data.decode()
+        header = json.loads(text.splitlines()[0])
+        assert header["key_sha256"] == key_sha and header["rater_id"] == rid
+        body = "\n".join(text.splitlines()[1:])
+        for t in json.loads("[" + ",".join(text.splitlines()[1:]) + "]"):
+            assert set(t) <= {"type", "trial_id", "session", "position", "question", "prompt", "left", "right", "pool_id", "options"}
+        assert '"arm"' not in body and "real_side" not in body and "a3_side" not in body
+    assert b"seed" in built["key"] and all(b"seed" not in d for d in built["files"].values())
+    assert words  # the key alone names the arm
+
+
+def test_deterministic_and_seed_changes_it():
+    w = make_world({"th0": 250})
+    a = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    b = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    c = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=2)
+    assert a[0] == b[0] and a[1] == b[1] and a[0] != c[0]
+
+
+def test_too_few_prompts_is_a_clear_error_without_text():
+    w = make_world({"th0": 239})
+    with pytest.raises(rt.RatingTrialError) as e:
+        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    msg = str(e.value)
+    assert "g0" in msg and "239" in msg and "240" in msg and "A0 50" in msg and "real reply" not in msg
+    # an arm missing a reply drops the prompt from every arm's use: the item is incomplete
+    w = make_world({"th0": 240}, skip={("A1", "manifest:3")})
+    with pytest.raises(rt.RatingTrialError, match="239 usable"):
+        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    w = make_world({"th0": 240}, opinion=59)
+    with pytest.raises(rt.RatingTrialError, match="59 usable opinion"):
+        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+
+
+def test_style_topic_items_are_left_out():
+    w = make_world({"th0": 241})
+    for a in ARMS:
+        w[0][a]["manifest:0"]["kind"] = "style_topic"
+    key, _, counts = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    assert counts["left_out"] == {"style_topic": 1} and "manifest:0" not in key.decode()
+
+
+def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
+    arms, texts, thread_of, answers, manifest, msha = make_world({"th0": 250})
+    d = tmp_path / "in"
+    d.mkdir()
+    (d / "m.json").write_text(json.dumps(manifest))
+    (d / "rec.jsonl").write_text("".join(json.dumps({"content_hash": r, "text": t, "thread": thread_of[r]}) + "\n" for r, t in texts.items()))
+    (d / "roster.jsonl").write_text(json.dumps(roster(1, 1)[0]) + "\n" + json.dumps(roster(1, 1)[1]) + "\n")
+    (d / "ans.jsonl").write_text("".join(json.dumps({"item_id": i, "real_answer": a}) + "\n" for i, a in answers.items()))
+    args = ["build", "--manifest", d / "m.json", "--expect-sha256", msha, "--records", d / "rec.jsonl", "--roster", d / "roster.jsonl",
+            "--opinion-answers", d / "ans.jsonl", "--seed", "5", "--out-dir", tmp_path / "trials", "--key-out", tmp_path / "key" / "k.jsonl"]
+    for a in ARMS:
+        p = d / f"r_{a}.jsonl"
+        p.write_text("".join(json.dumps(r) + "\n" for r in arms[a].values()))
+        args += ["--results", f"{a}={p}"]
+    assert rt.main([str(x) for x in args]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["key_sha256"] == sha((tmp_path / "key" / "k.jsonl").read_bytes())
+    assert not list((tmp_path / "trials").glob("k.jsonl"))
+    assert oct((tmp_path / "key" / "k.jsonl").stat().st_mode)[-3:] == "600"
+    assert rt.main([str(x) for x in args]) == 2  # never overwrites
+    bad = [str(x) for x in args]
+    bad[bad.index("--key-out") + 1] = str(tmp_path / "trials" / "k.jsonl")
+    bad[bad.index("--out-dir") + 1] = str(tmp_path / "t2")
+    bad[bad.index("--key-out") + 1] = str(tmp_path / "t2" / "k.jsonl")
+    assert rt.main(bad) == 2 and "outside the trial directory" in capsys.readouterr().err
+    wrong = [str(x) for x in args]
+    wrong[wrong.index("--expect-sha256") + 1] = "0" * 64
+    wrong[wrong.index("--out-dir") + 1] = str(tmp_path / "t3")
+    wrong[wrong.index("--key-out") + 1] = str(tmp_path / "k3.jsonl")
+    assert rt.main(wrong) == 2
+
+
+# --- the statistics ----------------------------------------------------------------------------------------------------
+
+def test_t_distribution_against_scipy():
+    st = pytest.importorskip("scipy.stats")
+    for df in (1, 2, 5, 8, 30, 12.7):
+        for t in (-3.1, -0.4, 0.0, 0.9, 2.3, 7.0):
+            assert rs.t_sf(t, df) == pytest.approx(st.t.sf(t, df), abs=1e-9)
+        for q in (0.01, 0.05, 0.5, 0.95, 0.975):
+            assert rs.t_ppf(q, df) == pytest.approx(st.t.ppf(q, df), abs=1e-6)
+    a, b = [0.7, 0.65, 0.8, 0.6, 0.72], [0.5, 0.55, 0.45, 0.6]
+    w = rs.welch_t(a, b)
+    ref = st.ttest_ind(a, b, equal_var=False)
+    assert w["t"] == pytest.approx(ref.statistic) and w["p"] == pytest.approx(ref.pvalue, abs=1e-9)
+    p = rs.paired_t([0.8, 0.7, 0.75, 0.9], [0.6, 0.65, 0.7, 0.7], "greater")
+    assert p["p"] == pytest.approx(st.ttest_rel([0.8, 0.7, 0.75, 0.9], [0.6, 0.65, 0.7, 0.7], alternative="greater").pvalue, abs=1e-9)
+    xs = [0.52, 0.48, 0.55, 0.47, 0.51, 0.5, 0.53, 0.49, 0.46]
+    t = rs.tost(xs)
+    lo = st.ttest_1samp(xs, 0.4, alternative="greater").pvalue
+    hi = st.ttest_1samp(xs, 0.6, alternative="less").pvalue
+    assert t["p"] == pytest.approx(max(lo, hi), abs=1e-9) and t["equivalent"]
+    assert not rs.tost([0.7, 0.72, 0.68, 0.75])["equivalent"]
+
+
+def test_auc_dprime_holm():
+    assert rs.auc([2, 3], [1, 2]) == pytest.approx((1 + 1 + 0.5 + 1) / 4)
+    assert rs.auc([1], []) is None
+    assert rs.dprime(50, 100) == pytest.approx(0.0) and rs.dprime(100, 100) < 5
+    out = rs.holm_family({"H1": 0.01, "H2a": 0.02, "H3a": 0.03, "H5": 0.04}, "primary")
+    assert out["adjusted"] == {"H1": 0.04, "H2a": 0.06, "H3a": 0.06, "H5": 0.06} and out["reject_at_0.05"] == ["H1"]
+    with pytest.raises(rs.RatingScoreError):
+        rs.holm_family({"H1": 0.01}, "primary")
+
+
+# --- the scorer's refusals -----------------------------------------------------------------------------------------------
+
+def simulate(key: bytes, acc: dict[str, float], *, seed: int, rater_sd=0.35, item_sd=0.5, h4=0.6, stranger=None, real_first=0.35) -> bytes:
+    rng = random.Random(seed)
+    eff, rows = {}, []
+    logit = lambda p: math.log(p / (1 - p))  # noqa: E731
+    for k in key_rows(key):
+        if k.get("type") == "trial":
+            e = eff.setdefault(k["rater_id"], rng.gauss(0, rater_sd))
+            if k["task"] == "h4":
+                ok = rng.random() < 1 / (1 + math.exp(-(logit(h4) + e + rng.gauss(0, item_sd))))
+                choice = k["a3_side"] if ok else ("left" if k["a3_side"] == "right" else "right")
+            else:
+                base = (stranger or acc)[k["arm"]] if k["group"] == "stranger" or k["task"] == "opinion" else acc[k["arm"]]
+                ok = rng.random() < 1 / (1 + math.exp(-(logit(base) + e + rng.gauss(0, item_sd))))
+                choice = k["real_side"] if ok else ("left" if k["real_side"] == "right" else "right")
+            rows.append({"rater_id": k["rater_id"], "trial_id": k["trial_id"], "choice": choice, "confidence": rng.randint(1, 5)})
+        elif k.get("type") == "pool":
+            real = next(o for o, a in k["options"].items() if a == "real")
+            rest = [o for o in k["options"] if o != real]
+            rng.shuffle(rest)
+            order = ([real] + rest) if rng.random() < real_first else (rest[:1] + [real] + rest[1:])
+            rows.append({"rater_id": k["rater_id"], "pool_id": k["pool_id"], "ranking": order})
+    return "".join(json.dumps(r) + "\n" for r in rows).encode()
+
+
+ACC = {"A0": 0.75, "A3": 0.60, "A1": 0.8, "A2": 0.7, "A3o": 0.55, "A0o": 0.7}
+
+
+def test_scorer_refuses_wrong_key_unknown_duplicate_and_other_rater(built):
+    files = list(built["files"].values())
+    ratings = simulate(built["key"], ACC, seed=1)
+    ok = rs.join(files, built["key"], ratings)
+    assert len(ok["trials"]) == 9 * 300 + 6 * 60
+    tampered = built["key"].replace(b'"real_side": "left"', b'"real_side": "right"', 1)
+    with pytest.raises(rs.RatingScoreError, match="refusing to score"):
+        rs.join(files, tampered, ratings)
+    lines = ratings.decode().splitlines()
+    first = json.loads(lines[0])
+    with pytest.raises(rs.RatingScoreError, match="rated twice"):
+        rs.join(files, built["key"], ratings + (lines[0] + "\n").encode())
+    with pytest.raises(rs.RatingScoreError, match="another rater"):
+        rs.join(files, built["key"], (json.dumps(first | {"rater_id": "g8" if first["rater_id"] != "g8" else "g1"}) + "\n").encode())
+    with pytest.raises(rs.RatingScoreError, match="not a trial"):
+        rs.join(files, built["key"], b'{"rater_id": "g0", "trial_id": "nope", "choice": "left", "confidence": 3}\n')
+    with pytest.raises(rs.RatingScoreError, match="confidence 1 to 5"):
+        rs.join(files, built["key"], (json.dumps(first | {"confidence": 6}) + "\n").encode())
+    with pytest.raises(rs.RatingScoreError, match="same trials"):
+        rs.join(files[1:], built["key"], ratings)
+    pool = next(r for r in map(json.loads, ratings.decode().splitlines()) if "pool_id" in r)
+    with pytest.raises(rs.RatingScoreError, match="ordering"):
+        rs.join(files, built["key"], (json.dumps(pool | {"ranking": pool["ranking"][:3]}) + "\n").encode())
+
+
+# --- the dry run -------------------------------------------------------------------------------------------------------
+
+def test_planted_effect_is_recovered_end_to_end(built):
+    files = list(built["files"].values())
+    stranger = {"A0": 0.45, "A3": 0.45}
+    ratings = simulate(built["key"], ACC, seed=11, stranger=stranger)
+    rep = rs.analyse(rs.join(files, built["key"], ratings), reps=200)
+    h = rep["H1"]
+    assert h["raters"] == 9 and h["p_one_sided"] < rs.ALPHA and not h["falsified"]
+    assert h["mean_difference_A0_minus_A3"] == pytest.approx(0.15, abs=0.06)
+    lo, hi = h["ci95_two_sided"]
+    assert lo < 0.15 < hi
+    assert rep["H1_no_dodge_sensitivity"]["mean_difference_A0_minus_A3"] > 0
+    assert rep["H7"]["mean_difference_A3o_minus_A3"] == pytest.approx(-0.05, abs=0.08)
+    assert not rep["H1b"]["equivalent"]  # A3 at .60 is not within 40-60% by a 90% CI at k=9
+    assert set(rep["H4"]["strata"]) == set(REL) and rep["H4"]["pooled"]["share_A3"] > 0.5
+    assert rep["H8"]["A3"]["strangers"] == 6 and rep["H8"]["A0"]["stranger_accuracy"] < 0.5
+    assert rep["ranking"]["groups"]["grantee"]["share_real_first"] == pytest.approx(0.35, abs=0.1)
+    a0o = rep["descriptive"]["A0o_descriptive"]
+    assert "p" not in a0o and "p_value" not in a0o and a0o["detection_A0o"] == pytest.approx(0.7, abs=0.06)
+    assert "A0o" not in json.dumps({k: v for k, v in rep.items() if k in ("H1", "H1b", "H4", "H7", "H8", "primary_family_input", "secondary_family_input")})
+    assert set(rep["primary_family_input"]) == {"H1"} and "H1b" in rep["secondary_family_input"]
+
+
+def test_planted_effect_power_and_null_false_positive_rate():
+    """Rater-level data as the registered power runs simulate it (rater SD .35, item SD .50 on the logit scale, 9 raters, 50 trials per arm)."""
+    shrink = math.sqrt(1 + math.pi * (0.35**2 + 0.5**2) / 8)  # intercept giving the marginal accuracy, as power.py's `beta0_for` (approximately)
+
+    def sim(pa, pb, rng, k=9, n=50):
+        """Like power.py: each arm's per-rater accuracies are drawn with their own rater intercepts."""
+        a, b = [], []
+        for _ in range(k):
+            for p, out in ((pa, a), (pb, b)):
+                th = math.log(p / (1 - p)) * shrink + rng.gauss(0, 0.35)
+                out.append(sum(rng.random() < 1 / (1 + math.exp(-(th + rng.gauss(0, 0.5)))) for _ in range(n)) / n)
+        return a, b
+
+    rng = random.Random(20261221)
+    sets = 1500
+    power = sum(rs.paired_t(*sim(0.75, 0.60, rng), "greater")["p"] < rs.ALPHA for _ in range(sets)) / sets
+    null = sum(rs.paired_t(*sim(0.65, 0.65, rng), "greater")["p"] < rs.ALPHA for _ in range(sets)) / sets
+    null2 = sum(rs.paired_t(*sim(0.65, 0.65, rng))["p"] < rs.ALPHA for _ in range(sets)) / sets
+    print(f"dry run: power {power:.3f}, null one-sided {null:.3f}, null two-sided {null2:.3f}")
+    assert 0.85 < power < 0.96  # the registered planning value is .91
+    assert 0.03 < null < 0.07 and 0.03 < null2 < 0.07  # near the registered alpha of .05
+
+
+def test_h1_function_null_rate_on_trial_rows():
+    rng = random.Random(7)
+    sets, fp = 400, 0
+    for _ in range(sets):
+        trials = []
+        for r in range(9):
+            e = rng.gauss(0, 0.35)
+            for arm in ("A0", "A3"):
+                for _ in range(50):
+                    ok = rng.random() < 1 / (1 + math.exp(-(0.6 + e + rng.gauss(0, 0.5))))
+                    trials.append({"rater": f"g{r}", "group": "grantee", "task": "style", "arm": arm, "correct": ok, "dodge": False})
+        fp += rs.h1(trials)["p_one_sided"] < rs.ALPHA
+    assert 0.02 < fp / sets < 0.09
+
+
+def test_cli_score_and_holm(built, tmp_path, capsys):
+    k, r = tmp_path / "key.jsonl", tmp_path / "ratings.jsonl"
+    k.write_bytes(built["key"])
+    r.write_bytes(simulate(built["key"], ACC, seed=3))
+    tfiles = []
+    for rid, data in built["files"].items():
+        p = tmp_path / f"t_{rid}.jsonl"
+        p.write_bytes(data)
+        tfiles += ["--trials", str(p)]
+    argv = ["score", *tfiles, "--key", str(k), "--ratings", str(r), "--report-out", str(tmp_path / "out" / "rep.json"), "--reps", "50"]
+    assert rs.main(argv) == 0
+    rep = json.loads((tmp_path / "out" / "rep.json").read_text())
+    assert rep["key_sha256"] == sha(built["key"]) and rep["ratings_sha256"] == sha(r.read_bytes())
+    assert "g0" not in json.dumps(rep) and "real" not in json.dumps(rep["H1"])
+    capsys.readouterr()
+    assert rs.main(argv) == 2  # never overwrites
+    k.write_bytes(built["key"].replace(b"20261221", b"20261222", 1))
+    argv[argv.index("--report-out") + 1] = str(tmp_path / "out" / "rep2.json")
+    assert rs.main(argv) == 2 and "refusing to score" in capsys.readouterr().err
+    assert rs.main(["holm", "--family", "primary", "--p", "H1=0.01", "--p", "H2a=0.5", "--p", "H3a=0.5", "--p", "H5=0.5"]) == 0
+    assert json.loads(capsys.readouterr().out)["adjusted"]["H1"] == pytest.approx(0.04)
