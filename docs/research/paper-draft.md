@@ -315,6 +315,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 1w | 2026-12-21 | Every rater agrees to a rating notice first; strangers get rating-only access; covariate correlations are Spearman, per task and arm, with a bootstrap interval and no p-value | The registration did not say how strangers take part or how the correlations are computed, and the chat's notice does not name rating answers |
 | 1x | 2026-12-21 | The mixed-effects voice model is fitted with lme4, estimation only, without the rater-by-item intercept; control arm C is only counted so far | A rater sees each prompt once, so that intercept cannot be estimated; the registration does not say how arm C pairs replies or what a rater is asked |
 | 1y | 2026-12-21 | The frozen set adds rating top-ups per Grantee, outside the sample of 800; arms assigned before generation; a fixed cut order for a Grantee with fewer than 240 prompts | Nine Grantees need 2,160 rating prompts and the sample has 800; replying to every item in every arm costs money for replies nobody rates |
+| 2a | 2026-12-21 | A3's claims are extracted and checked after its replies are saved, for H2b; the saved evidence names each mentioned person's role beside the Pseudonym | A3 tags no claims, so the live check had nothing to flag; a true claim about "a classmate" could be graded as unsupported |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -558,7 +559,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1y were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 2a were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -566,6 +567,7 @@ Nothing was posted when Amendments 1 to 1y were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 2a: H2b's flags are made after the replies are saved; roles beside Pseudonyms in the grounding evidence. |
 | 2026-12-21 | Amendment 1y: rating top-ups, arm assignment before generation, and the cut order for a short Grantee. |
 | 2026-12-21 | Amendment 1x: how the estimation-only voice model is fitted; control arm C is counted, not built. |
 | 2026-12-21 | Amendment 1w: rating notice for every rater, rating-only access for strangers, covariate correlations. |
