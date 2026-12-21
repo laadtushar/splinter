@@ -42,7 +42,7 @@ Revisit it now:
 
 ## How agreement is recorded
 
-Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, withdraw) in S4b (`web/`). Not yet deployed.
+Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, withdraw) in S4b (`web/`). Not yet deployed. The rating page's own notice (Amendment 1w, consent records of kind `rating`) works the same way: its version is the hash of its text, so a changed text is agreed to again.
 
 - The table `access.consent_record` has `notice_version`, `scope_version`, `language`, `purpose`, `event` (`agreed` or `withdrawn`) and `at`. It is append-only; a Grantee can insert only an `agreed` row for its own active Grant.
 - When the notice version in the Owner's config changes, the next request in any conversation returns the notice and no reply, and the Grantee cannot chat until they agree; agreeing writes a new `agreed` row with the new `notice_version` and their `language` (tests `test_changing_the_notice_version_forces_a_new_agreement` and `test_no_reply_before_agreement_and_the_agreement_is_recorded` in `core/tests/test_friend_gate.py`). [Certain: tests]

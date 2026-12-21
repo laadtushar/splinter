@@ -313,6 +313,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 1u | 2026-12-21 | Opinion prompts sealed before the freeze addendum; one As-of for all 60, before the Owner answers; replayed by A0, A2 and A3 | The registration did not say when the arms answer or what they may read |
 | 1v | 2026-12-21 | H5b: the Twin is E0; A0 gets its bio and a decision instruction; E0 must beat both A0 and the majority class on stable items | The registration did not say how A0 answers a vignette or how two comparisons make one test |
 | 1w | 2026-12-21 | Every rater agrees to a rating notice first; strangers get rating-only access; covariate correlations are Spearman, per task and arm, with a bootstrap interval and no p-value | The registration did not say how strangers take part or how the correlations are computed, and the chat's notice does not name rating answers |
+| 1x | 2026-12-21 | The mixed-effects voice model is fitted with lme4, estimation only, without the rater-by-item intercept; control arm C is only counted so far | A rater sees each prompt once, so that intercept cannot be estimated; the registration does not say how arm C pairs replies or what a rater is asked |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -556,7 +557,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1w were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 1x were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -564,6 +565,7 @@ Nothing was posted when Amendments 1 to 1w were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 1x: how the estimation-only voice model is fitted; control arm C is counted, not built. |
 | 2026-12-21 | Amendment 1w: rating notice for every rater, rating-only access for strangers, covariate correlations. |
 | 2026-12-21 | Amendment 1v: how H5b is scored and what A0 is given on the vignettes. |
 | 2026-12-21 | Amendment 1u: how the opinion prompts are sealed and replayed. |

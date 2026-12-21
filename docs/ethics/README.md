@@ -1,6 +1,6 @@
 # Ethics
 
-Planned, not yet written: DPIA, ethics review application and approval, third-party handling policy, rater consent forms. Written so far: the documents below.
+Planned, not yet written: DPIA, ethics review application and approval, third-party handling policy. The rating notice every rater agrees to is drafted (`core/src/splinter/twin/templates/rating_notice.txt`) and has had no ethics review. Written so far: the documents below.
 
 ## Documents
 

@@ -1,5 +1,5 @@
 """The elicitation arms on Postgres: what each arm's prompt holds (E0 reads none of the elicited Records, E1 up read them, E2 adds the
-profile, E3 the exemplar pairs, Clen filler of E3's size), the probe runner's E3 and the decision runner over all eight arms. A fake
+profile, E3 the exemplar pairs, Clen filler of E3's size), the probe runner's E3 and the decision runner over every arm. A fake
 text backend stands in for the model (no torch, no network); every Record and reply is invented."""
 
 from __future__ import annotations
