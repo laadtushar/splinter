@@ -2,7 +2,7 @@
 
   python -m splinter.eval.decisions seal --replies E0=e0.jsonl --replies E3=e3.jsonl ... --out seal.json
   python -m splinter.eval.decisions score --seal seal.json --items items.jsonl --answers answers.jsonl \
-      --replies E0=e0.jsonl --replies E3=e3.jsonl ... --report-out report.json [--seed 20261220]
+      --replies E0=e0.jsonl --replies E3=e3.jsonl ... --report-out report.json [--seed 20261220] [--h10a-report probes.json]
 
 **Blind join.** Replays read the items and never the answers. `seal` records each reply file's sha256 before the
 answers file is opened; `score` re-hashes every reply file and refuses to read the answers if one differs, or if an
@@ -21,9 +21,12 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
   * H9  E3 > E0, H9a E3 > Clen: exact one-sided McNemar on the stable items (the Owner chose the same option in
     both waves). Passed when the Holm-adjusted p < .05 and the difference is > 0.
   * H10 W1 > E3, one-sided: H10 is *falsified* when W1 is significantly better.
-  * H10a's instrument is registered (Amendment 1h item 5: "gives an answer" = the Owner's label CORRECT or WRONG), but no
-    H10a probe sheet or probe-label format exists yet, so it is still never scored here (FLAG in docs/RESEARCH_LOG.md). It
-    stays in the family with p = 1, which can only make the others' adjusted p larger.
+  * H10a W1 gives an answer more often than E3 on the absence probes (Amendment 1g item 9): exact one-sided McNemar on the
+    items both arms were asked, "gives an answer" = the Owner's label CORRECT or WRONG (Amendment 1h item 5; ABSTAIN and
+    UNSURE are not an answer). Its counts come from `python -m splinter.eval.probes score` (the probes' own blind sheet
+    and key), passed as `--h10a-report`; the p is recomputed here from those counts, never read. Without that report, or
+    when it is unscored (an arm or its labels missing), H10a stays in the family with p = 1 and says why, which can only make
+    the others' adjusted p larger.
   An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
 
 **Reported without a test:** each arm's accuracy on the stable items and on all items (mean over the two waves);
@@ -69,7 +72,9 @@ TESTS = {  # hypothesis: (better arm, other arm) in the one-sided direction test
     "H10": ("W1", "E3"),
 }
 STEPS = (("E1", "E0"), ("E2", "E1"), ("E3", "E2"), ("W2", "E3"))
-NOT_SCORABLE = {"H10a": "the instrument is registered (Amendment 1h: gives an answer = CORRECT or WRONG), but no H10a probe sheet format exists yet"}
+H10A_ARMS = "W1 vs E3"
+H10A_ABSENT = ("no H10a probe report (`python -m splinter.eval.probes score` on the labelled absence-probe sheet, then "
+               "`--h10a-report`): W1 and E3 cannot be compared")
 
 
 class DecisionsError(ValueError):
@@ -107,6 +112,7 @@ class Bank:
     items: dict[str, Item]
     answers: dict[str, Answer]
     replies: dict[str, dict[str, Reply]] = field(default_factory=dict)  # arm -> id -> reply
+    h10a: Mapping | None = None  # the `h10a` block of a probes score report: counts of the paired absence probes
 
 
 # ---------------------------------------------------------------- statistics
@@ -121,6 +127,20 @@ def mcnemar_one_sided(b: int, c: int) -> float:
     if n == 0 or b == 0:
         return 1.0
     return 1.0 - binom_cdf(b - 1, n, 0.5)
+
+
+def h10a_test(rep: Mapping | None) -> dict:
+    """H10a from the probes report's `h10a` block: W1 (better) vs E3 on the absence probes, exact one-sided McNemar with the p
+    recomputed from the discordant counts. Not scored (reason kept) when the block is missing or says it was not scored."""
+    if rep is None:
+        return {"arms": H10A_ARMS, "scored": False, "reason": H10A_ABSENT}
+    if rep.get("scored") is not True:
+        return {"arms": H10A_ARMS, "scored": False, "reason": str(rep.get("reason") or "the probe report did not score H10a")}
+    b, c, n = (rep.get(k) for k in ("better_only", "other_only", "n"))
+    if rep.get("arms") != H10A_ARMS or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (b, c, n)) or b + c > n:
+        raise DecisionsError("the H10a probe report is malformed (arms W1 vs E3, and counts n >= better_only + other_only >= 0)")
+    return {"arms": H10A_ARMS, "n": n, "better_only": b, "other_only": c, "difference": (b - c) / n if n else math.nan,
+            "p_one_sided": mcnemar_one_sided(b, c), "items": "absence probes", "answer": "label CORRECT or WRONG"}
 
 
 def holm(pvalues: Mapping[str, float]) -> dict[str, float]:
@@ -301,9 +321,8 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
             tests[h] = {"arms": f"{better} vs {other}", "scored": False,
                         "reason": f"no reply file for {' and '.join(a for a in (better, other) if a not in bank.replies)}"}
             raw[h] = 1.0
-    for h, reason in NOT_SCORABLE.items():
-        tests[h] = {"scored": False, "reason": reason}
-        raw[h] = 1.0
+    tests["H10a"] = h10a_test(bank.h10a)
+    raw["H10a"] = tests["H10a"].get("p_one_sided", 1.0)
     adjusted = holm({h: raw[h] for h in FAMILY})
     for h in FAMILY:
         tests[h]["p_holm"] = adjusted[h]
@@ -446,6 +465,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--replies", action="append", required=True, metavar="ARM=PATH")
     c.add_argument("--report-out", required=True, type=Path, help="report (counts and rates; refused inside the public repo)")
     c.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    c.add_argument("--h10a-report", type=Path, help="the report `splinter.eval.probes score` wrote (H10a's counts); without it H10a is unscored at p = 1")
     args = ap.parse_args(argv)
     replies = _arm_paths(args.replies, ap)
     try:
@@ -460,13 +480,20 @@ def main(argv: list[str] | None = None) -> int:
         bank = Bank(items, {}, {arm: load_replies(p) for arm, p in replies.items()})
         bank.answers = load_answers(args.answers)
         bank.answers = {i: a for i, a in bank.answers.items() if i in items}
-        report = score(bank, seed=args.seed) | {"seal_sha256": sha256_file(args.seal),
-                                                "replies_sha256": sealed["sealed_replies"]}
+        probes_report = None
+        if args.h10a_report is not None:
+            probes_report = json.loads(args.h10a_report.read_text(encoding="utf-8")).get("h10a")
+            if not isinstance(probes_report, dict):
+                raise DecisionsError("the H10a probe report has no h10a block")
+        bank.h10a = probes_report
+        report = score(bank, seed=args.seed) | {"seal_sha256": sha256_file(args.seal), "replies_sha256": sealed["sealed_replies"]}
+        if args.h10a_report is not None:
+            report["h10a_report_sha256"] = sha256_file(args.h10a_report)
         _write(args.report_out, report, refuse_public_repo)
         print(json.dumps({h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
                               if k in report["tests"][h]} for h in FAMILY}))
         return 0
-    except (DecisionsError, PublicRepoError, OSError) as exc:
+    except (DecisionsError, PublicRepoError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

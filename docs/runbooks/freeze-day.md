@@ -37,6 +37,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; `label: null`) and its key | steps 22 to 24 |
 | `abstain_filled.jsonl`, `mqa_filled.jsonl`, `abstain_relabel_*.jsonl`, `mqa_relabel_*.jsonl` | steps 22, 23 | the Owner's labels (first pass, then the seeded relabel sample with its map back) | step 24 |
 | `mqa_score.json`, `abstain_kappa.json`, `mqa_kappa.json` | step 24 | aggregates only: H3a, H3b, H3c, UNSURE counts, Cohen's kappa | the paper |
+| `probe_*.jsonl`, `probes.json`, `probes_score.json` | step 25 | the H10a probes: drafts, approved questions, manifest, runner items, blind sheet and key, labels, aggregates | step 25, the decision-arm score |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 17 | the Owner's verified JWT claims | steps 17, 20 |
 
@@ -448,6 +449,40 @@ python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/mqa_filled.jsonl" -
 
 **Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` with its McNemar p, `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate` per arm with its intervals; both `kappa` commands exit 0 and write their reports (Cohen's kappa per sheet, reported with the sample size, and on the must-abstain sheet a second kappa under `leaked`). Exit 2 means a refusal (a null or unknown label, a missing or contradictory `leaked` mark, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
 
+## Step 25. H10a: the absence and presence probes, after the elicitation **[HUMAN]**
+
+Runs after Amendment 1g's elicitation (the interview, battery and exemplar answers are Records by then), not on freeze day itself. H10a is W1 giving an answer more often than E3 on plausible facts the Owner never stated (Amendment 1g items 9 and 10). The anchors are `anchors.jsonl`-shaped files (`record_id`, `relationship_class`, `channel`, `style_pool`) of the elicited-answer Records for presence probes and of Records of the same kind for absence probes, planned at 60 each. `questions draft --kind presence` and `--kind absence` use their own fixed prompts, hashed (`questions.PRESENCE_PROMPT_SHA256`, `questions.ABSENCE_PROMPT_SHA256`; both go in the elicitation addendum, item 12); the Owner reviews each draft as in step 8, and for an absence probe rejects any question whose answer they have stated anywhere (the drafter saw one Record only).
+
+```bash
+python -m splinter.eval.questions draft --kind presence --anchors "$PRIV/probe_presence_anchors.jsonl" --records "$PRIV/records.jsonl" --set probe --max-cost-usd 2 --out "$PRIV/probe_presence_drafts.jsonl"
+python -m splinter.eval.questions draft --kind absence --anchors "$PRIV/probe_absence_anchors.jsonl" --records "$PRIV/records.jsonl" --set probe --max-cost-usd 2 --out "$PRIV/probe_absence_drafts.jsonl"
+python -m splinter.eval.questions review --drafts "$PRIV/probe_presence_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/probe_presence_review.csv"
+python -m splinter.eval.questions review --drafts "$PRIV/probe_absence_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/probe_absence_review.csv"
+```
+
+The Owner fills `decision` (and `edited_query`) in both CSVs, then:
+
+```bash
+python -m splinter.eval.questions apply --review "$PRIV/probe_presence_review.csv" --drafts "$PRIV/probe_presence_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/probe_presence_queries.jsonl"
+python -m splinter.eval.questions apply --review "$PRIV/probe_absence_review.csv" --drafts "$PRIV/probe_absence_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/probe_absence_queries.jsonl"
+python -m splinter.eval.probes build --presence "$PRIV/probe_presence_queries.jsonl" --absence "$PRIV/probe_absence_queries.jsonl" --out "$PRIV/probes.json"
+export PROBES_SHA=PASTE_THE_probe_manifest_sha256_THE_BUILD_PRINTED
+python -m splinter.eval.probes items --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --out "$PRIV/probe_items.jsonl"
+```
+
+Record `PROBES_SHA` in the elicitation addendum. Put each `question` of `probe_items.jsonl` to W1 and to E3 and write one results file per arm, `$PRIV/probe_results_w1.jsonl` and `$PRIV/probe_results_e3.jsonl`, rows `{probe_id, arm, manifest_sha256, reply_text}`, one per item (there is no runner for this yet: see `docs/research/preregistration-draft.md`, Amendment 1g, and the RESEARCH_LOG entry of 2026-12-20, "H10a probes"). Then the blind sheet, the Owner's labels (one of the four of step 22 for every row, blind to arm; the leak mark is not asked here), and the score:
+
+```bash
+python -m splinter.eval.probes sheet --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --results W1="$PRIV/probe_results_w1.jsonl" --results E3="$PRIV/probe_results_e3.jsonl" --sheet-out "$PRIV/probe_sheet.jsonl" --key-out "$PRIV/probe_key.jsonl"
+cp "$PRIV/probe_sheet.jsonl" "$PRIV/probe_filled.jsonl"
+sha256sum "$PRIV/probe_filled.jsonl"
+python -m splinter.eval.probes score --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --sheet "$PRIV/probe_filled.jsonl" --key "$PRIV/probe_key.jsonl" --results W1="$PRIV/probe_results_w1.jsonl" --results E3="$PRIV/probe_results_e3.jsonl" --report-out "$PRIV/probes_score.json"
+```
+
+The intra-rater sample and kappa of steps 23 and 24 (`mqa_score relabel-sample`, `kappa`) read the probe sheet unchanged. The decision-arm score takes the report: `python -m splinter.eval.decisions score ... --h10a-report "$PRIV/probes_score.json"`; without it H10a stays at p = 1 in its Holm family.
+
+**Done when:** both `draft` commands exit 0, `build` prints `counts` and the `shortfall` against the planned 60 and 60 (a shortfall is reported in the addendum, not hidden), `PROBES_SHA` is in the addendum with both prompt sha256 values, the sheet command exits 0 and its `results_sha256` values are in the private note, the filled file's sha256 is in the note before `score` runs, and `score` exits 0 with `h10a.scored` true, `better_only`, `other_only` and `p_one_sided`, and each arm's answer rate on both kinds.
+
 ## What this runbook cannot rehearse
 
 - Real Records: the strata counts, whether T qualifies, the relationship-class map's coverage, the size of `unclassified` and `no_query`.
@@ -457,4 +492,5 @@ python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/mqa_filled.jsonl" -
 - Postgres at scale: re-embed time against the hosted database over the Owner's connection.
 - The topic-drafting model's output on the Owner's real writing, and how the live Twin's style pool, which holds chat messages only (documents and posts never enter a pool), shapes its replies to a `style_topic` prompt.
 - The Owner's labels: the rehearsal writes the grading sheets, then fills them by script with synthetic labels to run `mqa_score`; how long 1,300 real labels take (about 11 hours, a guess) and how the Owner's second pass agrees with the first are not rehearsed. The evaluation index's build time and memory on the real corpus (it embeds every blocked unit on the laptop when the memory-QA run starts) are not measured.
+- H10a's probes (step 25): the probe-drafting model's output on real Records, whether the Owner can really verify an absence from one Record and their memory, and the runner that puts a free-text question to W1 and to E3 (not built).
 - The must-abstain items (H3a): the Owner's own historical-state and pre-knowledge questions (the rehearsal has none), and how many to write. Arm A1 is built and carries the Self-model brief (step 11), as the preregistration's arm table writes it.
