@@ -24,6 +24,7 @@ from splinter.twin.errors import UpstreamError
 from splinter.twin.generate import Generation
 from splinter.twin.pricing import Usage, cost_usd
 from splinter.voice import generate as vg
+from splinter.voice import render
 
 SYSTEM = [{"type": "text", "text": "You are Sam.", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "Reply briefly."}]
 MESSAGES = [{"role": "user", "content": "synthetic question?"}, {"role": "assistant", "content": "earlier reply"},
@@ -31,7 +32,7 @@ MESSAGES = [{"role": "user", "content": "synthetic question?"}, {"role": "assist
 
 
 class FakeBackend:
-    def __init__(self, text="hello there<|im_end|>\n<|im_start|>user\nmore", n_in=11, n_out=3):
+    def __init__(self, text=" hello there<|endoftext|>\nUser: more", n_in=11, n_out=3):
         self.text, self.n_in, self.n_out, self.calls = text, n_in, n_out, []
 
     def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
@@ -56,16 +57,17 @@ def make(adapter=None, backend=None, **kw):
 
 def test_the_prompt_is_the_fixed_plain_template():
     assert vg.render_prompt(SYSTEM, MESSAGES) == (
-        "<|im_start|>system\nYou are Sam.\n\nReply briefly.<|im_end|>\n"
-        "<|im_start|>user\nsynthetic question?<|im_end|>\n"
-        "<|im_start|>assistant\nearlier reply<|im_end|>\n"
-        "<|im_start|>user\nsecond question<|im_end|>\n"
-        "<|im_start|>assistant\n")
+        "You are Sam.\n\nReply briefly.\n\n"
+        "User: synthetic question?\n"
+        "Assistant: earlier reply\n"
+        "User: second question\n"
+        "Assistant:")
+    assert vg.render_prompt([], MESSAGES[:1]) == "User: synthetic question?\nAssistant:"  # no system text, no blank line
 
 
 def test_the_template_sha256_is_stable_and_covers_the_template():
-    assert vg.TEMPLATE_SHA256 == hashlib.sha256(json.dumps(vg.TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
-    changed = dict(vg.TEMPLATE_SPEC, assistant_open="<|im_start|>assistant\n\n")
+    assert vg.TEMPLATE_SHA256 == hashlib.sha256(json.dumps(render.TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
+    changed = dict(render.TEMPLATE_SPEC, assistant_open="Assistant: ")
     assert hashlib.sha256(json.dumps(changed, sort_keys=True).encode()).hexdigest() != vg.TEMPLATE_SHA256
 
 
@@ -88,13 +90,14 @@ def test_generate_returns_a_plain_reply_with_no_claims_and_zero_cost(adapter):
 
 
 def test_the_stop_marker_ends_the_reply_at_the_first_one_and_the_reply_is_stripped():
-    assert vg.cut_reply("  hi there \n<|im_end|>junk<|endoftext|>") == "hi there"
-    assert vg.cut_reply("a<|endoftext|>b<|im_end|>") == "a"
+    assert vg.cut_reply("  hi there \n<|endoftext|>junk") == "hi there"
+    assert vg.cut_reply("a<|endoftext|>b\nUser: c") == "a"
     assert vg.cut_reply("no marker at all \n") == "no marker at all"
-    assert vg.cut_reply("one<|im_start|>user\ntwo") == "one"  # the model started a new turn
+    assert vg.cut_reply("one\nUser: two") == "one" and vg.cut_reply("one\nAssistant: two") == "one"  # the model started a new turn
+    assert vg.cut_reply("ask the User: he knows") == "ask the User: he knows"  # only a line that opens a turn
 
 
-@pytest.mark.parametrize("raw", ["", "   \n", "<|im_end|>", "  <|endoftext|>later text"])
+@pytest.mark.parametrize("raw", ["", "   \n", "\nUser: later text", "  <|endoftext|>later text"])
 def test_an_empty_reply_is_a_failed_generation(raw):
     with pytest.raises(UpstreamError) as e:
         make(backend=FakeBackend(raw)).generate(SYSTEM, MESSAGES)
@@ -210,7 +213,7 @@ def test_the_generator_records_the_local_dir_revision(tmp_path):
 class BatchBackend(FakeBackend):
     def complete_batch(self, prompts, *, max_new_tokens, temperature, top_p, seed, stop):
         self.calls.append({"batch": list(prompts), "seed": seed, "max_new_tokens": max_new_tokens})
-        return [vg.Completion(f"reply {i}<|im_end|>", 5, 2) for i in range(len(prompts))]
+        return [vg.Completion(f"reply {i}<|endoftext|>", 5, 2) for i in range(len(prompts))]
 
 
 def test_the_default_params_are_unchanged_and_the_options_are_recorded_when_set(adapter):
@@ -248,7 +251,7 @@ def test_generate_batch_with_batch_size_one_is_the_single_path(adapter):
 def test_generate_batch_failed_and_empty_replies(adapter):
     class Empty(BatchBackend):
         def complete_batch(self, prompts, **kw):
-            return [vg.Completion("ok<|im_end|>", 1, 1), vg.Completion("<|im_end|>", 1, 0)]
+            return [vg.Completion("ok<|endoftext|>", 1, 1), vg.Completion("<|endoftext|>", 1, 0)]
 
     g = make(adapter, Empty(), batch_size=2)
     reqs = [(SYSTEM, MESSAGES)] * 2
@@ -275,11 +278,11 @@ class EchoBackend(FakeBackend):
         self.batches, self.fail_on = [], fail_on
 
     def _answer(self, prompts):
-        asked = [re.findall(r"<\|im_start\|>user\n(.*?)<\|im_end\|>", p)[-1] for p in prompts]
+        asked = [re.findall(r"^User: (.*)$", p, re.M)[-1] for p in prompts]
         self.batches.append(asked)
         if self.fail_on in asked:
             raise RuntimeError("SECRET-WORDS")
-        return [vg.Completion(f"A:{q}<|im_end|>", 4, 2) for q in asked]
+        return [vg.Completion(f" A:{q}<|endoftext|>", 4, 2) for q in asked]
 
     def complete(self, prompt, **kw):
         return self._answer([prompt])[0]
@@ -374,19 +377,27 @@ def test_a_recorded_prompt_can_be_scored_and_sampled_without_a_reply(adapter):
     g.generate(SYSTEM, MESSAGES)  # outside the block: not recorded
     assert prompts == [(SYSTEM, MESSAGES)]
     assert g.first_token_probs(*prompts[0], ["A", "B"]) == [0.5, 0.25]
-    assert be.scored == (vg.render_prompt(SYSTEM, MESSAGES), ["A", "B"])
+    assert be.scored == (vg.render_prompt(SYSTEM, MESSAGES), [" A", " B"])  # the space the template puts before a reply
     assert g.sample_starts(*prompts[0], n=3, seed=5, max_new_tokens=16) == ["hello there"] * 3
     assert [(c["prompt"], c["seed"], c["max_new_tokens"]) for c in be.calls[-3:]] == [(vg.render_prompt(SYSTEM, MESSAGES), s, 16) for s in (5, 6, 7)]
     with pytest.raises(UpstreamError, match="^scoring failed: RuntimeError$"):
         g.first_token_probs([], user("boom"), ["A", "B"])
 
 
-def test_replies_stop_on_token_ids_when_every_marker_is_one_token():
-    vocab = {"<|im_end|>": [7], "<|im_start|>": [8], "<|endoftext|>": [9]}
-    tok = lambda s, add_special_tokens: {"input_ids": vocab.get(s, [1, 2])}  # noqa: E731
-    assert vg.stop_kwargs(tok, vg.STOP_MARKERS) == {"eos_token_id": [7, 8, 9]}
-    del vocab["<|im_start|>"]
-    assert vg.stop_kwargs(tok, vg.STOP_MARKERS) == {"stop_strings": list(vg.STOP_MARKERS), "tokenizer": tok}
+class ToyTok:
+    """Ids 1.. are single characters, 0 is the end token."""
+
+    def __call__(self, s, add_special_tokens):
+        return {"input_ids": [0] if s == vg.REPLY_END else [ord(c) for c in s]}
+
+    def decode(self, ids, skip_special_tokens):
+        return "".join(vg.REPLY_END if i == 0 else chr(i) for i in ids)
+
+
+def test_a_marker_that_is_one_token_stops_on_its_id_and_the_others_on_text():
+    assert vg.split_stops(ToyTok(), vg.STOP_MARKERS) == ([0], ["\nUser:", "\nAssistant:"])
+    assert vg.ends_a_turn("bye\nUser:", vg.TURN_STARTS) and not vg.ends_a_turn("bye\nUser", vg.TURN_STARTS)
+    assert max(len(s) for s in vg.TURN_STARTS) <= vg.STOP_TAIL  # one token per character at worst: the tail always holds a whole marker
 
 
 def test_the_package_and_generator_import_without_torch():
@@ -597,3 +608,38 @@ def test_help_has_no_bare_percent(capsys):
         rp.main(["run", "--help"])
     out = capsys.readouterr().out
     assert "--generator" in out and "--decoding" in out and "%" not in out
+
+
+def test_a_batched_row_keeps_the_end_token_the_model_wrote_even_when_it_is_also_the_pad_token():
+    def got(text, pads, pad=0, stop_ids=(0,)):
+        return vg.written(ToyTok(), [*map(ord, text), *[pad] * pads], pad, stop_ids, vg.TURN_STARTS)
+
+    assert got("ab", 3) == ("ab<|endoftext|>", 3)  # wrote two tokens and ended; the rest is padding
+    assert got("a\nUser:", 2) == ("a\nUser:", 7)  # opened another turn: every pad is padding
+    assert got("abc", 0) == ("abc", 3)  # hit the length limit
+    assert got("", 2) == ("<|endoftext|>", 1)  # an empty reply
+    assert vg.written(ToyTok(), [97, 0, 7], 7, (0,), ()) == ("a<|endoftext|>", 2)  # a pad token of its own is never the model's
+    assert got("ab", 2, stop_ids=()) == ("ab", 2)  # nothing says the pad token was written
+
+
+def test_the_generator_prompts_in_the_template_the_export_renders():
+    msgs = [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}, {"role": "user", "content": "q2"}]
+    text, spans = render.render_example([*msgs, {"role": "assistant", "content": "a2"}], [3])
+    assert text == vg.render_prompt([], msgs) + render.REPLY_OPEN + "a2" + render.REPLY_END + "\n"
+    assert text.count(render.REPLY_END) == 1 and render.REPLY_END in vg.STOP_MARKERS  # only the reply the loss is on ends on it
+    assert vg.cut_reply(text[spans[0][0]:]) == "a2"
+
+
+def test_the_persona_for_a_plain_text_generator_is_the_same_text_without_its_answer_format():
+    from splinter.twin.generate import ClaudeGenerator
+    from splinter.twin.prompts import BundledPromptTemplates, without_answer_format
+    from splinter.twin.seams import PromptTemplate
+
+    full = BundledPromptTemplates().get("o", "system")
+    text = without_answer_format(full)
+    assert full.text.startswith(text.text) and full.text[len(text.text):].startswith("\n\nAnswer format: reply with one JSON object")
+    assert "JSON" not in text.text and text.text.endswith("Keep replies short, like a chat message.")
+    assert text.name == "system_text" and text.sha256 == hashlib.sha256(text.text.encode()).hexdigest() != full.sha256
+    with pytest.raises(ValueError, match="no 'Answer format:' part"):
+        without_answer_format(PromptTemplate("system", "a private persona", "0" * 64))
+    assert vg.LocalGenerator.reply_format == "text" and getattr(ClaudeGenerator, "reply_format", "json") == "json"

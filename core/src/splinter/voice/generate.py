@@ -7,17 +7,19 @@ brief, style pool, claim checker) with only the generating model swapped: `AskSe
 `ReplyContract(reply_text=<text>, claims=(), commitments=())`. H2a counts claims with the blinded extractor (Amendment
 1c, 1d), never from generator tags, so nothing registered needs them.
 
-**The prompt is a fixed plain template** (`render_prompt`), because Qwen3-4B-Base is a base model and no chat template is
-guaranteed: ChatML-style turn markers, which the Qwen3 vocabulary has as tokens, but written out by this file and not read
-from the tokenizer. `system` blocks become one system turn, each message one turn of its role, then an open assistant turn the
-model completes. The template's exact bytes are described by `TEMPLATE_SPEC`; its sha256 (`TEMPLATE_SHA256`) is recorded in
-`Generation.params`. The training export must render its examples with this same template, or the adapter is prompted in a
-format it was not trained on (a change to the template changes the sha256 on purpose).
+**The prompt is a fixed plain-text template** (`render_prompt`), because Qwen3-4B-Base is a base model and no chat template is
+guaranteed: the system text, then `User:` and `Assistant:` lines, then an open `Assistant:` the model completes. `render.py` holds the one
+definition and why it is not ChatML; the trainer renders its examples with it. Its sha256 (`TEMPLATE_SHA256`) is recorded in
+`Generation.params`; a change to the template changes the sha256 on purpose.
+
+**Plain replies, not JSON.** `reply_format = "text"` tells `AskService` to leave the persona's "Answer format" part out of the prompt
+(`prompts.without_answer_format`): this generator returns the model's text as the reply and parses nothing, so asking for JSON would put
+JSON in front of a rater (measured: the base model obeyed it 8 of 8 times; RESEARCH_LOG 2026-12-21).
 
 **Decoding** is fixed and registered, never chosen per call: `DEFAULT_DECODING` (temperature, top_p, max_new_tokens, seed;
 placeholders until the A3 addendum fixes them), overridable once per run (`decoding=`), every value recorded in `params`. The
 seed is applied before every generation, so the same inputs, adapter and seed give the same reply on the same machine.
-Output stops at the first end-of-turn marker (`STOP_MARKERS`); an empty reply is a failed generation (`UpstreamError`, as
+Output stops at the first of `STOP_MARKERS` (the end token, or a line that opens another turn); an empty reply is a failed generation (`UpstreamError`, as
 `ClaudeGenerator`'s invalid-output path raises), never an empty answer shown to a rater.
 
 `params` also carries what the A3 addendum (§7 step 4b) must record: the adapter's sha256, the base model's revision, the
@@ -53,17 +55,11 @@ from ..twin.contract import ReplyContract
 from ..twin.errors import UpstreamError
 from ..twin.generate import Generation
 from ..twin.pricing import LOCAL_MODEL_PREFIX, Usage
+from . import render
+from .render import REPLY_END, TEMPLATE_SHA256, TEMPLATE_VERSION, TURN_STARTS
 
-TEMPLATE_VERSION = "plain-chatml-v1"
-TEMPLATE_SPEC = {
-    "version": TEMPLATE_VERSION,
-    "turn_open": "<|im_start|>{role}\n",
-    "turn_close": "<|im_end|>\n",
-    "system_join": "\n\n",  # the text of every system block, in order, one system turn
-    "assistant_open": "<|im_start|>assistant\n",  # the prompt ends here; the model writes the reply
-}
-TEMPLATE_SHA256 = hashlib.sha256(json.dumps(TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
-STOP_MARKERS = ("<|im_end|>", "<|im_start|>", "<|endoftext|>")  # the reply ends at the first one found
+STOP_MARKERS = (REPLY_END, *TURN_STARTS)  # the reply ends at the first one found; a trained adapter writes REPLY_END, a base model may run on
+STOP_TAIL = 12  # tokens decoded at each step to look for a text marker: more than any of them can take
 
 DEFAULT_DECODING = {"temperature": 0.7, "top_p": 0.9, "max_new_tokens": 512, "seed": 20261221}  # placeholders: the A3 addendum registers them
 UNPINNED = "unpinned"
@@ -81,19 +77,12 @@ def _text(content: Any) -> str:
 
 
 def render_prompt(system: Sequence[Any], messages: Sequence[dict]) -> str:
-    """The model's prompt: one system turn, one turn per message, then the open assistant turn (see the module docstring)."""
-    t = TEMPLATE_SPEC
-    out = []
-    sys_text = t["system_join"].join(_text(b) for b in system)
-    if sys_text:
-        out.append(t["turn_open"].format(role="system") + sys_text + t["turn_close"])
-    for m in messages:
-        out.append(t["turn_open"].format(role=m["role"]) + _text(m["content"]) + t["turn_close"])
-    return "".join(out) + t["assistant_open"]
+    """The model's prompt for Messages-API style `system` blocks and `messages` (`render.render_prompt`, see the module docstring)."""
+    return render.render_prompt([_text(b) for b in system], [(m["role"], _text(m["content"])) for m in messages])
 
 
 def cut_reply(raw: str) -> str:
-    """The reply: `raw` up to the first end-of-turn marker, stripped."""
+    """The reply: `raw` up to the first stop marker, stripped."""
     end = min((i for i in (raw.find(m) for m in STOP_MARKERS) if i >= 0), default=len(raw))
     return raw[:end].strip()
 
@@ -257,6 +246,8 @@ class LocalGenerator:
     """`twin.generate.Generator` over a local base model and an optional LoRA adapter (module docstring). `backend` is the
     seam: omitted, a `HFBackend` loads `base_model` (and `adapter`) on first use; the tests pass a fake."""
 
+    reply_format = "text"  # the reply is the model's text: `AskService` asks for no JSON (see the module docstring)
+
     def __init__(self, base_model: str, adapter: str | None = None, *, backend: TextBackend | None = None, decoding: dict | None = None,
                  load_in_4bit: bool = False, merge_adapter: bool = False, batch_size: int = 1):
         self.decoding = checked_decoding(decoding)
@@ -316,11 +307,12 @@ class LocalGenerator:
             self._recorded.prompts = None
 
     def first_token_probs(self, system: Sequence[Any], messages: Sequence[dict], tokens: Sequence[str]) -> list[float]:
-        """The model's probability of each of `tokens` (single-token strings) as the first token of its reply. No decoding setting applies:
-        these are the probabilities at temperature 1, before top-p. Nothing is generated."""
+        """The model's probability of each of `tokens` as the first token of its reply, each with the space the template puts before a reply
+        (`" A"`; it must be one token). No decoding setting applies: these are the probabilities at temperature 1, before top-p. Nothing is
+        generated."""
         prompt = render_prompt(list(system), list(messages))
         try:
-            return [float(p) for p in self.backend.next_token_probs(prompt, list(tokens))]
+            return [float(p) for p in self.backend.next_token_probs(prompt, [render.REPLY_OPEN + t for t in tokens])]
         except UpstreamError:
             raise
         except Exception as e:  # noqa: BLE001 - as `_complete`
@@ -407,15 +399,30 @@ class LocalGenerator:
                           {"system": system, "messages": messages})
 
 
-def stop_kwargs(tok: Any, stop: Sequence[str]) -> dict[str, Any]:
-    """`generate`'s stop settings: the markers' token ids when each is one token of the vocabulary (all three are in Qwen3's), else
-    `stop_strings`. Both end a reply at the same token; the ids skip transformers' stop-string table, which it rebuilds over the whole
-    vocabulary on every call (seconds per reply; RESEARCH_LOG 2026-12-21). A marker the model spells out in several ordinary tokens does
-    not stop on ids, but `cut_reply` still cuts there."""
-    ids = [tok(s, add_special_tokens=False)["input_ids"] for s in stop]
-    if stop and all(len(i) == 1 for i in ids):
-        return {"eos_token_id": [i[0] for i in ids]}
-    return {"stop_strings": list(stop), "tokenizer": tok}
+def split_stops(tok: Any, stop: Sequence[str]) -> tuple[list[int], list[str]]:
+    """The markers that are one token of the vocabulary, as ids, and the others, as text."""
+    ids, texts = [], []
+    for s in stop:
+        t = tok(s, add_special_tokens=False)["input_ids"]
+        ids.append(t[0]) if len(t) == 1 else texts.append(s)
+    return ids, texts
+
+
+def ends_a_turn(tail: str, texts: Sequence[str]) -> bool:
+    return any(s in tail for s in texts)
+
+
+def written(tok: Any, ids: Sequence[int], pad_id: int, stop_ids: Sequence[int], stop_texts: Sequence[str]) -> tuple[str, int]:
+    """(text, how many tokens the model wrote) of one row of new `ids`: all but the trailing padding. When the pad token is itself a stop
+    token (Qwen3's `<|endoftext|>` is both) and nothing else ended the row, the first trailing pad is the end token the model wrote."""
+    n = len(ids)
+    while n > 0 and ids[n - 1] == pad_id:
+        n -= 1
+    text = tok.decode(ids[:n], skip_special_tokens=False)
+    if n < len(ids) and pad_id in stop_ids and not (n and ids[n - 1] in stop_ids) and not ends_a_turn(text, stop_texts):
+        n += 1
+        text = tok.decode(ids[:n], skip_special_tokens=False)
+    return text, n
 
 
 class HFBackend:
@@ -442,19 +449,38 @@ class HFBackend:
                 self.model = self.model.merge_and_unload()  # the LoRA delta folded into the bf16 weights: no adapter matmuls per token
         self.model.eval()
 
+    def _stop_kwargs(self, stop: Sequence[str], width: int) -> tuple[dict[str, Any], list[int], list[str]]:
+        """`generate`'s stop settings, and the markers as `split_stops` gives them. A one-token marker stops on its id. A text marker stops a
+        row once the tail of what the row wrote after its prompt (`width` tokens) holds it. transformers' own `stop_strings` does the
+        same, but rebuilds a table over the whole vocabulary on every call (seconds per reply; RESEARCH_LOG 2026-12-21)."""
+        ids, texts = split_stops(self.tokenizer, stop)
+        kw: dict[str, Any] = {"eos_token_id": ids} if ids else {}
+        if texts:
+            from transformers import StoppingCriteriaList
+
+            torch, tok = self._torch, self.tokenizer
+
+            def turn_ended(input_ids, scores, **_):
+                tails = tok.batch_decode(input_ids[:, max(width, input_ids.shape[1] - STOP_TAIL):], skip_special_tokens=False)
+                return torch.tensor([ends_a_turn(t, texts) for t in tails], device=input_ids.device, dtype=torch.bool)
+
+            kw["stopping_criteria"] = StoppingCriteriaList([turn_ended])
+        return kw, ids, texts
+
     def complete(self, prompt: str, *, max_new_tokens: int, temperature: float, top_p: float, seed: int, stop: Sequence[str]) -> Completion:
         torch, tok = self._torch, self.tokenizer
         torch.manual_seed(seed)
         enc = tok(prompt, return_tensors="pt").to(self.model.device)
         sample = temperature > 0
-        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, **stop_kwargs(tok, stop),
+        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens,
+                              **self._stop_kwargs(stop, enc["input_ids"].shape[1])[0],
                               "pad_token_id": tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id}
         if sample:
             kw |= {"temperature": temperature, "top_p": top_p}
         with torch.no_grad():
             out = self.model.generate(**enc, **kw)
-        new = out[0, enc["input_ids"].shape[1]:]
-        return Completion(tok.decode(new, skip_special_tokens=False), int(enc["input_ids"].shape[1]), int(new.shape[0]))
+        new = out[0, enc["input_ids"].shape[1]:].tolist()
+        return Completion(tok.decode(new, skip_special_tokens=False), int(enc["input_ids"].shape[1]), len(new))
 
     def next_token_probs(self, prompt: str, tokens: Sequence[str]) -> list[float]:
         """One forward pass, no generation: the softmax over the whole vocabulary at the prompt's last position, read at each token."""
@@ -472,7 +498,8 @@ class HFBackend:
                        stop: Sequence[str]) -> list[Completion]:
         """Several prompts in one `generate` call: left padding (restored afterwards), the pad token set to the end-of-text token when
         the tokenizer has none, the same decoding settings and one seed set before the call. Each reply is cut of its trailing pad
-        tokens, so `output_tokens` counts what the model wrote (an end-of-text token that doubles as the pad token is not counted)."""
+        tokens. When the pad token is itself a stop marker (Qwen3: `<|endoftext|>`, which a trained adapter ends on), the first of them is
+        the model's own end token and is kept, so a reply has the same text and `output_tokens` as `complete` gives it."""
         torch, tok = self._torch, self.tokenizer
         if tok.pad_token is None:
             tok.pad_token = tok.eos_token
@@ -485,18 +512,12 @@ class HFBackend:
         finally:
             tok.padding_side = saved_side
         sample = temperature > 0
-        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, **stop_kwargs(tok, stop),
-                              "pad_token_id": pad_id}
+        width = enc["input_ids"].shape[1]
+        stops, stop_ids, stop_texts = self._stop_kwargs(stop, width)
+        kw: dict[str, Any] = {"do_sample": sample, "max_new_tokens": max_new_tokens, **stops, "pad_token_id": pad_id}
         if sample:
             kw |= {"temperature": temperature, "top_p": top_p}
         with torch.no_grad():
             out = self.model.generate(**enc, **kw)
-        width = enc["input_ids"].shape[1]
-        done = []
-        for i in range(len(prompts)):
-            new = out[i, width:]
-            n = int(new.shape[0])
-            while n > 0 and int(new[n - 1]) == pad_id:
-                n -= 1
-            done.append(Completion(tok.decode(new[:n], skip_special_tokens=False), int(enc["attention_mask"][i].sum()), n))
-        return done
+        rows = [written(tok, out[i, width:].tolist(), pad_id, stop_ids, stop_texts) for i in range(len(prompts))]
+        return [Completion(text, int(enc["attention_mask"][i].sum()), n) for i, (text, n) in enumerate(rows)]

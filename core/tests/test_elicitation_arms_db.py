@@ -49,13 +49,13 @@ class FakeText:
     def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
         if max_new_tokens == dr.SAMPLE_TOKENS:
             self.sampled.append((prompt, seed))
-            return vg.Completion(("A.", "B.", "A.", "A.", "hmm")[(len(self.sampled) - 1) % 5] + "<|im_end|>", 11, 2)
+            return vg.Completion(("A.", "B.", "A.", "A.", "hmm")[(len(self.sampled) - 1) % 5] + "<|endoftext|>", 11, 2)
         self.prompts.append(prompt)
         text = next((v for k, v in self.replies.items() if k in prompt), "A. invented reason")
-        return vg.Completion(text + " <|im_end|>", 11, 5)
+        return vg.Completion(text + " <|endoftext|>", 11, 5)
 
     def next_token_probs(self, prompt, tokens):
-        assert tokens == ["A", "B"]
+        assert tokens == [" A", " B"]
         self.scored.append(prompt)
         return [0.6, 0.2]  # leans to the letter A whatever the order
 

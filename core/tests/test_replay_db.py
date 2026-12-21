@@ -222,7 +222,7 @@ def test_a_batched_local_replay_regenerates_once_per_item_on_real_connections(se
     class Backend:
         @staticmethod
         def done(p):
-            return vg.Completion(("good draft" if UNSUPPORTED in p else "bad draft") + "<|im_end|>", 5, 2)
+            return vg.Completion(("good draft" if UNSUPPORTED in p else "bad draft") + "<|endoftext|>", 5, 2)
 
         def complete(self, prompt, **kw):
             batches.append([prompt])
@@ -253,6 +253,9 @@ def test_a_batched_local_replay_regenerates_once_per_item_on_real_connections(se
     for b in batches:
         assert all(f"synthetic question {i}?" in p for i, p in enumerate(b))  # item order
     assert not any(UNSUPPORTED in p for p in batches[0]) and all(UNSUPPORTED in p for p in batches[1])  # the retry carries the failed claim
+    # the local model's text is the reply, so neither its persona nor the retry note asks for JSON
+    assert not any(w in p for b in batches for p in b for w in ("Answer format", "JSON", "reply_text", "<|im_"))
+    assert all("Keep replies short, like a chat message.\n" in p and p.endswith("\nAssistant:") for b in batches for p in b)
     ids = [f"i{i}" for i in range(4)]
     assert [r["item_id"] for r in rows4] == ids and all(r["generator_batches"] == [ids, ids] for r in rows4)
     assert all(r["reply_text"] == "good draft" and r["guard_outcome"] == "regenerated" for r in rows4)
