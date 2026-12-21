@@ -161,6 +161,10 @@ def test_an_item_with_no_usable_reply_is_left_out_and_a_missing_one_refuses(buil
     with pytest.raises(rt.RatingTrialError, match="--accept-missing.*A3 1"):
         build(world, roster(1, 1), public_topics=public)
     assert build(world, roster(1, 1), public_topics=public, accept_missing=True)[2]["topic_items"]["usable"] == 10
+    for arm in ("A0", "A2", "A3"):  # an item no arm replayed (its topic was rejected) is not a missing reply
+        world[0][arm].pop(second, None)
+    _, _, counts = build(world, roster(1, 1), public_topics=public)
+    assert counts["topic_items"] == {"public": 12, "usable": 10} and counts["left_out"]["topic_not_replayed"] == 1
     world[0]["A3"][first]["prompt_message"] = "another prompt"
     world[0]["A2"][first]["reply_text"] = "x"
     with pytest.raises(rt.RatingTrialError, match="another Record or prompt"):

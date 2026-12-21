@@ -57,7 +57,9 @@ sittings, and none is enforced.
 the Owner's own writing, prompted by an Owner-approved topic. **Only writing that is already public may be shown**, and no Record
 says whether it is, so the Owner lists the public items (`--public-allowlist`: one Record content hash per line, `#` comments;
 `topic-candidates` writes every item commented out). Publicness is never inferred from a source. No list, no topic trial; a line
-that is not a `style_topic` item of the manifest refuses the build. An item is usable when A0, A2 and A3 replied. Each rater
+that is not a `style_topic` item of the manifest refuses the build. An item is usable when A0, A2 and A3 replied; one that no
+arm's file holds (its topic was rejected) is left out and counted, and one that only some hold refuses the build like any missing
+reply. Each rater
 gets up to 30 (`TOPIC_TRIALS`), each item once: Grantees 10 A0 against the real writing, 10 A3 against it (both H1t) and 10 A3
 against A2 (H4's own-writing stratum, which only Grantees rate, as H4); strangers 15 A0 and 15 A3. With fewer items the A3-A2
 pairs are cut first (`topic_allocation`). They come after every other trial, drawn from a random stream of their own, so no other
@@ -328,6 +330,9 @@ def topic_replies(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str,
     """(usable topic items, counts left out, items with no reply row per arm) over the public items only."""
     out, left, missing = {}, defaultdict(int), Counter()
     for item, record_id in sorted(public.items()):
+        if not any(item in held for held in arms.values()):  # no arm has it: no approved topic, so it was never replayed
+            left["topic_not_replayed"] += 1
+            continue
         rows = {a: arms.get(a, {}).get(item) for a in RANKING_ARMS}
         missing.update(a for a, r in rows.items() if r is None)
         if any(r is None or not usable(r) for r in rows.values()):
