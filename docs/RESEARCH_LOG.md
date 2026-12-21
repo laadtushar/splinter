@@ -981,3 +981,50 @@ The paper's Method and Related Work sections are written from this file.
 - FLAG (for the Owner): item 10 plans 60 probes of each kind; `build` reports the shortfall against that rather than refusing a smaller set, and the manifest records it. The McNemar test has power only for a difference in the discordant items, so a short absence set is a power loss to be stated in the addendum, not a deviation.
 - FLAG [Certain]: **no runner exists** that puts a free-text probe question to W1 or E3 and writes a reply. `eval/replay.py` runs the Twin arms A3o and A1 on the freeze-day items, and the elicitation arms E0 to W2 are scored from choices (`decisions.py`), not free text. What a runner must write is registered in code and in `probes.py`'s docstring: one JSON Lines file per arm, `{probe_id, arm, manifest_sha256, reply_text}` for every item of `probes items`. Building the E3 and W1 free-text runners (W1 is the adapter) is the remaining step before H10a can be scored on real data.
 - Runbook: `docs/runbooks/freeze-day.md` step 25 (after the elicitation, not on freeze day), with its Done when; the rehearsal's runbook-parsing test now requires the `probes` commands to parse. Tests: `core/tests/test_probes.py` (20 tests).
+
+## 2026-12-21 — First GPU measurement: QLoRA on Qwen3-4B-Base, Modal A10, synthetic data
+
+- What ran: `scripts/modal_smoke.py` on Modal, on the public synthetic EXP-001
+  file only (800 pairs, 83,354 tokens, packed into 162 sequences of 512). No real
+  Record left the laptop. 4-bit NF4 base, LoRA on all linear layers, alpha = 2 × rank,
+  batch 4, gradient checkpointing, bf16 compute; torch 2.7.1+cu128, transformers
+  4.57.6, peft 0.22.0, bitsandbytes 0.51.0. The GPU was an NVIDIA A10 (24 GB): the
+  function asked for L4, then T4, then A10, and only the A10 was free. [Certain]
+- Results (25 timed steps after 3 warm-up steps) [Certain]:
+
+  | Setting | Tokens/s | Peak GPU memory |
+  |---|---|---|
+  | SFT, rank 16 | 764 | 7.78 GB |
+  | SFT, rank 64 | 732 | 8.89 GB |
+  | DPO-shaped step, rank 16 (8 sequences of 512 with the adapter on, plus an adapter-off reference pass) | 6.38 s per step | 11.98 GB |
+  | DPO-shaped step, rank 64 | 6.57 s per step | 13.09 GB |
+  | Generation, 32 prompts × 64 new tokens, greedy, Hugging Face `generate` | 287 | not measured |
+
+- What it changes:
+  - **SFT time.** At 764 tokens/s, one 3-epoch SFT run over the planned
+    ~5.4M tokens takes about 2.0 A10-hours, not the 0.4–0.8 h guessed in
+    `training-protocol.md` §4 (which assumed 2–4k tokens/s). [Certain for the
+    A10; the laptop card is still unmeasured]
+  - **Modal budget.** An A10 with 4 cores and 32 GiB costs about USD 1.44/h at
+    today's rates (GPU 0.000275/s, CPU 0.0000131/core/s, memory
+    0.00000222/GiB/s, modal.com/pricing, read 2026-12-20), so about USD 2.9
+    per SFT run; the USD 30 monthly credit buys about 10 such runs. The full plan
+    (12 sweep runs, 5 seeds, ablations, DPO, EXP-001) does not fit in one month's
+    credits on an A10. [Likely]
+  - **DPO memory.** The DPO-shaped step at 4 pairs passes 12 GB, the laptop
+    card's size: on the laptop, DPO needs 2 pairs per step with gradient
+    accumulation, or precomputed reference log-probabilities. [Likely: the
+    laptop's own overhead is unmeasured]
+  - **Generation.** A3's offline generation is cheap anywhere: 287 tokens/s
+    with plain `generate` is minutes for the frozen prompts. [Likely]
+- Three earlier attempts failed and are reported: an L4 request queued for 13
+  hours without a GPU (queue time is not billed); a T4 run ran out of memory
+  because the script never put the model in training mode, so gradient
+  checkpointing was off; a run failed on the reentrant checkpointing setting.
+  The measured run was preempted once and restarted by Modal with the same input.
+  Total Modal cost of the four attempts: about USD 0.40, inside the free credit
+  (the billing report is not readable from this session, so the figure is
+  computed from run times and published rates). [Likely]
+- Next: the same script on the Owner's laptop (`python scripts/modal_smoke.py`, CUDA 12.8+,
+  the checklist under "Recommended v1 training protocol" in `training-protocol.md`), then the per-job split between laptop
+  and Modal is written into `training-protocol.md` §4.
