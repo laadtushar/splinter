@@ -63,6 +63,12 @@ ADAPTER_FILE = "adapter_model.safetensors"
 PREFERENCE_FORMAT_VERSION = 1
 
 
+
+def completion_is_whole(ids: Sequence[int], labels: Sequence[int], max_len: int) -> bool:
+    """True unless the target was cut at `max_len`. The template ends every turn with `<|im_end|>` and a newline that carries no
+    loss, so a whole completion ends on an IGNORE label; a cut one fills `max_len` and ends on a target token."""
+    return not (len(ids) >= max_len and labels and labels[-1] != IGNORE)
+
 class TrainError(ValueError):
     """A config, data set or run the trainer refuses; names a key, a row number or a count, never text."""
 
@@ -539,7 +545,7 @@ class TorchBackend:
                 pair = []
                 for key in ("chosen", "rejected"):
                     e = self._encode(tok, [*r["prompt"], r[key][0]], [len(r["prompt"])], cfg.max_seq_len)
-                    if e is None or e[1][-1] == IGNORE:  # a completion cut short is not a completion
+                    if e is None or not completion_is_whole(e[0], e[1], cfg.max_seq_len):  # a completion cut short is not a completion
                         break
                     pair.append((e[0], e[1]))
                 if len(pair) == 2:

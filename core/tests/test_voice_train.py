@@ -313,3 +313,16 @@ def test_argparse_help_has_no_bare_percent_sign():
             with pytest.raises(SystemExit) as e:
                 mod.main(argv)
             assert e.value.code == 0
+
+
+def test_a_whole_dpo_completion_ending_on_the_untrained_newline_is_kept():
+    # Found by the Modal verification run on 2026-12-21: every pair was refused because a whole completion ends with the
+    # template's newline after <|im_end|>, which carries no loss.
+    from splinter.voice.train import IGNORE, completion_is_whole
+
+    whole = ([1, 2, 3, 4], [IGNORE, 7, 8, IGNORE])
+    assert completion_is_whole(*whole, max_len=512)
+    assert completion_is_whole(*whole, max_len=4)  # fills max_len but still ends on the untrained newline
+    cut = ([1, 2, 3, 4], [IGNORE, 7, 8, 9])
+    assert not completion_is_whole(*cut, max_len=4)
+    assert completion_is_whole(*cut, max_len=8)  # shorter than max_len: nothing was cut
