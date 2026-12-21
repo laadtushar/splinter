@@ -12,7 +12,6 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 
 from . import render
-from .verify_fixture import build_sft_export
 
 # --- comparing generations ---------------------------------------------------------------------------------------------------
 
@@ -106,6 +105,8 @@ def size_full_scale_export(count_text: Callable[[str], int], target: int = TARGE
     2. `size_turns` finds the examples-per-session count that gives `target` train tokens.
     `count_text` is the tokenizer: the real one on Modal, a fake of known characters per token in the tests and the dry run.
     Returns `{"files", "repeat", "turns", "train_tokens", "n_train", "n_validation", "mean_tokens_per_example", "max_example_tokens", "trace"}`."""
+    from .verify_fixture import build_sft_export  # here, not at the top: it reaches eval.testset -> privacy (presidio), which the
+    # machine that only launches `modal run` does not have; the parsing and comparison helpers above must import there
     means = {}
     for r in repeats:
         toks = example_tokens(export_rows(build_sft_export(seed=seed, n_train_sessions=TRAIN_SESSIONS, turns=3, repeat=r)), count_text)
