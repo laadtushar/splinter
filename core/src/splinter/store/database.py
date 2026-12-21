@@ -19,6 +19,7 @@ from .feedback_export import PostgresFeedbackExportReader
 from .postgres import PostgresRecordStore
 from .owner_grants import PostgresOwnerGrants
 from .review import PostgresReviewStore
+from .training_export import PostgresTrainingExportReader
 from .twin_log import PostgresTwinStore
 
 if TYPE_CHECKING:
@@ -69,3 +70,8 @@ class Database:
     def feedback_export_reader(conn: Connection, owner_id: str) -> PostgresFeedbackExportReader:
         """The preference export's read-only source (`splinter.feedback.export`)."""
         return PostgresFeedbackExportReader(conn, owner_id)
+
+    @staticmethod
+    def training_export_reader(conn: Connection, owner_id: str) -> PostgresTrainingExportReader:
+        """The style training export's read-only source (`splinter.voice.export`)."""
+        return PostgresTrainingExportReader(conn, owner_id)
