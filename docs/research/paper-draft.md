@@ -155,6 +155,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Twin conversation (ask, claim check, leak dodge, style pool) | `core/src/splinter/twin/` | built and tested; not deployed |
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
+| W1 adapter (elicitation export, `w1` training stage beside A3's adapter, provenance checks, audit) | `core/src/splinter/voice/` | built on synthetic data; no model has trained or generated with two adapters (Amendment 1z) |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
 | Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer, the mixed-effects estimation model's export and R script, control arm C's pair count and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C's trials (only its pairs are counted) |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
@@ -315,6 +316,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 1w | 2026-12-21 | Every rater agrees to a rating notice first; strangers get rating-only access; covariate correlations are Spearman, per task and arm, with a bootstrap interval and no p-value | The registration did not say how strangers take part or how the correlations are computed, and the chat's notice does not name rating answers |
 | 1x | 2026-12-21 | The mixed-effects voice model is fitted with lme4, estimation only, without the rater-by-item intercept; control arm C is only counted so far | A rater sees each prompt once, so that intercept cannot be estimated; the registration does not say how arm C pairs replies or what a rater is asked |
 | 1y | 2026-12-21 | The frozen set adds rating top-ups per Grantee, outside the sample of 800; arms assigned before generation; a fixed cut order for a Grantee with fewer than 240 prompts | Nine Grantees need 2,160 rating prompts and the sample has 800; replying to every item in every arm costs money for replies nobody rates |
+| 1z | 2026-12-21 | W1's adapter is trained beside A3's frozen one: rank 16, 3 epochs, one seed, fixed in advance; W1's recipe has its own memorisation audit | The registration fixed the training text and the limits, not the recipe |
 | 2a | 2026-12-21 | A3's claims are extracted and checked after its replies are saved, for H2b; the saved evidence names each mentioned person's role beside the Pseudonym | A3 tags no claims, so the live check had nothing to flag; a true claim about "a classmate" could be graded as unsupported |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
@@ -568,6 +570,7 @@ Nothing was posted when Amendments 1 to 2a were made, so they amend the draft. A
 | Date | Decision |
 |---|---|
 | 2026-12-21 | Amendment 2a: H2b's flags are made after the replies are saved; roles beside Pseudonyms in the grounding evidence. |
+| 2026-12-21 | Amendment 1z: how W1's adapter is trained beside A3's and audited. |
 | 2026-12-21 | Amendment 1y: rating top-ups, arm assignment before generation, and the cut order for a short Grantee. |
 | 2026-12-21 | Amendment 1x: how the estimation-only voice model is fitted; control arm C is counted, not built. |
 | 2026-12-21 | Amendment 1w: rating notice for every rater, rating-only access for strangers, covariate correlations. |

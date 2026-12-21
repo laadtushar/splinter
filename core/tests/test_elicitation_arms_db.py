@@ -234,6 +234,14 @@ def b_arm_flags(arm, inp, adapter) -> list[str]:
                                                 "init_adapter_sha256": vg.adapter_sha256(adapter),
                                                 "data": {"exemplars": {"exemplar_set_sha256": "e" * 64, "pairs": 2}}}))
         return ["--adapter", str(d), "--a3-adapter", str(adapter)]
+    if arm in ("W1", "W2"):
+        d = inp.tmp / f"w1-{arm}"
+        d.mkdir()
+        (d / "adapter_model.safetensors").write_bytes(b"synthetic w1 weights")
+        (d / "run.json").write_text(json.dumps({"stage": "w1", "status": "completed", "adapter_sha256": vg.adapter_sha256(d),
+                                                "init_adapter_sha256": vg.adapter_sha256(adapter),
+                                                "data": {"manifest_sha256": "m" * 64, "elicited_records_sha256": inp.sha}}))
+        return ["--adapter", str(d), "--a3-adapter", str(adapter)]
     return []
 
 

@@ -55,7 +55,7 @@ from ..twin.contract import ReplyContract
 from ..twin.errors import UpstreamError
 from ..twin.generate import Generation
 from ..twin.pricing import LOCAL_MODEL_PREFIX, Usage
-from . import render
+from . import render, stack
 from .render import REPLY_END, TEMPLATE_SHA256, TEMPLATE_VERSION, TURN_STARTS
 
 STOP_MARKERS = (REPLY_END, *TURN_STARTS)  # the reply ends at the first one found; a trained adapter writes REPLY_END, a base model may run on
@@ -249,7 +249,7 @@ class LocalGenerator:
     reply_format = "text"  # the reply is the model's text: `AskService` asks for no JSON (see the module docstring)
 
     def __init__(self, base_model: str, adapter: str | None = None, *, backend: TextBackend | None = None, decoding: dict | None = None,
-                 load_in_4bit: bool = False, merge_adapter: bool = False, batch_size: int = 1):
+                 load_in_4bit: bool = False, merge_adapter: bool = False, batch_size: int = 1, under: str | None = None):
         self.decoding = checked_decoding(decoding)
         if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError("batch_size must be an integer of at least 1")
@@ -257,10 +257,13 @@ class LocalGenerator:
             raise ValueError("merge_adapter needs an adapter")
         if merge_adapter and load_in_4bit:
             raise ValueError("merge_adapter cannot be combined with load_in_4bit (a merge into 4-bit weights is lossy)")
+        if under and (merge_adapter or not adapter):
+            raise ValueError("a second adapter beneath needs an adapter and cannot be merged")
         self.merge_adapter, self.batch_size = bool(merge_adapter), batch_size
+        self.under_sha256 = adapter_sha256(under) if under else None
         self.adapter_sha256 = adapter_sha256(adapter) if adapter else None
         self.base_model_name = Path(str(base_model).rstrip("/\\")).name
-        self.model = f"{LOCAL_MODEL_PREFIX}{self.base_model_name}" + (f"+lora-{self.adapter_sha256[:12]}" if self.adapter_sha256 else "")
+        self.model = f"{LOCAL_MODEL_PREFIX}{self.base_model_name}" + "".join(f"+lora-{h[:12]}" for h in (self.under_sha256, self.adapter_sha256) if h)
         self.params = {"generator": "local", "base_model": self.base_model_name, "base_model_revision": base_revision(base_model),
                        "adapter_sha256": self.adapter_sha256, "load_in_4bit": bool(load_in_4bit), "template": TEMPLATE_VERSION,
                        "template_sha256": TEMPLATE_SHA256, "stop_markers": list(STOP_MARKERS)} | self.decoding
@@ -270,10 +273,12 @@ class LocalGenerator:
             self.params["merged_adapter"] = True
         if self.batch_size > 1:
             self.params["batch_size"] = self.batch_size
+        if self.under_sha256:
+            self.params["a3_adapter_sha256"] = self.under_sha256  # the adapter beneath `adapter_sha256` (W1, W2)
         self._backend = backend
         self._slot = threading.local()  # `.value`: the `OrderedBatch` and slot the current thread is in
         self._recorded = threading.local()  # `.prompts`: where the current thread's `recorded_prompts` block collects
-        self._load = (base_model, adapter, load_in_4bit, self.merge_adapter)
+        self._load = (base_model, adapter, load_in_4bit, self.merge_adapter, under)
 
     @property
     def backend(self) -> TextBackend:
@@ -429,7 +434,8 @@ class HFBackend:
     """Hugging Face transformers (+ peft for the adapter), loaded on construction; torch and friends import here only.
     Greedy when temperature is 0. The seed is set before each call (`torch.manual_seed` also seeds CUDA)."""
 
-    def __init__(self, base_model: str, adapter: str | None = None, load_in_4bit: bool = False, merge_adapter: bool = False):
+    def __init__(self, base_model: str, adapter: str | None = None, load_in_4bit: bool = False, merge_adapter: bool = False,
+                 under: str | None = None):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -442,9 +448,12 @@ class HFBackend:
         self.tokenizer = AutoTokenizer.from_pretrained(base_model)
         self.model = AutoModelForCausalLM.from_pretrained(base_model, **kw)
         if adapter:
-            from peft import PeftModel
+            import peft
 
-            self.model = PeftModel.from_pretrained(self.model, adapter)
+            if under:  # W1: A3's adapter beneath, both active (`voice.stack`)
+                self.model = stack.generation_model(peft, self.model, under, adapter)
+            else:
+                self.model = peft.PeftModel.from_pretrained(self.model, adapter)
             if merge_adapter:
                 self.model = self.model.merge_and_unload()  # the LoRA delta folded into the bf16 weights: no adapter matmuls per token
         self.model.eval()

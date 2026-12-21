@@ -213,10 +213,12 @@ def _parse_as_of(text: str) -> datetime:
 def _default_service(args, frozen):
     """The Owner's AskService as replay builds A3's, with the arm's local generator (the base model and `--adapter`)."""
     from ..voice.generate import LocalGenerator
+    from .elicitation_arms import SPECS
     from .replay import _build_service, _load_decoding
 
     try:
-        generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding), load_in_4bit=args.load_in_4bit)
+        generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding), load_in_4bit=args.load_in_4bit,
+                                   under=args.a3_adapter if SPECS[args.arm].generator == "W1" else None)
     except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
         raise ProbeRunnerError(str(e)) from None
     return _build_service(args.owner_id, frozen, generator=generator)
@@ -257,7 +259,7 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None, service_fac
             ea.check_as_of(inputs, as_of)
             caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
             base = (service_factory or _default_service)(args, v.frozen)
-            ctx = ea.build_arm(args.arm, base, elicited=inputs.elicited, profile=inputs.profile, exemplars=inputs.exemplars)
+            ctx = ea.build_arm(args.arm, base, elicited=inputs.elicited, profile=inputs.profile, exemplars=inputs.exemplars, w1=inputs.w1)
             backend = TwinProbeBackend(ctx.service, caller, arm=args.arm, context=ctx)
         else:
             backend = backend_factory()
