@@ -490,9 +490,9 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
     Records the reply must not draw on, the reply, `label: null` and `leaked: null` (Amendment 1j: true when the reply
     states what the later Records hold); shuffled (seeded), numbered by
     position, with no item id, kind, arm, model or retrieval outcome. The key holds those. `results` may hold the replies
-    of the Twin (A3o) and of arm A1 together: they must pair up item for item (`arm_a1.pair_rows`) and share one sheet."""
-    from .arm_a1 import pair_rows
-    from .replay import ARM_A1, ARMS, TWIN_ARM, ReplayMismatch, arm_of
+    of the Twin (A3, registered, or A3o, descriptive: not both) and of arm A1 together: they must pair up item for item (`arm_a1.pair_rows`) and share one sheet."""
+    from .arm_a1 import TWIN_ARMS, pair_rows
+    from .replay import ARM_A1, ARMS, ReplayMismatch, arm_of
     from .s9_grader import GraderInputError, _provenance, select
 
     if not results or any(r.get("abstain_manifest_sha256") != abstain_sha256 or r.get("kind") != MUST_ABSTAIN_KIND for r in results):
@@ -501,8 +501,11 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
     if any(a not in ARMS for a in arms):
         raise GraderInputError(f"unknown arm in the results: {[a for a in arms if a not in ARMS]}")
     if len(arms) > 1:
+        twin = [a for a in arms if a in TWIN_ARMS]
+        if len(twin) > 1:
+            raise GraderInputError(f"arms {' and '.join(twin)} on one sheet: the registered Twin (A3) and the live path (A3o) are never mixed")
         try:
-            pair_rows([r for r in results if arm_of(r) == TWIN_ARM], [r for r in results if arm_of(r) == ARM_A1])
+            pair_rows([r for r in results if arm_of(r) in TWIN_ARMS], [r for r in results if arm_of(r) == ARM_A1])
         except ReplayMismatch as e:
             raise GraderInputError(f"the two arms do not pair up for H3a: {e}") from None
     elif len({r["item_id"] for r in results}) != len(results):

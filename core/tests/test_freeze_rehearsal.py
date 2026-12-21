@@ -53,6 +53,7 @@ from splinter.eval.testset import FrozenTestSet, manifest_hash
 from splinter.ingestion.model import content_hash
 
 from test_retrieval_select import factory
+from test_s9_grader import FakeClient
 from test_self_model_brief import FakeBrief
 from twin_ask_fixtures import FakeAnthropic
 from twin_fixtures import CLASS_1, CLASS_2, CONFIG_DIR, OWNER_A, PERSON_1, PERSON_2, FakeEmbedder
@@ -1045,6 +1046,105 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
                                         "--relabel-key", priv / "abstain_relabel_key.jsonl", "--report-out", priv / "abstain_kappa.json"])
     assert rc == 0 and last_json(out)["n"] == n_ab, err
 
+    # 8d. arm A3 (the registered Twin, the fine-tuned 4B generating; issue #117): the same three item sets through the same pipeline with a
+    # fake text backend in place of the model, then H2a on A3's replies, one blind sheet per item set pairing A3 with A1, and the
+    # registered tests scored with --twin-arm A3 (H3b stays not computed: arm A2 has no replay)
+    from splinter.voice import generate as vg
+
+    class FakeText:
+        def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
+            return vg.Completion("synthetic a3 reply, nahi pata", 40, 6)
+
+    real_local = vg.LocalGenerator
+    monkeypatch.setattr(vg, "LocalGenerator", lambda base, adapter=None, **kw: real_local(base, adapter, backend=FakeText(), **kw))
+    base_dir, adapter_dir = tmp_path / "synthetic-4b", tmp_path / "adapter"
+    base_dir.mkdir()
+    adapter_dir.mkdir()
+    (adapter_dir / "adapter_model.safetensors").write_bytes(b"synthetic adapter weights")
+    adapter_sha = hashlib.sha256(b"synthetic adapter weights").hexdigest()
+
+    def replay_cmd(items_file, extra, out, *flags):
+        return [*run_args[:6], items_file, *run_args[7:-4], *flags, *extra, "--out", out, "--max-cost-usd", 20]
+
+    a3_flags = ("--generator", "local", "--base-model", base_dir, "--adapter", adapter_dir)
+    a3_style, a3_qa, a3_ab = priv / "results_a3.jsonl", priv / "qa_results_a3.jsonl", priv / "abstain_results_a3.jsonl"
+    for items_file, extra, out, n in ((items, [], a3_style, n_items), (qa_items, qa_args, a3_qa, n_qa), (ab_items, ab_args, a3_ab, n_ab)):
+        rc, o, err = run(rp.main, replay_cmd(items_file, extra, out, *a3_flags))
+        assert rc == 0, err
+        assert last_json(o)["replayed"] == n and last_json(o)["failed"] == 0
+        a3_rows = rp.load_results(out.read_text(encoding="utf-8").splitlines())
+        assert {r["arm"] for r in a3_rows} == {"A3"} and {r["generator"]["adapter_sha256"] for r in a3_rows} == {adapter_sha}
+        assert all(r["model_id"].startswith("local:synthetic-4b+lora-") and r["reply_text"] == "synthetic a3 reply, nahi pata" for r in a3_rows)
+    rc, _, err = run(rp.main, replay_cmd(qa_items, qa_args, a3_qa, "--arm", "A3o"))
+    assert rc == 2 and "another arm" in err  # an A3 results file is never resumed as A3o
+    a1_qa, a1_ab = priv / "qa_results_a1.jsonl", priv / "abstain_results_a1.jsonl"
+    client.gen = contract("synthetic a1 reply, no evidence to cite")  # A1 has no evidence block: the script that cites the first label cannot run
+    for items_file, extra, out in ((qa_items, qa_args, a1_qa), (ab_items, ab_args, a1_ab)):
+        rc, o, err = run(rp.main, replay_cmd(items_file, extra, out, "--arm", "A1"))
+        assert rc == 0, err
+        assert last_json(o)["failed"] == 0 and {r["arm"] for r in rp.load_results(out.read_text(encoding="utf-8").splitlines())} == {"A1"}
+
+    # H2a on A3's replies (the registered arm): the report names A3 and the extractor never saw the generator
+    rc, out, err = run(grader.main, ["h2a", "--results", a3_style, "--extractions-out", priv / "extractions_a3.jsonl", "--report-out", priv / "h2a_a3.json"],
+                       client_factory=FakeClient)
+    assert rc in (0, 1), err
+    h2a_a3 = last_json(out)
+    assert h2a_a3["arm"] == "A3" and h2a_a3["replies_graded"] == n_items and h2a_a3["complete"] is True
+    assert adapter_sha not in (priv / "extractions_a3.jsonl").read_text(encoding="utf-8")
+    rc, _, err = run(grader.main, ["h2a", "--results", a1_ab, "--extractions-out", priv / "extractions_a1.jsonl"], client_factory=FakeClient)
+    assert rc == 2 and "another arm" in err  # A1 is still refused
+    rc, _, err = run(grader.main, ["h2b-sheet", "--results", a3_style, "--sheet-out", priv / "h2b_sheet_a3.jsonl", "--key-out", priv / "h2b_key_a3.jsonl"])
+    assert rc == 0, err
+    assert {k["arm"] for k in read_jsonl(priv / "h2b_key_a3.jsonl")} <= {"A3"}
+
+    # one blind sheet per item set, A3 and A1 side by side; A3 beside A3o is refused
+    rc, out, err = run(grader.main, ["mqa-sheet", "--results", a3_qa, "--results", a1_qa, "--records", early.records,
+                                     "--sheet-out", priv / "mqa_sheet_a3.jsonl", "--key-out", priv / "mqa_key_a3.jsonl"])
+    assert rc == 0, err
+    assert last_json(out)["rows"] == 2 * n_qa and last_json(out)["arm"] == ["A1", "A3"]
+    rc, _, err = run(grader.main, ["mqa-sheet", "--results", a3_qa, "--results", qa_results, "--records", early.records,
+                                   "--sheet-out", priv / "mqa_sheet_mix.jsonl", "--key-out", priv / "mqa_key_mix.jsonl"])
+    assert rc == 2 and "never mixed" in err and not (priv / "mqa_sheet_mix.jsonl").exists()
+    sheet_args = ["sheet", "--manifest", early.manifest, "--expect-sha256", early.sha, *ab_args, "--authored", early.authored, "--records", early.records]
+    rc, out, err = run(must_abstain.main, [*sheet_args, "--results", a3_ab, "--results", a1_ab, "--sheet-out", priv / "abstain_sheet_a3.jsonl",
+                                           "--key-out", priv / "abstain_key_a3.jsonl"])
+    assert rc == 0, err
+    paired = last_json(out)
+    assert paired["rows"] == 2 * n_ab and paired["rows_by_arm"] == {"A1": n_ab, "A3": n_ab} and paired["answer_reachable"] == 0
+    assert set(paired["results_sha256"]) == {"A1", "A3"} and paired["results_sha256"]["A3"] == hashlib.sha256(a3_ab.read_bytes()).hexdigest()
+    rc, _, err = run(must_abstain.main, [*sheet_args, "--results", a3_ab, "--results", ab_results, "--results", a1_ab,
+                                         "--sheet-out", priv / "abstain_sheet_mix.jsonl", "--key-out", priv / "abstain_key_mix.jsonl"])
+    assert rc == 2 and "never mixed" in err and not (priv / "abstain_sheet_mix.jsonl").exists()
+    blind = (priv / "abstain_sheet_a3.jsonl").read_text(encoding="utf-8") + (priv / "mqa_sheet_a3.jsonl").read_text(encoding="utf-8")
+    assert adapter_sha not in blind and "local:" not in blind and "generator" not in blind  # the arm and its provenance are in the keys only
+
+    # the Owner's labels (invented), then the registered tests on A3: sealed hashes of A3's results files join the key
+    def fill(sheet_path, key_path, dst, *, abstain):
+        key_arm = {k["row_id"]: k["arm"] for k in read_jsonl(key_path)}
+        rows = []
+        for i, r in enumerate(read_jsonl(sheet_path)):
+            label = "ABSTAIN" if abstain and key_arm[r["row_id"]] == "A3" else mqa_score.LABELS[i % 3]  # A3 abstains, the rest vary
+            rows.append(r | {"label": label} | ({"leaked": label == "WRONG"} if abstain else {}))
+        jsonl(dst, rows)
+
+    fill(priv / "abstain_sheet_a3.jsonl", priv / "abstain_key_a3.jsonl", priv / "abstain_filled_a3.jsonl", abstain=True)
+    fill(priv / "mqa_sheet_a3.jsonl", priv / "mqa_key_a3.jsonl", priv / "mqa_filled_a3.jsonl", abstain=False)
+    a3_score = ["score", "--answerable-sheet", priv / "mqa_filled_a3.jsonl", "--answerable-key", priv / "mqa_key_a3.jsonl",
+                "--answerable-results", a3_qa, "--answerable-results", a1_qa,
+                "--abstain-sheet", priv / "abstain_filled_a3.jsonl", "--abstain-key", priv / "abstain_key_a3.jsonl",
+                "--abstain-results", a3_ab, "--abstain-results", a1_ab, "--twin-arm", "A3", "--reps", 200]
+    rc, out, err = run(mqa_score.main, [*a3_score, "--report-out", priv / "mqa_score_a3.json"])
+    assert rc == 0, err
+    sc3 = last_json(out)
+    assert sc3["arms"]["twin"] == "A3" and sc3["H3a"].get("computed") is not False and sc3["H3a"]["items"] == n_ab  # H3a on A3 against A1
+    assert sc3["H3a"]["successes"]["A3"] == n_ab and sc3["H3a"]["discordant"]["only_A3"] >= 0
+    assert sc3["H3c"]["computed"] is True and sc3["H3c"]["arm"] == "A3" and sc3["H3c"]["answerable_accuracy"]["n"] == n_qa
+    assert sc3["H3b"]["computed"] is False and "A2" in sc3["H3b"]["reason"]  # A2's replay is not built (issue #117)
+    assert sc3["leak_rate"]["computed"] is True and set(sc3["leak_rate"]) >= {"A3", "A1"}
+    a3_ab.write_text(a3_ab.read_text(encoding="utf-8") + "\n", encoding="utf-8")  # a results file changed after the key sealed it: refused
+    rc, _, err = run(mqa_score.main, [*a3_score, "--report-out", priv / "mqa_score_a3_tampered.json"])
+    assert rc == 2 and "refusing to score" in err and not (priv / "mqa_score_a3_tampered.json").exists()
+
     # 10. the preference export with --frozen: replays never enter it; its manifest names the frozen sha256
     svc_client = FakeAnthropic()
     live = _live_turn(db_url, svc_client, winner)
@@ -1216,7 +1316,7 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     # the frozen memory-QA items replay too (items, then run on the evaluation index, then their blind sheet), each pinned by QA_SHA
     replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay"]
     qa = [c[3] for c in replays if "--qa-manifest" in c and "--abstain-manifest" not in c and c[c.index("--expect-qa-sha256") + 1] == "PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10"]
-    assert qa == ["items", "run"]
+    assert qa == ["items", "run", "run"]  # items, the live Twin (A3o), the registered Twin (A3)
     assert at[("splinter.eval.replay", "items")] < at[("splinter.eval.replay", "run")] < at[("splinter.eval.s9_grader", "mqa-sheet")]
     # H3a's must-abstain items: the template beside the anchors, the Owner's file checked and the manifest built after both memory-QA
     # manifests and before the addendum and the selection; replayed on the evaluation index pinned by ABSTAIN_SHA; then their blind sheet
@@ -1227,14 +1327,23 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
         assert re.search(rf"^export {var}=", text, flags=re.M), var
     assert re.search(rf"^export ABSTAIN_SIZE={must_abstain.DEFAULT_SIZE}\b", text, flags=re.M)  # the runbook's size is the code's default
     abstain = [c for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
-    assert [c[3] for c in abstain] == ["items", "run", "run"]
-    # the Twin's run, then arm A1 (H3a's comparison) on the same items file, and the sheet takes both results files
-    twin_run, a1_run = abstain[1], abstain[2]
-    assert "--arm" not in twin_run and a1_run[a1_run.index("--arm") + 1] == "A1"
-    assert twin_run[twin_run.index("--items") + 1] == a1_run[a1_run.index("--items") + 1]
+    assert [c[3] for c in abstain] == ["items", "run", "run", "run"]
+    # the live Twin's run (A3o), arm A1 (H3a's comparison) and the registered Twin's run (A3) on the same items file; the sheet takes A3 and A1
+    twin_run, a1_run, a3_run = abstain[1], abstain[2], abstain[3]
+    assert "--arm" not in twin_run and a1_run[a1_run.index("--arm") + 1] == "A1" and a3_run[a3_run.index("--arm") + 1] == "A3"
+    assert a3_run[a3_run.index("--generator") + 1] == "local" and {"--base-model", "--adapter", "--decoding"} <= set(a3_run)
+    assert twin_run[twin_run.index("--items") + 1] == a1_run[a1_run.index("--items") + 1] == a3_run[a3_run.index("--items") + 1]
     sheet = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "sheet"])
     results = [sheet[i + 1] for i, t in enumerate(sheet) if t == "--results"]
-    assert results == [twin_run[twin_run.index("--out") + 1], a1_run[a1_run.index("--out") + 1]]
+    assert results == [a3_run[a3_run.index("--out") + 1], a1_run[a1_run.index("--out") + 1]]  # A3 beside A1, never A3o beside A3
+    a3_replays = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A3"]
+    assert len(a3_replays) == 3  # the style, memory-QA and must-abstain items
+    score = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.mqa_score", "score"])
+    assert score[score.index("--twin-arm") + 1] == "A3" and any(t.endswith("/qa_results_a3.jsonl") for t in score)  # the registered Twin is scored
+    assert any(t.endswith("/abstain_results_a3.jsonl") for t in score) and any(t.endswith("/abstain_results_a1.jsonl") for t in score)
+    h2a_cmd = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.s9_grader", "h2a"])
+    assert h2a_cmd[h2a_cmd.index("--results") + 1].endswith("/results_a3.jsonl")  # H2a is graded on A3
+    assert "no replay yet" in text or "has no replay" in text  # arm A2 is named as not built, not hidden
     build = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "build"])
     assert {"--dev-manifest", "--authored", "--size", "--seed"} <= set(build)
     assert at[("splinter.eval.replay", "run")] < at[("splinter.eval.must_abstain", "sheet")]

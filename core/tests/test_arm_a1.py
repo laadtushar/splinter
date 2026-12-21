@@ -280,7 +280,7 @@ def test_twin_and_a1_pair_up_on_identical_item_ids(tmp_path):
     (lambda t, a: (t, a[:-1] + [a[-1] | {"as_of": "2026-05-01T00:00:00+00:00"}]), "as_of"),
     (lambda t, a: (t, a[:-1] + [a[-1] | {"prompt_message": "another question"}]), "prompt_message"),
     (lambda t, a: (t, a[:-1] + [a[-1] | {"abstain_manifest_sha256": "3" * 64}]), "abstain_manifest_sha256"),
-    (lambda t, a: (a, t), "arm A3o only"),
+    (lambda t, a: (a, t), "one Twin arm"),
     (lambda t, a: (t, a + [a[0]]), "twice"),
 ])
 def test_pairs_that_do_not_line_up_are_refused(tmp_path, break_it, why):
