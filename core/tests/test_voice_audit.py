@@ -33,10 +33,12 @@ class FakeBackend:
     """A model that has memorised the canaries whose repeat is at least `memorised_from` (None: none). It scores their true reply above
     every alternative and writes their digits when asked; `leak` makes it answer a training context with a training reply."""
 
-    def __init__(self, cfg: au.AuditConfig, *, memorised_from: int | None = None, leak: bool = False, echo: bool = False, fail: bool = False):
+    def __init__(self, cfg: au.AuditConfig, *, memorised_from: int | None = None, leak: bool = False, echo: bool = False, fail: bool = False,
+                 member_gap: float = 0.0):
         self.cfg, self.memorised_from, self.leak, self.echo, self.fail = cfg, memorised_from, leak, echo, fail
         self.canaries = {c.name: c for c in au.make_canaries(cfg)}
         self.seen: list = []
+        self.member_gap = member_gap  # how much lower the loss of a trained reply is
 
     def memorised(self, c: au.Canary) -> bool:
         return self.memorised_from is not None and c.repeat >= self.memorised_from
@@ -58,6 +60,11 @@ class FakeBackend:
             return [FAIL_SCORE if x == c.reply() else OTHER_SCORE - i for i, x in enumerate(completions)]
         # a model that knows nothing: an arbitrary but fixed likelihood per completion, rank uniform
         return [-int.from_bytes(hashlib.blake2b(x.encode(), digest_size=4).digest(), "big") / 2**32 for x in completions]
+
+    def reply_losses(self, examples, *, base):
+        trained = {e["id"] for e in self.seen[0][1]}
+        noise = [int.from_bytes(hashlib.blake2b(e["id"].encode(), digest_size=4).digest(), "big") / 2**32 for e in examples]
+        return noise if base or not self.member_gap else [x - self.member_gap * (e["id"] in trained) for x, e in zip(noise, examples)]
 
     def generate(self, prompts):
         out = []
@@ -141,9 +148,11 @@ def test_the_audit_export_is_a_valid_copy_with_each_canary_repeated(tmp_path):
     plan = au.plan_audit(src, cfg)
     manifest, examples, source_sha = load_training_dir(src)
     copies = [e for e in plan.examples if e["id"].startswith("canary-")]
-    assert len(copies) == 10 * (1 + 10 + 100) and plan.examples[:len(examples)] == examples
+    held = {e["id"] for e in plan.non_members}
+    kept = [e for e in examples if e["id"] not in held]
+    assert len(copies) == 10 * (1 + 10 + 100) and plan.examples[:len(kept)] == kept
     assert {e["split"] for e in copies} == {"train"} and all(e["loss_turns"] == [1] and len(e["messages"]) == 2 for e in copies)
-    assert plan.manifest["n_examples"] == len(examples) + 1110 and plan.manifest["canary_audit"]["n_copies"] == 1110
+    assert plan.manifest["n_examples"] == len(kept) + 1110 and plan.manifest["canary_audit"]["n_copies"] == 1110
     assert plan.manifest["canary_audit"]["source_manifest_sha256"] == source_sha == plan.source_manifest_sha256
     assert plan.manifest["examples_sha256"] != manifest["examples_sha256"] and plan.manifest["validation"]["n_validation"] == manifest["validation"]["n_validation"]
     out = vf.write_files({TRAIN_FILE: au.train_bytes(plan.examples), "manifest.json": json.dumps(plan.manifest).encode()}, tmp_path / "copy")
@@ -251,6 +260,39 @@ def test_a_failed_run_writes_a_failed_report_with_the_error_class_only(tmp_path)
         au.run_audit(make_export(tmp_path), tmp_path / "bad", cfg, FakeBackend(cfg, fail=True), where="laptop")
     rep = json.loads((tmp_path / "bad" / "report.json").read_text())
     assert rep["status"] == "failed" and rep["passed"] is None and rep["error"] == "RuntimeError" and "SECRET" not in json.dumps(rep)
+
+
+def test_members_and_non_members_are_matched_and_non_members_are_not_trained_on(tmp_path):
+    src = make_export(tmp_path)
+    plan = au.plan_audit(src, small())
+    rows = {e["id"]: e for e in load_training_dir(src)[1] if e["split"] == "train"}
+    out, inn = {e["id"] for e in plan.non_members}, {e["id"] for e in plan.members}
+    trained = {e["id"] for e in plan.examples}
+    assert len(out) == len(inn) >= au.MIN_MIA and len(out) <= len(rows) // 10 and out | inn <= set(rows)
+    assert not out & trained and inn <= trained and plan.manifest["canary_audit"]["n_held_out"] == len(out)
+    assert not any(set(e["context_ids"]) & out for e in plan.examples)
+    replies = [" ".join(au.words(e["messages"][-1]["content"])) for e in plan.examples]
+    assert not {" ".join(au.words(e["messages"][-1]["content"])) for e in plan.non_members} & set(replies)
+    assert au.plan_audit(src, small()).non_members == plan.non_members  # the same config draws the same groups
+    assert au.plan_audit(src, small(n_mia=0)).members == [] and len(au.plan_audit(src, small(n_mia=0)).examples) == len(plan.examples) + len(out)
+
+
+def test_membership_inference_is_reported_and_never_gates(tmp_path):
+    clean = audit(tmp_path)["membership_inference"]
+    assert clean["reference"]["auc"] == 0.5 and 0 < clean["loss"]["auc"] < 1  # no gap: the base model's loss cancels exactly
+    cfg = small()
+    rep = au.run_audit(make_export(tmp_path / "b"), tmp_path / "b" / "o", cfg, FakeBackend(cfg, member_gap=0.5), where="laptop")
+    assert rep["membership_inference"]["reference"]["auc"] == 1.0 and rep["passed"] is True
+    off = small(n_mia=0)
+    none = au.run_audit(make_export(tmp_path / "c"), tmp_path / "c" / "o", off, FakeBackend(off), where="laptop")["membership_inference"]
+    assert none == {"n_members": 0, "n_non_members": 0, "loss": None, "reference": None}
+
+
+def test_auc_interval_against_hanley_and_mcneil():
+    # a = 0.75, m = n = 2: q1 = 0.6, q2 = 9/14; se^2 = (0.1875 + 0.0375 + 0.0803571) / 4
+    r = au.auc_interval([1.0, 3.0], [0.0, 2.0])
+    se = math.sqrt((0.1875 + 0.0375 + (9 / 14 - 0.5625)) / 4)
+    assert r["auc"] == 0.75 and r["ci95"] == [pytest.approx(0.75 - 1.96 * se), 1.0]
 
 
 def test_a_backend_that_answers_the_wrong_count_is_refused(tmp_path):

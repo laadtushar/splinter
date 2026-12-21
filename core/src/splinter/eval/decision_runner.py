@@ -29,9 +29,14 @@ items_sha256, run_id, code_version, as_of, the generator provenance block, `deci
 cost_usd, blocked, embed model and revision, evidence_ids) and `context`: the arm's facts (the elicited export's, the profile's and the
 exemplar set's sha256, the guidance block's template and text hashes, E3's added tokens, Clen's target and what it added).
 
-**Not produced** (the registration does not fix them; see the RESEARCH_LOG entry): `p_a` (the local backend returns no token
-probabilities, so the continuous score is not computed) and `samples` (the decoding seed is fixed per call, so repeats would be
-identical).
+**The two extra measures** (Amendment 1g item 10; #134). Both read the prompt of the turn's first draft, exactly as the arm sent it, and
+call only the local model: no Claude call and no new Twin turn.
+  * `p_a`, the probability the model puts on option A, averaged over both option orders. In each order it is P(A) / (P(A) + P(B)) for the
+    letters as the reply's first token. The swapped order puts the bank's `b` under the letter A and changes nothing else, so the retrieved
+    Records, brief and guidance are those of the stored order. `letter_probs` keeps the four raw probabilities.
+  * `samples`, five more choices in the stored order at the registered temperature and top-p, drawn one at a time from the five
+    seeds after the registered one. Each is cut at 16 tokens, which hold the letter the choice is read from; `sample_texts` keeps them. They skip
+    the claim check, so they are draws from the model's first draft.
 
 No question or reply text is logged; a failed item is named by its id and the error's class.
 """
@@ -60,6 +65,8 @@ from .frozen import FreezeError, load_verified
 
 TEMPLATE_NAME = "decision"
 LETTERS = {"a": "A", "b": "B"}
+N_SAMPLES = 5  # Amendment 1g item 10: "agreement with itself over five samples"
+SAMPLE_TOKENS = 16  # `parse_choice` reads the start of the first line only
 _CHOICE = re.compile(r"^\W{0,3}(?i:option\s+)?\(?([AB])\)?\s*(?:$|[.:,;!)*\"'\-–—])")
 
 
@@ -120,6 +127,19 @@ def render_decision(template_text: str, item: HeldOutItem) -> str:
             .replace("{option_b}", item.options["b"].strip()).strip())
 
 
+def swapped(item: HeldOutItem) -> HeldOutItem:
+    """The same item with its two options in the other order: the bank's `b` is shown as option A."""
+    return HeldOutItem(item.id, item.scenario, {"a": item.options["b"], "b": item.options["a"]})
+
+
+def replace_question(messages: Sequence[dict], question: str, other: str) -> list[dict]:
+    """`messages` with the question that ends the last one replaced: the rest of the prompt, evidence included, is untouched."""
+    last = messages[-1]
+    if last["role"] != "user" or not isinstance(last["content"], str) or not last["content"].endswith(question):
+        raise DecisionRunnerError("the turn's prompt does not end with the decision question")
+    return [*messages[:-1], {"role": "user", "content": last["content"][: -len(question)] + other}]
+
+
 def parse_choice(reply: str) -> str | None:
     """"A" or "B" when the first non-empty line of `reply` begins with that letter, alone or before punctuation ("B.", "(A)", "Option B:");
     None otherwise. "A bit tired" is not an A: a reply that does not start with a letter breaks the requested format."""
@@ -165,6 +185,23 @@ class ArmDecisionBackend:
 
     def reply(self, item: HeldOutItem, as_of: datetime) -> dict[str, Any]:
         message = render_decision(self.template.text, item)
+        with self.ctx.generator.recorded_prompts() as prompts:
+            got = self._answer(item, message, as_of)
+        return got | self._extra_measures(item, message, *prompts[0])
+
+    def _extra_measures(self, item: HeldOutItem, message: str, system: list, messages: list) -> dict[str, Any]:
+        """`p_a` and `samples` for the prompt of the turn's first draft (module docstring)."""
+        gen, letters = self.ctx.generator, list(LETTERS.values())
+        other = replace_question(messages, message, render_decision(self.template.text, swapped(item)))
+        stored, swap = gen.first_token_probs(system, messages, letters), gen.first_token_probs(system, other, letters)
+        if not sum(stored) > 0 or not sum(swap) > 0:
+            raise ValueError("the model puts no probability on either letter")
+        texts = gen.sample_starts(system, messages, n=N_SAMPLES, seed=gen.decoding["seed"] + 1, max_new_tokens=SAMPLE_TOKENS)
+        return {"p_a": (stored[0] / sum(stored) + swap[1] / sum(swap)) / 2,  # option A is under the letter B in the swapped order
+                "letter_probs": {"stored": dict(zip(letters, stored)), "swapped": dict(zip(letters, swap))},
+                "samples": [parse_choice(t) for t in texts], "sample_texts": texts}
+
+    def _answer(self, item: HeldOutItem, message: str, as_of: datetime) -> dict[str, Any]:
         if self.ctx.spec.bare:
             gen = self.ctx.generator.generate([], [{"role": "user", "content": message}])
             return {"reply_text": gen.reply, "model_id": gen.model, "cost_usd": 0.0, "blocked": False, "context": dict(self.ctx.facts)}

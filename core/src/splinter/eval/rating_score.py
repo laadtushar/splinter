@@ -1,0 +1,474 @@
+"""Scoring the rating trials: H1 (primary), H1b, H4, H7, H8 (secondary), the confidence ROC and the ranking subtask.
+
+  python -m splinter.eval.rating_score score --trials trials_a.jsonl [--trials ...] --key rating_key.jsonl --ratings ratings.jsonl \
+      --report-out report.json [--reps 2000] [--seed N]
+  python -m splinter.eval.rating_score holm --family primary|secondary --p NAME=VALUE [--p ...]
+
+The inputs are the blind trial files `rating_trials build` wrote, the key file (a separate argument, held by the trusted person until the analysis
+script is committed; Amendment 1r) and the ratings the Twin's site collected: JSON lines `{rater_id, trial_id, choice: "left"|"right",
+confidence: 1..5}` and, for a ranking pool, `{rater_id, pool_id, ranking: [option ids, the most likely real answer first]}`. The ratings
+side never needs the key. The scorer **refuses a key whose sha256 differs from the one every trial file's header carries**, a trial file
+whose trials are not the key's, and a rating of an unknown trial, by another rater than the trial's, or given twice.
+
+**Registered rules implemented** (preregistration §2, §5, Amendments 1, 1b, 1q):
+* Unit and missing data: per-rater accuracy (the share of a rater's completed trials in an arm where the real reply was chosen); trials are analysed
+  as completed, no imputation; a paired contrast uses raters with at least `MIN_TRIALS` (20) completed trials in each arm of it; a rater with
+  no ratings (for example, withdrawn: their data is erased) is simply absent, and every test reports the number of raters analysed.
+* H1 (primary): Grantees, the style trials; per-rater accuracy on A0 minus on A3; paired t, one-sided (A0 detected more than A3), with the 95%
+  two-sided CI of the mean difference. It outputs the unadjusted one-sided p for the Holm step over {H1, H2a, H3a, H5} (`holm --family primary`,
+  which refuses any other set). A sensitivity run drops the trials where the Twin dodged (`dodge` in the key; a dodge is the arm's reply in the main run).
+* H1b: TOST on the per-rater accuracy of A3, bounds 50% +- 10 pp (two one-sided t tests, p = the larger; the 90% CI is reported).
+* H4: A3 against A2 pairs, per relationship stratum, the share of pairs where A3 was preferred, exact binomial against .5 (one-sided), and the
+  pooled estimate: per-rater share (raters with at least `H4_MIN_PAIRS` pairs), one-sample t against .5 (one-sided).
+* H7: A3o against A3, Grantees, style trials, paired t, two-sided.
+* H8 (two-sided): strangers' per-rater accuracy on the opinion trials against 50% (one-sample t) and against the Grantees' on the same trials (Welch
+  t), for A0 and for A3; the share of strangers below 50% is reported.
+* Confidence (secondary): per rater and arm the ROC over the ten signed levels (+confidence when "left" was chosen, minus when "right"; the positive
+  class is "real is on the left"), AUC by Mann-Whitney with ties half; the A0 minus A3 AUC contrast is a paired t, two-sided.
+* Ranking (secondary): the share of pools where the real answer was ranked first per rater group, with a cluster bootstrap over raters and
+  prompts (resampling both), the mean rank per option kind, and the A0 minus A3 mean-rank contrast (paired by rater, two-sided).
+* Signal detection (descriptive): d' = sqrt(2) z(accuracy) per rater with the 1/(2n) correction, and the share of "left" choices.
+* A0o (Claude with the bio, Amendment 1q) is descriptive only: its detection rate with an interval and its difference to A3 with an interval, no test and
+  no p-value; it is in no hypothesis and no family. Neither is any arm other than those named above.
+
+**Left out, and why.** The registered mixed-effects logistic (`correct ~ arm + position + (1 | rater/item)`, estimation only): it needs scipy or
+statsmodels, neither is a dependency of core, and a hand-rolled Laplace fit would be a new numerical method with no test oracle here. The rater-level
+tests above are the confirmatory ones (§5), so no confirmatory result waits on it. Also not implemented: the attention-check sensitivity run
+(no attention check is registered), the two covariate correlations, and the sensitivity of H1 to unequal trial counts.
+
+**Not registered; the choices made (needs registration).** The direction of the H4 pooled test and its minimum pairs; a test for H4's strata that
+treats pairs as independent (the per-stratum raters may be one; it is anticonservative with item clustering); the minimum completed trials for H7,
+H8, the AUC and ranking contrasts (the H1 rule, 20); the direction of the confidence and ranking contrasts (two-sided); that the two contrasts of H8 for
+an arm are separate secondary tests; the ranking bootstrap's repetitions and seed.
+
+The t distribution is computed from the regularised incomplete beta in `intervals.py` (scipy is not a dependency); tests check it against scipy. The Holm
+adjustment is `decisions.holm`. Reports hold counts, rates and intervals only (no id, text or rater id) and go to a new private file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import sys
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from statistics import NormalDist
+
+from ..feedback.export import PublicRepoError, code_version_now
+from .decisions import holm, mcnemar_one_sided
+from .intervals import betainc
+from .rating_trials import sha256_bytes
+
+ALPHA = 0.05
+MIN_TRIALS = 20
+H4_MIN_PAIRS = 10
+TOST_MARGIN = 0.10
+BOOTSTRAP_REPS = 2000
+BOOTSTRAP_SEED = 20261221
+PRIMARY_FAMILY = ("H1", "H2a", "H3a", "H5")
+DESCRIPTIVE_ARMS = ("A0o",)
+
+
+class RatingScoreError(ValueError):
+    """An input the scorer refuses; names a line number, a count or a hash prefix, never content."""
+
+
+# --- the t distribution --------------------------------------------------------------------------------------------
+
+def t_sf(t: float, df: float) -> float:
+    """P(T > t) for Student's t with df degrees of freedom."""
+    if math.isinf(t):
+        return 0.0 if t > 0 else 1.0
+    two = betainc(df / 2, 0.5, df / (df + t * t))  # P(|T| > |t|)
+    return two / 2 if t > 0 else 1 - two / 2
+
+
+def t_ppf(q: float, df: float) -> float:
+    """The t with P(T <= t) = q, by bisection."""
+    if not 0 < q < 1:
+        raise ValueError("q must be in (0, 1)")
+    if q == 0.5:
+        return 0.0
+    lo, hi = 0.0, 1e8
+    target = 1 - q if q > 0.5 else q
+    for _ in range(300):
+        mid = (lo + hi) / 2
+        if t_sf(mid, df) > target:
+            lo = mid
+        else:
+            hi = mid
+    r = (lo + hi) / 2
+    return r if q > 0.5 else -r
+
+
+def mean_sd(xs: Sequence[float]) -> tuple[float, float]:
+    m = sum(xs) / len(xs)
+    return m, (math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1)) if len(xs) > 1 else math.nan)
+
+
+def _p_from_t(t: float, df: float, alt: str) -> float:
+    if alt == "greater":
+        return t_sf(t, df)
+    if alt == "less":
+        return t_sf(-t, df)
+    return min(1.0, 2 * t_sf(abs(t), df))
+
+
+def one_sample_t(xs: Sequence[float], mu: float = 0.0, alt: str = "two-sided", confidence: float = 0.95) -> dict:
+    """One-sample t test of mean(xs) against mu, and the two-sided CI of the mean at `confidence`. Fewer than 2 values: no test (p None).
+    With no spread the p is 0 or 1 by the side of mu the mean is on."""
+    n = len(xs)
+    if n < 2:
+        return {"n": n, "mean": xs[0] if xs else None, "sd": None, "t": None, "df": None, "p": None, "ci": None}
+    m, sd = mean_sd(xs)
+    df, se = n - 1, sd / math.sqrt(n)
+    h = t_ppf(1 - (1 - confidence) / 2, df) * se
+    if se == 0:
+        d = m - mu
+        p = (1.0 if d <= 0 else 0.0) if alt == "greater" else (1.0 if d >= 0 else 0.0) if alt == "less" else (1.0 if d == 0 else 0.0)
+        return {"n": n, "mean": m, "sd": 0.0, "t": math.copysign(math.inf, d) if d else 0.0, "df": df, "p": p, "ci": [m, m]}
+    t = (m - mu) / se
+    return {"n": n, "mean": m, "sd": sd, "t": t, "df": df, "p": _p_from_t(t, df, alt), "ci": [m - h, m + h]}
+
+
+def paired_t(a: Sequence[float], b: Sequence[float], alt: str = "two-sided") -> dict:
+    """Paired t on a - b."""
+    return one_sample_t([x - y for x, y in zip(a, b, strict=True)], 0.0, alt)
+
+
+def welch_t(a: Sequence[float], b: Sequence[float]) -> dict:
+    """Two-sided Welch t test of mean(a) against mean(b), with the 95% CI of the difference; None when a group has fewer than 2 values."""
+    if len(a) < 2 or len(b) < 2:
+        return {"n_a": len(a), "n_b": len(b), "difference": None, "t": None, "df": None, "p": None, "ci": None}
+    (ma, sa), (mb, sb) = mean_sd(a), mean_sd(b)
+    va, vb = sa**2 / len(a), sb**2 / len(b)
+    se = math.sqrt(va + vb)
+    if se == 0:
+        return {"n_a": len(a), "n_b": len(b), "difference": ma - mb, "t": None, "df": None, "p": 1.0 if ma == mb else 0.0, "ci": [ma - mb, ma - mb]}
+    df = (va + vb) ** 2 / (va**2 / (len(a) - 1) + vb**2 / (len(b) - 1))
+    t = (ma - mb) / se
+    h = t_ppf(0.975, df) * se
+    return {"n_a": len(a), "n_b": len(b), "difference": ma - mb, "t": t, "df": df, "p": _p_from_t(t, df, "two-sided"), "ci": [ma - mb - h, ma - mb + h]}
+
+
+def tost(xs: Sequence[float], centre: float = 0.5, margin: float = TOST_MARGIN, alpha: float = ALPHA) -> dict:
+    """Two one-sided t tests of mean(xs) against centre -+ margin; p = the larger; equivalent when p < alpha (the 1 - 2 alpha CI is inside)."""
+    lo = one_sample_t(xs, centre - margin, "greater", 1 - 2 * alpha)
+    hi = one_sample_t(xs, centre + margin, "less", 1 - 2 * alpha)
+    if lo["p"] is None or hi["p"] is None:
+        return {"n": len(xs), "mean": lo["mean"], "p": None, "ci90": None, "equivalent": False, "bounds": [centre - margin, centre + margin]}
+    p = max(lo["p"], hi["p"])
+    return {"n": len(xs), "mean": lo["mean"], "p": p, "ci90": lo["ci"], "equivalent": p < alpha, "bounds": [centre - margin, centre + margin]}
+
+
+def dprime(correct: int, n: int) -> float:
+    p = min(max(correct / n, 1 / (2 * n)), 1 - 1 / (2 * n))
+    return math.sqrt(2) * NormalDist().inv_cdf(p)
+
+
+def auc(pos: Sequence[float], neg: Sequence[float]) -> float | None:
+    """P(score of a positive > score of a negative), ties half; None without both classes."""
+    if not pos or not neg:
+        return None
+    return sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg))
+
+
+# --- reading and joining ---------------------------------------------------------------------------------------------
+
+def _jsonl(data: bytes, what: str) -> list[dict]:
+    rows = []
+    for no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
+        if line.strip():
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                raise RatingScoreError(f"{what} line {no}: not JSON") from None
+            if not isinstance(r, dict):
+                raise RatingScoreError(f"{what} line {no}: not an object")
+            rows.append(r)
+    return rows
+
+
+def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> dict:
+    """Verify the key against the trial files and the ratings against both; returns {trials, pools, header} with the key's fields joined to each
+    rating. Raises RatingScoreError on a key whose sha256 is not the trial files' header's, or a mismatch of trial ids."""
+    key_sha = sha256_bytes(key_data)
+    key = _jsonl(key_data, "key")
+    if not key or key[0].get("type") != "header":
+        raise RatingScoreError("the key file has no header")
+    ktrials = {r["trial_id"]: r for r in key if r.get("type") == "trial"}
+    kpools = {r["pool_id"]: r for r in key if r.get("type") == "pool"}
+    seen_t: set[str] = set()
+    seen_p: set[str] = set()
+    owner: dict[str, str] = {}
+    for data in trial_files:
+        rows = _jsonl(data, "trial file")
+        if not rows or rows[0].get("type") != "header" or not isinstance(rows[0].get("rater_id"), str):
+            raise RatingScoreError("a trial file has no header")
+        if rows[0].get("key_sha256") != key_sha:
+            raise RatingScoreError(f"the key hashes to {key_sha[:12]}..., not the {str(rows[0].get('key_sha256'))[:12]}... the trial files carry: refusing to score")
+        rid = rows[0]["rater_id"]
+        for r in rows[1:]:
+            tid = r.get("trial_id") or r.get("pool_id")
+            if tid in owner:
+                raise RatingScoreError("an id appears in two trial files")
+            owner[tid] = rid
+            (seen_t if "trial_id" in r else seen_p).add(tid)
+    if seen_t != set(ktrials) or seen_p != set(kpools):
+        raise RatingScoreError("the trial files and the key do not hold the same trials and pools")
+    for tid, k in {**ktrials, **kpools}.items():
+        if owner[tid] != k["rater_id"]:
+            raise RatingScoreError("a trial belongs to another rater in the key")
+    trials, pools, done = [], [], set()
+    for no, r in enumerate(_jsonl(ratings_data, "ratings"), start=1):
+        rid = r.get("rater_id")
+        tid = r.get("trial_id") or r.get("pool_id")
+        if tid not in owner:
+            raise RatingScoreError(f"ratings line {no}: not a trial or pool of these files")
+        if owner[tid] != rid:
+            raise RatingScoreError(f"ratings line {no}: rated by another rater than the trial's")
+        if tid in done:
+            raise RatingScoreError(f"ratings line {no}: rated twice")
+        done.add(tid)
+        if tid in kpools:
+            ranking = r.get("ranking")
+            if not isinstance(ranking, list) or sorted(ranking) != sorted(kpools[tid]["options"]):
+                raise RatingScoreError(f"ratings line {no}: ranking is not an ordering of the pool's options")
+            pools.append(kpools[tid] | {"ranking": ranking})
+            continue
+        conf = r.get("confidence")
+        if r.get("choice") not in ("left", "right") or isinstance(conf, bool) or conf not in (1, 2, 3, 4, 5):
+            raise RatingScoreError(f"ratings line {no}: need choice left or right and confidence 1 to 5")
+        k = ktrials[tid]
+        t = {"rater": rid, "group": k["group"], "task": k["task"], "arm": k["arm"], "stratum": k.get("stratum"), "item": k.get("item_id"),
+             "dodge": bool(k.get("dodge")), "choice": r["choice"], "confidence": conf}
+        if k["task"] == "h4":
+            t["pref_a3"] = r["choice"] == k["a3_side"]
+        else:
+            t["correct"] = r["choice"] == k["real_side"]
+            t["real_side"] = k["real_side"]
+        trials.append(t)
+    return {"trials": trials, "pools": pools, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
+
+
+# --- the analyses -----------------------------------------------------------------------------------------------------
+
+def rater_acc(trials: Sequence[Mapping], *, group: str, task: str, arm: str, min_trials: int = MIN_TRIALS, drop_dodge: bool = False) -> dict[str, tuple[int, int]]:
+    """{rater: (correct, n)} over a rater's completed trials of one group, task and arm, for raters with at least `min_trials`."""
+    acc: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for t in trials:
+        if t["group"] == group and t["task"] == task and t["arm"] == arm and not (drop_dodge and t["dodge"]):
+            acc[t["rater"]][0] += t["correct"]
+            acc[t["rater"]][1] += 1
+    return {r: (c, n) for r, (c, n) in acc.items() if n >= min_trials}
+
+
+def _rates(d: Mapping[str, tuple[int, int]], raters: Sequence[str] | None = None) -> list[float]:
+    return [d[r][0] / d[r][1] for r in (sorted(d) if raters is None else raters)]
+
+
+def paired_arms(trials, group, task, a, b, *, drop_dodge=False, min_trials=MIN_TRIALS) -> tuple[list[float], list[float]]:
+    """Per-rater accuracies on arms a and b for the raters with enough trials in both, in the same rater order."""
+    da = rater_acc(trials, group=group, task=task, arm=a, min_trials=min_trials, drop_dodge=drop_dodge)
+    db = rater_acc(trials, group=group, task=task, arm=b, min_trials=min_trials, drop_dodge=drop_dodge)
+    both = sorted(set(da) & set(db))
+    return _rates(da, both), _rates(db, both)
+
+
+def h1(trials, *, drop_dodge: bool = False, min_trials: int = MIN_TRIALS) -> dict:
+    a0, a3 = paired_arms(trials, "grantee", "style", "A0", "A3", drop_dodge=drop_dodge, min_trials=min_trials)
+    r = paired_t(a0, a3, "greater")
+    return {"raters": len(a0), "accuracy_A0": sum(a0) / len(a0) if a0 else None, "accuracy_A3": sum(a3) / len(a3) if a3 else None,
+            "mean_difference_A0_minus_A3": r["mean"], "ci95_two_sided": r["ci"], "t": r["t"], "df": r["df"], "p_one_sided": r["p"],
+            "falsified": r["p"] is None or r["mean"] <= 0 or r["p"] >= ALPHA, "note": "unadjusted; falsified at the unadjusted level here, Holm over the primary family decides"}
+
+
+def h1b(trials, *, min_trials: int = MIN_TRIALS) -> dict:
+    acc = _rates(rater_acc(trials, group="grantee", task="style", arm="A3", min_trials=min_trials))
+    return {"raters": len(acc)} | tost(acc)
+
+
+def h4(trials, *, min_pairs: int = H4_MIN_PAIRS) -> dict:
+    per_stratum: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    per_rater: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    raters_in: dict[str, set] = defaultdict(set)
+    for t in trials:
+        if t["task"] == "h4":
+            per_stratum[t["stratum"]][0] += t["pref_a3"]
+            per_stratum[t["stratum"]][1] += 1
+            per_rater[t["rater"]][0] += t["pref_a3"]
+            per_rater[t["rater"]][1] += 1
+            raters_in[t["stratum"]].add(t["rater"])
+    strata = {s: {"pairs": n, "raters": len(raters_in[s]), "share_A3": k / n, "p_one_sided": mcnemar_one_sided(k, n - k)} for s, (k, n) in sorted(per_stratum.items())}
+    shares = [k / n for k, n in per_rater.values() if n >= min_pairs]
+    pooled = one_sample_t(shares, 0.5, "greater")
+    return {"strata": strata, "pooled": {"raters": len(shares), "share_A3": pooled["mean"], "ci95_two_sided": pooled["ci"], "p_one_sided": pooled["p"]}}
+
+
+def h7(trials, *, min_trials: int = MIN_TRIALS) -> dict:
+    o, a3 = paired_arms(trials, "grantee", "style", "A3o", "A3", min_trials=min_trials)
+    r = paired_t(o, a3)
+    return {"raters": len(o), "accuracy_A3o": r["mean"] + sum(a3) / len(a3) if o else None, "accuracy_A3": sum(a3) / len(a3) if a3 else None,
+            "mean_difference_A3o_minus_A3": r["mean"], "ci95": r["ci"], "t": r["t"], "p_two_sided": r["p"]}
+
+
+def h8(trials, *, min_trials: int = MIN_TRIALS) -> dict:
+    out = {}
+    for arm in ("A0", "A3"):
+        s = _rates(rater_acc(trials, group="stranger", task="opinion", arm=arm, min_trials=min_trials))
+        g = _rates(rater_acc(trials, group="grantee", task="opinion", arm=arm, min_trials=min_trials))
+        vs50 = one_sample_t(s, 0.5)
+        vsg = welch_t(s, g)
+        out[arm] = {"strangers": len(s), "grantees": len(g), "stranger_accuracy": vs50["mean"], "stranger_ci95": vs50["ci"], "p_vs_chance_two_sided": vs50["p"],
+                    "share_strangers_below_half": (sum(x < 0.5 for x in s) / len(s)) if s else None,
+                    "grantee_accuracy": sum(g) / len(g) if g else None, "difference_strangers_minus_grantees": vsg["difference"],
+                    "difference_ci95": vsg["ci"], "p_vs_grantees_two_sided": vsg["p"]}
+    return out
+
+
+def confidence(trials, *, min_trials: int = MIN_TRIALS) -> dict:
+    def per_rater(arm):
+        by: dict[str, list[tuple[float, bool]]] = defaultdict(list)
+        for t in trials:
+            if t["group"] == "grantee" and t["task"] == "style" and t["arm"] == arm:
+                by[t["rater"]].append(((1 if t["choice"] == "left" else -1) * t["confidence"], t["real_side"] == "left"))
+        return {r: auc([s for s, p in v if p], [s for s, p in v if not p]) for r, v in by.items() if len(v) >= min_trials}
+    a0, a3 = per_rater("A0"), per_rater("A3")
+    both = sorted(r for r in set(a0) & set(a3) if a0[r] is not None and a3[r] is not None)
+    r = paired_t([a0[x] for x in both], [a3[x] for x in both])
+    conf = {k: [t["confidence"] for t in trials if t["group"] == "grantee" and t["task"] == "style" and t["correct"] is k] for k in (True, False)}
+    return {"raters": len(both), "auc_A0": sum(a0[x] for x in both) / len(both) if both else None, "auc_A3": sum(a3[x] for x in both) / len(both) if both else None,
+            "mean_difference_A0_minus_A3": r["mean"], "ci95": r["ci"], "p_two_sided": r["p"],
+            "mean_confidence_correct": sum(conf[True]) / len(conf[True]) if conf[True] else None,
+            "mean_confidence_incorrect": sum(conf[False]) / len(conf[False]) if conf[False] else None}
+
+
+def ranking(pools, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, min_pools: int = MIN_TRIALS) -> dict:
+    """Share of pools where the real answer is ranked first, per group, with a bootstrap resampling raters and prompts; mean rank per option kind."""
+    out: dict = {"groups": {}}
+    ranks: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))  # rater -> kind -> ranks
+    cells: dict[str, dict[str, dict[str, int]]] = defaultdict(lambda: defaultdict(dict))  # group -> rater -> item -> 1 if real first
+    groups: dict[str, str] = {}
+    for p in pools:
+        kinds = [p["options"][o] for o in p["ranking"]]
+        for pos, kind in enumerate(kinds, start=1):
+            ranks[p["rater"]][kind].append(pos)
+        cells[p["group"]][p["rater"]][p["item_id"]] = int(kinds[0] == "real")
+        groups[p["rater"]] = p["group"]
+    for g, by_rater in sorted(cells.items()):
+        raters = sorted(by_rater)
+        prompts = sorted({i for v in by_rater.values() for i in v})
+        n = sum(len(v) for v in by_rater.values())
+        share = sum(sum(v.values()) for v in by_rater.values()) / n
+        rng, boots = random.Random(seed), []
+        for _ in range(reps):
+            rs = [raters[rng.randrange(len(raters))] for _ in raters]
+            ps = [prompts[rng.randrange(len(prompts))] for _ in prompts]
+            vals = [by_rater[r][i] for r in rs for i in ps if i in by_rater[r]]
+            if vals:
+                boots.append(sum(vals) / len(vals))
+        boots.sort()
+        out["groups"][g] = {"raters": len(raters), "pools_ranked": n, "share_real_first": share, "chance": 0.25,
+                            "bootstrap_ci95": [boots[int(0.025 * len(boots))], boots[min(len(boots) - 1, math.ceil(0.975 * len(boots)) - 1)]] if boots else None,
+                            "reps": reps, "seed": seed}
+    mean_rank = {k: [sum(v[k]) / len(v[k]) for v in ranks.values() if len(v.get(k, [])) >= 1] for k in ("real", "A0", "A2", "A3")}
+    out["mean_rank"] = {k: (sum(v) / len(v) if v else None) for k, v in mean_rank.items()}
+    ok = sorted(r for r, v in ranks.items() if len(v.get("A0", [])) >= min_pools and len(v.get("A3", [])) >= min_pools)
+    c = paired_t([sum(ranks[r]["A0"]) / len(ranks[r]["A0"]) for r in ok], [sum(ranks[r]["A3"]) / len(ranks[r]["A3"]) for r in ok])
+    out["contrast_A0_minus_A3_mean_rank"] = {"raters": len(ok), "mean_difference": c["mean"], "ci95": c["ci"], "p_two_sided": c["p"]}
+    return out
+
+
+def descriptive(trials, *, min_trials: int = MIN_TRIALS) -> dict:
+    """Per group, task and arm: the rater-level accuracy with its t interval (arms not in any hypothesis, A0o, included), d' and the share of left choices."""
+    out: dict = {}
+    for group in ("grantee", "stranger"):
+        for task in ("style", "opinion"):
+            for arm in sorted({t["arm"] for t in trials if t["group"] == group and t["task"] == task}):
+                d = rater_acc(trials, group=group, task=task, arm=arm, min_trials=min_trials)
+                if not d:
+                    continue
+                r = one_sample_t(_rates(d), 0.5, "two-sided")
+                left = [t["choice"] == "left" for t in trials if t["group"] == group and t["task"] == task and t["arm"] == arm and t["rater"] in d]
+                out[f"{group}/{task}/{arm}"] = {"raters": len(d), "trials": sum(n for _, n in d.values()), "accuracy": r["mean"], "ci95": r["ci"],
+                                                "mean_dprime": sum(dprime(c, n) for c, n in d.values()) / len(d), "share_left_choices": sum(left) / len(left)}
+    a0o, a3 = paired_arms(trials, "grantee", "style", "A0o", "A3", min_trials=min_trials)
+    r = paired_t(a0o, a3)
+    out["A0o_descriptive"] = {"note": "Claude with the bio (Amendment 1q): descriptive, no test, in no hypothesis or family", "raters": len(a0o),
+                              "detection_A0o": sum(a0o) / len(a0o) if a0o else None, "difference_A0o_minus_A3": r["mean"], "difference_ci95": r["ci"]}
+    return out
+
+
+def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, min_trials: int = MIN_TRIALS) -> dict:
+    trials = joined["trials"]
+    pools = [p | {"rater": p["rater_id"]} for p in joined["pools"]]
+    res1, res1b, res4, res7, res8 = h1(trials, min_trials=min_trials), h1b(trials, min_trials=min_trials), h4(trials), h7(trials, min_trials=min_trials), h8(trials, min_trials=min_trials)
+    conf, rank = confidence(trials, min_trials=min_trials), ranking(pools, reps=reps, seed=seed, min_pools=min_trials)
+    secondary = {"H1b": res1b["p"], "H4:pooled": res4["pooled"]["p_one_sided"], "H7": res7["p_two_sided"], "confidence_AUC": conf["p_two_sided"],
+                 "ranking_mean_rank": rank["contrast_A0_minus_A3_mean_rank"]["p_two_sided"]}
+    secondary |= {f"H4:{s}": v["p_one_sided"] for s, v in res4["strata"].items()}
+    secondary |= {f"H8:{a}:{k}": res8[a][f"p_vs_{k}_two_sided"] for a in res8 for k in ("chance", "grantees")}
+    return {"key_sha256": joined["key_sha256"], "seed_of_assignment": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
+            "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
+            "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8,
+            "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
+            "primary_family_input": {"H1": res1["p_one_sided"]},
+            "primary_family_note": "apply `holm --family primary` with H1 and the p-values of H2a, H3a and H5 (all four are needed)",
+            "secondary_family_input": {k: v for k, v in secondary.items() if v is not None},
+            "secondary_family_note": "the secondary family also holds H2b, H3b, H5b, H6a, H6b (other scorers); pass every p-value to `holm --family secondary`"}
+
+
+def holm_family(p: Mapping[str, float], family: str) -> dict:
+    """Holm step-down adjusted p-values. The primary family must be exactly {H1, H2a, H3a, H5} (Amendment 1b: m = 4)."""
+    if family == "primary" and set(p) != set(PRIMARY_FAMILY):
+        raise RatingScoreError(f"the primary family is exactly {', '.join(PRIMARY_FAMILY)}")
+    if not p or any(not 0 <= v <= 1 for v in p.values()):
+        raise RatingScoreError("need p-values in [0, 1]")
+    adj = holm(p)
+    return {"family": family, "m": len(p), "unadjusted": dict(sorted(p.items())), "adjusted": dict(sorted(adj.items())), "reject_at_0.05": sorted(k for k, v in adj.items() if v < ALPHA)}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="splinter.eval.rating_score", description="Score the rating trials (H1, H1b, H4, H7, H8, confidence, ranking)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("score", help="the registered tests from the trial files, the key and the ratings")
+    s.add_argument("--trials", type=Path, action="append", required=True)
+    s.add_argument("--key", type=Path, required=True)
+    s.add_argument("--ratings", type=Path, required=True)
+    s.add_argument("--report-out", type=Path, required=True)
+    s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
+    s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
+    h = sub.add_parser("holm", help="Holm-adjust the p-values of one family")
+    h.add_argument("--family", choices=("primary", "secondary"), required=True)
+    h.add_argument("--p", action="append", required=True, metavar="NAME=VALUE")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "holm":
+            pv = {}
+            for spec in args.p:
+                name, sep, val = spec.partition("=")
+                if not sep or name in pv:
+                    raise RatingScoreError(f"--p takes NAME=VALUE once per name, got {spec!r}")
+                pv[name] = float(val)
+            report = holm_family(pv, args.family)
+        else:
+            from .questions import write_private
+
+            key = args.key.read_bytes()
+            ratings = args.ratings.read_bytes()
+            files = [p.read_bytes() for p in args.trials]
+            report = analyse(join(files, key, ratings), reps=args.reps, seed=args.seed)
+            report |= {"ratings_sha256": sha256_bytes(ratings), "trial_files_sha256": sorted(sha256_bytes(f) for f in files), "code_version": code_version_now()}
+            write_private(args.report_out, (json.dumps(report, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+    except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

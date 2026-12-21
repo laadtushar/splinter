@@ -131,8 +131,10 @@ leave a measurable, reproducible trail.
 8.3 Every experiment, data version, model version and result is logged
     append-only (docs/experiments, docs/RESEARCH_LOG.md).
 8.5 Study protocol: an Owner-only baseline period before the Twin acts;
-    behavioural measures before self-reports; consent and anonymous Tester
-    ratings collected by a third party, not the Owner; blind voice tests
+    behavioural measures before self-reports; consent; Tester
+    ratings collected on the Twin's own site under a rater code, with the
+    key to which reply is real held by a trusted person, not the Owner,
+    until the analysis code is committed (Amendment 1r); blind voice tests
     stratified by listener familiarity with d′ and response bias; Owner
     self-concept measured before, during and after; ethics approval and an
     independent monitor with power to pause before any Tester is recruited.

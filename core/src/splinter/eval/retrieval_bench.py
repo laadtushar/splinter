@@ -25,6 +25,7 @@ import argparse
 import json
 import math
 import re
+import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -190,7 +191,11 @@ MODEL_PREFIXES: dict[str, tuple[str, str]] = {  # name -> (query prefix, passage
 
 
 class SentenceTransformerEmbedder:
-    """Needs the `bench` extra. `threads` pins torch's CPU threads (2 mimics 2 vCPU)."""
+    """Needs the `bench` extra. `threads` pins torch's CPU threads (2 mimics 2 vCPU).
+
+    `embed` runs one call at a time: replay workers (`replay --workers N`) and the served app's thread pool share one
+    instance, and a Hugging Face fast tokenizer raises "Already borrowed" when two threads use it at once
+    (huggingface/tokenizers#537). The lock serialises only the embedding step of each turn."""
 
     def __init__(self, name: str, *, threads: int | None = None, backend: str = "torch", max_seq_length: int = 512, batch_size: int = 16,
                  revision: str | None = None):
@@ -203,10 +208,12 @@ class SentenceTransformerEmbedder:
         self.model = SentenceTransformer(name, backend=backend, device="cpu", revision=revision)
         self.model.max_seq_length = max_seq_length
         self.qp, self.pp = MODEL_PREFIXES.get(name, ("", ""))
+        self._lock = threading.Lock()
 
     def embed(self, texts, *, query):
         prefix = self.qp if query else self.pp
-        return self.model.encode([prefix + t for t in texts], batch_size=self.batch_size, normalize_embeddings=True, convert_to_numpy=True)
+        with self._lock:
+            return self.model.encode([prefix + t for t in texts], batch_size=self.batch_size, normalize_embeddings=True, convert_to_numpy=True)
 
 
 def rank_desc(scores: Sequence[float], depth: int) -> list[int]:

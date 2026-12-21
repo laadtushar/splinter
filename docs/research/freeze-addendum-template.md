@@ -11,6 +11,7 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 3. Draft and review questions for both sets and topics for the own-writing style items (`questions draft` with `--kind question` or `--kind topic`, `questions review`, the Owner's decisions, `questions apply`); the Owner writes and verifies the `historical_state` and `pre_knowledge` must-abstain items in the authoring file (`must_abstain check`).
 4. Build both manifests (`devset build`, `frozen_qa build`), then the must-abstain manifest from them (`must_abstain build`); each prints its sha256.
 5. Build and seal the Self-model brief (`self_model_brief build`): it prints its sha256, `BRIEF_SHA`, below. It is built from the Owner's own text dated before T only.
+5b. Build and seal the bio of arms A0 and A0o (`arm_a0 build-bio`, Amendment 1q): it prints its sha256, `BIO_SHA`, below. It is written from the sealed brief.
 6. Write this addendum with every hash, then date it.
 7. Only then select (`retrieval_select select`), and only after the selection report exists, run the descriptive frozen-set comparison.
 
@@ -41,6 +42,7 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 | **Must-abstain manifest sha256** (H3a; ids, kinds, As-of and digests, no text) | `____` | `____` (`ABSTAIN_SEED`) | `____` | `must_abstain build` (`abstain_manifest_sha256`) |
 | **Must-abstain authoring file sha256** (the Owner's written items; `authored_sha256` in the manifest) | `____` | none | `____` verified | `must_abstain check` |
 | **BRIEF_SHA: Self-model brief sha256** (the sha256 of the brief's text, the persona of arm A1 and the Self-model block of A3 and A3o; built from the Owner's own text and answers dated before T) | `____` | none | words: `____`; Records read: `____` | `self_model_brief build` (`brief_sha256`) |
+| **BIO_SHA: bio sha256** (the sha256 of the bio's text, the description of arms A0 and A0o; written once from the sealed brief, Amendment 1q) | `____` | none | words: `____`; draws: `____` | `arm_a0 build-bio` (`bio_sha256`) |
 
 The must-abstain manifest also records the memory-QA, dev and authoring file sha256 values it was built from; `replay items --abstain-manifest` refuses an authoring file or a question that does not hash to them. Each derived manifest records the frozen manifest sha256 it was drawn beside; `retrieval_select` and `frozen_qa items` refuse a file whose recorded frozen sha256 or T differs. `replay items` refuses a topics file that does not hash to the topics file sha256 above, or that names a Record that is not a `style_topic` item of the frozen manifest.
 
@@ -90,6 +92,15 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Cost, USD: `____`; cap used (`--max-cost-usd`): `____`
 - Wrapper template (`core/src/splinter/twin/templates/brief.txt`) sha256 (`sha256sum`): `____`
 
+## 5a. Bio of arms A0 and A0o (Amendment 1q)
+
+- **BIO_SHA** (as in §3): `____`; the bio's text is private, only its hash is published. Brief sha256 recorded in its meta file (must equal `BRIEF_SHA`): `____`; cutoff T (must equal §2's): `____`
+- Model: `____` (the meta file's `model`); build prompt sha256 (`arm_a0.BUILD_PROMPT_SHA256`; the instruction, request settings, word limit and draw cap): `____` (confirm it matches the meta file's `build_prompt_sha256`: `____`)
+- Replay instruction sha256 (`arm_a0.INSTRUCTION_SHA256`, the same bytes for A0 and A0o; recorded on every A0 and A0o row): `____`
+- Draws made (at most 5) and each draw's outcome (`draw_outcomes`; `ok` or the limit it broke): `____`; builds the Owner rejected (reason category each; Amendment 1q allows no second draw for quality, so each is a deviation): `____`
+- Cost, USD: `____`; cap used (`--max-cost-usd`): `____`
+- A0 (`replay run --arm A0 --generator local`, adapter sha256 null) and A0o (`replay run --arm A0o`): both on the style items only, one results file each, `bio_sha256` and `instruction_sha256` on every row: `____` (confirm)
+
 ## 6. Seeds
 
 - Frozen sample and arm assignment: `____`
@@ -102,9 +113,9 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 ## 7. Arm configurations (§7 step 3)
 
 - Model ids per arm: `____`
-- Prompt template hashes per arm: `____` (A1 and A3/A3o carry the same sealed brief, `BRIEF_SHA`; each turn records it as `params.self_model_brief_sha256`)
+- Prompt template hashes per arm: `____` (A1 and A3/A3o carry the same sealed brief, `BRIEF_SHA`; each turn records it as `params.self_model_brief_sha256`; A0 and A0o carry the bio, `BIO_SHA`, and the instruction of §5a)
 - A3 training recipe and data rule (Amendment 1): `____`
 
 ## 8. Statement
 
-The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file, the must-abstain manifest and the Self-model brief named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).
+The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file, the must-abstain manifest, the Self-model brief and the bio named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).

@@ -43,7 +43,7 @@ from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
 from .brief import SelfModelBrief, brief_for, with_brief_params
 from .prompts import (BundledPromptTemplates, fill, render_brief, render_evidence, render_record_line, render_style,
-                      system_blocks, user_block)
+                      system_blocks, user_block, without_answer_format)
 from .seams import PromptTemplates
 from .stylepool import RecordStylePool, relationship_of
 from .telemetry import log_event
@@ -248,6 +248,8 @@ class AskService:
             t = lap("retrieve_ms", t)
 
             template = self.templates.get(cfg.owner_id, "system")
+            if getattr(self.generator, "reply_format", "json") == "text":  # the local model: its text is the reply, nothing parses JSON
+                template = without_answer_format(template)
             messages = [m for p in history for m in ({"role": "user", "content": p.user_message},
                                                       {"role": "assistant", "content": p.reply_text})]
             evidence_block = render_evidence(units, cfg)

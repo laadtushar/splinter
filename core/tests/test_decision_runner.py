@@ -73,6 +73,13 @@ def test_render_puts_the_options_in_their_stored_order(tmp_path):
     assert "{" not in out
 
 
+def test_only_the_question_that_ends_the_prompt_is_replaced():
+    msgs = [{"role": "user", "content": "Q?"}, {"role": "assistant", "content": "x"}, {"role": "user", "content": "Evidence: Q?\n\nQ?"}]
+    assert dr.replace_question(msgs, "Q?", "R?") == [*msgs[:2], {"role": "user", "content": "Evidence: Q?\n\nR?"}]
+    with pytest.raises(dr.DecisionRunnerError):
+        dr.replace_question(msgs, "Z?", "R?")
+
+
 class Stub:
     def __init__(self, arm="E0", replies=None, fail=(), step_down=()):
         self.arm, self.replies, self.fail, self.step_down = arm, replies or {}, set(fail), set(step_down)
