@@ -16,6 +16,7 @@ db = ["psycopg[binary]>=3.2,<4", "numpy"]  # LGPL-3.0 (psycopg): the Postgres Re
 serve = ["starlette>=0.40", "uvicorn>=0.30", "PyJWT[crypto]>=2.10", "anthropic>=0.50"]  # BSD-3 (starlette, uvicorn), MIT (PyJWT, anthropic), Apache-2.0/BSD (cryptography, for ES256/RS256 signing keys): the Twin core HTTP service (splinter.twin.serve); install with db and bench
 names = ["gliner>=0.2.30,<0.3", "sentencepiece", "protobuf"]  # Apache-2.0: names outside the contact list
 bench = ["sentence-transformers>=3,<6", "numpy", "optimum[onnxruntime]"]  # Apache-2.0: embedding-model retrieval benchmark (splinter.eval.retrieval_bench); torch CPU wheel installed separately
+train = ["transformers==4.57.6", "peft==0.22.0", "bitsandbytes==0.51.0", "accelerate==1.16.0"]  # Apache-2.0 (all four): the Voice QLoRA trainer (splinter.voice.train), pinned to the versions measured; torch (BSD-3) is installed separately, a CUDA 12.8+ wheel from the cu128 index (pip install torch --index-url https://download.pytorch.org/whl/cu128)
 ner = [
   "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
