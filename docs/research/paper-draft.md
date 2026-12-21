@@ -415,7 +415,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
-**H2b.** Prediction: claim-check precision has a 95% lower bound of at least .90.
+**H2b.** Prediction: claim-check precision has a 95% lower bound of at least .90. A3 tags no claims, so the claims are extracted from its saved replies and checked against every evidence line the reply was given, after generation (Amendment 2a). The result measures that post-hoc check, not the live guard, which would flag every untagged claim without checking it.
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 

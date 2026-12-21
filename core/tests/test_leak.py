@@ -11,7 +11,7 @@ import pytest
 
 from splinter.privacy.pseudonyms import PSEUDONYM, Pseudonymiser
 from splinter.twin.config import OwnerConfig, OwnerConfigError
-from splinter.twin.leak import VaultIndex, contains_pseudonym, pseudonyms_in, role_phrase, swap_names
+from splinter.twin.leak import VaultIndex, contains_pseudonym, label_roles, pseudonyms_in, role_phrase, swap_names
 from splinter.twin.notice import current_notice, is_agreed
 from splinter.twin.seams import GranteeLabel
 
@@ -39,6 +39,15 @@ def test_a_pseudonym_with_no_class_survives_and_is_counted():
 def test_an_owner_chat_has_no_display_name_so_even_the_friends_pseudonym_needs_a_class():
     out = swap_names(f"{FRIEND} and {MAPPED}", None, config())
     assert out.survivors == 1 and out.roles == 1 and MAPPED_ROLE in out.text
+
+
+def test_evidence_names_the_role_the_reply_was_given_and_keeps_two_people_apart():
+    cfg = config()
+    role = cfg.relationship_classes[MAPPED].replace("_", " ")
+    text = f"{MAPPED} met {STRANGER}"
+    out = label_roles(text, cfg)
+    assert out == f"{MAPPED} ({role}) met {STRANGER}"  # an unmapped Pseudonym has no role to add
+    assert role in swap_names(MAPPED, None, cfg).text  # the word the saved reply uses
 
 
 @pytest.mark.parametrize("written", [

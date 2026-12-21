@@ -1129,9 +1129,15 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert adapter_sha not in (priv / "extractions_a3.jsonl").read_text(encoding="utf-8")
     rc, _, err = run(grader.main, ["h2a", "--results", a1_ab, "--extractions-out", priv / "extractions_a1.jsonl"], client_factory=FakeClient)
     assert rc == 2 and "another arm" in err  # A1 is still refused
-    rc, _, err = run(grader.main, ["h2b-sheet", "--results", a3_style, "--sheet-out", priv / "h2b_sheet_a3.jsonl", "--key-out", priv / "h2b_key_a3.jsonl"])
+    # H2b on A3 (Amendment 2a): A3 tagged nothing, so the claims are extracted and checked from the saved replies, which stay as they are
+    saved, client.extracted = a3_style.read_bytes(), ["a synthetic post-hoc claim"]
+    rc, o, err = run(grader.main, ["h2b-flags", "--results", a3_style, "--out", priv / "h2b_flags_a3.jsonl", "--max-cost-usd", 5])
     assert rc == 0, err
-    assert {k["arm"] for k in read_jsonl(priv / "h2b_key_a3.jsonl")} <= {"A3"}
+    assert last_json(o)["complete"] is True and last_json(o)["replies"] == n_items and a3_style.read_bytes() == saved
+    rc, _, err = run(grader.main, ["h2b-sheet", "--results", priv / "h2b_flags_a3.jsonl", "--sheet-out", priv / "h2b_sheet_a3.jsonl",
+                                   "--key-out", priv / "h2b_key_a3.jsonl"])
+    assert rc == 0, err
+    assert {(k["arm"], k["procedure"]) for k in read_jsonl(priv / "h2b_key_a3.jsonl")} == {("A3", "posthoc")}
 
     # H3b: one answerable sheet with A3 and A2 paired item for item, scored with the registered non-inferiority test
     rc, out, err = run(grader.main, ["mqa-sheet", "--results", a3_qa, "--results", a2_qa, "--records", early.records,
@@ -1399,7 +1405,8 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
     assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
             ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
-            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
+            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-flags"), ("splinter.eval.s9_grader", "h2b-sheet"),
+            ("splinter.eval.s9_grader", "h2b-score"),
             ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
             ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.must_abstain", "template"), ("splinter.eval.must_abstain", "check"),
@@ -1680,10 +1687,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     cfg = tmp_path / "config"
     cfg.mkdir()
     toml = cfg / f"{OWNER_A}.toml"
-    # A3 tags no claims (voice.generate), so only the untagged-claim check flags anything for H2b's sheet (step 19 says so)
-    text = (CONFIG_DIR / f"{OWNER_A}.toml").read_text(encoding="utf-8")
-    on = "[guard]\nextract_untagged_claims = true\n"
-    toml.write_text(re.sub(r"(?m)^\[guard\]\n(extract_untagged_claims.*\n)?", on, text) if "[guard]" in text else text + "\n" + on, encoding="utf-8")
+    toml.write_text((CONFIG_DIR / f"{OWNER_A}.toml").read_text(encoding="utf-8"), encoding="utf-8")
     report = json.loads((priv / "selection" / rs.JSON_NAME).read_text(encoding="utf-8"))
     winner = report["decision"]["embed_model"]
 
