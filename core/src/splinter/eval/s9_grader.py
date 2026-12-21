@@ -58,6 +58,7 @@ from typing import TextIO
 from ..feedback.export import PublicRepoError, refuse_public_repo
 from . import h2a, h2a_runner
 from .h2a_instrument import BlindedExtractor, EvidenceJudge, instrument_sha256
+from .counterpart_qa import sample_of
 from .replay import ARM_A1, ARM_A2, ARM_A3, ReplayInputError, arm_of, load_results
 
 # The registered instrument (Amendment 1d, item 2). Changing a prompt, schema, model or token cap changes this sha.
@@ -314,6 +315,8 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
         outs = [p for p in (getattr(args, k, None) for k in ("extractions_out", "report_out", "sheet_out", "key_out")) if p is not None]
         for p in outs:
             refuse_public_repo(p)
+        if args.cmd in ("h2a", "h2b-sheet") and any(sample_of(r.get("item_id")) for r in _results(args.results)):
+            raise GraderInputError("the counterpart memory-QA sample is scored by mqa-sheet and mqa_score only")
         if args.cmd == "h2a":
             if args.holm_alpha is not None and not 0 < args.holm_alpha < 1:
                 ap.error("--holm-alpha must be in (0, 1)")

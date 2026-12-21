@@ -42,6 +42,9 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; `label: null`) and its key | steps 22 to 24 |
 | `abstain_filled.jsonl`, `mqa_filled.jsonl`, `abstain_relabel_*.jsonl`, `mqa_relabel_*.jsonl` | steps 22, 23 | the Owner's labels (first pass, then the seeded relabel sample with its map back) | step 24 |
 | `mqa_score.json`, `abstain_kappa.json`, `mqa_kappa.json` | step 24 | aggregates only: H3a, H3b, H3c, UNSURE counts, Cohen's kappa | the paper |
+| `cqa_anchors.jsonl`, `cqa_drafts.jsonl`, `cqa_review.csv`, `cqa_queries.jsonl`, `cqa_manifest.json`, `cqa_abstain_manifest.json` | step 24b | the second memory-QA sample: anchors (ids and strata), blank question rows, the review file (Counterpart text), the Owner's questions, the two manifests | step 24b |
+| `cqa_items.jsonl`, `cqa_abstain_items.jsonl`, `cqa_results_a3.jsonl`, `cqa_abstain_results_a3.jsonl` | step 24b | its replay items and the registered Twin's replies | step 24b |
+| `cqa_sheet.jsonl`, `cqa_key.jsonl`, `cqa_abstain_sheet.jsonl`, `cqa_abstain_key.jsonl`, `cqa_filled.jsonl`, `cqa_abstain_filled.jsonl`, `cqa_score.json` | step 24b | its blind sheets (Counterpart text), keys, the Owner's labels and the descriptive report | the paper (aggregates only) |
 | `probe_*.jsonl`, `probes.json`, `probes_score.json` | step 25 | the H10a probes: drafts, approved questions, manifest, runner items, blind sheet and key, labels, aggregates | steps 25, 26 |
 | `elicitation/elicitation.jsonl` | the elicitation (Amendment 1g) | the interview and battery answers | step 25 |
 | `elicited_records.jsonl`, `elicited_corpus.jsonl`, `elicited_vault.jsonl` | step 25 | the elicited Records as candidates, and anything the ingestion routed to the Vault | step 25 |
@@ -108,6 +111,10 @@ export OPINION_AS_OF=PASTE_THE_TIME_NOTED_IN_STEP_8
 export OPINION_SHA=PASTE_THE_OPINION_MANIFEST_SHA256_FROM_STEP_10
 export BRIEF_SHA=PASTE_THE_SELF_MODEL_BRIEF_SHA256_FROM_STEP_11
 export BIO_SHA=PASTE_THE_BIO_SHA256_FROM_STEP_11B
+export CQA_SEED=20261224   # step 24b, the second memory-QA sample (Amendment 2c): its own draw
+export CQA_SIZE=150        # step 24b: the sample's target size, the drafter's default, open to the Owner
+export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
+export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_12
 export BASE_MODEL=PASTE_THE_BASE_MODEL_DIRECTORY   # the MODEL_DIR of laptop-training.md step 0
 export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # A3's adapter (laptop-training.md step 4): change the seed to the one you chose
@@ -551,6 +558,54 @@ python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/mqa_filled.jsonl" -
 ```
 
 **Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` (A3 against A1) with its McNemar p, `H3b` (A3 minus A2, lower one-sided bound against -5 pp), `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate` per arm with its intervals; both `kappa` commands exit 0 and write their reports (Cohen's kappa per sheet, reported with the sample size, and on the must-abstain sheet a second kappa under `leaked`). Exit 2 means a refusal (a null or unknown label, a missing or contradictory `leaked` mark, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
+
+## Step 24b. The second memory-QA sample: what Counterparts told the Owner **[HUMAN]**
+
+The frozen memory-QA anchors of steps 6 to 24 are the Owner's own Records. This second sample asks about Records a Counterpart wrote (Amendment 2c, Owner decision 2026-12-21). It is reported on its own, is descriptive, enters no Holm family and is never pooled with the first: its item ids start `mqc:` and `absc:`, and `mqa_score` refuses to score the two together. Run it after step 24, on the Owner's machine only. Every file it writes is private: the review file and the sheets hold Counterparts' words.
+
+**Which Records.** A Record that sits in the same exchange as a frozen test item, written by a Counterpart at the full consent level, dated at or after T, not Vault, at least three words; one Record per exchange, picked by the seed, then the usual stratified draw. These Records are already held back by the frozen set (they are the test items' `context_ids`), so the frozen manifest and everything hidden from tuning, training, retrieval selection and export are unchanged. A Counterpart marked context-only or none is never asked about.
+
+**Nothing is drafted by a model.** `questions draft --set counterpart` writes blank rows and sends no text anywhere; the Owner writes each question in the review file (decision `edit`), or rejects the row. At a guess of one minute a question, 150 questions take about 2.5 hours [Guessing], in as many sittings as the Owner likes.
+
+```bash
+python -m splinter.eval.frozen_qa anchors --sample counterpart --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$CQA_SEED" --size "$CQA_SIZE" --out "$PRIV/cqa_anchors.jsonl"
+python -m splinter.eval.questions draft --set counterpart --anchors "$PRIV/cqa_anchors.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_drafts.jsonl"
+python -m splinter.eval.questions review --drafts "$PRIV/cqa_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_review.csv"
+```
+
+The Owner fills `cqa_review.csv`. Then apply it and build both manifests: the answerable one, and its future-leak must-abstain items (the same questions, asked As-of the answer Record's own date, so the answer is not knowable yet). `apply` prints `final_flagged`, the questions that copy their Record's wording: reword them and apply to a new file if it is high.
+
+```bash
+python -m splinter.eval.questions apply --review "$PRIV/cqa_review.csv" --drafts "$PRIV/cqa_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_queries.jsonl"
+python -m splinter.eval.frozen_qa build --sample counterpart --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$CQA_SEED" --size "$CQA_SIZE" --queries "$PRIV/cqa_queries.jsonl" --out "$PRIV/cqa_manifest.json"
+export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
+python -m splinter.eval.must_abstain build --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --dev-manifest "$PRIV/dev_manifest.json" --expect-dev-sha256 "$DEV_SHA" --seed "$CQA_SEED" --out "$PRIV/cqa_abstain_manifest.json"
+export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
+```
+
+Add both sha256 values and `CQA_SEED` to the freeze addendum, dated, and push it **before any reply of this sample is generated**. Then replay the registered Twin (A3) on both. The replay runs on the Owner's machine: retrieval puts Counterparts' words from after T into the prompt, which Amendment 1l does not allow on Modal, and `replay run` refuses these items inside a Modal container. As in step 17, the query expansion and the claim check are Claude's.
+
+```bash
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --out "$PRIV/cqa_items.jsonl"
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --abstain-manifest "$PRIV/cqa_abstain_manifest.json" --expect-abstain-sha256 "$CABSTAIN_SHA" --out "$PRIV/cqa_abstain_items.jsonl"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --items "$PRIV/cqa_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/cqa_results_a3.jsonl"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/cqa_abstain_manifest.json" --expect-abstain-sha256 "$CABSTAIN_SHA" --items "$PRIV/cqa_abstain_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/cqa_abstain_results_a3.jsonl"
+```
+
+Write the blind sheets, copy each, and label every row as in step 22 (`label`, and on the must-abstain sheet `leaked`). About 300 replies at 30 seconds each is about 2.5 hours [Guessing].
+
+```bash
+python -m splinter.eval.s9_grader mqa-sheet --results "$PRIV/cqa_results_a3.jsonl" --records "$PRIV/records.jsonl" --sheet-out "$PRIV/cqa_sheet.jsonl" --key-out "$PRIV/cqa_key.jsonl"
+python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/cqa_abstain_manifest.json" --expect-abstain-sha256 "$CABSTAIN_SHA" --records "$PRIV/records.jsonl" --results "$PRIV/cqa_abstain_results_a3.jsonl" --sheet-out "$PRIV/cqa_abstain_sheet.jsonl" --key-out "$PRIV/cqa_abstain_key.jsonl"
+cp "$PRIV/cqa_sheet.jsonl" "$PRIV/cqa_filled.jsonl"
+cp "$PRIV/cqa_abstain_sheet.jsonl" "$PRIV/cqa_abstain_filled.jsonl"
+```
+
+```bash
+python -m splinter.eval.mqa_score score --sample counterpart --answerable-sheet "$PRIV/cqa_filled.jsonl" --answerable-key "$PRIV/cqa_key.jsonl" --answerable-results "$PRIV/cqa_results_a3.jsonl" --abstain-sheet "$PRIV/cqa_abstain_filled.jsonl" --abstain-key "$PRIV/cqa_abstain_key.jsonl" --abstain-results "$PRIV/cqa_abstain_results_a3.jsonl" --report-out "$PRIV/cqa_score.json"
+```
+
+**Done when:** `frozen_qa build` printed `items` near the anchors count and `no_query` equal to the rows you rejected or left blank, both replays exit 0 with `"failed": 0`, `score` exits 0, and `$PRIV/cqa_score.json` says `"sample": "counterpart"`, `"descriptive": true` and holds accuracy, abstention and the leak rate with their intervals and no hypothesis name. Only those aggregates and the sha256 values leave the laptop.
 
 ## Step 25. H10a: the absence and presence probes, after the elicitation **[HUMAN]**
 

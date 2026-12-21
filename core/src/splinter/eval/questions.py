@@ -95,6 +95,8 @@ EFFORT = "low"  # one short question per call; effort is the only depth control 
 OVERLAP_THRESHOLD = 0.5  # share of the draft's content words found in the Record
 MAX_SHARED_RUN = 4  # a run of this many words copied from the Record is a quote
 SETS = ("dev", "frozen")
+OWNER_WRITTEN_SET = "counterpart"  # the second memory-QA sample: the Owner writes every question, nothing is sent (Amendment 2c)
+OWNER_WRITTEN = "owner_written"
 ANCHOR_FIELDS = ("record_id", "relationship_class", "channel", "style_pool")
 
 SYSTEM = (
@@ -458,6 +460,7 @@ def latest_drafts(rows: Iterable[dict]) -> dict[str, dict]:
 
 
 DONE = ("ok", "no_question")
+NOT_SENT = "counterpart_not_sent"  # a frozen-set anchor that is not the Owner's own: never sent
 
 
 def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidate], out: Path, *, max_cost_usd: float,
@@ -496,6 +499,9 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
                 run.missing_record += 1
                 row = {**base, "status": "missing_record", "draft": "", "answerable": False, "served_model": None,
                        "usage": _usage_dict(Usage()), "cost_usd": 0.0, "overlap": None, "flag": False}
+            elif set_name == "frozen" and c.author not in ("", "owner"):
+                row = {**base, "status": NOT_SENT, "draft": "", "answerable": False, "served_model": None,
+                       "usage": _usage_dict(Usage()), "cost_usd": 0.0, "overlap": None, "flag": False}
             elif names and holds_name(c.text, names):
                 run.denylisted += 1  # never sent
                 row = {**base, "status": "denylisted", "draft": "", "answerable": False, "served_model": None,
@@ -528,6 +534,23 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
             f.flush()
             run.rows.append(row)
     return run
+
+
+def owner_written_drafts(anchors: Sequence[Anchor], out: Path, *, anchors_sha256: str) -> int:
+    """The drafts file of the counterpart sample: one blank row per anchor, so `review` and `apply` run as for the other
+    sets and the Owner writes every question. No model, no client, no Record text leaves the machine."""
+    k = kind_of("question")
+    rows = [{"record_id": a.record_id, "set": OWNER_WRITTEN_SET, "anchors_sha256": anchors_sha256, "relationship_class": a.relationship_class,
+             "channel": a.channel, "style_pool": a.style_pool, "prompt_kind": k.name, "prompt_sha256": k.sha256, "model": None,
+             "status": OWNER_WRITTEN, "draft": "", "answerable": False, "served_model": None, "usage": _usage_dict(Usage()),
+             "cost_usd": 0.0, "overlap": None, "flag": False} for a in anchors]
+    write_private(out, "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode("utf-8"))
+    return len(rows)
+
+
+def anchor_samples(path: Path) -> set[str | None]:
+    """The samples an anchors file's lines name (`frozen_qa anchors --sample`); None for a line that names none."""
+    return {r.get("sample") for _, r in _jsonl(path, "anchors") if isinstance(r, dict)}
 
 
 def drafts_kind(rows: Iterable[dict]) -> PromptKind:
@@ -634,6 +657,22 @@ address into a question. Edit only the decision and edited_query columns (and no
 When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.questions apply ...` whenever you like.
 """
 
+OWNER_WRITTEN_REVIEW_GUIDE = """How to write these questions (one row per Record; work in batches, save, come back later).
+
+Each Record is something another person wrote to you. Nothing was drafted and nothing was sent to any model: write the
+question yourself. Keep this file private.
+
+decision      edit     - write your question in edited_query
+              reject   - drop this Record (there is nothing in it worth asking about)
+              (blank)  - not reviewed yet; dropped if you apply now, kept for later
+edited_query  your question, in other words than the Record's.
+
+A good question is one you might really ask months later, whose answer is in this Record ("What did <Person> say about
+the trip?"). Keep every Person-xxxxxxxx placeholder exactly as written: never put a real name, phone number, email or
+address into a question. Do not quote the Record. Edit only the decision and edited_query columns (and note).
+When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.questions apply ...` whenever you like.
+"""
+
 REVIEW_GUIDES = {"topic": TOPIC_REVIEW_GUIDE, "presence": PRESENCE_REVIEW_GUIDE, "absence": ABSENCE_REVIEW_GUIDE}
 
 
@@ -718,7 +757,7 @@ def apply_review(review: Sequence[Mapping[str, str]], drafts: Iterable[dict], *,
     summary: dict[str, Any] = {
         "queries": kept, **counts, "review_rows": len(review),
         "share_edited": round(counts["edited"] / kept, 4) if kept else None,
-        "prompt_kind": k.name, "prompt_sha256": k.sha256, "model": MODEL,
+        "prompt_kind": k.name, "prompt_sha256": k.sha256, "model": None if all(d.get("status") == OWNER_WRITTEN for d in drafted.values()) else MODEL,
         "overlap_threshold": threshold, "max_shared_run": max_run,
         "drafting_cost_usd": round(sum(float(r.get("cost_usd", 0.0)) for r in drafts), 6),
         "sets": sorted({d.get("set") for d in drafted.values() if d.get("set")}),
@@ -794,9 +833,10 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
     d.add_argument("--kind", choices=tuple(KINDS), default="question", help="question (memory QA), topic (own-writing style items), presence or absence (H10a probes)")
     d.add_argument("--anchors", type=Path, required=True, help="from `devset anchors`, `frozen_qa anchors` or `topic-anchors`")
     d.add_argument("--records", type=Path, required=True, help="the freeze builder's Records (pseudonymised text, private)")
-    d.add_argument("--set", dest="set_name", choices=SETS + PROBE_SETS, required=True,
-                   help="dev or frozen for questions, frozen for topics, probe for presence and absence probes")
-    d.add_argument("--max-cost-usd", type=float, required=True, help="total spend cap for this drafts file; fails closed")
+    d.add_argument("--set", dest="set_name", choices=SETS + PROBE_SETS + (OWNER_WRITTEN_SET,), required=True,
+                   help="dev or frozen for questions, frozen for topics, probe for presence and absence probes; counterpart: "
+                        "blank rows for the Owner's own questions, nothing sent to a model")
+    d.add_argument("--max-cost-usd", type=float, help="total spend cap for this drafts file; fails closed (not with --set counterpart)")
     d.add_argument("--names-denylist", type=Path, help="private file of real names; a Record holding one is never sent")
     d.add_argument("--overlap-threshold", type=float, help=f"default: the kind's ({OVERLAP_THRESHOLD})")
     d.add_argument("--max-shared-run", type=int, help=f"default: the kind's (question {MAX_SHARED_RUN}, topic {TOPIC_MAX_SHARED_RUN})")
@@ -835,6 +875,18 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
             return 0
         if args.cmd == "draft":
             anchors = load_anchors(args.anchors)
+            named = anchor_samples(args.anchors)
+            if args.set_name == OWNER_WRITTEN_SET:
+                if named != {OWNER_WRITTEN_SET} or args.kind != "question":
+                    raise QuestionsError("--set counterpart takes the anchors of `frozen_qa anchors --sample counterpart`, questions only")
+                n = owner_written_drafts(anchors, args.out, anchors_sha256=file_sha256(args.anchors))
+                print(json.dumps({"anchors": n, "set": OWNER_WRITTEN_SET, "sent_to_a_model": 0, "cost_usd": 0.0, "out": str(args.out)},
+                                 sort_keys=True))
+                return 0
+            if OWNER_WRITTEN_SET in named:
+                raise QuestionsError("these are counterpart anchors: only --set counterpart takes them (nothing is sent to a model)")
+            if args.max_cost_usd is None:
+                raise QuestionsError("--max-cost-usd is required")
             records = _records(args.records)
             try:
                 run = draft(client if client is not None else _client(), anchors, records, args.out,
@@ -856,7 +908,8 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
             rows = review_rows(drafts, _records(args.records))
             write_private(args.out, review_csv(rows, k.name))
             guide = args.out.with_name(args.out.name + ".README.txt")
-            write_private(guide, REVIEW_GUIDES.get(k.name, REVIEW_GUIDE).encode("utf-8"))
+            owner_written = bool(drafts) and all(d.get("status") == OWNER_WRITTEN for d in latest_drafts(drafts).values())
+            write_private(guide, (OWNER_WRITTEN_REVIEW_GUIDE if owner_written else REVIEW_GUIDES.get(k.name, REVIEW_GUIDE)).encode("utf-8"))
             print(json.dumps({"rows": len(rows), "flagged": sum(r["flag"] == "high overlap" for r in rows), "prompt_kind": k.name,
                               "out": str(args.out), "guide": str(guide)}, sort_keys=True))
             return 0

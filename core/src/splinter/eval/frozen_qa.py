@@ -28,6 +28,7 @@ both sets.
       --out <private dir>/frozen_anchors.jsonl
   python -m splinter.eval.frozen_qa build --records records.jsonl --manifest m.json --expect-sha256 <sha> --seed N \
       --queries <private dir>/frozen_queries.jsonl --out <private dir>/frozen_qa_manifest.json
+  (`--sample counterpart` on `anchors` and `build` draws the second, separate sample: `counterpart_qa`.)
   python -m splinter.eval.frozen_qa items --manifest m.json --expect-sha256 <sha> \
       --qa-manifest <private dir>/frozen_qa_manifest.json --expect-qa-sha256 <sha> --out <private dir>/frozen_qa_items.jsonl
 
@@ -47,6 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from . import counterpart_qa
 from .devset import frozen_t, load_queries, strata_mix, write_anchors
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
@@ -90,6 +92,7 @@ class FrozenQASample:
     context: dict[str, list[str]]
     frozen_mix: dict[str, int]
     as_of: dict[str, str]  # record id -> the item's As-of (`testset.answerable_as_of`), ISO 8601
+    sample: str | None = None  # "counterpart": the second sample (`counterpart_qa`), None: the registered one
 
     def anchors(self) -> list[tuple[Cell, str]]:
         return [(key, rid) for key in sorted(self.picked) for rid in self.picked[key]]
@@ -107,8 +110,12 @@ def manifest_test_records(manifest: Mapping) -> dict[str, list[str]]:
     return out
 
 
-def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, seed: int, size: int = DEFAULT_SIZE) -> FrozenQASample:
-    """Seeded, stratified memory-QA anchors among the frozen manifest's own test items."""
+def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, seed: int, size: int | None = None,
+                   sample_label: str | None = None) -> FrozenQASample:
+    """Seeded, stratified memory-QA anchors among the frozen manifest's own test items. With `sample_label`
+    "counterpart", among the Counterpart Records of their exchanges instead (`counterpart_qa`)."""
+    if size is None:
+        size = counterpart_qa.DEFAULT_SIZE if sample_label else DEFAULT_SIZE
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("the memory-QA draw needs an integer seed")
     if size < 1:
@@ -119,6 +126,8 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
     tests = manifest_test_records(m)
     if not tests:
         raise ValueError("the frozen manifest has no single-Record test item to draw memory-QA anchors from")
+    if sample_label is not None:
+        return counterpart_qa.anchors(candidates, freeze, tests, t=t, seed=seed, size=size, floor=floor, min_tokens=min_tokens)
     candidates = list(candidates)
     dates = {c.content_hash: c.event_date for c in candidates}
     found = [c for c in candidates if c.content_hash in tests]
@@ -159,7 +168,7 @@ def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> F
         if not isinstance(q, str) or not q.strip():
             no_query += 1
             continue
-        items.append(memory_qa_item(key, rid, s.context.get(rid, []), item_id=f"mqa:{len(items) + 1:04d}", query=q.strip(),
+        items.append(memory_qa_item(key, rid, s.context.get(rid, []), item_id=f"{counterpart_qa.ANSWERABLE_PREFIX if s.sample else 'mqa'}:{len(items) + 1:04d}", query=q.strip(),
                                     as_of=s.as_of[rid]))
     if not items:
         raise ValueError("no memory-QA anchor has a question")
@@ -185,6 +194,8 @@ def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> F
         "strata_mix": strata_mix(items, s.frozen_mix),
         "items": items,
     }
+    if s.sample:  # only the second sample carries the field: the registered manifest's bytes are unchanged
+        manifest["sample"] = s.sample
     return Frozen(manifest, manifest_hash(manifest))
 
 
@@ -222,14 +233,20 @@ def load_verified_frozen_qa(path: str | Path | None, expected_sha256: str | None
     if manifest.get("as_of_rule") != ANSWERABLE_AS_OF_RULE:
         raise FreezeError("the memory-QA manifest predates the answerable As-of rule (its items' As-of hides their answers): "
                           "rebuild it with `frozen_qa build`")
+    label = manifest.get("sample")
+    if label not in (None, counterpart_qa.SAMPLE):
+        raise FreezeError("the memory-QA manifest names an unknown sample: refusing to run")
     for n, it in enumerate(manifest["items"]):
         name = it.get("item_id", f"#{n}") if isinstance(it, dict) else f"#{n}"
         ok = (isinstance(it, dict) and it.get("kind") == MEMORY_QA_KIND and isinstance(it.get("query"), str) and it["query"].strip()
               and isinstance(it.get("record_ids"), list) and it["record_ids"] and all(isinstance(x, str) for x in it["record_ids"]))
         if not ok:
             raise FreezeError(f"memory-QA item {name}: not a memory-QA item with a query and record_ids")
-        if not all(freeze.frozen.contains(x) for x in it["record_ids"]):
-            raise FreezeError(f"memory-QA item {name}: names a Record that is not a test item of the frozen manifest")
+        if counterpart_qa.sample_of(it.get("item_id")) != label:
+            raise FreezeError(f"memory-QA item {name}: not an item id of this manifest's sample")
+        if not all(counterpart_qa.guarded(freeze.frozen, x, label) for x in it["record_ids"]):
+            raise FreezeError(f"memory-QA item {name}: names a Record that is not a test item of the frozen manifest"
+                              if label is None else f"memory-QA item {name}: names a Record that is not an exchange neighbour of a test item")
         try:
             as_of = datetime.fromisoformat(it["as_of"])
         except (KeyError, TypeError, ValueError):
@@ -259,7 +276,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     draw = argparse.ArgumentParser(add_help=False, parents=[base])
     draw.add_argument("--records", type=Path, required=True, help="JSON Lines of Records, the freeze builder's input (private)")
     draw.add_argument("--seed", type=int, required=True)
-    draw.add_argument("--size", type=int, default=DEFAULT_SIZE, help=f"target items before floors (default {DEFAULT_SIZE})")
+    draw.add_argument("--size", type=int, help=f"target items before floors (default {DEFAULT_SIZE}; "
+                                                f"{counterpart_qa.DEFAULT_SIZE} with --sample counterpart)")
+    draw.add_argument("--sample", choices=(counterpart_qa.SAMPLE,), help="the second sample, on Counterpart Records (Amendment 2c)")
     sub.add_parser("anchors", parents=[draw], help="list the drawn anchor Records (ids and strata) for their questions")
     b = sub.add_parser("build", parents=[draw], help="write the memory-QA manifest and print its sha256")
     b.add_argument("--queries", type=Path, required=True, help="JSON Lines {record_id, query}, from `questions apply`")
@@ -272,13 +291,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         freeze = load_verified(args.manifest, args.expect_sha256)
         if args.cmd == "items":
             qa = load_verified_frozen_qa(args.qa_manifest, args.expect_qa_sha256, freeze)
+            if qa.manifest.get("sample"):
+                raise ValueError("the counterpart sample is never used for retrieval selection: no items file for it")
             rows = retrieval_items(qa.manifest)
             write_private(args.out, "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows).encode("utf-8"))
             print(json.dumps({"items": len(rows), "qa_manifest_sha256": qa.sha256, "out": str(args.out)}, sort_keys=True))
             return 0
-        s = sample_anchors(load_candidates(args.records), freeze, seed=args.seed, size=args.size)
+        s = sample_anchors(load_candidates(args.records), freeze, seed=args.seed, size=args.size, sample_label=args.sample)
         if args.cmd == "anchors":
-            write_anchors(s, args.out)
+            if s.sample:  # the lines name the sample, so `questions` sends none of them to a model
+                write_private(args.out, "".join(json.dumps({"record_id": rid, "relationship_class": k[0], "channel": k[1], "style_pool": k[2],
+                                                            "sample": s.sample}, sort_keys=True) + "\n" for k, rid in s.anchors()).encode("utf-8"))
+            else:
+                write_anchors(s, args.out)
             print(json.dumps({"anchors": len(s.anchors()), "pool": s.pool_size, "test_items": s.test_items, "excluded": s.excluded,
                               "t": s.t, "frozen_manifest_sha256": s.frozen_sha256, "seed": s.seed, "out": str(args.out)}, sort_keys=True))
             return 0
