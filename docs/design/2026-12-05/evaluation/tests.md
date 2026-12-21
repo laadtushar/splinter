@@ -1,6 +1,6 @@
 # Evaluation — Test Specification
 
-> **Status (2026-12-20):** Real tests: core/tests/test_replay.py, test_replay_db.py, test_memory_qa_replay.py, test_evaluation_index.py, test_h2a_*.py, test_s9_grader.py, test_freeze_rehearsal.py. Scenarios that name `self_model` or a write-denied harness describe the design, not the code. The text below is the 2026-12-05 design except where marked "Now:".
+> **Status (2026-12-21):** Real tests: core/tests/test_replay.py, test_replay_db.py, test_memory_qa_replay.py, test_evaluation_index.py, test_h2a_*.py, test_s9_grader.py, test_arm_a0.py to test_arm_a3_sheets.py, test_opinions.py, test_elicitation_arms*.py, test_decision_*.py, test_eval_decisions.py, test_probes.py, test_rating_*.py, test_freeze_rehearsal.py. Scenarios that name `self_model` or a write-denied harness describe the design, not the code. The text below is the 2026-12-05 design except where marked "Now:".
 
 ## Unit Tests
 
