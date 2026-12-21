@@ -1458,7 +1458,7 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
     class Text:
         def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
             prompts.append(prompt)
-            return vg.Completion("A. invented reason <|im_end|>", 11, 5)
+            return vg.Completion("A. invented reason <|endoftext|>", 11, 5)
 
     adapter = priv / "adapter"
     adapter.mkdir()

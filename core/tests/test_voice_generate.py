@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
+import random
+import re
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -19,6 +24,7 @@ from splinter.twin.errors import UpstreamError
 from splinter.twin.generate import Generation
 from splinter.twin.pricing import Usage, cost_usd
 from splinter.voice import generate as vg
+from splinter.voice import render
 
 SYSTEM = [{"type": "text", "text": "You are Sam.", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "Reply briefly."}]
 MESSAGES = [{"role": "user", "content": "synthetic question?"}, {"role": "assistant", "content": "earlier reply"},
@@ -26,7 +32,7 @@ MESSAGES = [{"role": "user", "content": "synthetic question?"}, {"role": "assist
 
 
 class FakeBackend:
-    def __init__(self, text="hello there<|im_end|>\n<|im_start|>user\nmore", n_in=11, n_out=3):
+    def __init__(self, text=" hello there<|endoftext|>\nUser: more", n_in=11, n_out=3):
         self.text, self.n_in, self.n_out, self.calls = text, n_in, n_out, []
 
     def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
@@ -51,16 +57,17 @@ def make(adapter=None, backend=None, **kw):
 
 def test_the_prompt_is_the_fixed_plain_template():
     assert vg.render_prompt(SYSTEM, MESSAGES) == (
-        "<|im_start|>system\nYou are Sam.\n\nReply briefly.<|im_end|>\n"
-        "<|im_start|>user\nsynthetic question?<|im_end|>\n"
-        "<|im_start|>assistant\nearlier reply<|im_end|>\n"
-        "<|im_start|>user\nsecond question<|im_end|>\n"
-        "<|im_start|>assistant\n")
+        "You are Sam.\n\nReply briefly.\n\n"
+        "User: synthetic question?\n"
+        "Assistant: earlier reply\n"
+        "User: second question\n"
+        "Assistant:")
+    assert vg.render_prompt([], MESSAGES[:1]) == "User: synthetic question?\nAssistant:"  # no system text, no blank line
 
 
 def test_the_template_sha256_is_stable_and_covers_the_template():
-    assert vg.TEMPLATE_SHA256 == hashlib.sha256(json.dumps(vg.TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
-    changed = dict(vg.TEMPLATE_SPEC, assistant_open="<|im_start|>assistant\n\n")
+    assert vg.TEMPLATE_SHA256 == hashlib.sha256(json.dumps(render.TEMPLATE_SPEC, sort_keys=True).encode()).hexdigest()
+    changed = dict(render.TEMPLATE_SPEC, assistant_open="Assistant: ")
     assert hashlib.sha256(json.dumps(changed, sort_keys=True).encode()).hexdigest() != vg.TEMPLATE_SHA256
 
 
@@ -83,13 +90,14 @@ def test_generate_returns_a_plain_reply_with_no_claims_and_zero_cost(adapter):
 
 
 def test_the_stop_marker_ends_the_reply_at_the_first_one_and_the_reply_is_stripped():
-    assert vg.cut_reply("  hi there \n<|im_end|>junk<|endoftext|>") == "hi there"
-    assert vg.cut_reply("a<|endoftext|>b<|im_end|>") == "a"
+    assert vg.cut_reply("  hi there \n<|endoftext|>junk") == "hi there"
+    assert vg.cut_reply("a<|endoftext|>b\nUser: c") == "a"
     assert vg.cut_reply("no marker at all \n") == "no marker at all"
-    assert vg.cut_reply("one<|im_start|>user\ntwo") == "one"  # the model started a new turn
+    assert vg.cut_reply("one\nUser: two") == "one" and vg.cut_reply("one\nAssistant: two") == "one"  # the model started a new turn
+    assert vg.cut_reply("ask the User: he knows") == "ask the User: he knows"  # only a line that opens a turn
 
 
-@pytest.mark.parametrize("raw", ["", "   \n", "<|im_end|>", "  <|endoftext|>later text"])
+@pytest.mark.parametrize("raw", ["", "   \n", "\nUser: later text", "  <|endoftext|>later text"])
 def test_an_empty_reply_is_a_failed_generation(raw):
     with pytest.raises(UpstreamError) as e:
         make(backend=FakeBackend(raw)).generate(SYSTEM, MESSAGES)
@@ -205,7 +213,7 @@ def test_the_generator_records_the_local_dir_revision(tmp_path):
 class BatchBackend(FakeBackend):
     def complete_batch(self, prompts, *, max_new_tokens, temperature, top_p, seed, stop):
         self.calls.append({"batch": list(prompts), "seed": seed, "max_new_tokens": max_new_tokens})
-        return [vg.Completion(f"reply {i}<|im_end|>", 5, 2) for i in range(len(prompts))]
+        return [vg.Completion(f"reply {i}<|endoftext|>", 5, 2) for i in range(len(prompts))]
 
 
 def test_the_default_params_are_unchanged_and_the_options_are_recorded_when_set(adapter):
@@ -243,7 +251,7 @@ def test_generate_batch_with_batch_size_one_is_the_single_path(adapter):
 def test_generate_batch_failed_and_empty_replies(adapter):
     class Empty(BatchBackend):
         def complete_batch(self, prompts, **kw):
-            return [vg.Completion("ok<|im_end|>", 1, 1), vg.Completion("<|im_end|>", 1, 0)]
+            return [vg.Completion("ok<|endoftext|>", 1, 1), vg.Completion("<|endoftext|>", 1, 0)]
 
     g = make(adapter, Empty(), batch_size=2)
     reqs = [(SYSTEM, MESSAGES)] * 2
@@ -258,6 +266,113 @@ def test_generate_batch_failed_and_empty_replies(adapter):
 
     got = make(adapter, Boom(), batch_size=2).generate_batch(reqs, return_exceptions=True)
     assert [str(e) for e in got] == ["generation failed: RuntimeError"] * 2
+
+
+# --- turns run at once are batched in turn order, not arrival order (#132) -------------------------------------------
+
+class EchoBackend(FakeBackend):
+    """Answers each prompt with `A:<its last user turn>`; `batches` holds the user turns of every backend call, in order."""
+
+    def __init__(self, fail_on=None):
+        super().__init__()
+        self.batches, self.fail_on = [], fail_on
+
+    def _answer(self, prompts):
+        asked = [re.findall(r"^User: (.*)$", p, re.M)[-1] for p in prompts]
+        self.batches.append(asked)
+        if self.fail_on in asked:
+            raise RuntimeError("SECRET-WORDS")
+        return [vg.Completion(f" A:{q}<|endoftext|>", 4, 2) for q in asked]
+
+    def complete(self, prompt, **kw):
+        return self._answer([prompt])[0]
+
+    def complete_batch(self, prompts, **kw):
+        return self._answer(prompts)
+
+
+def user(text):
+    return [{"role": "user", "content": text}]
+
+
+def run_turns(gen, turns):
+    """Run each `turn(gen)` in its slot, on its own thread; returns the batch and each turn's result or exception."""
+    batch = gen.ordered_batch(len(turns))
+
+    def one(i):
+        with batch.slot(i):
+            time.sleep(random.random() * 0.01)  # threads arrive in any order
+            return turns[i](gen)
+
+    with ThreadPoolExecutor(len(turns)) as pool:
+        futures = [pool.submit(one, i) for i in range(len(turns))]
+    return batch, [f.exception() or f.result() for f in futures]
+
+
+def test_batches_follow_turn_order_whatever_order_the_threads_arrive_in(adapter):
+    def turn(i):
+        def run(g):
+            first = g.generate(SYSTEM, user(f"q{i}")).reply
+            return g.generate(SYSTEM, user(f"q{i} again")).reply if i in (0, 2) else first  # two of four are regenerated
+
+        return run
+
+    for _ in range(20):
+        be = EchoBackend()
+        batch, out = run_turns(make(adapter, be, batch_size=4), [turn(i) for i in range(4)])
+        assert be.batches == [["q0", "q1", "q2", "q3"], ["q0 again", "q2 again"]]
+        assert batch.calls == [(0, 1, 2, 3), (0, 2)]
+        assert out == ["A:q0 again", "A:q1", "A:q2 again", "A:q3"]
+
+
+def test_a_turn_that_never_generates_or_fails_first_does_not_stall_its_batch(adapter):
+    def refused(g):
+        return "refused"
+
+    def broken(g):
+        raise KeyError("x")
+
+    be = EchoBackend()
+    batch, out = run_turns(make(adapter, be, batch_size=4), [refused, lambda g: g.generate(SYSTEM, user("q1")).reply, broken,
+                                                             lambda g: g.generate(SYSTEM, user("q3")).reply])
+    assert be.batches == [["q1", "q3"]] and batch.calls == [(1, 3)]
+    assert (out[0], out[1], out[3]) == ("refused", "A:q1", "A:q3") and isinstance(out[2], KeyError)
+
+
+def test_a_failed_batch_fails_every_turn_in_it_without_text(adapter):
+    _, out = run_turns(make(adapter, EchoBackend(fail_on="q1"), batch_size=2), [lambda g, i=i: g.generate(SYSTEM, user(f"q{i}")) for i in range(2)])
+    assert [type(e) for e in out] == [UpstreamError] * 2 and out[0] is not out[1]
+    assert {str(e) for e in out} == {"generation failed: RuntimeError"}
+
+
+def test_an_ordered_batch_is_bounded_and_a_slot_is_entered_once(adapter):
+    g = make(adapter, EchoBackend(), batch_size=2)
+    for n in (0, 3):
+        with pytest.raises(ValueError):
+            g.ordered_batch(n)
+    batch = g.ordered_batch(1)
+    with batch.slot(0):
+        pass
+    with pytest.raises(ValueError):
+        with batch.slot(0):
+            pass
+    assert g.generate(SYSTEM, user("alone")).reply == "A:alone"  # outside a slot: decoded alone
+
+
+class ToyTok:
+    """Ids 1.. are single characters, 0 is the end token."""
+
+    def __call__(self, s, add_special_tokens):
+        return {"input_ids": [0] if s == vg.REPLY_END else [ord(c) for c in s]}
+
+    def decode(self, ids, skip_special_tokens):
+        return "".join(vg.REPLY_END if i == 0 else chr(i) for i in ids)
+
+
+def test_a_marker_that_is_one_token_stops_on_its_id_and_the_others_on_text():
+    assert vg.split_stops(ToyTok(), vg.STOP_MARKERS) == ([0], ["\nUser:", "\nAssistant:"])
+    assert vg.ends_a_turn("bye\nUser:", vg.TURN_STARTS) and not vg.ends_a_turn("bye\nUser", vg.TURN_STARTS)
+    assert max(len(s) for s in vg.TURN_STARTS) <= vg.STOP_TAIL  # one token per character at worst: the tail always holds a whole marker
 
 
 def test_the_package_and_generator_import_without_torch():
@@ -326,6 +441,75 @@ def test_a_results_file_of_another_adapter_or_decoding_or_arm_is_refused(tmp_pat
     assert len(out.read_text().splitlines()) == 2
     with pytest.raises(rp.ReplayMismatch, match="another generator"):
         rp.replay_all(items, out, backend=a3_backend(adapter, decoding={"seed": 1}), manifest_sha256="1" * 64, code_version="v")
+
+
+class RegeneratingService(StubService):
+    """`ask` as the pipeline calls the generator: once per draft, and a second time for every third item (the claim check)."""
+
+    def __init__(self, generator, broken=()):
+        super().__init__(generator)
+        self.broken = set(broken)
+
+    def ask(self, caller, conv, prompt, as_of, *, relationship=None, replay=False):
+        time.sleep(random.random() * 0.01)
+        if prompt in self.broken:
+            raise RuntimeError("SECRET-WORDS")
+        g = self.generator.generate(SYSTEM, user(prompt))
+        if int(prompt[1:]) % 3 == 0:
+            g = self.generator.generate(SYSTEM, user(prompt + " again"))
+        return SimpleNamespace(turn_id="t1", conversation_id="c1", reply=g.reply, evidence_ids=(), blocked=False, claim_checks=())
+
+
+def n_items(n):
+    return rp.load_items([json.dumps({"item_id": f"i{i}", "prompt_message": f"q{i}", "as_of": AS_OF.isoformat(), "record_ids": [A]})
+                          for i in range(n)], FROZEN)
+
+
+def batched_replay(adapter, out, items, batch_size, broken=(), **kw):
+    be, log = EchoBackend(), io.StringIO()
+    backend = rp.TwinReplayBackend(RegeneratingService(make(adapter, be, batch_size=batch_size), broken), OWNER, arm=rp.ARM_A3)
+    s = rp.replay_all(items, out, backend=backend, manifest_sha256="1" * 64, code_version="v", run_id="r", log=log, **kw)
+    return be, s, rp.load_results(out.read_text().splitlines()), log.getvalue()
+
+
+def test_a_batched_replay_cuts_chunks_in_item_order_and_records_each_rows_batches(tmp_path, adapter):
+    be4, s4, rows4, _ = batched_replay(adapter, tmp_path / "b4", n_items(6), 4)
+    be1, s1, rows1, _ = batched_replay(adapter, tmp_path / "b1", n_items(6), 1)
+    assert be4.batches == [["q0", "q1", "q2", "q3"], ["q0 again", "q3 again"], ["q4", "q5"]]
+    assert all(len(b) == 1 for b in be1.batches) and (s4.replayed, s4.failed) == (s1.replayed, s1.failed) == (6, 0)
+    assert [r["item_id"] for r in rows4] == [r["item_id"] for r in rows1] == [f"i{i}" for i in range(6)]
+    assert [r["reply_text"] for r in rows4] == [r["reply_text"] for r in rows1]
+    assert rows4[0]["generator_batches"] == [["i0", "i1", "i2", "i3"], ["i0", "i3"]] and rows4[4]["generator_batches"] == [["i4", "i5"]]
+    assert all(set(b) - set(a) == {"generator_batches"} and set(a) <= set(b) for a, b in zip(rows1, rows4))
+    assert rows4[0]["generator"] == rows1[0]["generator"] | {"batch_size": 4}
+
+
+def test_a_resumed_batched_replay_keeps_the_chunk_borders_and_shows_a_smaller_batch(tmp_path, adapter):
+    out = tmp_path / "r"
+    _, s, _, log = batched_replay(adapter, out, n_items(8), 4, broken=["q1"])
+    assert (s.replayed, s.failed) == (7, 1) and "item_id=i1 error=RuntimeError" in log and "SECRET" not in log
+    for size in (1, 8):
+        with pytest.raises(rp.ReplayMismatch, match="another generator"):
+            batched_replay(adapter, out, n_items(8), size)
+    be, s, rows, _ = batched_replay(adapter, out, n_items(8), 4)
+    assert (s.skipped, s.replayed, be.batches) == (7, 1, [["q1"]])
+    assert rows[-1]["item_id"] == "i1" and rows[-1]["generator_batches"] == [["i1"]]
+
+
+def test_a_run_cut_between_chunks_resumes_with_the_batches_of_an_uncut_run(tmp_path, adapter):
+    whole, _, rows, _ = batched_replay(adapter, tmp_path / "whole", n_items(8), 4)
+    out = tmp_path / "cut"
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows[:4]))
+    be, s, resumed, _ = batched_replay(adapter, out, n_items(8), 4)
+    assert s.skipped == 4 and be.batches == whole.batches[2:] and resumed == rows
+
+
+def test_a_batched_replay_checks_the_spend_ceiling_before_each_chunk(tmp_path, adapter):
+    out = tmp_path / "r"
+    _, _, rows, _ = batched_replay(adapter, out, n_items(4), 2)
+    out.write_text("".join(json.dumps(r | {"cost_usd": 1.0}) + "\n" for r in rows[:2]))
+    be, s, _, _ = batched_replay(adapter, out, n_items(4), 2, max_cost_usd=2.0)
+    assert (s.stopped, s.replayed, be.batches) == ("max_cost", 0, [])
 
 
 def test_arm_and_generator_must_agree(adapter):
@@ -399,3 +583,38 @@ def test_help_has_no_bare_percent(capsys):
         rp.main(["run", "--help"])
     out = capsys.readouterr().out
     assert "--generator" in out and "--decoding" in out and "%" not in out
+
+
+def test_a_batched_row_keeps_the_end_token_the_model_wrote_even_when_it_is_also_the_pad_token():
+    def got(text, pads, pad=0, stop_ids=(0,)):
+        return vg.written(ToyTok(), [*map(ord, text), *[pad] * pads], pad, stop_ids, vg.TURN_STARTS)
+
+    assert got("ab", 3) == ("ab<|endoftext|>", 3)  # wrote two tokens and ended; the rest is padding
+    assert got("a\nUser:", 2) == ("a\nUser:", 7)  # opened another turn: every pad is padding
+    assert got("abc", 0) == ("abc", 3)  # hit the length limit
+    assert got("", 2) == ("<|endoftext|>", 1)  # an empty reply
+    assert vg.written(ToyTok(), [97, 0, 7], 7, (0,), ()) == ("a<|endoftext|>", 2)  # a pad token of its own is never the model's
+    assert got("ab", 2, stop_ids=()) == ("ab", 2)  # nothing says the pad token was written
+
+
+def test_the_generator_prompts_in_the_template_the_export_renders():
+    msgs = [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}, {"role": "user", "content": "q2"}]
+    text, spans = render.render_example([*msgs, {"role": "assistant", "content": "a2"}], [3])
+    assert text == vg.render_prompt([], msgs) + render.REPLY_OPEN + "a2" + render.REPLY_END + "\n"
+    assert text.count(render.REPLY_END) == 1 and render.REPLY_END in vg.STOP_MARKERS  # only the reply the loss is on ends on it
+    assert vg.cut_reply(text[spans[0][0]:]) == "a2"
+
+
+def test_the_persona_for_a_plain_text_generator_is_the_same_text_without_its_answer_format():
+    from splinter.twin.generate import ClaudeGenerator
+    from splinter.twin.prompts import BundledPromptTemplates, without_answer_format
+    from splinter.twin.seams import PromptTemplate
+
+    full = BundledPromptTemplates().get("o", "system")
+    text = without_answer_format(full)
+    assert full.text.startswith(text.text) and full.text[len(text.text):].startswith("\n\nAnswer format: reply with one JSON object")
+    assert "JSON" not in text.text and text.text.endswith("Keep replies short, like a chat message.")
+    assert text.name == "system_text" and text.sha256 == hashlib.sha256(text.text.encode()).hexdigest() != full.sha256
+    with pytest.raises(ValueError, match="no 'Answer format:' part"):
+        without_answer_format(PromptTemplate("system", "a private persona", "0" * 64))
+    assert vg.LocalGenerator.reply_format == "text" and getattr(ClaudeGenerator, "reply_format", "json") == "json"

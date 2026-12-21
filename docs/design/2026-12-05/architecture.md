@@ -16,7 +16,7 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 | Evaluation | Pre-registered experiments on the production code path | Core | Twin core package, run offline |
 | Access | Grants, consent records, `active_grant_facets()`, sign-in token hook; Facets are labels on Records and Role templates are not built | Core | SQL functions + Owner CLI (Python, `python -m splinter.twin.grants`) |
 | Agency | Channel adapters, Tester allowlist, Action log, stop-all | Supporting | Web (TypeScript, Vercel) (not built) |
-| Voice | Style LoRA training and serving | Generic | Voice server (GPU, vLLM) (not built). Now: offline LoRA training on the Owner's laptop GPU; no serving host |
+| Voice | Style LoRA training and serving | Generic | Voice server (GPU, vLLM) (not built). Now: offline LoRA training and generation on the Owner's laptop GPU or on Modal (Amendment 1l); no serving host |
 
 ## How the Modules Work Together
 **Import.** Web → `staging.import` row → Ingestion `ingest(import_id)` → `staging.raw_record` → Privacy `process(import_id)` → Record store `write_records`, `vault.put`, `relationship_fact`, events. Contracts: staging tables (model, accepted: low volatility, same worker), RecordIn. Now: the Owner runs `python -m splinter.ingestion`; `ingest(path, …)` parses an export into RawRecords, Privacy `process(records, …)` pseudonymises them and calls `write` for Records and `vault` for Vault items, and `PostgresRecordStore.write_records` stores the Records. There is no staging table or import queue yet.

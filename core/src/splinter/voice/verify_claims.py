@@ -55,16 +55,15 @@ TRAIN_SESSIONS = 20  # the fixture's default: 20 train sessions, then `turns` ex
 
 
 def approx_count_tokens(text: str, chars_per_token: float = 4.0) -> int:
-    """A stand-in tokenizer of KNOWN characters per token: each ChatML marker (`<|im_start|>`, `<|im_end|>`) is one token, everything else is
+    """A stand-in tokenizer of KNOWN characters per token: the end token `<|endoftext|>` is one token, everything else is
     `chars_per_token` characters per token (rounded up). Used by the tests and `--dry-run`; the Modal check uses the base model's real tokenizer."""
-    n_start, n_end = text.count(render.IM_START), text.count(render.IM_END)
-    rest = len(text) - n_start * len(render.IM_START) - n_end * len(render.IM_END)
-    return n_start + n_end + math.ceil(rest / chars_per_token)
+    ends = text.count(render.REPLY_END)
+    return ends + math.ceil((len(text) - ends * len(render.REPLY_END)) / chars_per_token)
 
 
 def example_tokens(rows: Sequence[Mapping], count_text: Callable[[str], int], split: str = "train") -> list[int]:
-    """The token count of each `split` example as the trainer sees it: the ChatML text of its messages (template included)."""
-    return [count_text(render.render_chatml(r["messages"], r["loss_turns"])[0]) for r in rows if r["split"] == split]
+    """The token count of each `split` example as the trainer sees it: the rendered text of its messages (template included)."""
+    return [count_text(render.render_example(r["messages"], r["loss_turns"])[0]) for r in rows if r["split"] == split]
 
 
 def export_rows(files: Mapping[str, bytes]) -> list[dict]:

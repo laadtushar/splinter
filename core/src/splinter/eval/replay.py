@@ -60,6 +60,12 @@ retrieval, As-of filter, brief, claim check and query expansion are A3's. Its ro
 (adapter sha256 null, `style_layer` false) and a top-level `style_layer: false`; A2 without the local generator is refused. Its rows
 add `generator`: the model id and every parameter the A3 addendum records (adapter sha256, base model revision, seed, decoding
 settings, prompt template sha256). A results file holds one generator: resuming it with another adapter or decoding is refused.
+`--batch-size N` (N > 1) replays the items in chunks of N, cut from the items file in its order. The turns of a chunk run at once and
+their generate calls go to the model as one batch, in item order (`voice.generate.OrderedBatch`); the claim check's regenerations of a
+chunk form its next batch. A sampled reply depends on the prompts it shares a batch with (RESEARCH_LOG 2026-12-21), so each row
+adds `generator_batches`: the item ids, in order, of every batch the item was in. A chunk's rows are written, in item order, when the whole
+chunk is done; the spend ceiling is checked before each chunk. Chunk borders depend on the items file only, so a resumed run cuts the same
+chunks, but a chunk that was left part-done re-runs only its missing items, in a smaller batch, which `generator_batches` shows.
 `--decoding` is a JSON object (or a path to one) laid over `DEFAULT_DECODING`. A local reply costs nothing (the Haiku claim
 check and the query expansion still do), and carries no claim tags: H2a counts claims with the blinded extractor.
 
@@ -84,6 +90,7 @@ import os
 import sys
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -258,7 +265,8 @@ def build_items(manifest: dict, records: Sequence[dict], topics: Mapping[str, st
 class ReplayBackend(Protocol):
     def replay(self, item: ReplayItem) -> dict[str, Any]:
         """Run one item through the Twin; return the result fields (everything but the run's own provenance). A backend
-    may name its arm in an `arm` attribute (default `TWIN_ARM`)."""
+    may name its arm in an `arm` attribute (default `TWIN_ARM`). One with a `batch_size` above 1 is replayed in chunks: its
+    `ordered_batch(n)` returns a `voice.generate.OrderedBatch`, and each `replay` of the chunk runs in one of its slots."""
 
 
 class TwinReplayBackend:
@@ -280,6 +288,14 @@ class TwinReplayBackend:
         if (arm == ARM_A2) == bool(getattr(ask_service, "style_layer", True)):
             raise ValueError("arm A2 needs a service with the style layer off, and the other arms need it on")
         self.ask, self.caller, self.arm = ask_service, caller, arm
+
+    @property
+    def batch_size(self) -> int:
+        """How many items the generator takes per batch: the local generator's `batch_size`, 1 for Claude."""
+        return self.ask.generator.batch_size if self.arm in LOCAL_ARMS else 1
+
+    def ordered_batch(self, n: int):
+        return self.ask.generator.ordered_batch(n)
 
     def provenance(self) -> dict | None:
         """The generator's recorded parameters (A3), None for the Claude generator."""
@@ -355,6 +371,32 @@ def load_results(lines: Iterable[str]) -> list[dict]:
     return rows
 
 
+def _replay_one(backend, item: ReplayItem) -> dict[str, Any] | Exception:
+    try:
+        return backend.replay(item)
+    except Exception as e:  # noqa: BLE001 - the caller logs its class and goes on
+        return e
+
+
+def _replay_chunk(backend, items: Sequence[ReplayItem]) -> list[dict[str, Any] | Exception]:
+    """One chunk, its turns at once: each item's result (or the exception it failed with), in item order."""
+    batch = backend.ordered_batch(len(items))
+
+    def one(i: int) -> dict[str, Any]:
+        with batch.slot(i):
+            return backend.replay(items[i])
+
+    with ThreadPoolExecutor(len(items), thread_name_prefix="replay") as pool:
+        futures = [pool.submit(one, i) for i in range(len(items))]
+    out: list[dict[str, Any] | Exception] = []
+    for i, future in enumerate(futures):
+        error = future.exception()
+        if error is not None and not isinstance(error, Exception):
+            raise error
+        out.append(error or future.result() | {"generator_batches": [[items[j].item_id for j in call] for call in batch.calls if i in call]})
+    return out
+
+
 def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBackend, manifest_sha256: str,
                run_id: str | None = None, code_version: str | None = None, max_cost_usd: float | None = None,
                stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None,
@@ -362,7 +404,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd). A memory-QA run
     passes its memory-QA manifest's sha256, a must-abstain run its must-abstain manifest's; every row then carries it, and
     a results file of another one is refused. Every row carries the backend's arm; a results file of another arm is
-    refused. A new results file is created mode 600."""
+    refused. A backend with a `batch_size` above 1 is replayed in chunks of that many items (module docstring). A new results file is
+    created mode 600."""
     log = log if log is not None else sys.stderr
     arm = getattr(backend, "arm", TWIN_ARM)
     if arm not in ARMS:
@@ -386,39 +429,41 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     spent = sum(float(r.get("cost_usd", 0)) for r in existing)
     skipped = replayed = failed = 0
     stopped = None
+    size = getattr(backend, "batch_size", 1)
     with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
-        for item in items:
-            if item.item_id in done:
-                skipped += 1
+        for start in range(0, len(items), size):
+            chunk = [i for i in items[start:start + size] if i.item_id not in done]
+            skipped += len(items[start:start + size]) - len(chunk)
+            if not chunk:
                 continue
             if max_cost_usd is not None and spent >= max_cost_usd:
                 stopped = "max_cost"
                 break
-            try:
-                result = backend.replay(item)
-            except Exception as e:  # noqa: BLE001 - one item's failure must not lose the others; re-run retries it
-                failed += 1
-                print(f"replay failed: item_id={item.item_id} error={type(e).__name__}", file=log)
-                continue
-            row = {"item_id": item.item_id, "arm": arm, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
-                   "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result
-            if item.kind is not None:
-                row["kind"] = item.kind
-            if item.abstain_kind is not None:
-                row["abstain_kind"] = item.abstain_kind
-            if qa_manifest_sha256 is not None:
-                row["qa_manifest_sha256"] = qa_manifest_sha256
-            if abstain_manifest_sha256 is not None:
-                row["abstain_manifest_sha256"] = abstain_manifest_sha256
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-            replayed += 1
-            spent += float(result.get("cost_usd", 0))
-            if stop_on_step_down and result.get("step_down"):
-                stopped = "step_down"
-                print(f"replay stopped: item_id={item.item_id} was generated by the step-down model; raise the ceiling and re-run",
-                      file=log)
+            for item, result in zip(chunk, _replay_chunk(backend, chunk) if size > 1 else [_replay_one(backend, chunk[0])]):
+                if isinstance(result, Exception):  # one item's failure must not lose the others; re-run retries it
+                    failed += 1
+                    print(f"replay failed: item_id={item.item_id} error={type(result).__name__}", file=log)
+                    continue
+                row = {"item_id": item.item_id, "arm": arm, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
+                       "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result
+                if item.kind is not None:
+                    row["kind"] = item.kind
+                if item.abstain_kind is not None:
+                    row["abstain_kind"] = item.abstain_kind
+                if qa_manifest_sha256 is not None:
+                    row["qa_manifest_sha256"] = qa_manifest_sha256
+                if abstain_manifest_sha256 is not None:
+                    row["abstain_manifest_sha256"] = abstain_manifest_sha256
+                f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+                replayed += 1
+                spent += float(result.get("cost_usd", 0))
+                if stop_on_step_down and result.get("step_down"):
+                    stopped = "step_down"  # the rest of its chunk was run beside it: written too, being the same model's replies
+                    print(f"replay stopped: item_id={item.item_id} was generated by the step-down model; raise the ceiling and re-run",
+                          file=log)
+            if stopped:
                 break
     return ReplaySummary(len(items), skipped, replayed, failed, round(spent, 6), stopped)
 
@@ -535,9 +580,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--load-in-4bit", action="store_true", help="local generator: load the base model in 4-bit")
     run.add_argument("--merge-adapter", action="store_true", help="local generator: merge the LoRA into the base weights at load "
                      "(faster decoding; not with --load-in-4bit; recorded in every row)")
-    run.add_argument("--batch-size", type=int, default=1, help="local generator: sequences per generate call (default 1). Recorded "
-                     "in every row; the replay's Twin pipeline asks for one reply at a time, so only batch callers "
-                     "(LocalGenerator.generate_batch) gain from it")
+    run.add_argument("--batch-size", type=int, default=1, help="local generator: replay the items in chunks of N, in file order, "
+                     "each chunk's replies generated as one batch (default 1). Recorded in every row; a resumed run must use the same value")
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)

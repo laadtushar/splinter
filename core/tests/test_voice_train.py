@@ -47,6 +47,8 @@ def test_defaults_follow_the_registered_recipe():
     ("dpo", {"patience": 0}, "patience"),
     ("sft", {"learning_rate": 0}, "learning_rate"),
     ("sft", {"epochs": 0}, "epochs"),
+    ("sft", {"max_batch_tokens": 511}, "max_batch_tokens"),
+    ("dpo", {"max_batch_tokens": 2048}, "max_batch_tokens"),
     ("sft", {"gradient_checkpointing": 1}, "gradient_checkpointing"),
     ("sft", {"lora_dropout": 1.0}, "lora_dropout"),
     ("dpo", {"beta": 0}, "beta"),
@@ -95,6 +97,19 @@ def test_early_stop_summary_names_the_best_epoch_and_whether_it_stopped_early():
                                                  "best_val_loss": 2.0, "stopped_early": True}
     assert tr.early_stop_summary(eps, 3, 3)["stopped_early"] is False
     assert tr.early_stop_summary([{"epoch": 1, "val_loss": None}], 3, 2)["best_epoch"] is None
+
+
+def test_micro_batches_without_a_cap_are_the_data_order_cut_by_size():
+    assert tr.micro_batches([5, 3, 9, 1, 7], [0] * 10, 2) == [[5, 3], [9, 1], [7]]
+
+
+def test_micro_batches_with_a_cap_hold_every_example_once_and_never_pass_it():
+    lengths = [500, 60, 70, 512, 66, 61, 300, 60]
+    parts = tr.micro_batches(range(8), lengths, 16, 1024)
+    assert parts == [[3, 0], [6, 2, 4], [5, 1, 7]]
+    assert sorted(i for p in parts for i in p) == list(range(8))
+    assert all(max(lengths[i] for i in p) * len(p) <= 1024 for p in parts)
+    assert tr.micro_batches(range(8), [60] * 8, 4, 1024) == [[0, 1, 2, 3], [4, 5, 6, 7]]  # `size` still binds
 
 
 def test_cosine_schedule():
@@ -360,7 +375,7 @@ def test_argparse_help_has_no_bare_percent_sign():
 
 def test_a_whole_dpo_completion_ending_on_the_untrained_newline_is_kept():
     # Found by the Modal verification run on 2026-12-21: every pair was refused because a whole completion ends with the
-    # template's newline after <|im_end|>, which carries no loss.
+    # template's newline after the end token, which carries no loss.
     from splinter.voice.train import IGNORE, completion_is_whole
 
     whole = ([1, 2, 3, 4], [IGNORE, 7, 8, IGNORE])
