@@ -50,7 +50,7 @@ items, unchanged and As-of the same dates, through arm A1, the persona prompt wi
 comparison; its rows have the same fields. Every row carries `arm`; a row without one was written before arms were
 recorded and is A3o. A results file holds one arm: resuming it with the other arm is refused.
 
-`run --arm A3 --generator local --base-model PATH [--adapter PATH] [--decoding JSON] [--load-in-4bit]` replays the same
+`run --arm A3 --generator local --base-model PATH [--adapter PATH] [--decoding JSON] [--load-in-4bit] [--merge-adapter] [--batch-size N]` replays the same
 items through the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`; offline, preregistration
 Amendment 1 item 4 and 1l): the same service, retrieval, As-of filter, brief, style pool and claim check, only the generator
 differs (`--generator local` alone implies `--arm A3`; `--arm A3` needs `--generator local`, and A3o and A1 refuse it). Its rows
@@ -519,6 +519,11 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--decoding", help="local generator: JSON object (or a path to one) of decoding settings over the defaults: "
                                         "temperature, top_p, max_new_tokens, seed")
     run.add_argument("--load-in-4bit", action="store_true", help="local generator: load the base model in 4-bit")
+    run.add_argument("--merge-adapter", action="store_true", help="local generator: merge the LoRA into the base weights at load "
+                     "(faster decoding; not with --load-in-4bit; recorded in every row)")
+    run.add_argument("--batch-size", type=int, default=1, help="local generator: sequences per generate call (default 1). Recorded "
+                     "in every row; the replay's Twin pipeline asks for one reply at a time, so only batch callers "
+                     "(LocalGenerator.generate_batch) gain from it")
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)
@@ -594,8 +599,9 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             raise ReplayInputError("arm A3 needs --generator local (and --generator local runs arm A3 only)")
         if local and args.base_model is None:
             raise ReplayInputError("--generator local needs --base-model")
-        if not local and (args.load_in_4bit or any(x is not None for x in (args.base_model, args.adapter, args.decoding))):
-            raise ReplayInputError("--base-model, --adapter, --decoding and --load-in-4bit go with --generator local")
+        if not local and (args.load_in_4bit or args.merge_adapter or args.batch_size != 1
+                          or any(x is not None for x in (args.base_model, args.adapter, args.decoding))):
+            raise ReplayInputError("--base-model, --adapter, --decoding, --load-in-4bit, --merge-adapter and --batch-size go with --generator local")
         if args.arm == ARM_A1:
             from .arm_a1 import PersonaReplayBackend
 
@@ -609,7 +615,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
 
                 try:
                     generator = LocalGenerator(args.base_model, args.adapter, decoding=_load_decoding(args.decoding),
-                                               load_in_4bit=args.load_in_4bit)
+                                               load_in_4bit=args.load_in_4bit, merge_adapter=args.merge_adapter,
+                                               batch_size=args.batch_size)
                 except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
                     raise ReplayInputError(str(e)) from None
             default = lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller,  # noqa: E731
