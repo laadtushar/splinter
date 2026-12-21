@@ -215,8 +215,8 @@ python -c "import json, sys; json.dump({'temperature': 0.7, 'top_p': 0.9, 'max_n
 A3, with the adapter you chose (the best-validation seed's SFT adapter, or its DPO adapter if B3 is what is being generated; for A3 itself it is the SFT adapter):
 
 ```bash
-export ADAPTER="$PRIV/sft/seed0/adapter"   # PowerShell: $ADAPTER = "$PRIV/sft/seed0/adapter"
-python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
+export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # freeze-day.md step 2 sets it too; PowerShell: $A3_ADAPTER = "$PRIV/sft/seed0/adapter"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
 ```
 
 Repeat it with `--qa-manifest ... --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl"` for the memory-QA items and with `--abstain-manifest ... --expect-abstain-sha256 "$ABSTAIN_SHA" --items "$PRIV/abstain_items.jsonl"` for the must-abstain items, each to its own `--out`, exactly as `freeze-day.md` step 17 does for the live Twin.

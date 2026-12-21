@@ -75,6 +75,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import statistics
 import sys
@@ -319,6 +320,9 @@ class Anchor:
     relationship_class: str
     channel: str
     style_pool: str
+
+
+PROBE_ANCHORS = 60  # Amendment 1g item 9: 60 presence and 60 absence probes planned
 
 
 def load_anchors(path: Path) -> list[Anchor]:
@@ -745,6 +749,24 @@ def topic_anchors(manifest: Mapping) -> list[Anchor]:
     return sorted(out, key=lambda a: a.record_id)
 
 
+def probe_anchors(records: Mapping[str, Candidate], *, size: int, seed: int) -> tuple[list[Anchor], list[Anchor]]:
+    """(presence, absence) anchors for the H10a probes: a seeded draw from the elicited-answer Records, at most `size` each
+    and never one Record in both."""
+    ids = sorted(records)
+    random.Random(seed).shuffle(ids)
+    n = min(size, len(ids) // 2)
+
+    def anchors(chosen: Sequence[str]) -> list[Anchor]:
+        return [Anchor(c.content_hash, c.relationship_class, c.channel, c.style_pool) for c in (records[i] for i in sorted(chosen))]
+
+    return anchors(ids[:n]), anchors(ids[n:2 * n])
+
+
+def _anchor_lines(anchors: Sequence[Anchor]) -> bytes:
+    return "".join(json.dumps({"record_id": x.record_id, "relationship_class": x.relationship_class, "channel": x.channel,
+                               "style_pool": x.style_pool}, sort_keys=True) + "\n" for x in anchors).encode("utf-8")
+
+
 def _client():
     import anthropic  # the `serve` extra; imported only for a real draft run
 
@@ -762,6 +784,12 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
     t.add_argument("--manifest", type=Path, required=True)
     t.add_argument("--expect-sha256", required=True, help="the frozen manifest sha256 published in the freeze addendum")
     t.add_argument("--out", type=Path, required=True, help="anchors JSON Lines, outside the public repo")
+    p = sub.add_parser("probe-anchors", help="draw the H10a presence and absence anchors from the elicited-answer Records (no text)")
+    p.add_argument("--records", type=Path, required=True, help="`freeze_input` candidates of the elicited export (private)")
+    p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--size", type=int, default=PROBE_ANCHORS, help=f"anchors of each kind (default {PROBE_ANCHORS})")
+    p.add_argument("--presence-out", type=Path, required=True, help="anchors JSON Lines, outside the public repo")
+    p.add_argument("--absence-out", type=Path, required=True, help="anchors JSON Lines, outside the public repo")
     d = sub.add_parser("draft", help="Claude drafts one question or topic per anchor (costs money; capped)")
     d.add_argument("--kind", choices=tuple(KINDS), default="question", help="question (memory QA), topic (own-writing style items), presence or absence (H10a probes)")
     d.add_argument("--anchors", type=Path, required=True, help="from `devset anchors`, `frozen_qa anchors` or `topic-anchors`")
@@ -785,15 +813,23 @@ def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
     a.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
     try:
+        if args.cmd == "probe-anchors":
+            for path in (args.presence_out, args.absence_out):
+                refuse_public_repo(path.parent)
+            presence, absence = probe_anchors(_records(args.records), size=args.size, seed=args.seed)
+            if not presence:
+                raise QuestionsError("fewer than two elicited Records: there is nothing to draw probe anchors from")
+            write_private(args.presence_out, _anchor_lines(presence))
+            write_private(args.absence_out, _anchor_lines(absence))
+            print(json.dumps({"presence": len(presence), "absence": len(absence), "seed": args.seed}, sort_keys=True))
+            return 0
         refuse_public_repo(args.out.parent)
         if args.cmd == "topic-anchors":
             v = load_verified(args.manifest, args.expect_sha256)
             anchors = topic_anchors(v.manifest)
             if not anchors:
                 raise QuestionsError("the frozen manifest holds no style_topic item: there is nothing to draft a topic for")
-            write_private(args.out, "".join(json.dumps({"record_id": x.record_id, "relationship_class": x.relationship_class,
-                                                        "channel": x.channel, "style_pool": x.style_pool}, sort_keys=True) + "\n"
-                                            for x in anchors).encode("utf-8"))
+            write_private(args.out, _anchor_lines(anchors))
             print(json.dumps({"anchors": len(anchors), "frozen_manifest_sha256": v.sha256, "t": v.manifest.get("t"), "out": str(args.out)},
                              sort_keys=True))
             return 0

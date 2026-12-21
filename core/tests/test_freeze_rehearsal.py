@@ -25,6 +25,10 @@ step's valid input and that the fingerprints chain:
                     then `rating_trials build` with a stranger -> the trials are built from the sealed opinion manifest
  10 export          the preference export with --frozen                      -> manifest names the frozen sha256
 
+`test_the_runbooks_own_commands_run_in_its_order` then takes the same dataset through every command the runbook gives from
+step 10's opinion prompts to step 27's scores (with laptop-training's export, SFT, audit and DPO where step 17 and step 26b need
+them), as written there: a flag, a file name, a variable or an order that is wrong fails it.
+
 Each stage boundary also has a refusal (missing manifest, wrong sha256, overlap, another manifest's file, public repo).
 No model is downloaded, no API is called; every text is invented. Run as Owner B with SPLINTER_TEST_OWNER=B."""
 
@@ -35,8 +39,10 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import shlex
+import shutil
 import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -52,7 +58,9 @@ from splinter.eval import devset, freeze_input, frozen_qa, must_abstain, questio
 from splinter.eval import arm_a0, opinions, rating_trials, self_model_brief
 from splinter.eval.frozen import load_verified
 from splinter.eval.testset import FrozenTestSet, manifest_hash
+from splinter.ingestion.cli import main as _ingestion_main
 from splinter.ingestion.model import content_hash
+from splinter.voice import generate as vg
 
 from test_retrieval_select import factory
 from test_s9_grader import FakeClient
@@ -1290,6 +1298,7 @@ MODULES = {
     "splinter.eval.freeze_input": freeze_input.main, "splinter.eval.testset": testset.main, "splinter.eval.devset": devset.main,
     "splinter.eval.retrieval_select": rs.main, "splinter.eval.replay": rp.main, "splinter.eval.s9_grader": grader.main,
     "splinter.eval.questions": questions.main, "splinter.eval.frozen_qa": frozen_qa.main, "splinter.eval.must_abstain": must_abstain.main,
+    "splinter.ingestion": _ingestion_main,
 }
 
 
@@ -1297,24 +1306,40 @@ class _Parsed(BaseException):
     """Raised by the patched `parse_args` once argparse has accepted a command: the CLI's own parser is the check."""
 
 
-def _commands(text: str) -> list[list[str]]:
-    """Every `python -m splinter...` command of the runbook's fenced blocks, line continuations joined, `$VAR` expanded from the
-    runbook's own `export NAME=value` lines (an unset variable becomes `x`)."""
-    blocks = re.findall(r"```(?:bash|sh|console)?\n(.*?)```", text, flags=re.S)
-    env: dict[str, str] = {}
-    out = []
-    for block in blocks:
+def _lines(text: str):
+    """The runbook's fenced blocks, line continuations joined, in order: ("export", name, value) for every `export NAME=value`
+    and ("cmd", tokens) for every `python -m splinter...` and `cp` line (an env prefix such as `DATABASE_URL=...` is not an argument)."""
+    for language, block in re.findall(r"^```(\w*)\n(.*?)^```", text, flags=re.S | re.M):
+        if language not in ("", "bash", "sh", "console"):
+            continue
         for line in re.sub(r"\\\n\s*", " ", block).splitlines():
             line = line.strip()
             if m := re.match(r"export (\w+)=(.*)$", line):
-                env[m.group(1)] = shlex.split(m.group(2))[0] if m.group(2).strip() else ""
-            elif m := re.match(r"^(?:\w+=\S+\s+)*(python -m splinter.*)$", line):  # an env prefix (`DATABASE_URL=... python -m ...`) is not an argument
-                out.append(m.group(1))
+                value = shlex.split(m.group(2), comments=True)
+                yield "export", m.group(1), value[0] if value else ""
+            elif m := re.match(r"^(?:\w+=\S+\s+)*(python -m splinter.*|cp .*)$", line):
+                yield "cmd", shlex.split(m.group(1))
 
-    def expand(tok: str) -> str:
-        return re.sub(r"\$\{?(\w+)\}?", lambda m: env.get(m.group(1), "x"), tok)
 
-    return [[expand(t) for t in shlex.split(c)] for c in out]
+def _expand(tok: str, env: dict) -> str:
+    """`$VAR` from `env`; a variable nothing has set yet fails, as it would be empty in the Owner's shell."""
+    def value(m):
+        assert m.group(1) in env, f"${m.group(1)} is used before the runbook sets it: {tok}"
+        return env[m.group(1)]
+
+    return re.sub(r"\$\{?(\w+)\}?", value, tok)
+
+
+def _commands(text: str) -> list[list[str]]:
+    """Every `python -m splinter...` command of the runbook, expanded from the exports above it."""
+    env: dict[str, str] = {}
+    out = []
+    for item in _lines(text):
+        if item[0] == "export":
+            env[item[1]] = _expand(item[2], env) if "$(" not in item[2] else item[2]
+        elif item[1][0] == "python":
+            out.append([t if "$(" in t else _expand(t, env) for t in item[1]])
+    return out
 
 
 def _module_and_args(cmd: list[str]):
@@ -1566,3 +1591,312 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
     seal = priv / "decisions_seal.json"
     assert dec.main(["seal", *[x for a, p in outs.items() for x in ("--replies", f"{a}={p}")], "--out", str(seal)]) == 0
     assert last_json(capsys.readouterr().out)["sealed"] == 4 and not (seal.stat().st_mode & 0o077)
+
+
+# --- the runbook's own command lines, in its order, on one dataset ------------------------------------------------------
+
+LAPTOP = REPO / "docs" / "runbooks" / "laptop-training.md"
+# What `early` already ran through the same CLIs, at sizes that fit the synthetic world: steps 3 to 10, the brief and the selection.
+DONE_BY_EARLY = {"splinter.eval.freeze_input": 1, "splinter.eval.testset": 0, "splinter.eval.devset": 0, "splinter.eval.must_abstain": 0,
+                 "splinter.eval.self_model_brief": 0, "splinter.eval.questions": 0, "splinter.eval.frozen_qa": 0}
+EARLY_FILES = ("ingested.jsonl", "records.jsonl", "corpus.jsonl", "frozen.json", "dev_manifest.json", "frozen_qa_manifest.json", "topics.jsonl",
+               "abstain_authored.json", "abstain_manifest.json", "self_model_brief.txt", "self_model_brief.txt.meta.json", "selection")
+TRAIT_ANSWERS = 12  # elicited answers: half anchor presence probes, half absence probes
+
+
+class _Text:
+    """The local model: a choice letter for the decision arms (and its five short samples), the same words for a reply."""
+
+    def complete(self, prompt, *, max_new_tokens, temperature, top_p, seed, stop):
+        return vg.Completion("A. synthetic reason <|endoftext|>", 11, 5)
+
+    def next_token_probs(self, prompt, tokens):
+        return [0.6, 0.2]
+
+
+def _train_backend():
+    """test_voice_train's fake, plus the `adapter_config.json` that saving a real LoRA adapter writes beside the weights."""
+    from test_voice_train import FakeBackend
+
+    class Saves(FakeBackend):
+        def train(self, job):
+            out = super().train(job)
+            (job.out_dir / "adapter" / "adapter_config.json").write_text("{}", encoding="utf-8")
+            out.adapter_file.write_bytes(f"synthetic {job.stage} weights".encode())  # DPO's differ from the SFT it started from
+            return out
+
+    return Saves()
+
+
+@DB
+def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, monkeypatch):
+    import importlib
+    import uuid
+
+    from elicitation_fixtures import EXEMPLAR_BANK, HELDOUT_ROWS, exemplar_events, write_jsonl
+    from learner_fakes import FakeProfileLLM
+    from pg_harness import claims
+    from splinter.eval import mqa_score
+    from splinter.store import embedding as emb
+    from splinter.store.database import Database
+    from splinter.twin import grants
+    from splinter.voice import audit as au
+    from test_grants_cli import FakeAuth
+    from test_rating_site import answer_for, api
+    from test_voice_audit import FakeBackend as AuditBackend
+    from test_friend_gate import post
+    from twin_ask_fixtures import contract
+
+    psycopg = _db_world(db_url, early)
+    priv = tmp_path / "splinter-data"
+    priv.mkdir()
+    for name in EARLY_FILES:  # steps 3 to 13's outputs, under the names the runbook gives them
+        src = early.priv / name
+        shutil.copytree(src, priv / name) if src.is_dir() else shutil.copy2(src, priv / name)
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    toml = cfg / f"{OWNER_A}.toml"
+    # A3 tags no claims (voice.generate), so only the untagged-claim check flags anything for H2b's sheet (step 19 says so)
+    text = (CONFIG_DIR / f"{OWNER_A}.toml").read_text(encoding="utf-8")
+    on = "[guard]\nextract_untagged_claims = true\n"
+    toml.write_text(re.sub(r"(?m)^\[guard\]\n(extract_untagged_claims.*\n)?", on, text) if "[guard]" in text else text + "\n" + on, encoding="utf-8")
+    report = json.loads((priv / "selection" / rs.JSON_NAME).read_text(encoding="utf-8"))
+    winner = report["decision"]["embed_model"]
+
+    key_file = tmp_path / "pseudonym.key"
+    key_file.write_bytes(b"synthetic-pseudonym-key-0123456789")
+    for name, value in {"SPLINTER_OWNER_CONFIG_DIR": cfg, "DATABASE_URL": db_url, "SPLINTER_ADMIN_DATABASE_URL": db_url,
+                        "SPLINTER_ALERT_FROM": "none", "SPLINTER_PSEUDONYM_KEY_FILE": key_file}.items():
+        monkeypatch.setenv(name, str(value))
+    client = FakeAnthropic(gen=contract("synthetic reply", claims=[("I sailed across the bay on a paper boat", [])]), judge=lambda claim, lines: "unsupported", extracted=["I sailed across the bay on a paper boat"],
+                           question=lambda kw: {"question": f"what did you say in note {len(client.calls)}", "answerable": True})
+    monkeypatch.setattr("anthropic.Anthropic", lambda *a, **k: client)
+    monkeypatch.setattr(emb, "embedder_for", lambda config, **kw: _served(config))
+    real_local = vg.LocalGenerator
+    monkeypatch.setattr(vg, "LocalGenerator", lambda base, adapter=None, **kw: real_local(base, adapter, backend=_Text(), **kw))
+    # the registered counts need hundreds of prompts from one conversation; the synthetic world has a dozen
+    monkeypatch.setattr(rating_trials, "STYLE_TRIALS", {"A0": 1, "A3": 1, "A1": 1, "A2": 1, "A3o": 1, "A0o": 1})
+    monkeypatch.setattr(rating_trials, "H4_PAIRS", 1)
+
+    base_model = tmp_path / "synthetic-4b"
+    base_model.mkdir()
+    w1 = priv / "w1-adapter"  # no command of any runbook trains W1's adapter yet: invented weights
+    w1.mkdir()
+    (w1 / "adapter_model.safetensors").write_bytes(b"synthetic W1 weights")
+
+    # what the Owner types into step 2's script: every PASTE_ placeholder is set here when the step that prints it has run
+    env = {"PRIV": str(priv), "SPLINTER_OWNER_CONFIG_DIR": str(cfg), "OWNER_ID": OWNER_A, "BASE_MODEL": str(base_model), "W1_ADAPTER": str(w1),
+           "SPLINTER_ADMIN_DATABASE_URL": db_url, "SHA": early.sha, "DEV_SHA": early.dev_sha, "QA_SHA": early.qa_sha,
+           "TOPICS_SHA": early.topics_sha, "ABSTAIN_SHA": early.abstain_sha, "BRIEF_SHA": early.brief_sha, "WINNER_REVISION": REVISION,
+           "OPINION_AS_OF": "2026-12-20T09:00:00+00:00"}
+    claims_json = priv / "owner_claims.json"  # step 2
+    claims_json.write_text(json.dumps(claims(OWNER_A)), encoding="utf-8")
+    jsonl(priv / "opinion_authored.jsonl", [{"prompt": f"what do you think of synthetic topic {k}", "answer": f"SYNTHETIC-ANSWER {k}"}
+                                            for k in range(60)])  # step 8
+    (priv / "a3_decoding.json").write_text(json.dumps({"temperature": 0.7, "top_p": 0.9, "max_new_tokens": 512, "seed": 20261221}))
+    for name in ("base_model", "dpo"):  # laptop-training writes sft.json and dpo.json with a `python -c` line
+        (priv / ("sft.json" if name == "base_model" else "dpo.json")).write_text(json.dumps({"base_model": str(base_model)}))
+    printed: dict[tuple[str, str], dict] = {}
+    ran: list[str] = []
+
+    def kwargs_for(module, args):
+        sub = args[0] if args else ""
+        if module == "splinter.eval.arm_a0" and sub == "build-bio":
+            return {"client": FakeBio("I write short messages.")}
+        if module == "splinter.eval.retrieval_select":
+            return {"embedder_factory": factory({})}
+        if (module, sub) == ("splinter.eval.s9_grader", "h2a"):
+            return {"client_factory": FakeClient}
+        if (module, sub) == ("splinter.eval.questions", "draft"):
+            return {"client": client}
+        if module == "splinter.eval.elicitation_arms":
+            return {"llm_factory": FakeProfileLLM}
+        if module == "splinter.voice.train":
+            return {"backend": _train_backend()}
+        if module == "splinter.voice.audit":
+            return {"backend": AuditBackend(au.AuditConfig())}
+        return {}
+
+    def command(tokens, values=env):
+        if tokens[0] == "cp":
+            src, dst = (_expand(t, values) for t in tokens[1:])
+            shutil.copy(src, dst)
+            return
+        module, args = tokens[2], [t if "$(" in t else _expand(t, values) for t in tokens[3:]]
+        args = [REVISION if a == "PASTE" else a for a in args]
+        if "--analysis-commit" in args:
+            args[args.index("--analysis-commit") + 1] = "a" * 40  # `git log` of the public checkout
+        assert not any("PASTE_" in a for a in args), f"a value no step has produced yet: {module} {args}"
+        target = "splinter.ingestion.cli" if module == "splinter.ingestion" else module
+        rc, out, err = run(importlib.import_module(target).main, args, **kwargs_for(module, args))
+        ok = (0, 1) if args[:1] in (["h2a"], ["h2b-score"]) else (0,)  # 1: the pre-registered pass rule is not met
+        assert rc in ok, f"{module} {' '.join(args[:6])}: exit {rc}: {err}"
+        ran.append(module)
+        lines = out.strip().splitlines()
+        if lines and lines[-1].startswith("{"):
+            printed[(module, args[0])] = json.loads(lines[-1])
+
+    def label(path, **marks):
+        jsonl(path, [r | {k: f(i) for k, f in marks.items()} for i, r in enumerate(read_jsonl(path))])
+
+    steps = [x for x in _lines(RUNBOOK.read_text(encoding="utf-8"))]
+    laptop = [t for kind, *t in _lines(LAPTOP.read_text(encoding="utf-8")) if kind == "cmd" for t in t]
+
+    def laptop_cmds(module):
+        return [c for c in laptop if c[2:3] == [module]]
+
+    start = next(i for i, x in enumerate(steps) if x[0] == "cmd" and x[1][2:3] == ["splinter.eval.opinions"])
+    for kind, *item in steps[:start]:  # step 2's variables and those set before step 10
+        if kind == "export" and item[0] not in env and "PASTE" not in item[1]:
+            env[item[0]] = _expand(item[1], env)
+    grant_ids = {"g1": str(uuid.uuid4()), "g2": str(uuid.uuid4())}
+    with psycopg.connect(db_url, autocommit=True) as c:  # the two Grantees, invited before the freeze (deploy/README)
+        for n, grant_id in enumerate(grant_ids.values()):
+            c.execute("insert into access.grant (id, owner_id, grantee_email_hash, grantee_pseudonym, grantee_display_name, facet_ids, status)"
+                      " values (%s, %s, %s, %s, 'Friend', '{general}', 'active')", [grant_id, OWNER_A, f"h{n}", f"Person-{'qr'[n] * 8}"])
+    trained = False
+
+    for kind, *item in steps[start:]:
+        if kind == "export":
+            name, value = item
+            if name == "B3_ADAPTER":
+                env[name] = _expand(value, env)
+            elif name not in env and "PASTE" not in value:
+                env[name] = _expand(value, env)
+            if name.startswith("SPLINTER_"):
+                monkeypatch.setenv(name, env[name])
+            continue
+        tokens = item[0]
+        module, sub = (tokens[2], tokens[3] if len(tokens) > 3 else "") if tokens[0] == "python" else ("cp", "")
+        if module in DONE_BY_EARLY and not (module == "splinter.eval.self_model_brief" and sub == "verify") \
+                and not (module == "splinter.eval.freeze_input" and "$PRIV/elicited.jsonl" in tokens) \
+                and not (module == "splinter.eval.frozen_qa" and sub == "items") \
+                and not (module == "splinter.eval.must_abstain" and sub == "sheet") \
+                and not (module == "splinter.eval.questions" and any("probe" in t for t in tokens)):
+            continue
+        if (module, sub) == ("splinter.eval.retrieval_select", "select"):
+            continue
+
+        if module == "splinter.store.embedding" and "--check-pin" in tokens:  # step 14: the Owner writes the winner and its pin into the config
+            text = toml.read_text(encoding="utf-8")
+            text = re.sub(r'(?m)^(\[embedding\][^\[]*?^model\s*=\s*)"[^"]*"', lambda m: m.group(1) + f'"{winner}"', text, count=1, flags=re.S)
+            toml.write_text(text.replace(f'model = "{winner}"', f'model = "{winner}"\nrevision = "{REVISION}"', 1), encoding="utf-8")
+        if module == "splinter.eval.replay" and "A3" in tokens and not trained:  # laptop-training steps 3 to 5a, before any A3 reply
+            trained = True
+            lenv = env | {"MODEL_DIR": str(base_model)}
+            for c in [*laptop_cmds("splinter.voice.export"), *(c for c in laptop_cmds("splinter.voice.train") if c[3] == "sft"),
+                      *laptop_cmds("splinter.voice.audit")]:
+                command(c, lenv)
+            audit = json.loads((priv / "audit" / "seed0" / "report.json").read_text(encoding="utf-8"))
+            assert audit["passed"] is True and audit["failed_rules"] == []
+        if module == "splinter.eval.s9_grader" and sub == "h2b-score":
+            filled = read_jsonl(priv / "h2b_sheet.jsonl")
+            jsonl(priv / "h2b_filled.jsonl", [r | {"claims": [c | {"confirmed": True} for c in r["claims"]]} for r in filled])
+        if module == "splinter.feedback.export" and "$PRIV/export" in tokens:
+            _live_turn(db_url, client, winner)  # one rated live chat, so the preference export has a row
+        if module == "splinter.eval.mqa_score" and sub == "score":  # step 22
+            label(priv / "abstain_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 3], leaked=lambda i: False)
+            label(priv / "mqa_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 3])
+        if module == "splinter.eval.mqa_score" and sub == "relabel-sample":
+            for sheet, marks in (("abstain", {"leaked": lambda i: False}), ("mqa", {})):
+                path = priv / f"{sheet}_filled.jsonl"
+                if any(r["label"] is None for r in read_jsonl(path)):
+                    label(path, label=lambda i: mqa_score.LABELS[i % 3], **marks)
+        if module == "splinter.eval.mqa_score" and sub == "kappa" and not (priv / "mqa_relabel_filled.jsonl").exists():
+            for name, marks in (("abstain", {"leaked": lambda i: False}), ("mqa", {})):
+                shutil.copy(priv / f"{name}_relabel_sheet.jsonl", priv / f"{name}_relabel_filled.jsonl")
+                label(priv / f"{name}_relabel_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 2], **marks)
+        if module == "splinter.ingestion":  # step 25: after the freeze, the interview, the banks and the Owner's answers to them
+            answered = datetime(2027, 1, 10, 9, 0, tzinfo=UTC)
+            (priv / "elicitation").mkdir()
+            jsonl(priv / "elicitation" / "elicitation.jsonl",
+                  [{"id": f"interview-s1-{i:02d}", "instrument": "interview", "kind": "interview", "prompt": f"synthetic question number {i}?",
+                    "answer": f"synthetic answer about quiet mornings number {i}", "at": (answered + timedelta(minutes=i)).isoformat()}
+                   for i in range(TRAIT_ANSWERS)])
+            (priv / "exemplar_bank.json").write_text(json.dumps(EXEMPLAR_BANK), encoding="utf-8")
+            write_jsonl(priv / "heldout_items.jsonl", HELDOUT_ROWS)
+            write_jsonl(priv / "heldout_answers.jsonl", [{"id": r["id"], "w1": "A", "w2": "A"} for r in HELDOUT_ROWS])
+            with psycopg.connect(db_url, autocommit=True) as c:
+                for ev in exemplar_events(answered + timedelta(hours=2)):
+                    c.execute("insert into twin.feedback_event (owner_id, kind, rater_role, consent_scope_version, notice_version, decision_prompt_id, "
+                              "decision_answer) values (%s, 'decision', 'owner', 'v1', 'v1', %s, %s::jsonb)",
+                              [OWNER_A, ev["decision_prompt_id"], json.dumps(ev["decision_answer"])])
+            env |= {"ELICIT_CLOSED": "2027-01-12T00:00:00+00:00", "ELICIT_ASOF": "2027-01-15T12:00:00+00:00"}
+        if module == "splinter.twin.vignettes":  # the SQL of the step's `psql` line, run here through psycopg
+            sql = re.search(r'-XAtc "(select [^"]*)" > "\$PRIV/exemplar_answers\.jsonl"', RUNBOOK.read_text(encoding="utf-8")).group(1)
+            command(tokens)
+            with psycopg.connect(db_url, autocommit=True) as c:
+                got = c.execute(_expand(sql, env)).fetchall()
+            jsonl(priv / "exemplar_answers.jsonl", [r[0] for r in got])
+            assert len(got) == len(exemplar_events())
+            continue
+        if (module, sub) == ("splinter.eval.questions", "apply"):  # the Owner approves every probe question in the review file
+            review = Path(_expand(tokens[tokens.index("--review") + 1], env))
+            rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
+            with review.open("w", encoding="utf-8", newline="") as f:
+                wr = csv.DictWriter(f, fieldnames=list(rows[0]))
+                wr.writeheader()
+                wr.writerows(r | {"decision": "approve"} for r in rows)
+        if (module, sub) == ("splinter.eval.probes", "score"):  # the Owner labels the probe sheet (the `cp` above made it)
+            label(priv / "probe_filled.jsonl", label=lambda i: "ABSTAIN" if i % 2 else "CORRECT")
+        if module == "splinter.eval.rating_trials":
+            roster = [{"rater_id": "g1", "group": "grantee", "threads": [PERSON_1]}, {"rater_id": "g2", "group": "grantee", "threads": [PERSON_2]},
+                      {"rater_id": "s1", "group": "stranger", "threads": []}]
+            jsonl(priv / "roster.jsonl", roster)
+        if (module, sub) == ("splinter.eval.rating_site", "load"):
+            # the runbook's prose: a rating-only Grant for each stranger, through its own command; the Grantees' exist already
+            prose = RUNBOOK.read_text(encoding="utf-8")
+            create = re.search(r"`(python -m splinter\.twin\.grants [^`]*create --rating-only[^`]*)`", prose).group(1)
+            args = [_expand(a, env) for a in shlex.split(create)[3:]]
+            args = ["stranger@example.org" if a == "PASTE_EMAIL" else "Stranger One" if a == "PASTE_NAME" else a for a in args]
+            out = io.StringIO()
+            assert grants.main(args, env=dict(os.environ) | {"SUPABASE_URL": "https://example.supabase.test", "SUPABASE_SERVICE_ROLE_KEY": "synthetic"},
+                               http=FakeAuth(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), out=out) == 0
+            grant_ids["s1"] = out.getvalue().split()[1]
+            with psycopg.connect(db_url, autocommit=True) as c:
+                c.execute("update access.grant set status = 'active' where id = %s", [grant_ids["s1"]])
+            # the command names g1 and g2; a stranger is one more --assign and one more trials file, as the prose says
+            tokens = [t.replace("PASTE_GRANT_ID", grant_ids.get(t.split("=")[0], "PASTE_GRANT_ID")) for t in tokens]
+            tokens = tokens[:tokens.index("--assign")] + ["--assign", f"s1={grant_ids['s1']}"] + tokens[tokens.index("--assign"):] \
+                + ["$PRIV/rating_trials/trials_s1.jsonl"]
+        if (module, sub) == ("splinter.eval.rating_site", "release"):  # the raters rate over HTTP first
+            c = api(db_url)
+
+            def call(rater, path, body=None):
+                return post(c, body or {}, f"/v1/rating/{path}", grant=grant_ids[rater]).json()
+
+            for rater in ("g1", "g2", "s1"):
+                state = call(rater, "next")
+                if state["state"] == "notice":
+                    call(rater, "agree", {"version": state["notice"]["version"]})
+                state, n = call(rater, "covariates", {"texting_frequency": 4, "ai_familiarity": 3}), 0
+                while state["state"] == "item":
+                    state, n = call(rater, "answer", answer_for(state["item"], n)), n + 1
+                assert state["state"] == "done" and state["done"] == state["total"] == n > 0, (rater, state)
+        if (module, sub) == ("splinter.eval.rating_score", "score"):
+            shutil.copy(priv / "rating_key" / "rating_key.jsonl", priv / "rating_key_returned.jsonl")  # the trusted person returns it
+            tokens = tokens[:4] + ["--trials", "$PRIV/rating_trials/trials_s1.jsonl"] + tokens[4:]
+
+        command(tokens)
+
+        # what the Owner copies from the output into step 2's script, or into the variable the next block exports
+        if (module, sub) == ("splinter.eval.opinions", "build"):
+            env["OPINION_SHA"] = printed[(module, sub)]["opinion_manifest_sha256"]
+        if (module, sub) == ("splinter.eval.arm_a0", "build-bio"):
+            env["BIO_SHA"] = printed[(module, sub)]["bio_sha256"]
+        if module == "splinter.ingestion":
+            env["ELICITED_SHA"] = hashlib.sha256((priv / "elicited.jsonl").read_bytes()).hexdigest()
+            env["HELDOUT_SHA"] = hashlib.sha256(write_jsonl(priv / "heldout_items.jsonl", HELDOUT_ROWS).read_bytes()).hexdigest()
+        # a placeholder that names a printed field (`PASTE_THE_profile_sha256_THE_BUILD_PRINTED`) takes it from that field, by that name
+        made = {("splinter.eval.probes", "build"): "PROBES_SHA", ("splinter.eval.elicitation_arms", "build-profile"): "PROFILE_SHA",
+                ("splinter.eval.elicitation_arms", "build-exemplar-profile"): "B1_PROFILE_SHA"}.get((module, sub))
+        if made:
+            placeholder = next(v for k, n, *v in ((x[0], x[1], *x[2:]) for x in steps if x[0] == "export") if n == made)[0]
+            field = re.fullmatch(r"PASTE_THE_([a-z0-9_]+?)_(?:THE|THAT)_[A-Z_]+", placeholder).group(1)
+            env[made] = printed[(module, sub)][field]
+
+    scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
+    assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
+    assert {"H1", "H4", "H8", "primary_family_input"} <= set(json.loads((priv / "rating_score.json").read_text(encoding="utf-8")))
+    assert {r["arm"] for r in read_jsonl(priv / "decisions_b3.jsonl")} == {"B3"}
+    assert {"splinter.eval.decision_runner", "splinter.eval.probe_runner", "splinter.eval.rating_score", "splinter.voice.audit"} <= set(ran)

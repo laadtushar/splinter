@@ -258,8 +258,9 @@ def check_b3_adapter(adapter: str | Path, a3_adapter: str | Path) -> dict:
         raise ArmError(f"arm B3: an adapter cannot be read ({e})") from None
     if own == a3:
         raise ArmError("arm B3: --adapter is A3's own adapter: that run would be E0 under B3's name")
-    path = Path(adapter)
-    path = (path if path.is_dir() else path.parent) / "run.json"
+    here = Path(adapter) if Path(adapter).is_dir() else Path(adapter).parent
+    # `voice.train` writes `<out>/run.json` beside the folder `<out>/adapter/` it saves the weights in
+    path = here / "run.json" if (here / "run.json").is_file() else here.parent / "run.json"
     try:
         run = json.loads(path.read_text(encoding="utf-8"))
     except (ValueError, OSError):
@@ -463,7 +464,7 @@ def preflight_elicited_stored(ctx: ArmContext, caller, as_of: datetime) -> None:
     missing = len(ctx.elicited_ids) - len({ln.record_id.hex() for ln in found})
     if missing:
         raise ArmError(f"arm {ctx.arm}: {missing} of {len(ctx.elicited_ids)} elicited Records are not readable As-of {as_of.isoformat()} "
-                       "(load them into the store with the ingestion `load` step, and re-embed)")
+                       "(load them with `python -m splinter.store.load`, then run `python -m splinter.store.embedding`)")
 
 
 def check_index_ready(svc, caller) -> None:
