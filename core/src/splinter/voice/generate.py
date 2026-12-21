@@ -28,7 +28,9 @@ argument of `generate` (the budget's Claude model for this turn) is ignored: the
 (`peft` `merge_and_unload()`; refused with `load_in_4bit`), and `batch_size > 1` lets `generate_batch` decode several prompts per call
 (left padding, the same decoding settings). `params` then also carries `merged_adapter: true` and `batch_size: N`; a row without
 those keys was produced by the default path (unmerged, one sequence at a time). One seed is set per batched call, so a sampled reply
-can differ from the same prompt decoded alone.
+can differ from the same prompt decoded alone. A sampled reply therefore depends on which prompts share its batch, so a caller that
+runs several turns at once forms its batches from item order, never from arrival time: `ordered_batch(n)` (`OrderedBatch`, used by
+`eval.replay --batch-size`).
 
 Heavy imports (torch, transformers, peft) are lazy and live in `HFBackend` only; the backend is a seam (`TextBackend`) so the
 tests, and anything without a GPU, inject a fake. Errors never carry prompt or reply text.
@@ -40,7 +42,9 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Sequence
+import threading
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -186,6 +190,68 @@ class TextBackend(Protocol):
     # optional: `complete_batch(prompts, *, max_new_tokens, temperature, top_p, seed, stop) -> list[Completion]` (`HFBackend` has it)
 
 
+class OrderedBatch:
+    """`n` turns run at once, one thread each, whose `generate` calls reach the backend in batches fixed by turn order (#132).
+
+    Each thread runs its whole turn inside `with batch.slot(i)`. A `generate` call there waits until every turn still running has
+    also called `generate`; the waiting prompts then go out as one batch, in slot order. A turn that ends (or fails) without calling
+    the generator leaves the batch when its slot closes, so it stalls nobody, and there is no timeout. The claim check's regenerations
+    form the next batch the same way. So which prompts share a batch, and their order, depend only on the turns, not on thread timing:
+    the same turns give the same batches, and on one machine the same sampled replies. `calls` lists the slots of every backend call, in order.
+
+    All `n` slots must be entered, or the others wait for ever: give the pool at least `n` threads."""
+
+    def __init__(self, generator: LocalGenerator, n: int):
+        if not 1 <= n <= generator.batch_size:
+            raise ValueError("an ordered batch holds 1 to batch_size turns")
+        self.calls: list[tuple[int, ...]] = []
+        self._generator, self._running = generator, set(range(n))
+        self._waiting: dict[int, tuple[list, list]] = {}
+        self._done: dict[int, Any] = {}
+        self._cond = threading.Condition()
+
+    @contextmanager
+    def slot(self, i: int) -> Iterator[None]:
+        current = self._generator._slot
+        if getattr(current, "value", None) is not None or i not in self._running:
+            raise ValueError("a slot is entered once, by one thread")
+        current.value = (self, i)
+        try:
+            yield
+        finally:
+            current.value = None
+            with self._cond:
+                self._running.discard(i)
+                self._run_if_complete()
+
+    def _generate(self, i: int, system: list, messages: list) -> Generation:
+        with self._cond:
+            self._waiting[i] = (system, messages)
+            self._run_if_complete()
+            self._cond.wait_for(lambda: i in self._done)
+            result = self._done.pop(i)
+        if isinstance(result, UpstreamError):
+            raise UpstreamError(str(result))  # its own exception per thread: one failed batch reaches every turn in it
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    def _run_if_complete(self) -> None:
+        """Lock held. Every turn still running waits here, so holding the lock through the backend call blocks nobody."""
+        if not self._waiting or self._waiting.keys() != self._running:
+            return
+        slots = sorted(self._waiting)
+        requests = [self._waiting[i] for i in slots]
+        self._waiting = {}
+        self.calls.append(tuple(slots))
+        try:
+            results = self._generator.generate_batch(requests, return_exceptions=True)
+        except BaseException as e:  # noqa: BLE001 - whatever it is, the waiting threads must wake
+            results = [e] * len(slots)
+        self._done.update(zip(slots, results))
+        self._cond.notify_all()
+
+
 class LocalGenerator:
     """`twin.generate.Generator` over a local base model and an optional LoRA adapter (module docstring). `backend` is the
     seam: omitted, a `HFBackend` loads `base_model` (and `adapter`) on first use; the tests pass a fake."""
@@ -213,6 +279,7 @@ class LocalGenerator:
         if self.batch_size > 1:
             self.params["batch_size"] = self.batch_size
         self._backend = backend
+        self._slot = threading.local()  # `.value`: the `OrderedBatch` and slot the current thread is in
         self._load = (base_model, adapter, load_in_4bit, self.merge_adapter)
 
     @property
@@ -226,8 +293,16 @@ class LocalGenerator:
         return {"model_id": self.model} | self.params
 
     def generate(self, system: Sequence[dict], messages: Sequence[dict], *, model: str | None = None) -> Generation:
+        """One reply. Inside an `OrderedBatch` slot the call joins that batch; anywhere else the prompt is decoded alone."""
         system, messages = list(system), list(messages)
+        slot = getattr(self._slot, "value", None)
+        if slot is not None:
+            return slot[0]._generate(slot[1], system, messages)
         return self._to_generation(self._complete(render_prompt(system, messages)), system, messages)
+
+    def ordered_batch(self, n: int) -> OrderedBatch:
+        """`n` turns run at once with their generate calls batched in turn order (`OrderedBatch`); `n` is at most `batch_size`."""
+        return OrderedBatch(self, n)
 
     def generate_batch(self, requests: Sequence[tuple[Sequence[Any], Sequence[dict]]], *, return_exceptions: bool = False) -> list:
         """One `Generation` per `(system, messages)` request, in order, same structure and params as `generate`. Requests go to the

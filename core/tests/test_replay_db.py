@@ -34,7 +34,7 @@ from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 from splinter.twin.review import ReviewService  # noqa: E402
 
-from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, bearer, config, contract, evidence_labels  # noqa: E402
+from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, _response, bearer, config, contract, evidence_labels  # noqa: E402
 from twin_fixtures import OWNER_A, FakeEmbedder, synthetic_records  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
@@ -200,3 +200,62 @@ def test_the_backend_refuses_an_index_of_another_embedding_model(seeded, tmp_pat
     with pytest.raises(rp.IndexNotReady, match="fake/embed-v1"):
         rp.replay_all(items, tmp_path / "r.jsonl", backend=backend, manifest_sha256="d" * 64)
     assert rows(seeded, "select count(*) from twin.twin_turn") == [(0,)]
+
+
+class ExtractsBadDrafts(FakeAnthropic):
+    """The claim extractor reports an unsupported claim in a reply that says "bad draft", so that draft is regenerated once."""
+
+    def _create(self, **kw):
+        if self._kind(kw) == "extraction":
+            self.calls.append(kw)
+            bad = "bad draft" in json.dumps(kw)
+            return _response(json.dumps({"untagged_claims": [UNSUPPORTED] if bad else []}), usage=self.extract_usage)
+        return super()._create(**kw)
+
+
+def test_a_batched_local_replay_regenerates_once_per_item_on_real_connections(seeded, tmp_path):
+    """The real AskService on Postgres, with threads: a chunk of four turns runs at once, each on its own connection; the
+    drafts go out as one batch in item order, and so do the claim check's regenerations, one per item."""
+    from splinter.voice import generate as vg
+    batches = []
+
+    class Backend:
+        @staticmethod
+        def done(p):
+            return vg.Completion(("good draft" if UNSUPPORTED in p else "bad draft") + "<|im_end|>", 5, 2)
+
+        def complete(self, prompt, **kw):
+            batches.append([prompt])
+            return self.done(prompt)
+
+        def complete_batch(self, batch, **kw):
+            batches.append(list(batch))
+            return [self.done(p) for p in batch]
+
+    def run(batch_size, name):
+        batches.clear()
+        cfg = dataclasses.replace(config(), extract_untagged_claims=True)
+        gen = vg.LocalGenerator("/models/Qwen3-4B-Base", backend=Backend(), batch_size=batch_size)
+        client = ExtractsBadDrafts()
+        svc = AskService(config=cfg, database=Database(connect=lambda: psycopg.connect(seeded, autocommit=True)), embedder=FakeEmbedder(),
+                         expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
+                         extractor=HaikuClaimExtractor(client), frozen=frozen())
+        items = rp.load_items([json.dumps({"item_id": f"i{i}", "prompt_message": f"synthetic question {i}?", "as_of": AS_OF.isoformat(),
+                                           "record_ids": [item_ids()[0]]}) for i in range(4)], frozen())
+        out = tmp_path / name
+        s = rp.replay_all(items, out, backend=rp.TwinReplayBackend(svc, CALLER_A, arm=rp.ARM_A3), manifest_sha256="d" * 64,
+                          run_id="r", code_version="c", log=io.StringIO())
+        return s, rp.load_results(out.read_text().splitlines())
+
+    s4, rows4 = run(4, "b4.jsonl")
+    assert (s4.replayed, s4.failed) == (4, 0)
+    assert [len(b) for b in batches] == [4, 4]  # the four first drafts, then their four regenerations
+    for b in batches:
+        assert all(f"synthetic question {i}?" in p for i, p in enumerate(b))  # item order
+    assert not any(UNSUPPORTED in p for p in batches[0]) and all(UNSUPPORTED in p for p in batches[1])  # the retry carries the failed claim
+    ids = [f"i{i}" for i in range(4)]
+    assert [r["item_id"] for r in rows4] == ids and all(r["generator_batches"] == [ids, ids] for r in rows4)
+    assert all(r["reply_text"] == "good draft" and r["guard_outcome"] == "regenerated" for r in rows4)
+    s1, rows1 = run(1, "b1.jsonl")
+    assert [len(b) for b in batches] == [1] * 8
+    assert [set(r) | {"generator_batches"} for r in rows1] == [set(r) for r in rows4]
