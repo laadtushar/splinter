@@ -375,7 +375,7 @@ def test_argparse_help_has_no_bare_percent_sign():
 
 def test_a_whole_dpo_completion_ending_on_the_untrained_newline_is_kept():
     # Found by the Modal verification run on 2026-12-21: every pair was refused because a whole completion ends with the
-    # template's newline after <|im_end|>, which carries no loss.
+    # template's newline after the end token, which carries no loss.
     from splinter.voice.train import IGNORE, completion_is_whole
 
     whole = ([1, 2, 3, 4], [IGNORE, 7, 8, IGNORE])

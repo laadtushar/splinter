@@ -12,7 +12,7 @@ Checks (name: what it settles):
   sampled_reproducibility registered sampling (temp 0.7, top_p 0.9, seed 20261221): same seed twice; merged vs unmerged
   ordered_batches         `OrderedBatch` at batch 8: the same turns twice give the same sampled replies; tok/s (#132)
   decision_scoring        p_a (first-token probabilities, both option orders) and five samples per decision item (#134)
-  stop_tokens             stopping on token ids against transformers' stop_strings: same text, time per call
+  stop_tokens             does a reply end, is it chat text, and does the backend's stopping give the replies transformers' stop_strings gives
   load_in_4bit_generation `load_in_4bit` + adapter, batch 1: tok/s, peak memory, non-empty replies, greedy agreement with bf16
   sft_determinism         two SFT runs from scratch, same seed and data: adapter sha256 and validation loss equal?
   epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
@@ -65,7 +65,7 @@ CHECKS = {
     "sampled_reproducibility": (380, 1200, "sampled: same seed twice; merged vs unmerged"),  # as above with unmerged twice (51 x 2)
     "ordered_batches": (260, 900, "replay batches in turn order: the same turns twice give the same sampled replies; tok/s at batch 8, unmerged and merged"),  # SFT ~100 + 2 loads + 4 x ~20
     "decision_scoring": (220, 900, "p_a and five samples per decision item: seconds, memory at three prompt lengths, agreement with generate"),
-    "stop_tokens": (480, 900, "stopping on token ids against stop_strings: same generated text, seconds per call"),
+    "stop_tokens": (480, 900, "end-token probability, the Twin's real prompt on adapter and base model, stopping against stop_strings: same replies, seconds per call"),
     "load_in_4bit_generation": (400, 1200, "4-bit + adapter: tok/s, memory, greedy agreement with bf16"),  # SFT + 4-bit gen + 4-bit greedy + bf16 greedy
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
     "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
@@ -395,7 +395,7 @@ def check_decision_scoring(c):
             t_all, peaks = c.time.time() - t, c.peaks()
             with c.torch.no_grad():
                 step = be.model.generate(**enc, max_new_tokens=1, do_sample=False, output_logits=True, return_dict_in_generate=True).logits[0][0].float()
-            ref = [float(c.torch.softmax(step, -1)[be.tokenizer(x, add_special_tokens=False)["input_ids"][0]]) for x in ("A", "B")]
+            ref = [float(c.torch.softmax(step, -1)[be.tokenizer(x, add_special_tokens=False)["input_ids"][0]]) for x in (" A", " B")]
             res[f"prompt_{int(enc['input_ids'].shape[1])}_tokens"] = {
                 "letter_probs": probs, "generate_probs": ref, "max_abs_difference": max(abs(a - b) for a, b in zip(probs[0], ref)),
                 "seconds_two_orders": round(t_probs, 2), "seconds_item": round(t_all, 2), "sample_starts": samples, **peaks,
@@ -404,61 +404,103 @@ def check_decision_scoring(c):
     return res
 
 
+# Invented people and messages. (evidence lines, message)
+PIPELINE_CASES = (
+    (("[R1] 2026-03-02 friend: are you still going to the climbing gym", "[R2] 2026-03-02 Owner: yes twice a week, tuesday and friday"), "climbing this week?"),
+    (("[R1] 2026-02-11 colleague: did the deploy go out", "[R2] 2026-02-11 Owner: it did, took three tries though"), "how did that deploy end up going"),
+    (("[R1] 2026-01-20 friend: what did you cook", "[R2] 2026-01-20 Owner: dal and rice, burnt the first batch"), "what was that thing you burnt"),
+    (("[R1] 2026-04-05 friend: movie on saturday?", "[R2] 2026-04-05 Owner: cant, visiting my cousin"), "free on saturday?"),
+    (("[R1] 2026-03-15 friend: which laptop did you get", "[R2] 2026-03-15 Owner: the refurbished one, half the price"), "is the new laptop any good"),
+    (("[R1] 2026-02-27 friend: hows the plant", "[R2] 2026-02-27 Owner: dead. i forgot it for two weeks"), "how is your plant doing"),
+    (("[R1] 2026-05-01 friend: did you finish the book", "[R2] 2026-05-01 Owner: halfway, the middle drags"), "should i read that book you had"),
+    (("[R1] 2026-03-30 friend: tea or coffee", "[R2] 2026-03-30 Owner: tea always, coffee makes me jittery"), "coffee tomorrow?"),
+)
+
+
+def pipeline_prompts(c) -> dict[str, list[str]]:
+    """The 8 cases as the replay sends them (`as_sent`: persona without its answer format, evidence block, message, the shipped template), and the two
+    prompts it replaced: `with_json`, the persona with its "Answer format" part, and `chatml`, `as_sent` in ChatML turns (templates v1 and v2)."""
+    from datetime import datetime, timezone
+
+    from splinter.twin import prompts as tp
+
+    full, asof = tp.BundledPromptTemplates().get("o", "system"), datetime(2026, 6, 1, tzinfo=timezone.utc)
+    persona = {"json": full.text, "text": tp.without_answer_format(full).text}
+    persona = {k: v.replace("{owner_name}", "Sam").strip() for k, v in persona.items()}
+    users = [tp.user_block(m, "\n".join(e), asof) for e, m in PIPELINE_CASES]
+    ours = {k: [c.generate.render_prompt([p], [{"role": "user", "content": u}]) for u in users] for k, p in (("as_sent", persona["text"]), ("with_json", persona["json"]))}
+    return ours | {"chatml": [f"<|im_start|>system\n{persona['text']}<|im_end|>\n<|im_start|>user\n{u}<|im_end|>\n<|im_start|>assistant\n" for u in users]}
+
+
 def check_stop_tokens(c):
-    """Stopping on the markers' token ids against transformers' `stop_strings` (what `HFBackend` used before): the generated ids at the registered
-    sampling, one prompt at a time and in one batch of 8, and seconds per call. `n_stopped` counts the replies that ended on a marker, because
-    equality over replies that all hit the length limit says nothing about stopping: with the 200-example fixture none did (RESEARCH_LOG 2026-12-21).
-    So the adapter comes from the epoch slice (2,720 examples), and `p_end` is the probability of `<|im_end|>` where 16 validation replies really
-    end, with the adapter and with the base model: whether training teaches the model to stop at all."""
+    """Whether the local models end their replies, on an adapter of the epoch slice (2,720 examples) and on the base model (arms A0 and A2).
+    `p_end`: the probability of the end token where 16 validation replies really end. `replies`: the prompts of `pipeline_prompts` at the
+    registered decoding and limit; `n_ended` counts replies that stopped before the limit, `n_marker` those with a stop marker in the text, `n_json`
+    those written as JSON. `stopping`: the backend's own stopping against transformers' `stop_strings` on the same calls: equal replies, and seconds."""
     measure = _epoch_measure(c, vc.TARGET_TRAIN_TOKENS // 10, overrides=TOKEN_CAP, name="stop")
     c.free()
     out, summ = c.work / "stop_out", {k: measure[k] for k in ("train", "tok_per_s", "n_train_examples")}
     cfg = c.train.load_config("sft", {"base_model": c.model_path, "epochs": 1} | TOKEN_CAP)
     val = c.train.plan_sft(cfg, c.work / "stop_export")[1][:16]
-    prompts = [c.generate.render_prompt([], [{"role": "user", "content": p}]) for p in c.vf.PROMPTS[:N_PROMPTS]]
-    stops = c.generate.STOP_MARKERS
-    kwargs = {"token_ids": c.generate.stop_kwargs, "stop_strings": lambda tok, stop: {"stop_strings": list(stop), "tokenizer": tok}}
-    res, texts, shipped = {"train": summ}, {}, c.generate.stop_kwargs
+    short = [c.generate.render_prompt([], [{"role": "user", "content": p}]) for p in c.vf.PROMPTS[:N_PROMPTS]]
+    twin, stops, limit = pipeline_prompts(c), c.generate.STOP_MARKERS, c.generate.DEFAULT_DECODING["max_new_tokens"]
+    kw = {k: SAMPLING[k] for k in ("temperature", "top_p", "seed")} | {"stop": stops}
+    res = {"train": summ, "template": c.generate.TEMPLATE_VERSION, "p_end": {}, "replies": {}, "stopping": {}}
+    shipped = c.generate.HFBackend._stop_kwargs
+
+    def by_strings(be, stop, width):
+        return {"stop_strings": list(stop), "tokenizer": be.tokenizer}, [], list(stop)
+
     with generator(c, out / "adapter", batch_size=N_PROMPTS) as (_, be):
-        res["ids_used"] = shipped(be.tokenizer, stops).get("eos_token_id")
-        end = be.tokenizer("<|im_end|>", add_special_tokens=False)["input_ids"][0]
+        end_ids, texts = c.generate.split_stops(be.tokenizer, stops)
+        res["stops"] = {"ids": end_ids, "texts": texts, "text_tokens": [len(be.tokenizer(t, add_special_tokens=False)["input_ids"]) for t in texts]}
 
         def p_end():
             ps = []
             for e in val:
                 ids, labels, _ = c.train.TorchBackend._encode(be.tokenizer, e["messages"], e["loss_turns"], cfg.max_seq_len)
                 at = max(i for i, x in enumerate(labels) if x != -100)
-                if ids[at] != end:
+                if ids[at] != end_ids[0]:
                     raise RuntimeError("a validation target does not end on the end marker")
                 with c.torch.no_grad():
                     logits = be.model(input_ids=c.torch.tensor([ids[:at]], device=be.model.device)).logits[0, -1].float()
-                ps.append(round(float(c.torch.softmax(logits, -1)[end]), 4))
+                ps.append(round(float(c.torch.softmax(logits, -1)[end_ids[0]]), 4))
             return {"min": min(ps), "median": sorted(ps)[len(ps) // 2], "max": max(ps)}
 
-        res["p_end"] = {"adapter": p_end()}
-        with be.model.disable_adapter():
-            res["p_end"]["base"] = p_end()
-        kw = {"temperature": SAMPLING["temperature"], "top_p": SAMPLING["top_p"], "seed": SAMPLING["seed"], "stop": stops}
-        try:
-            for name in ("stop_strings", "token_ids", "stop_strings", "token_ids"):  # twice each, alternating: the second pass is free of first-call costs
-                c.generate.stop_kwargs = kwargs[name]
-                r = res[name] = {}
-                for tokens in (16, GEN_NEW_TOKENS):
+        def replies(prompts):
+            done = be.complete_batch(prompts, max_new_tokens=limit, **kw)
+            cut = [c.generate.cut_reply(x.text) for x in done]
+            return {"n": len(done), "n_ended": sum(x.output_tokens < limit for x in done), "n_marker": sum(any(m in x.text for m in stops) for x in done),
+                    "n_json": sum(t.startswith(("{", "```")) or '"reply_text"' in t for t in cut), "output_tokens": [x.output_tokens for x in done],
+                    "prompt_tokens": max(x.input_tokens for x in done), "replies": [t[:300] for t in cut]}
+
+        def compare(prompts, tokens, singles):
+            """Both ways twice, alternating, and the second pass is timed: the first pays for first-call costs."""
+            got, secs = {}, {}
+            try:
+                for name, fn in (("stop_strings", by_strings), ("shipped", shipped)) * 2:
+                    c.generate.HFBackend._stop_kwargs = fn
                     c.sync()
                     t = c.time.time()
-                    one = [be.complete(p, max_new_tokens=tokens, **kw) for p in prompts]
+                    one = [be.complete(p, max_new_tokens=tokens, **kw) for p in prompts] if singles else []
                     c.sync()
                     t1 = c.time.time()
                     many = be.complete_batch(prompts, max_new_tokens=tokens, **kw)
                     c.sync()
-                    r[f"{tokens}_new_tokens"] = {"seconds_per_single_call": round((t1 - t) / len(prompts), 2), "seconds_batch_of_8": round(c.time.time() - t1, 2),
-                                                 "output_tokens": [x.output_tokens for x in one]}
-                    texts[name, tokens] = [(x.text, x.output_tokens) for x in [*one, *many]]
-        finally:
-            c.generate.stop_kwargs = shipped
-    res["n_equal"] = {str(t): sum(a == b for a, b in zip(texts["stop_strings", t], texts["token_ids", t])) for t in (16, GEN_NEW_TOKENS)}
-    res["n_stopped"] = {str(t): sum(any(m in x for m in stops) for x, _ in texts["token_ids", t]) for t in (16, GEN_NEW_TOKENS)}
-    res["n_compared"] = 2 * len(prompts)
+                    secs[name] = {"batch_of_8": round(c.time.time() - t1, 2)} | ({"per_single_call": round((t1 - t) / len(prompts), 2)} if singles else {})
+                    got[name] = [c.generate.cut_reply(x.text) for x in [*one, *many]]
+            finally:
+                c.generate.HFBackend._stop_kwargs = shipped
+            return {"n": len(got["shipped"]), "n_equal": sum(a == b for a, b in zip(*got.values())), "seconds": secs, "limit": tokens}
+
+        res["p_end"]["adapter"] = p_end()
+        res["replies"]["adapter"] = {k: replies(twin[k]) for k in ("as_sent", "with_json")}
+        res["stopping"]["adapter"] = compare(short, GEN_NEW_TOKENS, True)
+        with be.model.disable_adapter():
+            res["p_end"]["base"] = p_end()
+            res["replies"]["base"] = {k: replies(v) for k, v in twin.items()}
+            res["replies"]["base"]["message_only"] = replies(short)  # no persona: where a base model is most likely to run on
+            res["stopping"]["base"] = compare(short, 128, False)
     return res
 
 
