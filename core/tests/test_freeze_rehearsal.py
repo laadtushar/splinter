@@ -1378,7 +1378,14 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     a3_replays = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A3"]
     assert len(a3_replays) == 3  # the style, memory-QA and must-abstain items
     score = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.mqa_score", "score"])
-    (a2_run,) = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A2"]  # arm A2: memory-QA items, base model, no adapter
+    a2_run, a2_style = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A2"]  # arm A2: memory-QA items, then the style items (H4)
+    assert a2_style[a2_style.index("--generator") + 1] == "local" and "--adapter" not in a2_style and "--qa-manifest" not in a2_style
+    # the friends rate six arms on one style items file: each arm's results file goes into the rating trials (Amendments 1q and 1r)
+    style_runs = {c[c.index("--arm") + 1]: c for c in replays if "--arm" in c and c[c.index("--items") + 1].endswith("/replay_items.jsonl")}
+    assert set(style_runs) == {"A0", "A0o", "A1", "A2", "A3"} and "--adapter" not in style_runs["A0"]
+    rated = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.rating_trials", "build"])
+    given = dict(rated[i + 1].split("=", 1) for i, t in enumerate(rated) if t == "--results")
+    assert set(given) == {*style_runs, "A3o"} and all(given[a] == c[c.index("--out") + 1] for a, c in style_runs.items()) and "--seed" not in rated
     assert a2_run[a2_run.index("--generator") + 1] == "local" and "--adapter" not in a2_run and "--qa-manifest" in a2_run
     assert any(t.endswith("/qa_results_a2.jsonl") for t in score) and any(t.endswith("/qa_results_a2.jsonl") for t in next(
         c for c in _commands(text) if c[2:4] == ["splinter.eval.s9_grader", "mqa-sheet"]))
