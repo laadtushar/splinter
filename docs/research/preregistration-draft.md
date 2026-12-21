@@ -201,7 +201,7 @@ Telling one person's real messages from an LLM imitation, with judges who know t
 - *IMPersona*, Shi et al., arXiv 2504.04332 [S16]: acquaintances chat for 3 minutes, then judge human or AI; the best system was judged human in 44.44% of interactions, against 70.53% for real humans.
 - *PTT-Lab*, Miao et al., arXiv 2612.06886 [S17]: a platform for blinded A/B source judgments about a named person (academic writing); the paper reports no human accuracy.
 - Earlier and adjacent: ECHO, arXiv 2404.13957 [S18] (acquaintances, human vs machine response; "48.3%" best success rate); *The Personal Imitation Game*, arXiv 2611.24888 [S19] (friends as interrogators, chance-level at 20 people).
-- Audience-scoped memory is published as benchmarks (arXiv 2609.36373, 2609.35233, 2609.12320; [U] this session, read 2026-12-18 per `related-work.md`).
+- Audience-scoped memory is published as memory designs tested on constructed data (arXiv 2609.36373, 2609.35233, 2609.12320 [V 2026-12-21, abstracts]).
 
 What this registration contributes: (1) **the pre-registration itself**: hypotheses, a frozen post-T test set, a rater-level confirmatory test and a power analysis fixed before data; (2) **the consent and Grant layer tested with humans**, where scoped memory exists only as benchmarks; (3) **a multi-friend, disclosed, weeks-long design** in which each Grantee rates only their own conversation; (4) **one person's code-mixed (Hinglish) style**, for which no prior paper was found (one index searched; absence is not proof). Where prior numbers bear on our planning effects, §4 ("Prior effect sizes") says so.
 
