@@ -74,7 +74,7 @@ export function Review({ session }: { session: Session }) {
   return (
     <>
       <h1>Review queue</h1>
-      <p className="muted">Only you can see this page. Rewriting a reply never changes what the friend saw.</p>
+      <p className="muted">Only you can see this page. Rewriting a reply never changes what the friend saw. <a href="/grants">Manage Grants</a></p>
       {error && <p role="alert" className="error">{error}</p>}
       <p role="status" aria-live="polite">{note}</p>
 

@@ -147,3 +147,32 @@ export const rewriteReply = (token: string, turnId: string, text: string, tag: R
 export const nextVignette = (token: string) => review<{ vignette: Vignette | null; remaining: number }>("vignette", token, {});
 export const answerVignette = (token: string, vignetteId: string, choice: "a" | "b", reason?: string) =>
   review<{ answered_at: string }>("decision", token, { vignette_id: vignetteId, choice, ...(reason ? { reason } : {}) });
+
+// --- The Owner's Grant page (S4). Owner-only: a Grantee's token is a 403 `forbidden`. Creating a Grant is not here:
+// it needs keys the server never holds, so the Owner does it from the laptop CLI. No response holds an email or a Pseudonym.
+
+export type GrantStatus = "invited" | "active" | "revoked";
+export type OwnerGrant = {
+  grant_id: string; display_name: string; status: GrantStatus; created_at: string; revoked_at: string | null; facet_ids: string[];
+};
+export type GrantList = { grants: OwnerGrant[]; available_facets: string[] };
+export type GrantError = ApiError | { code: "conflict"; reason: string } | { code: "rejected"; reason: string };
+export type GrantResult<T> = { kind: "ok"; data: T } | { kind: "error"; error: GrantError };
+
+async function grants<T>(path: string, token: string, body: unknown): Promise<GrantResult<T>> {
+  const res = await post(`/v1/grants/${path}`, token, body);
+  if (!res) return { kind: "error", error: { code: "network" } };
+  if (res.ok) {
+    const data = await res.json().catch(() => null);
+    return data ? { kind: "ok", data: data as T } : { kind: "error", error: { code: "unavailable" } };
+  }
+  const code = ((await res.clone().json().catch(() => null)) as { error?: string } | null)?.error ?? "";
+  if (res.status === 409) return { kind: "error", error: { code: "conflict", reason: code } };
+  if (res.status === 422 && code !== "invalid_request") return { kind: "error", error: { code: "rejected", reason: code } };
+  return { kind: "error", error: await errorFor(res) };
+}
+
+export const loadGrants = (token: string) => grants<GrantList>("list", token, {});
+export const revokeGrant = (token: string, grantId: string) => grants<{ revoked: boolean; grant_id: string }>("revoke", token, { grant_id: grantId });
+export const setGrantFacets = (token: string, grantId: string, facetIds: string[]) =>
+  grants<{ grant_id: string; facet_ids: string[] }>("facets", token, { grant_id: grantId, facet_ids: facetIds });

@@ -19,7 +19,7 @@ Terms (Owner, Grantee, Grant, Record, Vault, Transcript) are in `CONTEXT.md`. Us
 4. deletes the Grantee's feedback rows;
 5. inserts one `access.erasure_tombstone` row holding counts only (conversations, turns, feedback), never text.
 
-`python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` is **not** a withdrawal. It ends access and nothing else: the Transcript text stays. Use it to stop a Grantee quickly (see `re-notice.md`); use this runbook to erase.
+`python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` (or Revoke on the web `/grants` page) is **not** a withdrawal. It ends access and nothing else: the Transcript text stays. Use it to stop a Grantee quickly (see `re-notice.md`); use this runbook to erase.
 
 ## 1. Find the Grant
 
