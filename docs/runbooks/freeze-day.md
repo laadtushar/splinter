@@ -554,7 +554,7 @@ python -m splinter.eval.decisions seal --replies E0="$PRIV/decisions_e0.jsonl" -
 python -m splinter.eval.decisions score --seal "$PRIV/decisions_seal.json" --items "$PRIV/heldout_items.jsonl" --answers "$PRIV/heldout_answers.jsonl" --replies E0="$PRIV/decisions_e0.jsonl" --replies E1="$PRIV/decisions_e1.jsonl" --replies E2="$PRIV/decisions_e2.jsonl" --replies E3="$PRIV/decisions_e3.jsonl" --replies "Cø=$PRIV/decisions_c0.jsonl" --replies Clen="$PRIV/decisions_clen.jsonl" --replies W1="$PRIV/decisions_w1.jsonl" --replies W2="$PRIV/decisions_w2.jsonl" --h10a-report "$PRIV/probes_score.json" --report-out "$PRIV/decisions_score.json"
 ```
 
-No arm gives `p_a` or `samples` (the local generator returns text, not token probabilities, and its seed is fixed per call): the continuous scores and the self-consistency measure are reported unscored, which the registration allows ("where `p_a` is given").
+Every row also carries `p_a` (the probability on option A, averaged over both option orders) and `samples` (five more sampled choices), which `score` turns into the registered secondary and exploratory measures. Both come from the local model alone, on the prompt the arm already sent, so they add laptop time and no API cost.
 
 **Done when:** every `run` exits 0 with `written` equal to the item count (`format_breaks` is reported in the addendum, not hidden), `seal` exits 0 and prints `sealed` 8, the seal file's sha256 is in the private note before `score` runs, and `score` exits 0 and writes `$PRIV/decisions_score.json` with H9, H9a, H10 and H10a, each with its Holm-adjusted p. Exit 2 from `run` is a refusal (the message names what differs), not a result.
 

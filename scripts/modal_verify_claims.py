@@ -11,6 +11,7 @@ Checks (name: what it settles):
   greedy_equivalence      greedy token ids, 8 prompts x 64 new tokens: unmerged batch 1 vs merged batch 1 vs merged batch 8 (Amendment 1n)
   sampled_reproducibility registered sampling (temp 0.7, top_p 0.9, seed 20261221): same seed twice; merged vs unmerged
   ordered_batches         `OrderedBatch` at batch 8: the same turns twice give the same sampled replies; tok/s (#132)
+  decision_scoring        p_a (first-token probabilities, both option orders) and five samples per decision item (#134)
   load_in_4bit_generation `load_in_4bit` + adapter, batch 1: tok/s, peak memory, non-empty replies, greedy agreement with bf16
   sft_determinism         two SFT runs from scratch, same seed and data: adapter sha256 and validation loss equal?
   epoch_slice             the same on a tenth of the set (~180k tokens): the rate in minutes
@@ -61,6 +62,7 @@ CHECKS = {
     "greedy_equivalence": (300, 1200, "greedy ids: unmerged b1 vs merged b1 vs merged b8"),  # 40 start + ~100 SFT + 3 loads 45 + gen 51+35+5
     "sampled_reproducibility": (380, 1200, "sampled: same seed twice; merged vs unmerged"),  # as above with unmerged twice (51 x 2)
     "ordered_batches": (260, 900, "replay batches in turn order: the same turns twice give the same sampled replies; tok/s at batch 8, unmerged and merged"),  # SFT ~100 + 2 loads + 4 x ~20
+    "decision_scoring": (220, 900, "p_a and five samples per decision item: seconds, memory at three prompt lengths, agreement with generate"),
     "load_in_4bit_generation": (400, 1200, "4-bit + adapter: tok/s, memory, greedy agreement with bf16"),  # SFT + 4-bit gen + 4-bit greedy + bf16 greedy
     "sft_determinism": (300, 1200, "two SFT runs, same seed: sha256 and val loss"),  # 40 + 2 x (load 20 + ~100)
     "epoch_slice": (700, 1500, "1 epoch over a tenth of the registered set (~180k train tokens): the rate, without the full epoch's all-or-nothing risk"),
@@ -364,6 +366,39 @@ def check_ordered_batches(c):
     return res
 
 
+def check_decision_scoring(c):
+    """`p_a` and the five samples of the decision runner (#134) on the real model: seconds per item and peak memory at three prompt lengths, whether the first-token
+    probabilities equal the ones `generate` itself computes for that prompt, and whether both repeat exactly. Unmerged adapter: the path the runner takes."""
+    out, summ = train_sft(c, c.vf.build_sft_export(), "sft")
+    item = ("You are at the station and the bus is about to leave.\n\nOption A: {}\nOption B: {}\n\nWhich would you choose? "
+            "Begin your reply with the single letter A or B, then give your reason in one sentence.")
+    filler = "Evidence line: we met near the old bridge and talked about the lantern. "
+    res = {"train": summ, "n_samples": 5, "sample_tokens": 16}
+    with generator(c, out / "adapter") as (g, be):
+        for words in (0, 120, 280):
+            q = [[{"role": "user", "content": filler * words + item.format(*o)}] for o in (("run for it", "take the next one"), ("take the next one", "run for it"))]
+            prompt = c.generate.render_prompt([], q[0])
+            enc = be.tokenizer(prompt, return_tensors="pt").to(be.model.device)
+            c.reset_peaks()
+            c.sync()
+            t = c.time.time()
+            probs = [g.first_token_probs([], m, ["A", "B"]) for m in q]
+            c.sync()
+            t_probs = c.time.time() - t
+            samples = g.sample_starts([], q[0], n=5, seed=SAMPLING["seed"] + 1, max_new_tokens=16)
+            c.sync()
+            t_all, peaks = c.time.time() - t, c.peaks()
+            with c.torch.no_grad():
+                step = be.model.generate(**enc, max_new_tokens=1, do_sample=False, output_logits=True, return_dict_in_generate=True).logits[0][0].float()
+            ref = [float(c.torch.softmax(step, -1)[be.tokenizer(x, add_special_tokens=False)["input_ids"][0]]) for x in ("A", "B")]
+            res[f"prompt_{int(enc['input_ids'].shape[1])}_tokens"] = {
+                "letter_probs": probs, "generate_probs": ref, "max_abs_difference": max(abs(a - b) for a, b in zip(probs[0], ref)),
+                "seconds_two_orders": round(t_probs, 2), "seconds_item": round(t_all, 2), "sample_starts": samples, **peaks,
+                "repeats_exactly": probs == [g.first_token_probs([], m, ["A", "B"]) for m in q]
+                and samples == g.sample_starts([], q[0], n=5, seed=SAMPLING["seed"] + 1, max_new_tokens=16)}
+    return res
+
+
 def check_load_in_4bit_generation(c):
     out, summ = train_sft(c, c.vf.build_sft_export(), "sft")
     adapter, ps = out / "adapter", list(c.vf.PROMPTS[:N_PROMPTS])
@@ -545,7 +580,7 @@ def run_check(name, fn, model_path="/model", where="modal", *args):
 
 
 FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducibility": check_sampled_reproducibility,
-             "ordered_batches": check_ordered_batches,
+             "ordered_batches": check_ordered_batches, "decision_scoring": check_decision_scoring,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
              "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "micro_batch_sweep": check_micro_batch_sweep, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor}
 
@@ -632,6 +667,10 @@ if modal is not None:
     def ordered_batches():
         return run_check("ordered_batches", check_ordered_batches)
 
+    @app.function(**_opts("decision_scoring"))
+    def decision_scoring():
+        return run_check("decision_scoring", check_decision_scoring)
+
     @app.function(**_opts("load_in_4bit_generation"))
     def load_in_4bit_generation():
         return run_check("load_in_4bit_generation", check_load_in_4bit_generation)
@@ -660,7 +699,7 @@ if modal is not None:
     def library_versions():
         return run_check("library_versions", check_library_versions)
 
-    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "ordered_batches": ordered_batches, "load_in_4bit_generation": load_in_4bit_generation,
+    REMOTE = {"greedy_equivalence": greedy_equivalence, "sampled_reproducibility": sampled_reproducibility, "ordered_batches": ordered_batches, "decision_scoring": decision_scoring, "load_in_4bit_generation": load_in_4bit_generation,
               "sft_determinism": sft_determinism, "full_scale_epoch": full_scale_epoch, "epoch_slice": epoch_slice, "micro_batch_sweep": micro_batch_sweep, GPU_MONITOR: gpu_monitor_command, "library_versions": library_versions}
 
     @app.local_entrypoint()
