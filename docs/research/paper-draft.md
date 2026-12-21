@@ -156,7 +156,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, graders, rating trial builder and scorer) | `core/src/splinter/eval/` | built; not yet run on real data. Not built: the rating page, the opinion-prompt replay, control arm C, the A0 decision comparison for H5b, and the mixed-effects estimation model |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, the A0 decision comparison for H5b, graders, rating trial builder and scorer) | `core/src/splinter/eval/` | built; not yet run on real data. Not built: the rating page, the opinion-prompt replay, control arm C, and the mixed-effects estimation model |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
 | Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
