@@ -67,12 +67,12 @@ done
 **Done when:** every file printed with no error, and
 
 ```
-psql "$DIRECT_DB_URL" -At -c "select count(*) from information_schema.tables where table_schema in ('records','access','twin') and table_type = 'BASE TABLE'"          # 12
+psql "$DIRECT_DB_URL" -At -c "select count(*) from information_schema.tables where table_schema in ('records','access','twin') and table_type = 'BASE TABLE'"          # 16
 psql "$DIRECT_DB_URL" -At -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('records','access','twin') and c.relkind = 'r' and not c.relrowsecurity"   # 0
 psql "$DIRECT_DB_URL" -At -c "show hnsw.iterative_scan"          # relaxed_order  (in a new session)
 ```
 
-print 12, 0 and `relaxed_order` (the count is 12 for the migrations at the time of writing; a later migration that adds a table changes it, and then this line is the one to update).
+print 16, 0 and `relaxed_order` (the count is 16 for the migrations at the time of writing; a later migration that adds a table changes it, and then this line is the one to update).
 
 ## Step 4. Create the core's connection role
 

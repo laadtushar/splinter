@@ -18,6 +18,7 @@ from .budget import PostgresBudgetStore
 from .feedback_export import PostgresFeedbackExportReader
 from .postgres import PostgresRecordStore
 from .owner_grants import PostgresOwnerGrants
+from .rating import PostgresRatingStore
 from .review import PostgresReviewStore
 from .training_export import PostgresTrainingExportReader
 from .twin_log import PostgresTwinStore
@@ -66,6 +67,11 @@ class Database:
     def owner_grants(conn: Connection, owner_id: str) -> PostgresOwnerGrants:
         """The Owner's Grant page (S4): list, revoke, narrow, as the Owner's own JWT."""
         return PostgresOwnerGrants(conn, owner_id)
+
+    @staticmethod
+    def rating_store(conn: Connection, owner_id: str) -> PostgresRatingStore:
+        """The rating sessions (#146): a rater's own trials and ratings; the Owner's load and export."""
+        return PostgresRatingStore(conn, owner_id)
 
     def feedback_export_reader(conn: Connection, owner_id: str) -> PostgresFeedbackExportReader:
         """The preference export's read-only source (`splinter.feedback.export`)."""

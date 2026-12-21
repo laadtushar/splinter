@@ -1,0 +1,267 @@
+"""The rating page's server side (laadtushar/splinter#146): build -> load -> rate over HTTP -> export -> score on synthetic
+data, and every refusal: another rater's item, signed out, the Owner, the key file, a second rating, ratings before the
+analysis commit. Needs Postgres; no network."""
+
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
+pytest.importorskip("starlette", reason="the HTTP tests need the `serve` extra: pip install -e '.[serve]'")
+pytest.importorskip("jwt", reason="the HTTP tests need the `serve` extra: pip install -e '.[serve]'")
+import psycopg  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+from splinter.eval import rating_score as rs  # noqa: E402
+from splinter.eval import rating_site  # noqa: E402
+from splinter.eval import rating_trials as rt  # noqa: E402
+from splinter.twin.app import create_app  # noqa: E402
+from splinter.twin.auth import TokenVerifier  # noqa: E402
+from splinter.twin.rating import RatingService  # noqa: E402
+from splinter.twin.ratelimit import IpRateLimiter  # noqa: E402
+
+from pg_harness import as_session, claims  # noqa: E402
+from test_friend_gate import post, rows, service  # noqa: E402
+from test_rating_trials import make_world, roster  # noqa: E402
+from twin_ask_fixtures import JWT_SECRET, FakeAnthropic  # noqa: E402
+from twin_fixtures import OWNER_A, OWNER_B  # noqa: E402
+
+pytestmark = pytest.mark.needs_pgvector_08
+G0 = "00000000-0000-4000-8000-0000000000e0"
+G1 = "00000000-0000-4000-8000-0000000000e1"
+G_NONE = "00000000-0000-4000-8000-0000000000e2"  # an active Grant with no trials
+RATERS = {"g0": G0, "g1": G1}
+COMMIT = "a" * 40
+BLIND_WORDS = re.compile(r'"(arm|real_side|a3_side|task|seed|correct|score|stratum|item_id|dodge)"')
+
+
+@pytest.fixture(scope="module")
+def trials():
+    arms, texts, thread_of, answers, _, _ = make_world({"th0": 250, "th1": 250})
+    key, files, _ = rt.build(arms, texts, thread_of, answers, roster(2, 0), seed=20261221)
+    return key, files
+
+
+@pytest.fixture()
+def world(db_url, trials, tmp_path, monkeypatch, capsys):
+    """Three active Grants; the trial files of g0 and g1 loaded by the Owner's command."""
+    with psycopg.connect(db_url, autocommit=True) as c:
+        for n, grant in enumerate((G0, G1, G_NONE)):
+            c.execute("insert into access.grant (id, owner_id, grantee_email_hash, grantee_pseudonym, grantee_display_name, facet_ids, status)"
+                      " values (%s, %s, %s, 'Person-zzzzzzzz', 'Friend', %s, 'active')", [grant, OWNER_A, f"h{n}", ["general"]])
+    key, files = trials
+    for rid, data in files.items():
+        (tmp_path / f"trials_{rid}.jsonl").write_bytes(data)
+    (tmp_path / "key.jsonl").write_bytes(key)
+    (tmp_path / "owner.json").write_text(json.dumps(claims(OWNER_A)))
+    monkeypatch.setenv("DATABASE_URL", db_url)
+
+    def cli(cmd, *args):
+        code = rating_site.main([cmd, "--owner-id", OWNER_A, "--claims-json", str(tmp_path / "owner.json"), *map(str, args)])
+        out = capsys.readouterr()
+        return code, json.loads(out.out) if code == 0 else out.err
+
+    assert cli("load", "--assign", f"g0={G0}", "--assign", f"g1={G1}", tmp_path / "trials_g0.jsonl", tmp_path / "trials_g1.jsonl") \
+        == (0, {"raters": 2, "items": 720})
+    return db_url, tmp_path, cli
+
+
+def api(db_url):
+    svc = service(db_url, FakeAnthropic())
+    return TestClient(create_app(svc, verifier=TokenVerifier(legacy_secret=JWT_SECRET), rating=RatingService(svc.database, svc.config.owner_id),
+                                 rate_limiter=IpRateLimiter(per_minute=100000, burst=100000, trusted_hops=1)))
+
+
+def call(c, path, body=None, grant=G0, **auth):
+    return post(c, {} if body is None else body, f"/v1/rating/{path}", grant=grant, **auth)
+
+
+def start(c, grant=G0):
+    r = call(c, "covariates", {"texting_frequency": 4, "ai_familiarity": 6}, grant)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def answer_for(item, n):
+    if item["kind"] == "pool":
+        return {"id": item["id"], "ranking": [o["option_id"] for o in reversed(item["options"])]}
+    return {"id": item["id"], "choice": "left" if n % 3 else "right", "confidence": n % 5 + 1}
+
+
+def saved(db_url):
+    return rows(db_url, "select count(*) from twin.rating_response")[0][0]
+
+
+# --- the whole path ------------------------------------------------------------------------------------------------
+
+def test_build_load_rate_release_export_score(world, trials):
+    db_url, tmp, cli = world
+    c = api(db_url)
+    assert call(c, "next").json() == {"state": "covariates"}
+    state, seen = start(c), []
+    while state["state"] == "item":
+        item = state["item"]
+        assert state["done"] == len(seen) and state["total"] == 360
+        assert set(item) == ({"id", "kind", "session", "prompt", "options"} if item["kind"] == "pool"
+                             else {"id", "kind", "session", "prompt", "question", "left", "right"})
+        assert state["session_started"] == any(s["session"] == item["session"] for s in seen)
+        r = call(c, "answer", answer_for(item, len(seen)))
+        assert r.status_code == 200 and not BLIND_WORDS.search(r.text), r.text
+        seen.append(item)
+        state = r.json()
+    assert state == {"state": "done", "done": 360, "total": 360}
+    assert [s["kind"] for s in seen] == ["pool"] * 60 + ["trial"] * 300  # every ranking pool before any trial
+    assert [s["session"] for s in seen] == sorted(s["session"] for s in seen) and {s["session"] for s in seen} == {1, 2}
+    start(c, G1)  # the second rater, through the same database function, on one connection
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        as_session(conn, claims(OWNER_A, G1))
+        for n, (iid, kind, options) in enumerate(conn.execute("select item_id, kind, options from twin.rating_item order by seq").fetchall()):
+            body = answer_for({"id": iid, "kind": kind, "options": options}, n + 1)
+            args = [iid, body.get("choice"), body.get("confidence"), json.dumps(body["ranking"]) if kind == "pool" else None]
+            assert conn.execute("select twin.record_rating(%s, %s, %s, %s::jsonb)", args).fetchone() == ("recorded",)
+    assert cli("progress") == (0, {"raters": [{"rater_id": r, "group": "grantee", "done": 360, "total": 360, "covariates": True} for r in ("g0", "g1")]})
+    out, cov = tmp / "ratings.jsonl", tmp / "covariates.jsonl"
+    code, err = cli("export", "--out", out)
+    assert code == 2 and "not released" in err and not out.exists()
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    assert cli("release", "--analysis-commit", "b" * 40)[0] == 2  # the record is not changed
+    assert cli("export", "--out", out, "--covariates-out", cov) == (0, {"analysis_commit": COMMIT, "ratings": 720, "raters_with_covariates": 2})
+    assert cli("export", "--out", out)[0] == 2 and out.stat().st_mode & 0o777 == 0o600
+    assert json.loads(cov.read_text().splitlines()[0]) == {"rater_id": "g0", "texting_frequency": 4, "ai_familiarity": 6}
+
+    key, files = trials
+    joined = rs.join(list(files.values()), key, out.read_bytes())
+    assert (len(joined["trials"]), len(joined["pools"])) == (600, 120)
+    report = tmp / "report.json"
+    assert rs.main(["score", "--trials", str(tmp / "trials_g0.jsonl"), "--trials", str(tmp / "trials_g1.jsonl"), "--key", str(tmp / "key.jsonl"),
+                    "--ratings", str(out), "--report-out", str(report), "--reps", "20"]) == 0
+    assert {"H1", "H1b", "H4", "H7", "H8"} <= set(json.loads(report.read_text()))
+
+
+# --- refusals --------------------------------------------------------------------------------------------------------
+
+BODIES = [("next", {}), ("covariates", {"texting_frequency": 1, "ai_familiarity": 1}), ("answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]})]
+
+
+@pytest.mark.parametrize("path,body", BODIES)
+def test_signed_out_and_the_owner_are_refused(world, path, body):
+    db_url, *_ = world
+    c = api(db_url)
+    assert c.post(f"/v1/rating/{path}", json=body).status_code == 401
+    r = call(c, path, body, grant=None)
+    assert r.status_code == 403 and r.json() == {"error": "forbidden"}
+    assert call(c, path, body, owner_id=OWNER_B).status_code == 403
+    assert saved(db_url) == 0
+
+
+@pytest.mark.parametrize("path,body", BODIES)
+def test_a_revoked_grant_is_refused(world, path, body):
+    db_url, *_ = world
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        conn.execute("update access.grant set status = 'revoked', revoked_at = now() where id = %s", [G0])
+    r = call(api(db_url), path, body)
+    assert r.status_code == 403 and r.json() == {"error": "grant_inactive"} and saved(db_url) == 0
+
+
+def test_another_raters_item_is_not_found_and_nothing_is_saved(world):
+    db_url, *_ = world
+    c = api(db_url)
+    start(c)
+    r = call(c, "answer", {"id": "g1-p001", "ranking": ["o1", "o2", "o3", "o4"]})
+    assert r.status_code == 404 and r.json() == {"error": "not_found"} and saved(db_url) == 0
+    assert call(c, "next", grant=G_NONE).json() == {"state": "not_assigned"}
+    r = call(c, "answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}, grant=G_NONE)
+    assert r.status_code == 404 and r.json() == {"error": "not_assigned"} and saved(db_url) == 0
+
+
+def test_order_covariates_first_and_a_saved_rating_cannot_change(world):
+    db_url, *_ = world
+    c = api(db_url)
+    first = {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}
+    assert call(c, "answer", first).json() == {"error": "covariates_first"}
+    start(c)
+    assert call(c, "covariates", {"texting_frequency": 1, "ai_familiarity": 1}).json() == {"error": "already_answered"}
+    for iid in ("g0-p002", "g0-t001"):  # not the next item; an opinion trial can never come before the pools
+        assert call(c, "answer", {"id": iid, "choice": "left", "confidence": 3}).json() == {"error": "out_of_order"}
+    for bad in ({"ranking": ["o1", "o2", "o3"]}, {"ranking": ["o1", "o1", "o3", "o4"]}, {"choice": "left", "confidence": 3}):
+        assert call(c, "answer", {"id": "g0-p001"} | bad).json() == {"error": "invalid"}
+    for bad in ({"id": "g0-p001"}, {"id": "g0-p001", "choice": "left"}, {"id": "g0-p001", "choice": "left", "confidence": 6},
+                {"id": "g0-p001", "choice": "left", "confidence": True}, {"choice": "left", "confidence": 1}):
+        assert call(c, "answer", bad).status_code == 422
+    assert call(c, "answer", first).status_code == 200
+    again = call(c, "answer", first | {"ranking": ["o4", "o3", "o2", "o1"]})
+    assert again.status_code == 409 and again.json() == {"error": "already_rated"}
+    assert rows(db_url, "select ranking from twin.rating_response") == [(first["ranking"],)]
+
+
+def test_row_level_security(world):
+    db_url, *_ = world
+    c = api(db_url)
+    start(c)
+    assert call(c, "answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}).status_code == 200
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        def n(table):
+            return conn.execute(f"select count(*) from {table}").fetchone()[0]
+
+        as_session(conn, claims(OWNER_A, G0))
+        assert (n("twin.rating_rater"), n("twin.rating_item"), n("twin.rating_response")) == (1, 360, 1)
+        for sql in ("insert into twin.rating_response (owner_id, item_id, choice, confidence) values (%s, 'g0-t001', 'left', 1)",
+                    "update twin.rating_response set confidence = 5 where owner_id = %s", "delete from twin.rating_response where owner_id = %s",
+                    "insert into twin.rating_release (owner_id, analysis_commit) values (%s, repeat('c', 40))"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(sql, [OWNER_A])
+        as_session(conn, claims(OWNER_A, G1))
+        assert (n("twin.rating_item"), n("twin.rating_response")) == (360, 0)
+        as_session(conn, claims(OWNER_A))  # the Owner: trials yes, saved ratings not before the release
+        assert (n("twin.rating_item"), n("twin.rating_response")) == (720, 0)
+        for sql in ("update twin.rating_response set confidence = 5", "delete from twin.rating_item"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(sql)
+        conn.execute("insert into twin.rating_release (owner_id, analysis_commit) values (%s, %s)", [OWNER_A, COMMIT])
+        assert n("twin.rating_response") == 1
+        as_session(conn, claims(OWNER_B))
+        assert [n(t) for t in ("twin.rating_rater", "twin.rating_item", "twin.rating_response", "twin.rating_release")] == [0, 0, 0, 0]
+
+
+def test_withdrawal_erases_the_raters_trials_and_ratings(world):
+    db_url, *_ = world
+    c = api(db_url)
+    start(c)
+    assert call(c, "answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}).status_code == 200
+    assert post(c, {}, "/v1/withdraw", grant=G0).status_code == 200
+    assert saved(db_url) == 0 and rows(db_url, "select rater_id, count(*) from twin.rating_item group by 1") == [("g1", 360)]
+
+
+# --- the loader never takes the key ------------------------------------------------------------------------------------
+
+def test_load_refuses_the_key_a_row_with_an_arm_and_a_second_load(world, trials):
+    db_url, tmp, cli = world
+    key, files = trials
+    header, first, *rest = files["g0"].decode().splitlines()
+    leaky = tmp / "leaky.jsonl"
+    leaky.write_text("\n".join([header, json.dumps(json.loads(first) | {"arm": "A3"}), *rest]) + "\n")
+    before = rows(db_url, "select count(*) from twin.rating_item")
+    for path in (tmp / "key.jsonl", leaky):
+        code, err = cli("load", "--assign", f"g0={G_NONE}", path)
+        assert code == 2 and "key file must never be loaded" in err
+    code, err = cli("load", "--assign", f"g0={G0}", tmp / "trials_g0.jsonl")
+    assert code == 2 and "already loaded" in err
+    assert rows(db_url, "select count(*) from twin.rating_item") == before
+    assert not BLIND_WORDS.search(json.dumps(rows(db_url, "select * from twin.rating_item"), default=str))
+    cols = {r[0] for r in rows(db_url, "select column_name from information_schema.columns where table_schema = 'twin' and table_name like 'rating%%'")}
+    assert not cols & {"arm", "real_side", "a3_side", "task", "seed", "correct", "score"}
+
+
+def test_prepare_refuses_a_stranger_and_a_missing_or_unused_assignment():
+    arms, texts, thread_of, answers, _, _ = make_world({"th0": 250})
+    _, files, _ = rt.build(arms, texts, thread_of, answers, roster(1, 1), seed=1)
+    g0, s0 = ("g0", files["g0"]), ("s0", files["s0"])
+    for named, assign, why in (([s0], [f"s0={G0}"], "stranger"), ([g0], [f"g9={G0}"], "no --assign"),
+                               ([g0], [f"g0={G0}", f"g9={G1}"], "no trial file"), ([g0], ["g0=nope"], "--assign takes")):
+        with pytest.raises(rating_site.RatingSiteError, match=why):
+            rating_site.prepare(named, assign)
+    raters, items = rating_site.prepare([g0], [f"g0={G0}"])
+    assert [i["seq"] for i in items] == list(range(1, len(items) + 1)) and raters[0]["grant_id"] == G0

@@ -73,3 +73,16 @@ class GrantAdminConflict(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+class GranteeOnly(PermissionError):
+    """A rating route called with the Owner's token: HTTP 403 `forbidden`."""
+
+
+class RatingRefused(Exception):
+    """A rating the database did not record: `status` with `code` (`not_assigned`, `not_found`, `already_rated`,
+    `already_answered`, `covariates_first`, `out_of_order`, `invalid`)."""
+
+    def __init__(self, code: str, status: int):
+        super().__init__(code)
+        self.code, self.status = code, status

@@ -176,3 +176,38 @@ export const loadGrants = (token: string) => grants<GrantList>("list", token, {}
 export const revokeGrant = (token: string, grantId: string) => grants<{ revoked: boolean; grant_id: string }>("revoke", token, { grant_id: grantId });
 export const setGrantFacets = (token: string, grantId: string, facetIds: string[]) =>
   grants<{ grant_id: string; facet_ids: string[] }>("facets", token, { grant_id: grantId, facet_ids: facetIds });
+
+// --- The rating page (laadtushar/splinter#146). Grantee-only: the Owner's token is a 403 `forbidden`. A response holds
+// the next unrated item and counts: no arm, no real side, no score.
+
+export type RatingItem = { id: string; session: 1 | 2; prompt: string } & (
+  | { kind: "trial"; question: "real" | "style"; left: string; right: string }
+  | { kind: "pool"; options: { option_id: string; text: string }[] }
+);
+export type RatingState =
+  | { state: "not_assigned" }
+  | { state: "covariates" }
+  | { state: "done"; done: number; total: number }
+  | { state: "item"; done: number; total: number; session_started: boolean; item: RatingItem };
+export type RatingAnswer = { id: string; choice: "left" | "right"; confidence: number } | { id: string; ranking: string[] };
+export type RatingError = ApiError | { code: "conflict"; reason: string };
+export type RatingResult = { kind: "ok"; data: RatingState } | { kind: "error"; error: RatingError };
+
+async function rating(path: string, token: string, body: unknown): Promise<RatingResult> {
+  const res = await post(`/v1/rating/${path}`, token, body);
+  if (!res) return { kind: "error", error: { code: "network" } };
+  if (res.ok) {
+    const data = await res.json().catch(() => null);
+    return data && typeof data.state === "string" ? { kind: "ok", data: data as RatingState } : { kind: "error", error: { code: "unavailable" } };
+  }
+  if (res.status === 409) {
+    const code = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "";
+    return { kind: "error", error: { code: "conflict", reason: code } };
+  }
+  return { kind: "error", error: await errorFor(res) };
+}
+
+export const loadRating = (token: string) => rating("next", token, {});
+export const saveCovariates = (token: string, textingFrequency: number, aiFamiliarity: number) =>
+  rating("covariates", token, { texting_frequency: textingFrequency, ai_familiarity: aiFamiliarity });
+export const saveRating = (token: string, answer: RatingAnswer) => rating("answer", token, answer);

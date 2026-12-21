@@ -58,7 +58,7 @@ export function App() {
       <>
         <h1>You have withdrawn</h1>
         <p role="status">
-          Your access has ended and your chats and feedback have been erased. You have been signed out. The Owner&rsquo;s own Records are
+          Your access has ended and your chats, feedback and ratings have been erased. You have been signed out. The Owner&rsquo;s own Records are
           not affected by this; that is a separate consent. You can close this page.
         </p>
       </>

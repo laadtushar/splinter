@@ -1,6 +1,6 @@
 # Twin web chat (S4b)
 
-The browser side of the Twin for invited friends (Grantees): email sign-in with a 6-digit code, the notice and "I agree" step, the chat with a thumb up/down (and three optional reasons) under each Twin reply, sign out, and one-click withdrawal. It talks to the Twin API (`POST /v1/ask`, `POST /v1/feedback`, `POST /v1/withdraw`, contract in the docstring of `core/src/splinter/twin/app.py`) with the user's Supabase access token as the bearer.
+The browser side of the Twin for invited friends (Grantees): email sign-in with a 6-digit code, the notice and "I agree" step, the chat with a thumb up/down (and three optional reasons) under each Twin reply, sign out, and one-click withdrawal. The same app holds the rating page (below). The chat talks to the Twin API (`POST /v1/ask`, `POST /v1/feedback`, `POST /v1/withdraw`, contract in the docstring of `core/src/splinter/twin/app.py`) with the user's Supabase access token as the bearer.
 
 Next.js (App Router), TypeScript, pnpm. The app is client-rendered: there is no server code, no API route and no secret. It holds only the Supabase **publishable** key. No analytics, no third-party scripts, no telemetry (`NEXT_TELEMETRY_DISABLED=1` is set in every script and in CI).
 
@@ -56,6 +56,10 @@ The browser calls the Twin API directly, so the API (a different origin from thi
 ## Owner Grant page (S4)
 
 `/grants` is the Owner's page for the friends' Grants: each Grant's display name, status and Facets, a Facet checkbox set with Save (narrow, or widen back; never the Vault), and Revoke behind a confirm step. It calls `POST /v1/grants/list|revoke|facets` (contract in `core/src/splinter/twin/app.py`); a Grantee's session is told the page is not for it and the API answers 403 anyway. It has no export or download, and no response carries an email or a Pseudonym. Adding a friend is not here: it needs the Pseudonym key and the Supabase admin key, so it stays the Owner's command on their own machine (`python -m splinter.twin.grants create`). A revoke ends access only; the friend's chats are erased by the friend's own withdrawal.
+
+## Rating page (`/rate`)
+
+A rater (a Grantee) signs in as for the chat and does their own blind trials: the two registered covariate questions first, then every ranking pool, then the forced-choice trials (left and right reply, "Which is the real reply?" or "Which sounds more like the Owner?", and a 1 to 5 confidence), over two sessions, resumable at any point. Nothing shows feedback, a score, an arm or the real side, and a saved answer cannot be changed. It calls `POST /v1/rating/next|covariates|answer` (contract in `core/src/splinter/twin/app.py`); the Owner's session is told the page is not for it and the API answers 403. Trials are loaded and ratings exported with `python -m splinter.eval.rating_site` (`docs/runbooks/freeze-day.md` step 27). Raters without a Grant (strangers) cannot sign in.
 
 ## Owner review page (S7)
 
