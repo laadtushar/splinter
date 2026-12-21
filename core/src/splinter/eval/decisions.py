@@ -1,6 +1,7 @@
 """Score the decision arms on the held-out vignette bank (pre-registration Amendment 1g, items 9 and 10).
 
   python -m splinter.eval.decisions seal --replies E0=e0.jsonl --replies E3=e3.jsonl ... --out seal.json
+      [--h6a-baseline E0 --h6a-best B1|B2 --h6-items stable|w1|w2]   (required when a B arm is sealed)
   python -m splinter.eval.decisions score --seal seal.json --items items.jsonl --answers answers.jsonl \
       --replies E0=e0.jsonl --replies E3=e3.jsonl ... --report-out report.json [--seed 20261220] [--h10a-report probes.json]
 
@@ -28,6 +29,14 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
     when it is unscored (an arm or its labels missing), H10a stays in the family with p = 1 and says why, which can only make
     the others' adjusted p larger.
   An arm the tests need that has no reply file leaves its hypothesis unscored, with the same p = 1.
+
+**H6a and H6b** (§2 and §5; the *secondary* family, not this file's elicitation family). The registration does not say which arm
+is the baseline, how the "best" non-weight adapter is chosen or which wave is "correct", so all three are given to `seal`, before
+the answers are opened, and have no default: `--h6a-baseline`, `--h6a-best`, `--h6-items`.
+  * H6a best > baseline: exact one-sided McNemar; `difference_at_least_5pp` says whether the registered 5 points are met.
+  * H6b B3 > best, one-sided: H6b is *falsified* when B3 is significantly better.
+  Their raw p-values are in `secondary_family_input`; the decision needs the Holm step over the whole secondary family
+  (`python -m splinter.eval.rating_score holm --family secondary`). An unscored one (an arm did not run) goes in at p = 1.
 
 **Reported without a test:** each arm's accuracy on the stable items and on all items (mean over the two waves);
 normalised accuracy (accuracy against wave 1 ÷ the Owner's retest agreement, H5's statistic as in Park et al.,
@@ -65,7 +74,11 @@ Z95_ONE_SIDED = 1.6448536269514722
 Z95_TWO_SIDED = 1.959963984540054
 CHOICES = ("A", "B")
 FAMILY = ("H9", "H9a", "H10", "H10a")
-ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2")
+ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2", "B1", "B2", "B3")
+B_ARMS = ("B1", "B2", "B3")
+NON_WEIGHT = ("B1", "B2")  # H6a's "profile or reranker"
+H6_ITEMS = ("stable", "w1", "w2")
+H6A_MARGIN = 0.05
 TESTS = {  # hypothesis: (better arm, other arm) in the one-sided direction tested
     "H9": ("E3", "E0"),
     "H9a": ("E3", "Clen"),
@@ -113,6 +126,7 @@ class Bank:
     answers: dict[str, Answer]
     replies: dict[str, dict[str, Reply]] = field(default_factory=dict)  # arm -> id -> reply
     h10a: Mapping | None = None  # the `h10a` block of a probes score report: counts of the paired absence probes
+    h6: Mapping | None = None  # the sealed H6 choices: {baseline, best, items}
 
 
 # ---------------------------------------------------------------- statistics
@@ -240,17 +254,49 @@ def _p_owner(reply: Reply | None, answer: str) -> float | None:
     return reply.p_a if answer == "A" else 1 - reply.p_a
 
 
-def compare(bank: Bank, better: str, other: str, ids: Sequence[str]) -> dict:
-    """Paired comparison on stable `ids`: discordant counts, McNemar p and the accuracy difference."""
+def compare(bank: Bank, better: str, other: str, ids: Sequence[str], wave: str = "w1") -> dict:
+    """Paired comparison on `ids` against the answer of `wave` (on stable ids both waves agree): discordant counts, McNemar p and
+    the accuracy difference."""
     rb, ro = bank.replies[better], bank.replies[other]
     b = c = 0
     for i in ids:
-        x, y = _agree(rb.get(i), bank.answers[i].w1), _agree(ro.get(i), bank.answers[i].w1)
+        answer = getattr(bank.answers[i], wave)
+        x, y = _agree(rb.get(i), answer), _agree(ro.get(i), answer)
         b += x and not y
         c += y and not x
     n = len(ids)
     return {"n": n, "better_only": b, "other_only": c, "difference": (b - c) / n if n else math.nan,
             "p_one_sided": mcnemar_one_sided(b, c)}
+
+
+def check_h6(h6: Mapping | None) -> dict:
+    """The three H6 choices, or DecisionsError naming what is missing or unknown."""
+    h6 = h6 or {}
+    allowed = {"baseline": tuple(a for a in ARMS if a not in B_ARMS), "best": NON_WEIGHT, "items": H6_ITEMS}
+    flags = {"baseline": "--h6a-baseline", "best": "--h6a-best", "items": "--h6-items"}
+    bad = [f"{flags[k]} ({', '.join(v)})" for k, v in allowed.items() if h6.get(k) not in v]
+    if bad:
+        raise DecisionsError("H6 is scored only with every choice given, before the answers are opened: " + "; ".join(bad))
+    return {k: h6[k] for k in allowed}
+
+
+def score_h6(bank: Bank, ids: Sequence[str], stable: Sequence[str]) -> dict:
+    """H6a and H6b (module docstring), unadjusted."""
+    h6 = check_h6(bank.h6)
+    rows = list(stable) if h6["items"] == "stable" else list(ids)
+    wave = "w2" if h6["items"] == "w2" else "w1"
+    out = {}
+    for h, better, other in (("H6a", h6["best"], h6["baseline"]), ("H6b", "B3", h6["best"])):
+        head = {"arms": f"{better} vs {other}", "items": h6["items"]}
+        missing = [a for a in (better, other) if a not in bank.replies]
+        if missing:
+            out[h] = head | {"scored": False, "reason": f"no reply file for {' and '.join(missing)}"}
+            continue
+        t = compare(bank, better, other, rows, wave)
+        if h == "H6a":
+            t["difference_at_least_5pp"] = t["difference"] >= H6A_MARGIN
+        out[h] = head | t
+    return out
 
 
 def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
@@ -338,6 +384,15 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
              for i in stable]
         return {"n": len(d), "difference": sum(d) / len(d) if d else math.nan, "ci95": bootstrap_interval(d, rng)}
 
+    h6, h6_report = None, {}
+    if bank.h6 is not None or any(a in bank.replies for a in B_ARMS):
+        h6 = score_h6(bank, ids, stable)
+        h6_report = {"h6_choices": check_h6(bank.h6), "h6_tests": h6,
+                     "secondary_family_input": {h: t.get("p_one_sided", 1.0) for h, t in h6.items()},
+                     "secondary_family_note": "Holm over the whole secondary family: `python -m splinter.eval.rating_score holm "
+                                              "--family secondary`; H6a is falsified when its adjusted p >= .05, H6b when B3's "
+                                              "adjusted p < .05 with a positive difference"}
+
     descriptive = {f"{a} - {b}": paired(a, b) for a, b in STEPS if a in bank.replies and b in bank.replies}
     if "Cø" in bank.replies:
         descriptive |= {f"{a} - Cø": paired(a, "Cø") for a in arms if a != "Cø"}
@@ -349,7 +404,7 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
             [i for i in ids if bank.items[i].riskier in CHOICES]),
         "seed": seed, "alpha": ALPHA, "family": list(FAMILY),
         "tests": tests, "arms": per_arm, "paired_steps": descriptive,
-    }
+    } | h6_report
 
 
 # ---------------------------------------------------------------- files
@@ -416,10 +471,13 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def seal(replies: Mapping[str, Path]) -> dict:
+def seal(replies: Mapping[str, Path], h6: Mapping | None = None) -> dict:
     for arm, path in replies.items():
         load_replies(path)  # refuse a malformed file now, not after the answers are open
-    return {"sealed_replies": {arm: sha256_file(p) for arm, p in sorted(replies.items())}}
+    out = {"sealed_replies": {arm: sha256_file(p) for arm, p in sorted(replies.items())}}
+    if any(a in replies for a in B_ARMS) or any(v is not None for v in (h6 or {}).values()):
+        out["h6"] = check_h6(h6)
+    return out
 
 
 def check_seal(sealed: Mapping, replies: Mapping[str, Path]) -> None:
@@ -458,6 +516,9 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("seal", help="hash every arm's reply file before the answers are opened")
     s.add_argument("--replies", action="append", required=True, metavar="ARM=PATH")
     s.add_argument("--out", required=True, type=Path, help="seal file (private; refused inside the public repo)")
+    s.add_argument("--h6a-baseline", help="H6a: the arm read as \"persona + retrieval\" (required with a B arm)")
+    s.add_argument("--h6a-best", choices=NON_WEIGHT, help="H6a, H6b: the best non-weight adapter, chosen without the held-out answers")
+    s.add_argument("--h6-items", choices=H6_ITEMS, help="H6a, H6b: which answer is correct")
     c = sub.add_parser("score", help="score sealed replies against the Owner's two waves")
     c.add_argument("--seal", required=True, type=Path)
     c.add_argument("--items", required=True, type=Path)
@@ -470,7 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     replies = _arm_paths(args.replies, ap)
     try:
         if args.cmd == "seal":
-            data = seal(replies)
+            data = seal(replies, {"baseline": args.h6a_baseline, "best": args.h6a_best, "items": args.h6_items})
             _write(args.out, data, refuse_public_repo)
             print(json.dumps({"sealed": len(data["sealed_replies"]), "seal_sha256": sha256_file(args.out)}))
             return 0
@@ -486,12 +547,18 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(probes_report, dict):
                 raise DecisionsError("the H10a probe report has no h10a block")
         bank.h10a = probes_report
+        if "h6" not in sealed and any(a in replies for a in B_ARMS):
+            raise DecisionsError("the seal holds no H6 choices: seal again, before the answers are opened")
+        bank.h6 = sealed.get("h6")
         report = score(bank, seed=args.seed) | {"seal_sha256": sha256_file(args.seal), "replies_sha256": sealed["sealed_replies"]}
         if args.h10a_report is not None:
             report["h10a_report_sha256"] = sha256_file(args.h10a_report)
         _write(args.report_out, report, refuse_public_repo)
-        print(json.dumps({h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
-                              if k in report["tests"][h]} for h in FAMILY}))
+        printed = {h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
+                       if k in report["tests"][h]} for h in FAMILY}
+        if "secondary_family_input" in report:
+            printed["secondary_family_input"] = report["secondary_family_input"]
+        print(json.dumps(printed))
         return 0
     except (DecisionsError, PublicRepoError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

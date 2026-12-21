@@ -42,7 +42,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `probe_*.jsonl`, `probes.json`, `probes_score.json` | step 25 | the H10a probes: drafts, approved questions, manifest, runner items, blind sheet and key, labels, aggregates | steps 25, 26 |
 | `elicited.jsonl`, `elicited_profile.json` | steps 25, 26 | the elicited Records' export (the ingestion CLI's output for the interview and battery; a file of E's addendum entry) and E2's learned profile (statements citing those Records, the model and prompt hash) | steps 25, 26 |
 | `exemplar_bank.json`, `exemplar_answers.jsonl`, `heldout_manifest.json`, `heldout_items.jsonl`, `heldout_answers.jsonl` | step 26 | the exemplar vignette bank, the Owner's `decision` events on it, the held-out manifest, the held-out bank's items (`id`, `scenario`, `options`, plus the `eval.decisions` fields) and the Owner's two waves | step 26 |
-| `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
+| `exemplar_profile.json`, `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json`, `decisions_b_seal.json`, `decisions_b_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating site; step 27 |
 | `ratings.jsonl`, `rating_score.json` | step 27 | the collected choices, confidences and rankings; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
@@ -587,6 +587,36 @@ python -m splinter.eval.decisions score --seal "$PRIV/decisions_seal.json" --ite
 Every row also carries `p_a` (the probability on option A, averaged over both option orders) and `samples` (five more sampled choices), which `score` turns into the registered secondary and exploratory measures. Both come from the local model alone, on the prompt the arm already sent, so they add laptop time and no API cost.
 
 **Done when:** every `run` exits 0 with `written` equal to the item count (`format_breaks` is reported in the addendum, not hidden), `seal` exits 0 and prints `sealed` 8, the seal file's sha256 is in the private note before `score` runs, and `score` exits 0 and writes `$PRIV/decisions_score.json` with H9, H9a, H10 and H10a, each with its Holm-adjusted p. Exit 2 from `run` is a refusal (the message names what differs), not a result.
+
+### Step 26b. H6a and H6b: the adapter arms B1 to B3 (secondary) **[HUMAN]**
+
+| Arm | Reads | Generator |
+|---|---|---|
+| B1 | E0 plus a learned profile of the exemplar decision pairs only | A3's adapter |
+| B2 | E0's context; a reranker fitted on the exemplar pairs picks between candidates | A3's adapter |
+| B3 | E0's context | the DPO adapter trained on top of A3's (`voice.train dpo`) |
+
+Three choices are not registered and have no default. Decide them, and write them in the elicitation addendum, **before the first `decisions score` of step 26** (they are flags below): what B2 picks between (`$B2_CANDIDATES`: `samples` or `options`), which of B1 and B2 is H6a's "best" (`$H6A_BEST`, never chosen on held-out answers), and which answer counts (`$H6_ITEMS`: `stable`, `w1` or `w2`). The baseline is `$H6A_BASELINE` (`E0`). B3 needs the DPO run, which needs feedback: it runs last. An arm that never runs is recorded as not run, a deviation, and its `--replies` is left out below; the scorer puts its hypothesis in the family at p = 1.
+
+```bash
+# The values below are the recommendations, not registered defaults: replace each with what the elicitation addendum says.
+export B2_CANDIDATES=samples      # samples or options
+export H6A_BASELINE=E0
+export H6A_BEST=B1                # B1 or B2
+export H6_ITEMS=stable            # stable, w1 or w2
+export B3_ADAPTER=PASTE_THE_DPO_ADAPTER_DIRECTORY
+python -m splinter.eval.elicitation_arms build-exemplar-profile --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/exemplar_profile.json"
+export B1_PROFILE_SHA=PASTE_THE_profile_sha256_THAT_BUILD_PRINTED
+python -m splinter.eval.decision_runner run --arm B1 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --profile "$PRIV/exemplar_profile.json" --expect-profile-sha256 "$B1_PROFILE_SHA" --out "$PRIV/decisions_b1.jsonl"
+python -m splinter.eval.decision_runner run --arm B2 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --b2-candidates "$B2_CANDIDATES" --out "$PRIV/decisions_b2.jsonl"
+python -m splinter.eval.decision_runner run --arm B3 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --adapter "$B3_ADAPTER" --a3-adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_b3.jsonl"
+python -m splinter.eval.decisions seal --replies E0="$PRIV/decisions_e0.jsonl" --replies B1="$PRIV/decisions_b1.jsonl" --replies B2="$PRIV/decisions_b2.jsonl" --replies B3="$PRIV/decisions_b3.jsonl" --h6a-baseline "$H6A_BASELINE" --h6a-best "$H6A_BEST" --h6-items "$H6_ITEMS" --out "$PRIV/decisions_b_seal.json"
+python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --items "$PRIV/heldout_items.jsonl" --answers "$PRIV/heldout_answers.jsonl" --replies E0="$PRIV/decisions_e0.jsonl" --replies B1="$PRIV/decisions_b1.jsonl" --replies B2="$PRIV/decisions_b2.jsonl" --replies B3="$PRIV/decisions_b3.jsonl" --report-out "$PRIV/decisions_b_score.json"
+```
+
+B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it. The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family is unscored by design; step 26's report is the one for H9 to H10a.
+
+**Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
 
 ## Step 27. Build the rating trials, hand the key to the trusted person, and score the ratings **[HUMAN]**
 

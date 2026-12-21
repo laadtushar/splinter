@@ -137,7 +137,7 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 - [ ] QLoRA SFT (r 16/64, alpha 2r, all linear layers, LR sweep 1e-4–4e-4, 2–3 epochs); early stop on validation.
 - [ ] Release gates: HF PEFT vs vLLM output-diff, adapter-effect check, forgetting and safety checks.
 - [ ] DPO on style and judgement pairs; KTO on thumbs with weight ratio in 1:1–4:3; fact rows blocked by test; weight-fact probe.
-- [ ] Reranker: small LoRA reward head or judge, scored by held-out pair accuracy with Wilson CI.
+- [ ] Reranker: small LoRA reward head or judge, scored by held-out pair accuracy with Wilson CI. Built (2026-12-21), smaller than a LoRA head: a linear Bradley-Terry head over frozen embeddings (`learners/reranker.py`, arm B2), with leave-one-pair-out accuracy and its Wilson interval in every B2 row. Not fitted on real pairs.
 - [ ] Canary audit model plus MIA; ship the canary-free model.
 - [ ] Log config hash, data manifest hash, seed, git sha, versions, GPU-h; fill the model card; fill ARR checklist C1–C4.
 

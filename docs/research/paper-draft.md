@@ -135,7 +135,7 @@ A preference export builds DPO and KTO training files from this feedback (`feedb
 
 Fine-tuning carries style only (ADR 0001). A small LoRA adapter is trained on the Owner's own outgoing text; facts are never trained into weights, because weights cannot honour per-Grant scope. A third-party training service receives only the Owner's own pseudonymised outgoing text, and the registered adapter comes from one recorded run on the Owner's laptop or on Modal cloud GPUs (Amendment 1l), with its settings, seed and adapter hash logged. The adapter is not built; EXP-001, a register-retention test on synthetic Hinglish, is at the data-split stage. [PLACEHOLDER: the base model and the trained adapter; wait on EXP-001 and the training run.]
 
-Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are planned, and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
+Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are built (a learned profile, a linear reranker over frozen embeddings, and a DPO stage on the style adapter, not yet trained), and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
 
 Elicitation adds Records after the cutoff. A typed interview, questionnaires and a practice-decision bank are answered by the Owner and ingested as dated Records (`ingestion/parsers/elicitation.py`). The parser is built on synthetic answers, and nothing has been administered.
 
@@ -157,7 +157,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
 | Evaluation (frozen set, memory QA, replay, graders) | `core/src/splinter/eval/` | built; not yet run |
-| Learner seam and learned-profile adapter | `core/src/splinter/learners/` | partial |
+| Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; decision arms B1 to B3 and H6 scoring in `eval/`, not run |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
 | Voice (style LoRA, vLLM serving) | none | planned |
 | Agency | none | planned |

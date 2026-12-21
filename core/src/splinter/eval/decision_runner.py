@@ -6,7 +6,8 @@
       --elicited-records elicited.jsonl --expect-elicited-sha256 <sha> --elicitation-closed 2027-01-25T00:00:00+00:00 \\
       --profile profile.json --expect-profile-sha256 <sha> --exemplar-bank exemplars.json --exemplar-answers decisions.jsonl \\
       --base-model PATH --adapter A3_ADAPTER --out choices_e3.jsonl
-  (one invocation per arm: E0 E1 E2 E3 Cø Clen W1 W2; Clen also takes --e3-results choices_e3.jsonl and --passive-records)
+  (one invocation per arm: E0 E1 E2 E3 Cø Clen W1 W2 B1 B2 B3; Clen also takes --e3-results choices_e3.jsonl and --passive-records,
+  B2 --b2-candidates, B3 --a3-adapter with its DPO adapter as --adapter)
   python -m splinter.eval.decisions seal --replies E0=choices_e0.jsonl ... --out seal.json   (before the answers file is opened)
 
 **What it does.** Each held-out vignette is put, in the bank's stored option order (A is the item's `a`, B its `b`), through the
@@ -37,6 +38,10 @@ call only the local model: no Claude call and no new Twin turn.
   * `samples`, five more choices in the stored order at the registered temperature and top-p, drawn one at a time from the five
     seeds after the registered one. Each is cut at 16 tokens, which hold the letter the choice is read from; `sample_texts` keeps them. They skip
     the claim check, so they are draws from the model's first draft.
+
+**B2** asks A3 as E0 does, then its reranker picks between candidates (`--b2-candidates`): `samples`, the choices of the reply and
+of the five samples; `options`, both options, whatever A3 replied. `choice` and `text` are the pick's; A3's own choice, `p_a` and
+samples are kept as `a3_choice`, `a3_p_a` and `a3_samples`, since they are not the arm's probabilities. A tie keeps A3's choice.
 
 No question or reply text is logged; a failed item is named by its id and the error's class.
 """
@@ -187,7 +192,23 @@ class ArmDecisionBackend:
         message = render_decision(self.template.text, item)
         with self.ctx.generator.recorded_prompts() as prompts:
             got = self._answer(item, message, as_of)
-        return got | self._extra_measures(item, message, *prompts[0])
+        got = got | self._extra_measures(item, message, *prompts[0])
+        return self._rerank(item, as_of, got) if self.ctx.reranker is not None else got
+
+    def _rerank(self, item: HeldOutItem, as_of: datetime, got: dict[str, Any]) -> dict[str, Any]:
+        """B2's pick (module docstring): the highest-scoring candidate choice, as the arm's reply."""
+        own = parse_choice(got["reply_text"])
+        drawn = [c for c in (own, *got["samples"]) if c is not None]
+        candidates = list(LETTERS.values()) if self.ctx.b2_candidates == "options" else sorted(set(drawn))
+        scores, fit = self.ctx.reranker.scores(self.ctx.service.config.owner_id, as_of, None, item.scenario.strip(),
+                                               [item.options["a"].strip(), item.options["b"].strip()])
+        by_letter = dict(zip(LETTERS.values(), scores or (0.0, 0.0)))  # no pair visible: all tied
+        pick = max(candidates, key=lambda c: (by_letter[c], c == own), default=None)
+        texts = [(own, got["reply_text"]), *zip(got["samples"], got["sample_texts"])]
+        text = next((t for c, t in texts if c == pick and t.strip()), f"{pick}.") if pick else got["reply_text"]
+        kept = {k: v for k, v in got.items() if k not in ("p_a", "samples", "sample_texts")}
+        return kept | {"reply_text": text, "a3_reply_text": got["reply_text"], "a3_choice": own, "a3_p_a": got["p_a"],
+                       "a3_samples": got["samples"], "rerank": fit | {"candidates": candidates, "scores": by_letter}}
 
     def _extra_measures(self, item: HeldOutItem, message: str, system: list, messages: list) -> dict[str, Any]:
         """`p_a` and `samples` for the prompt of the turn's first draft (module docstring)."""
@@ -354,7 +375,7 @@ def main(argv: Sequence[str] | None = None, *, service_factory=None) -> int:
     run.add_argument("--as-of", required=True, help="the As-of of every item: ISO 8601 with a zone, after the elicitation closed")
     run.add_argument("--out", type=Path, required=True, help="private choice file (refused inside the public repo)")
     run.add_argument("--base-model", required=True, help="the base model's directory (Hugging Face snapshot)")
-    run.add_argument("--adapter", required=True, help="W1, W2: the adapter trained on the elicitation package; every other arm: A3's adapter")
+    run.add_argument("--adapter", required=True, help="W1, W2: the adapter trained on the elicitation package; B3: its DPO adapter; every other arm: A3's adapter")
     run.add_argument("--decoding", help="JSON object (or a path to one) of decoding settings over the defaults; the same as A3's run")
     run.add_argument("--load-in-4bit", action="store_true")
     run.add_argument("--max-cost-usd", type=float, help="stop once this run's turns have cost this much")
@@ -378,7 +399,7 @@ def main(argv: Sequence[str] | None = None, *, service_factory=None) -> int:
         caller = OwnerCaller(args.owner_id, json.loads(Path(args.claims_json).read_text(encoding="utf-8")))
         base = (service_factory or _default_service)(args, v.frozen)
         ctx = ea.build_arm(args.arm, base, elicited=inputs.elicited, profile=inputs.profile, exemplars=inputs.exemplars,
-                           passive=inputs.passive, clen_seed=inputs.clen_seed)
+                           passive=inputs.passive, clen_seed=inputs.clen_seed, b2_candidates=inputs.b2_candidates, b3=inputs.b3)
         backend = ArmDecisionBackend(ctx, caller, clen_targets=targets)
         summary = run_decisions(items, args.out, backend=backend, items_sha256=items_sha, as_of=as_of, max_cost_usd=args.max_cost_usd)
     except (DecisionRunnerError, ArmError, VignetteError, FreezeError, PublicRepoError, FileExistsError, OSError) as e:
