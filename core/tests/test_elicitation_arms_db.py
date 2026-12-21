@@ -227,7 +227,8 @@ def b_arm_flags(arm, inp, adapter) -> list[str]:
         d.mkdir()
         (d / "adapter_model.safetensors").write_bytes(b"synthetic dpo weights")
         (d / "run.json").write_text(json.dumps({"stage": "dpo", "status": "completed", "adapter_sha256": vg.adapter_sha256(d),
-                                                "init_adapter_sha256": vg.adapter_sha256(adapter)}))
+                                                "init_adapter_sha256": vg.adapter_sha256(adapter),
+                                                "data": {"exemplars": {"exemplar_set_sha256": "e" * 64, "pairs": 2}}}))
         return ["--adapter", str(d), "--a3-adapter", str(adapter)]
     return []
 
