@@ -1322,3 +1322,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - FOUND and FIXED [Certain: code, tests]: the saved reply names people by role ("a classmate") while the saved evidence named anyone mentioned inside a message by Pseudonym only, so a true claim could be judged unsupported in **H2a, a primary test**, and in H2b. `replay` now writes the role after each mapped Pseudonym in the evidence (`leak.label_roles`); the instrument's prompts and hash do not change. No real reply had been graded.
 - FOUND [Certain: tests]: the rehearsal's runbook test failed before this change at `mixed_model export` (the stranger's trial file was not passed). The same test-only fix as on `claude/feature/rating-page` (b6faed1) is included.
 - Not done: no paid call, no real data. The cost estimate in the runbook (about $1 to $2 for 800 replies) is [Guessing].
+
+## 2026-12-21: two adapters on one GPU, W1 beside A3 (invented text only)
+
+- MEASURED [Certain, for this run]: `modal_verify_claims.py --checks w1_beside_a3` on a Modal A10 capped at 12 GiB, from the code of `claude/feature/w1-training`. W1 trained for three epochs beside A3's frozen adapter in 4-bit: 200 training and 30 validation examples, 429 s, peak 8.87 GiB allocated and 9.50 reserved, validation loss 0.929, 0.898, 0.886. Full-length examples: 8.97 allocated, 9.53 reserved. Generation with both adapters active: 8.25 GiB in bf16 (11.6 tokens/s one at a time), 3.74 GiB in 4-bit (9.1 tokens/s), 8 of 8 replies non-empty. A3's adapter file was unchanged.
+- COST: 616 s, about USD 0.26 at the A10 rate (estimate was 0.35).
+- So the setting in Amendment 1z fits a 12 GB card with about 2.5 GiB to spare. Not tested: the Owner's laptop, real elicitation answers, or whether W1 learns anything useful.

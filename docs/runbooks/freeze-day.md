@@ -787,7 +787,7 @@ Rscript core/src/splinter/eval/mixed_model.R "$PRIV/mixed_model.csv" "$PRIV/mixe
 
 `test_freeze_rehearsal.py` runs this runbook's own command lines in order, on one synthetic dataset, from step 10's opinion prompts to step 27's scores (steps 3 to 13 run through the same CLIs with smaller sizes); models, APIs and every step a person does are stand-ins.
 
-- W1's adapter (arms W1 and W2, H10a): step 25's commands export, train and audit it, and the rehearsal runs them with a fake trainer and a fake text model. No real model has trained or generated with two adapters: that A3 and W1 fit the laptop's 12 GiB is not measured (`scripts/modal_verify_claims.py --checks w1_beside_a3` measures it on invented text).
+- W1's adapter (arms W1 and W2, H10a): step 25's commands export, train and audit it, and the rehearsal runs them with a fake trainer and a fake text model. The real 4B model has trained and generated with both adapters on a Modal A10 capped at 12 GiB, on invented text (`scripts/modal_verify_claims.py --checks w1_beside_a3`, 2026-12-21): peak 8.97 GiB allocated, 9.53 reserved. The laptop itself has not been tested.
 - Real Records: the strata counts, whether T qualifies, the relationship-class map's coverage, the size of `unclassified` and `no_query`.
 - Real models: download sizes and times, the winner, whether it ties.
 - The question-drafting model's output on real Records: cost against the cap, how many drafts overlap their Record, how many the Owner edits or rejects, and the Owner's review time (steps 7 to 9; the rehearsal used a fake client and filled the review file by script).
