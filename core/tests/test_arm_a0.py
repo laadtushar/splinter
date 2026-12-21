@@ -285,7 +285,7 @@ def test_a_draw_that_breaks_a_limit_is_drawn_again_and_every_draw_is_counted(tmp
     over = " ".join(["plain"] * (arm_a0.BIO_MAX_WORDS + 1))
     at_limit = " ".join(["plain"] * arm_a0.BIO_MAX_WORDS)
     assert arm_a0.check_bio(over, BRIEF_TEXT) == "over_limit" and arm_a0.check_bio(at_limit, BRIEF_TEXT) is None
-    bad = [over, "   ", FOREIGN, "They said hello to Person-abcdefgh.", "Write to them at a@b.example please", "They are dry."]
+    bad = [over, "   ", FOREIGN, "They said hello to Person-abcdefgh.", "Write to them at a@b.example.com please", "They are dry."]
     assert [arm_a0.check_bio(t, BRIEF_TEXT) for t in bad] == ["over_limit", "empty", "name_not_in_brief", "pseudonym", "contact", None]
     assert arm_a0.check_bio("They know Zorbo well.", BRIEF_TEXT, ["zorbo"]) == "denylisted"
     assert arm_a0.check_bio("They are Dry and short.", BRIEF_TEXT) is None  # a capitalised word the brief holds is not a name
