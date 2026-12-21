@@ -95,7 +95,8 @@ class AskService:
                  checker: ClaimChecker, extractor: ClaimExtractor | None = None,
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None, mailer: Mailer | None = None,
-                 budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None):
+                 budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None,
+                 style_layer: bool = True):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
         retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
@@ -105,7 +106,9 @@ class AskService:
         the ceiling, alert levels and models (serve.py passes a re-read of the Owner's file, so a raised ceiling
         applies on the next turn); by default the settings in `config` are used.
         `brief` is the sealed Self-model brief (`twin.brief.load_brief`): its text joins every turn's system prompt whose
-        As-of is at or after its cutoff, and its sha256 is recorded in the turn's `params`. None: no brief, as before."""
+        As-of is at or after its cutoff, and its sha256 is recorded in the turn's `params`. None: no brief, as before.
+        `style_layer` False leaves the style block (the pool's examples and the language line) out of the system prompt and records
+        `style_layer: false` in the turn's `params`: arm A2 of the evaluation (Amendment 1n). Default True: the full Twin."""
         if config.extract_untagged_claims and extractor is None:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
@@ -115,6 +118,7 @@ class AskService:
         self.templates = templates or BundledPromptTemplates()
         self.mailer, self._budget_source, self._budget_last_good = mailer, budget_settings, config.budget
         self.brief = brief
+        self.style_layer = style_layer
 
     def _budget_settings(self) -> BudgetSettings:
         """This turn's budget settings. A config that cannot be read or fails validation keeps the last good
@@ -230,7 +234,7 @@ class AskService:
             evidence_block = render_evidence(units, cfg)
             messages.append({"role": "user", "content": user_block(message, evidence_block.text, effective)})
             style_text = render_style(pool, self.templates.get(cfg.owner_id, "style"),
-                                      self.templates.get(cfg.owner_id, "language"), cfg)
+                                      self.templates.get(cfg.owner_id, "language"), cfg) if self.style_layer else None
             used_brief = brief_for(self.brief, effective)
             brief_text = render_brief(used_brief, self.templates.get(cfg.owner_id, "brief"), cfg) if used_brief else None
             system = system_blocks(template, cfg, style_text, brief_text)
@@ -311,7 +315,7 @@ class AskService:
             turn_id, turn_index = turns.write_turn(caller, TurnRecord(
                 conversation_id=cid, user_message=message, as_of=effective, rendered_prompt=gen.rendered_prompt,
                 template_sha=template.sha256, evidence_ids=evidence, expanded_query=expansion.text, reply_text=reply,
-                model_id=gen.model, step_down=state.step_down, params=with_brief_params(gen.params, self.brief, used_brief), usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
+                model_id=gen.model, step_down=state.step_down, params=with_brief_params(gen.params, self.brief, used_brief) | ({} if self.style_layer else {"style_layer": False}), usage=usage, style_pool_id=pool.pool_id, guard_outcome=guard, regenerations=regenerations,
                 claims=[{"text": c.text, "record_ids": [evidence_block.labels[x].hex() if x in evidence_block.labels else x for x in c.cited],
                          "source": c.source}
                         for c in ev.claims],

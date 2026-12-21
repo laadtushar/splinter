@@ -37,7 +37,7 @@ descriptive. H2a and H2b grade either, one arm per run: a file that mixes them i
 persona prompt, no retrieval, no claim check; `arm_a1`). Every report says which arm it is, read from the rows
 (`replay.arm_of`). The extractor and the judge see the message, the reply and the evidence lines only: a row's `generator`
 (model id, adapter, decoding) never reaches them. On a memory-QA sheet A3 pairs with A1 like A3o does, and the two are never
-mixed.
+mixed; H3b's sheet holds A3 and A2 (Amendment 1n: A3's pipeline with the base model and no style block), paired item for item.
 Outputs hold reply, evidence and claim text: they are private and refused inside the public repo. Reports and
 stdout hold counts and bounds only.
 """
@@ -58,7 +58,7 @@ from typing import TextIO
 from ..feedback.export import PublicRepoError, refuse_public_repo
 from . import h2a, h2a_runner
 from .h2a_instrument import BlindedExtractor, EvidenceJudge, instrument_sha256
-from .replay import ARM_A1, ARM_A3, ReplayInputError, arm_of, load_results
+from .replay import ARM_A1, ARM_A2, ARM_A3, ReplayInputError, arm_of, load_results
 
 # The registered instrument (Amendment 1d, item 2). Changing a prompt, schema, model or token cap changes this sha.
 INSTRUMENT_SHA256 = "cf44c42254810e4b7c0433f1aed14141a795dfc09809991ace8b26094a3b352b"
@@ -248,6 +248,8 @@ def mqa_sheets(results: Sequence[dict], texts: dict[str, str], *, include_step_d
         raise GraderInputError("an item appears twice in one arm's results")
     if ARM_A3 in ids_by_arm and LIVE_ARM in ids_by_arm:
         raise GraderInputError("arms A3 and A3o on one memory-QA sheet: the registered Twin and the live path are never mixed")
+    if ARM_A2 in ids_by_arm and LIVE_ARM in ids_by_arm:
+        raise GraderInputError("arms A2 and A3o on one memory-QA sheet: H3b compares A3 with A2 (Amendment 1n); A3o is never mixed in")
     if len({frozenset(ids) for ids in ids_by_arm.values()}) != 1:
         raise GraderInputError("the memory-QA sheet holds the arms' replies to the same items: the arms must pair up item for item")
     graded, left = select(results, include_step_down=include_step_down)

@@ -500,6 +500,8 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
     arms = sorted({arm_of(r) for r in results})
     if any(a not in ARMS for a in arms):
         raise GraderInputError(f"unknown arm in the results: {[a for a in arms if a not in ARMS]}")
+    if "A2" in arms:
+        raise GraderInputError("arm A2 is not on the must-abstain sheet: H3a compares A3 with A1 (Amendment 1n; A2 is H3b's, on the answerable sheet)")
     if len(arms) > 1:
         twin = [a for a in arms if a in TWIN_ARMS]
         if len(twin) > 1:
