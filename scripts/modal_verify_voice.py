@@ -23,15 +23,23 @@ evaluations (the stop logic itself is unit-tested). Not measured here: the 4-bit
 the laptop's desktop (Windows takes about 1 GiB of the card), and anything on real data.
 
 Cost (A10, 4 cores, 32 GiB; rates from `scripts/modal_smoke.py`'s measurement, modal.com/pricing read 2026-12-20): GPU 0.000275/s +
-CPU 4 x 0.0000131/s + memory 32 x 0.00000222/s = USD 0.000398/s, so USD 1.43/h. Expected wall time about 610 s (container start
-and imports 40 s, SFT 150 s, DPO 110 s, three generation paths 200 s, margin the rest [a guess, not measured]) = about USD 0.24. Hard ceiling:
+CPU 4 x 0.0000131/s + memory 32 x 0.00000222/s = USD 0.000398/s, so USD 1.43/h. Expected wall time about 610 s
+(container start and imports 40 s, SFT 150 s, DPO 110 s, three generation paths 200 s, margin the rest) = about USD 0.24. This is a GUESS: the 110 s
+for DPO is from the short-pair run, and full-length pairs are not measured, so DPO will take longer. Hard ceiling:
 `timeout=1200` s = USD 0.48, under the USD 0.60 target. Building the image runs on CPU for a few minutes and the model layer is
 shared with `modal_smoke.py`'s image. `python scripts/modal_verify_voice.py --dry-run` prints this plan and estimate (it builds and
 checks the synthetic exports with the trainer's `--check`; it loads no model and needs no GPU).
 
-Run on Modal: modal run scripts/modal_verify_voice.py
-Run on a local GPU (from the repo, with `pip install -e 'core[train]'` and a CUDA 12.8+ torch): python scripts/modal_verify_voice.py
-Both print one JSON line with the same fields.
+Run on Modal: modal run scripts/modal_verify_voice.py [--stages dpo]
+Run on a local GPU (from the repo, with `pip install -e 'core[train]'` and a CUDA 12.8+ torch):
+    python scripts/modal_verify_voice.py [--model-path DIR] [--stages sft,dpo,generate] [--where laptop]
+Both print one JSON line with the same fields. `--stages` takes a comma list of sft, dpo, generate (default: all three). `--stages dpo`
+measures only DPO at full pair length: it first runs a one-epoch `sft_prep` on the short export, only to have an adapter to start from
+(reported under that name, not as the SFT measurement).
+
+DPO at full length: the preference pairs use DPO_REPEAT (20) sentences per prompt and per completion, not LONG_REPEAT (24): at 24 every
+rejected completion is longer than max_seq_len and the trainer would drop every pair. The run JSON reports `dpo_max_pair_tokens` and
+`n_skipped_too_long`.
 """
 import json
 import sys
@@ -47,12 +55,19 @@ if _SRC.is_dir():  # run from a checkout: the real package, no install
     sys.path.insert(0, str(_SRC))
 
 CAP_GIB = 12  # the laptop card
-LONG_REPEAT = 24  # invented sentences per message: examples reach max_seq_len 512, so peak memory is measured at full length
+LONG_REPEAT = 24  # invented sentences per message: SFT examples reach max_seq_len 512 (longest 475 tokens), so peak memory is measured at full length
+# DPO pairs are prompt + one completion, each side repeated, so LONG_REPEAT would be too long: at 24 every rejected completion
+# tokenises to more than 512 (longest pair 602 tokens) and the trainer's skip-too-long rule (`completion_is_whole`) would drop ALL
+# pairs ("no preference row survives tokenisation"). Sized offline with a Qwen3-family tokenizer (Qwen3-4B-Instruct-2507's, a proxy for the
+# base model's) over the exact fixture rows: repeat 20 gives a longest pair of 504 tokens, none over 512; 21 already drops 29 of the 60
+# sequences (rejected side). The run itself reports `dpo_max_pair_tokens` and `n_skipped_too_long` with the real tokenizer.
+DPO_REPEAT = 20
+ALL_STAGES = ("sft", "dpo", "generate")
 EPOCHS = 2
 N_PROMPTS = 8
 GEN_NEW_TOKENS = 64
 TIMEOUT_S = 1200
-EXPECTED_S = 610
+EXPECTED_S = 610  # a GUESS, not measured: stage times of the earlier runs; its DPO share (110 s) is from short pairs, so full-length DPO will take longer
 # Modal A10 container, 4 cores and 32 GiB, as measured in modal_smoke's run (USD per second)
 RATE_GPU, RATE_CPU_CORE, RATE_MEM_GIB, CORES, MEM_GIB = 0.000275, 0.0000131, 0.00000222, 4, 32
 RATE_PER_S = RATE_GPU + CORES * RATE_CPU_CORE + MEM_GIB * RATE_MEM_GIB
@@ -79,7 +94,17 @@ if modal is not None:
     )
 
 
-def measure(model_path="/model", where="modal"):
+def parse_stages(text):
+    """`"sft,dpo,generate"` (the default) or any non-empty subset, in pipeline order; an unknown name is an error."""
+    want = {x.strip() for x in str(text).split(",") if x.strip()}
+    bad = sorted(want - set(ALL_STAGES))
+    if bad or not want:
+        raise ValueError(f"--stages takes a comma list of {', '.join(ALL_STAGES)}; got {text!r}")
+    return tuple(x for x in ALL_STAGES if x in want)
+
+
+def measure(model_path="/model", where="modal", stages=ALL_STAGES):
+    stages = parse_stages(",".join(stages) if not isinstance(stages, str) else stages)
     import gc
     import os
     import tempfile
@@ -100,7 +125,7 @@ def measure(model_path="/model", where="modal"):
     frac = cap_bytes / props.total_memory
     out = {"gpu": props.name, "torch": torch.__version__, "cuda": torch.version.cuda, "where": where,
            "bf16_supported": torch.cuda.is_bf16_supported(), "total_gib": gib(props.total_memory), "cap_gib": gib(cap_bytes),
-           "cap_fraction": round(frac, 4), "library_versions": train.library_versions(), "stages": {}}
+           "cap_fraction": round(frac, 4), "library_versions": train.library_versions(), "stages_requested": list(stages), "stages": {}}
     torch.cuda.set_per_process_memory_fraction(frac, 0)  # before any model is loaded
 
     class TimedBackend(train.TorchBackend):
@@ -162,25 +187,35 @@ def measure(model_path="/model", where="modal"):
 
     sft_dir, pref_dir = work / "sft_export", work / "pref_export"
     vf.write_files(vf.build_sft_export(repeat=LONG_REPEAT), sft_dir)
-    vf.write_files(vf.build_preference_export(), pref_dir)
+    vf.write_files(vf.build_preference_export(repeat=DPO_REPEAT), pref_dir)
     (work / "sft.json").write_text(json.dumps({"base_model": model_path, "epochs": EPOCHS}), encoding="utf-8")  # every other field: the shipped default
     (work / "dpo.json").write_text(json.dumps({"base_model": model_path}), encoding="utf-8")
 
     # --- SFT -----------------------------------------------------------------------------------------------------------------
+    # `--stages dpo` (or `generate`) alone still needs an SFT adapter to start from. It is made by a cheap "sft_prep": the short
+    # export (repeat 1) for ONE epoch, reported under its own name and never as the SFT measurement.
+    sft_name = "sft" if "sft" in stages else ("sft_prep" if {"dpo", "generate"} & set(stages) else None)
+    sft_cfg_file = work / "sft.json"
+    if sft_name == "sft_prep":
+        sft_dir = vf.write_files(vf.build_sft_export(), work / "sft_prep_export")
+        sft_cfg_file = work / "sft_prep.json"
+        sft_cfg_file.write_text(json.dumps({"base_model": model_path, "epochs": 1}), encoding="utf-8")
     sft_backend = TimedBackend()
 
     def sft():
-        rc = train.main(["sft", "--config", str(work / "sft.json"), "--data", str(sft_dir), "--out", str(work / "sft_out"),
+        rc = train.main(["sft", "--config", str(sft_cfg_file), "--data", str(sft_dir), "--out", str(work / "sft_out"),
                          "--where", where, "--seed", "0"], backend=sft_backend)
         if rc != 0:
             raise RuntimeError(f"train.main returned {rc}")
         return run_summary(work / "sft_out")
 
-    r = run_stage("sft", sft)
+    r = run_stage(sft_name, sft) if sft_name else None
+    if r is None:
+        r = {"ok": False}
     r["load_s"] = None if sft_backend.load_s is None else round(sft_backend.load_s, 1)
     r["load_peak_allocated_gib"] = None if sft_backend.load_peak is None else gib(sft_backend.load_peak)
     r["load_peak_reserved_gib"] = None if sft_backend.load_reserved is None else gib(sft_backend.load_reserved)
-    if r["ok"] and sft_backend.train_s is not None:
+    if r["ok"] and sft_backend.train_s is not None and sft_name == "sft":
         # tokens the optimiser saw per second: real train tokens (no padding) x epochs run, over the time after the model load
         # (includes tokenising and each epoch's validation pass, which the real run also pays)
         cfg = train.load_config("sft", json.loads((work / "sft.json").read_text(encoding="utf-8")))
@@ -196,7 +231,9 @@ def measure(model_path="/model", where="modal"):
 
     # --- DPO -----------------------------------------------------------------------------------------------------------------
     dpo_backend = TimedBackend()
-    if out["stages"]["sft"]["ok"]:
+    if "dpo" in stages and not (out["stages"].get(sft_name) or {}).get("ok"):
+        out["stages"]["dpo"] = {"ok": False, "skipped": "the SFT stage did not produce an adapter"}
+    elif "dpo" in stages:
         def dpo():
             rc = train.main(["dpo", "--config", str(work / "dpo.json"), "--data", str(pref_dir), "--adapter", str(sft_adapter),
                              "--out", str(work / "dpo_out"), "--where", where, "--seed", "0"], backend=dpo_backend)
@@ -208,12 +245,27 @@ def measure(model_path="/model", where="modal"):
         r["load_s"] = None if dpo_backend.load_s is None else round(dpo_backend.load_s, 1)
         r["load_peak_allocated_gib"] = None if dpo_backend.load_peak is None else gib(dpo_backend.load_peak)
         r["load_peak_reserved_gib"] = None if dpo_backend.load_reserved is None else gib(dpo_backend.load_reserved)
-    else:
-        out["stages"]["dpo"] = {"ok": False, "skipped": "the SFT stage did not produce an adapter"}
+        if r["ok"]:
+            # the longest pair as the real tokenizer sees it, and how many pairs the trainer's skip-too-long rule drops
+            cfg = train.load_config("dpo", json.loads((work / "dpo.json").read_text(encoding="utf-8")))
+            rows_t, rows_v, _ = train.plan_dpo(pref_dir, sft_adapter)
+            from transformers import AutoTokenizer
+            tok = AutoTokenizer.from_pretrained(model_path)
+            enc = [train.TorchBackend._encode(tok, [*x["prompt"], x[k][0]], [len(x["prompt"])], cfg.max_seq_len)
+                   for x in rows_t + rows_v for k in ("chosen", "rejected")]
+            r["dpo_repeat"], r["max_seq_len"] = DPO_REPEAT, cfg.max_seq_len
+            r["dpo_max_pair_tokens"] = max(len(e[0]) for e in enc if e)
+            r["n_skipped_too_long"] = (r["result"].get("counts") or {}).get("n_skipped_too_long")
+            r["n_pairs_train_validation"] = [len(rows_t), len(rows_v)]
+            r["note_pair_tokens"] = ("max over chosen and rejected sequences (prompt + completion) of train and validation pairs, "
+                                     "after the trainer's own truncation at max_seq_len")
 
     # --- generation with the best adapter --------------------------------------------------------------------------------------
-    adapter, which = (work / "dpo_out" / "adapter", "dpo") if out["stages"]["dpo"]["ok"] else (sft_adapter, "sft")
-    if not (adapter / train.ADAPTER_FILE).is_file():
+    dpo_ok = (out["stages"].get("dpo") or {}).get("ok")
+    adapter, which = (work / "dpo_out" / "adapter", "dpo") if dpo_ok else (sft_adapter, "sft")
+    if "generate" not in stages:
+        pass
+    elif not (adapter / train.ADAPTER_FILE).is_file():
         out["stages"]["generate"] = {"ok": False, "skipped": "no adapter was saved"}
     else:
         def measure_path(label, **opts):
@@ -302,32 +354,33 @@ def measure(model_path="/model", where="modal"):
 
     # --- cross-checks ----------------------------------------------------------------------------------------------------------
     st = out["stages"]
-    final_sha = (st.get("dpo", {}).get("result") or {}).get("adapter_sha256") if which == "dpo" else (st["sft"].get("result") or {}).get("adapter_sha256")
+    final_sha = (st.get("dpo", {}).get("result") or {}).get("adapter_sha256") if which == "dpo" else ((st.get(sft_name) or {}).get("result") or {}).get("adapter_sha256")
     gen_sha = (st.get("generate", {}).get("result") or {}).get("adapter_sha256")
     out["adapter_sha256"] = final_sha
-    out["generation_adapter_matches_run_json"] = bool(final_sha) and final_sha == gen_sha
+    out["generation_adapter_matches_run_json"] = (bool(final_sha) and final_sha == gen_sha) if "generate" in stages else None  # None: not run
     paths = {k: (st.get("generate", {}).get("result") or {}).get(k) or {} for k in ("merged_single", "merged_batched")}
     out["any_oom"] = any(s.get("oom") for s in st.values()) or any(p.get("oom") for p in paths.values())
-    out["merged_paths_ok"] = all(p.get("ok") and p.get("all_non_empty") for p in paths.values())
-    revs = {(st.get(k, {}).get("result") or {}).get("base_revision") for k in ("sft", "dpo")}
+    out["merged_paths_ok"] = all(p.get("ok") and p.get("all_non_empty") for p in paths.values()) if "generate" in stages else None
+    revs = {(st.get(k, {}).get("result") or {}).get("base_revision") for k in ("sft", "sft_prep", "dpo") if k in st}
     gen_rev = (st.get("generate", {}).get("result") or {}).get("base_model_revision")
     # provenance: the trainer's run.json and the generator both record the base model's commit hash when the directory has one
     out["base_revision_recorded"] = {"train": sorted(r for r in revs if r), "generate": gen_rev,
-                                     "consistent": len(revs) == 1 and None not in revs and gen_rev in revs}
-    out["all_ok"] = all(s.get("ok") for s in st.values()) and out["generation_adapter_matches_run_json"] and out["merged_paths_ok"]
+                                     "consistent": len(revs) == 1 and None not in revs and (gen_rev in revs or "generate" not in stages)}
+    out["all_ok"] = (all(s.get("ok") for s in st.values()) and out["generation_adapter_matches_run_json"] is not False
+                     and out["merged_paths_ok"] is not False and any(k in st for k in ("sft", "dpo", "generate")))
     out["total_wall_s"] = round(sum(s.get("wall_s", 0) for s in st.values()), 1)
     out["estimated_usd_at_a10_rates"] = estimate_usd(out["total_wall_s"] + 40)  # + container start and imports
     return out
 
 
-def dry_run():
+def dry_run(stages=ALL_STAGES):
     """Print the plan and the cost estimate; build both synthetic exports and validate them with the trainer's own `--check`."""
     import tempfile
 
     from splinter.voice import train, verify_fixture as vf
 
     work = Path(tempfile.mkdtemp(prefix="splinter-verify-dry-"))
-    sft, pref = vf.write_files(vf.build_sft_export(), work / "sft_export"), vf.write_files(vf.build_preference_export(), work / "pref_export")
+    sft, pref = vf.write_files(vf.build_sft_export(repeat=LONG_REPEAT), work / "sft_export"), vf.write_files(vf.build_preference_export(repeat=DPO_REPEAT), work / "pref_export")
     (work / "sft.json").write_text(json.dumps({"base_model": "Qwen/Qwen3-4B-Base", "epochs": EPOCHS}), encoding="utf-8")
     (work / "dpo.json").write_text(json.dumps({"base_model": "Qwen/Qwen3-4B-Base"}), encoding="utf-8")
     fake = work / "adapter"
@@ -343,14 +396,18 @@ def dry_run():
         with contextlib.redirect_stdout(buf):
             rc = train.main([*argv, "--out", str(work / f"{stage}_out"), "--where", "laptop", "--check"])
         checks[stage] = {"rc": rc, **json.loads(buf.getvalue() or "{}")}
-    plan = {"plan": ["synthetic SFT export (200 train + 30 validation) and preference export (24 + 6)",
+    plan = {"plan": [f"synthetic SFT export (200 train + 30 validation, {LONG_REPEAT} sentences per message) and preference export (24 + 6 pairs, {DPO_REPEAT} sentences per prompt and per completion)",
                      f"cap GPU memory at {CAP_GIB} GiB",
                      f"voice.train sft: Qwen3-4B-Base, shipped defaults, epochs {EPOCHS}",
-                     "voice.train dpo: from the SFT adapter, shipped defaults",
+                     "voice.train dpo: from the SFT adapter, shipped defaults; reports n_skipped_too_long and the longest pair in tokens",
                      f"voice.generate.LocalGenerator (HFBackend): best adapter, {N_PROMPTS} prompts x {GEN_NEW_TOKENS} new tokens, current, merged batch 1, "
                      f"merged batch {N_PROMPTS} (tokens/s, peak memory and non-empty replies for each)"],
             "trainer_check": checks, "rate_usd_per_s": round(RATE_PER_S, 6), "rate_usd_per_h": round(RATE_PER_S * 3600, 2),
+            "stages": list(stages), "stages_note": ("--stages dpo or generate without sft first runs a one-epoch sft_prep on the short export, "
+                                                    "only to have an adapter to start from"),
             "expected_wall_s": EXPECTED_S, "expected_usd": estimate_usd(EXPECTED_S),
+            "estimate_is_a_guess": ("expected_wall_s and expected_usd are guesses: the stage times of the earlier runs (DPO 110 s was measured on short pairs); "
+                                    "DPO at full pair length is not measured and will take longer. Only the 6.38 s per 4-pair step at 512 tokens is measured."),
             "timeout_s": TIMEOUT_S, "ceiling_usd": estimate_usd(TIMEOUT_S), "target_usd": 0.60}
     print(json.dumps(plan, indent=2, sort_keys=True))
     return 0 if all(c["rc"] == 0 for c in checks.values()) else 1
@@ -359,16 +416,30 @@ def dry_run():
 if modal is not None:
     @app.function(image=image, gpu=["L4", "T4", "A10"], timeout=TIMEOUT_S, cpu=4, memory=32768,
                   max_containers=1, scaledown_window=2, restrict_modal_access=True)
-    def verify():
-        return measure("/model", "modal")
+    def verify(stages: str = ",".join(ALL_STAGES)):
+        return measure("/model", "modal", parse_stages(stages))
 
     @app.local_entrypoint()
-    def main():
-        print(json.dumps(verify.remote()))
+    def main(stages: str = ",".join(ALL_STAGES)):
+        parse_stages(stages)  # refuse a bad name before a container starts
+        print(json.dumps(verify.remote(stages)))
 
 
 if __name__ == "__main__":
-    # On the Owner's laptop: python scripts/modal_verify_voice.py  (downloads the base model from Hugging Face)
-    if "--dry-run" in sys.argv:
-        raise SystemExit(dry_run())
-    print(json.dumps(measure("Qwen/Qwen3-4B-Base", "laptop")))
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Verify the Voice trainer and generator on synthetic data (laptop or local GPU; Modal: `modal run`)")
+    ap.add_argument("--dry-run", action="store_true", help="print the plan and the estimate; no model, no GPU")
+    ap.add_argument("--stages", default=",".join(ALL_STAGES),
+                    help="comma list of sft, dpo, generate (default: all). `dpo` alone first runs a one-epoch sft_prep to get an adapter")
+    ap.add_argument("--model-path", default="Qwen/Qwen3-4B-Base",
+                    help="the base model: a Hub id, or a directory made with snapshot_download(local_dir=...) so base_revision is recorded")
+    ap.add_argument("--where", choices=("laptop", "modal"), default="laptop", help="recorded in each run JSON (default laptop)")
+    a = ap.parse_args()
+    try:
+        chosen = parse_stages(a.stages)
+    except ValueError as e:
+        ap.error(str(e))
+    if a.dry_run:
+        raise SystemExit(dry_run(chosen))
+    print(json.dumps(measure(a.model_path, a.where, chosen)))

@@ -65,3 +65,52 @@ def test_the_cli_check_accepts_both_exports(tmp_path):
         with contextlib.redirect_stdout(buf):
             assert tr.main(argv) == 0
         assert json.loads(buf.getvalue())["stage"] == argv[0]
+
+
+def _pref_rows(files):
+    import json as _j
+    return [_j.loads(l) for name in ("dpo.train.jsonl", "dpo.validation.jsonl") for l in files[name].decode().splitlines()]
+
+
+def test_preference_repeat_one_is_the_original_short_export():
+    assert vf.build_preference_export(repeat=1) == vf.build_preference_export()
+    assert json.loads(vf.build_preference_export()["manifest.json"])["repeat"] == 1
+
+
+def test_preference_repeat_lengthens_prompt_and_both_completions_and_stays_deterministic(tmp_path):
+    short, long_ = vf.build_preference_export(), vf.build_preference_export(repeat=20)
+    assert long_ == vf.build_preference_export(repeat=20)
+    a, b = _pref_rows(short), _pref_rows(long_)
+    assert len(a) == len(b) == 30
+    for s, l in zip(a, b):
+        for get in (lambda r: r["prompt"][0]["content"], lambda r: r["chosen"][0]["content"], lambda r: r["rejected"][0]["content"]):
+            assert len(get(l)) > 8 * len(get(s))
+    # still the real loader's layout, hashes included
+    pref = vf.write_files(long_, tmp_path / "pref")
+    manifest, train, val, _ = tr.load_preference_dir(pref)
+    assert (len(train), len(val)) == (24, 6) and manifest["repeat"] == 20
+
+
+def test_long_pairs_are_invented_text_only():
+    for row in _pref_rows(vf.build_preference_export(repeat=20)):
+        for turn in (*row["prompt"], *row["chosen"], *row["rejected"]):
+            assert turn["content"].isascii() and "@" not in turn["content"]
+
+
+def test_the_scripts_dpo_repeat_is_below_long_repeat_and_stages_parse():
+    import importlib.util
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "modal_verify_voice.py"
+    spec = importlib.util.spec_from_file_location("modal_verify_voice_under_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    # at LONG_REPEAT (24) the rejected side measured 602 tokens > 512: every pair would be dropped; the script sizes DPO separately
+    assert 1 < mod.DPO_REPEAT < mod.LONG_REPEAT
+    assert mod.parse_stages("sft,dpo,generate") == mod.parse_stages("generate, dpo ,sft") == ("sft", "dpo", "generate")
+    assert mod.parse_stages("dpo") == ("dpo",)
+    for bad in ("", "train", "sft,foo"):
+        try:
+            mod.parse_stages(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)

@@ -91,24 +91,33 @@ def build_sft_export(seed: int = 0, n_train_sessions: int = 20, n_val_sessions: 
             "manifest.json": (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")}
 
 
-def _pair(rng: random.Random) -> dict:
-    prompt = [{"role": "user", "content": _counterpart_text(rng)}]
-    chosen = f"{rng.choice(_OWNER_HEADS)} {rng.choice(_OWNER_TAILS)}"
-    rejected = f"Certainly. I will look for the {rng.choice(_THINGS)} and report back to you shortly."
+def _rejected_text(rng: random.Random, repeat: int = 1) -> str:
+    return " ".join(f"Certainly. I will look for the {rng.choice(_THINGS)} and report back to you shortly." for _ in range(repeat))
+
+
+def _pair(rng: random.Random, repeat: int = 1) -> dict:
+    prompt = [{"role": "user", "content": _counterpart_text(rng, repeat)}]
+    if repeat == 1:
+        chosen = f"{rng.choice(_OWNER_HEADS)} {rng.choice(_OWNER_TAILS)}"
+    else:  # long pairs: the chosen reply is `repeat` invented Owner sentences, as in the long SFT examples
+        chosen = _owner_text(rng, repeat)
+    rejected = _rejected_text(rng, repeat)
     return {"prompt": prompt, "chosen": [{"role": "assistant", "content": chosen}], "rejected": [{"role": "assistant", "content": rejected}]}
 
 
-def build_preference_export(seed: int = 1, n_train: int = 24, n_val: int = 6) -> dict[str, bytes]:
-    """`dpo.train.jsonl`, `dpo.validation.jsonl` and `manifest.json` in the layout `voice.train.load_preference_dir` reads."""
+def build_preference_export(seed: int = 1, n_train: int = 24, n_val: int = 6, repeat: int = 1) -> dict[str, bytes]:
+    """`dpo.train.jsonl`, `dpo.validation.jsonl` and `manifest.json` in the layout `voice.train.load_preference_dir` reads.
+    `repeat` joins that many invented sentences into the prompt and into each of the two completions, so a pair's prompt and
+    completion reach the trainer's `max_seq_len` (DPO memory at full length). `repeat` 1 gives the short pairs of the first runs."""
     rng = random.Random(seed)
 
     def rows(n: int) -> bytes:
-        return b"".join(json.dumps(_pair(rng), sort_keys=True, ensure_ascii=False).encode("utf-8") + b"\n" for _ in range(n))
+        return b"".join(json.dumps(_pair(rng, repeat), sort_keys=True, ensure_ascii=False).encode("utf-8") + b"\n" for _ in range(n))
 
     files = {"dpo.train.jsonl": rows(n_train), "dpo.validation.jsonl": rows(n_val)}
     manifest = {"format_version": 1, "synthetic": True, "frozen_manifest_sha256": FROZEN_SHA,
                 "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},
-                "n_train": n_train, "n_validation": n_val}
+                "n_train": n_train, "n_validation": n_val, "repeat": repeat}
     files["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
     return files
 
