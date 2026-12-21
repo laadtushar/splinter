@@ -229,7 +229,7 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H3b | On answerable items A3 is not worse than A2 | S | Non-inferiority | Lower bound of difference ≥ −5 pp |
 | H3c | Answerable accuracy and abstention precision and recall | S | Estimation, Wilson CIs | ±5 pp |
 | H4 | Raters prefer A3 over A2 as "more like the Owner writing to this person" | S | Pooled: one-sample t on per-rater shares, one-sided, raters with at least 10 pairs; per stratum: exact binomial (Amendment 1r) | > 50%; adjusted p < .05 |
-| H5 | Normalised decision accuracy (A3 over Owner test-retest agreement) | P | One-sided lower bound, block bootstrap | Lower bound ≥ 0.75 |
+| H5 | Normalised decision accuracy (A3's mean agreement with the Owner's two waves over the Owner's test-retest agreement) | P | One-sided lower bound, studentised bootstrap over vignettes (Amendment 2b), Holm | Holm-adjusted p < .05 against 0.75 (unadjusted: lower 95% bound > 0.75) |
 | H5b | A3 beats A0 and the majority class on the same decisions | S | Exact McNemar | Adjusted p < .05 |
 | H6a | Best non-weight adapter (B1) beats persona plus retrieval (E0) | S | Exact McNemar | ≥ 5 pp, adjusted p < .05 |
 | H6b | The weight-level adapter (B3) does not beat the best non-weight adapter (B1) | S | One-sided | Falsified if DPO is significantly better |
@@ -270,7 +270,8 @@ The second expression is the Korn-Graubard effective sample size for H2a, with r
 | H2a, true rate 2%, α .0125 | about 540 effective claims | .94 |
 | H2a, true rate 3%, α .0125 | same | .64 |
 | Memory QA, ±5 pp at 80% | 245 items, ×1.3 for clustering | 320 answerable |
-| H5 half-width | 200 vignettes | ±0.100 |
+| H5 half-width (true ratio .875, retest .8) | 200 vignettes | ±0.080 (Amendment 2b; the registered ±0.100 was for a ratio of two independent shares) |
+| H5 power at α .05 / .0125 (same) | 200 vignettes | .92 / .77 |
 | H9 lift 10 points | 200 items | .80 to .99 across correlation .3 to .7 |
 | H9 lift 5 points | 200 items | .31 to .55 |
 
@@ -279,7 +280,7 @@ With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (
 ### 4.6 Analysis plan
 
 - **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The model is fitted in standard statistics software (Amendment 1r): R's lme4, by maximum likelihood with the Laplace approximation, on data exported from the scorer's inputs (`eval/mixed_model.py`, `mixed_model.R`); it has been run on synthetic data only. Each rater rates a prompt once, so the rater:item variance cannot be estimated from these binary trials and is left out.
-- **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking and decisions, and a sign-flip permutation test as a sensitivity run for the elicitation family.
+- **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking, a studentised bootstrap over vignettes for H5, and a sign-flip permutation test as a sensitivity run for the elicitation family.
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
 - **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs, or the allocation of Amendment 1y) or withdraws. The manifest is never extended after the freeze.
 - **Missing data.** Raters need at least 20 completed trials per primary arm. H7, H8, the confidence curves and the ranking contrast use the same rule for each arm compared (Amendment 1r). No attention check is registered. A Twin dodge counts as its reply, with a no-dodge sensitivity run. A withdrawing Grantee's data is erased, and k is reported.
@@ -318,6 +319,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 1y | 2026-12-21 | The frozen set adds rating top-ups per Grantee, outside the sample of 800; arms assigned before generation; a fixed cut order for a Grantee with fewer than 240 prompts | Nine Grantees need 2,160 rating prompts and the sample has 800; replying to every item in every arm costs money for replies nobody rates |
 | 1z | 2026-12-21 | W1's adapter is trained beside A3's frozen one: rank 16, 3 epochs, one seed, fixed in advance; W1's recipe has its own memorisation audit | The registration fixed the training text and the limits, not the recipe |
 | 2a | 2026-12-21 | A3's claims are extracted and checked after its replies are saved, for H2b; the saved evidence names each mentioned person's role beside the Pseudonym | A3 tags no claims, so the live check had nothing to flag; a true claim about "a classmate" could be graded as unsupported |
+| 2b | 2026-12-21 | The scoring code follows the registered text: H5 uses both waves with a studentised bootstrap and enters Holm, a leaked reply fails H3a, H2b and H3b get p-values, each Holm family is one fixed list | An independent check on synthetic data found the code differed from the plan; no real data had been scored |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -561,7 +563,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 2a were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 2b were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -569,6 +571,7 @@ Nothing was posted when Amendments 1 to 2a were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 2b: the scorers brought into line with the registered text; H5's bootstrap and p-value. |
 | 2026-12-21 | Amendment 2a: H2b's flags are made after the replies are saved; roles beside Pseudonyms in the grounding evidence. |
 | 2026-12-21 | Amendment 1z: how W1's adapter is trained beside A3's and audited. |
 | 2026-12-21 | Amendment 1y: rating top-ups, arm assignment before generation, and the cut order for a short Grantee. |

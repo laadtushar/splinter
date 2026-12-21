@@ -1306,6 +1306,14 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - BUILT [Certain: tests]: `splinter.eval.arm_c count` counts, from the frozen manifest and its Records, the pairs of real Owner replies arm C could use, under two readings ("the same question asked twice", "any two replies in one conversation") and at gaps of 0, 1, 7 and 30 days. It prints counts and rater codes only. Not run on real data.
 - OPEN: arm C is registered only as "two real Owner replies from different times, if data allow". Not named: the pairing rule, the gap, the question the rater answers and what counts as correct, the trials per Grantee, how many pairs are enough, its analysis and whether it is shown in the same sitting. No trial is built and the 220-trial plan is unchanged.
 
+## 2026-12-21: the scorers brought into line with the registered text (Amendment 2b; synthetic data only)
+
+- FOUND [Certain: reproduced on synthetic data]: H5 used wave-1 accuracy and a delta-method bound, not the mean over both waves of §5, and gave no p-value or verdict; a leaked historical-state CORRECT counted as an H3a success; H2b and H3b had no p-value; a Holm family shrank when a test did not run; H6 accepted unregistered choices; a t test on values with no spread gave p = 0. No real data had been scored.
+- FIXED: all of the above, plus the flagged-items sensitivity run and the points the plan left silent (H8 minimum of 6 strangers, 95% reply coverage per decision arm, ranking per rater group, `--items` for `h2a score --from-extractions`, the intra-rater minimum, the audit's `registered` mark).
+- MEASURED [Certain: simulation, `docs/research/preregistration/power_h5.py`, no data]: type I error at a true ratio of .75, nominal .05: percentile .052 to .063, BCa .048 to .054, studentised .046 to .050. The studentised bootstrap was chosen. At 200 vignettes, retest .8, true ratio .875: half-width ±0.080, power .92 at .05 and .77 at .0125.
+- NOTED [Likely; simulation on synthetic data]: the registered percentile interval of H3b passes 6 to 9% of the time at a true -5 pp (nominal 5%), and H4's per-stratum binomial reaches 9% when raters differ widely. Neither is changed.
+- OPEN: H1t (Amendment 1f) has no scorer, so it enters the secondary family at p = 1. The held-out items file records no contrast, so no bootstrap over contrasts is run. The drafter's choices are listed in Amendment 2b for the Owner.
+
 ## 2026-12-21: H2b's flags for a generator that tags no claims (laadtushar/splinter#162; synthetic data only)
 
 - FOUND [Certain: code]: under the live rule every untagged claim is flagged by construction. `twin/guard.py` adds each claim the extractor finds that the reply did not tag as failed, reason `untagged`, with no checker call. Running that rule on A3 would make H2b "the share of extracted claims a human finds ungrounded", which is H2a's rate again and no test of a check.

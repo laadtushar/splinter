@@ -142,13 +142,20 @@ def extraction(rid, supported):
     return {"reply_id": rid, "instrument_sha256": "s", "claims": [f"c{i}" for i in range(len(supported))], "supported": supported}
 
 
+def frozen(path, *ids):
+    """The items file beside `path`: the frozen items every extraction must cover."""
+    items = path.with_name("items.jsonl")
+    write_jsonl(items, [item(i) for i in ids])
+    return ["--from-extractions", str(path), "--items", str(items)]
+
+
 def test_score_from_extractions_matches_a_hand_count(tmp_path, capsys):
     # 4 replies: 3 claims (1 ungrounded), 1 claim (0), 0 claims, 2 claims (0)  ->  6 claims, 1 ungrounded
     path = tmp_path / "e.jsonl"
     rows = [extraction("a", [True, False, True]), extraction("b", [True]), extraction("c", []), extraction("d", [True, True])]
     write_jsonl(path, rows)
     assert rn.extraction_clusters(rn.load_extractions(path.read_text().splitlines())) == [(3, 1), (1, 0), (0, 0), (2, 0)]
-    code = h2a.main(["score", "--hypothesis", "h2a", "--from-extractions", str(path)])
+    code = h2a.main(["score", "--hypothesis", "h2a", *frozen(path, "a", "b", "c", "d")])
     out = json.loads(capsys.readouterr().out)
     assert out["sample"]["claims"] == 6 and out["sample"]["events"] == 1 and out["sample"]["replies_with_claims"] == 3
     assert out["sample"]["rate"] == pytest.approx(1 / 6)
@@ -158,19 +165,19 @@ def test_score_from_extractions_matches_a_hand_count(tmp_path, capsys):
 def test_score_from_extractions_passes_on_a_clean_large_set(tmp_path, capsys):
     path = tmp_path / "e.jsonl"
     write_jsonl(path, [extraction(f"r{i}", [True] * 3) for i in range(300)])
-    assert h2a.main(["score", "--hypothesis", "h2a", "--from-extractions", str(path)]) == 0
+    assert h2a.main(["score", "--hypothesis", "h2a", *frozen(path, *(f"r{i}" for i in range(300)))]) == 0
     assert json.loads(capsys.readouterr().out)["passed"] is True
 
 
 def test_score_input_errors(tmp_path, capsys):
     path = tmp_path / "e.jsonl"
     path.write_text(json.dumps({"reply_id": "a", "instrument_sha256": "s", "claims": ["x"], "supported": []}) + "\n")
-    assert h2a.main(["score", "--hypothesis", "h2a", "--from-extractions", str(path)]) == 2
+    assert h2a.main(["score", "--hypothesis", "h2a", *frozen(path, "a")]) == 2
     assert "extractions line 1" in capsys.readouterr().err
     with pytest.raises(SystemExit):
-        h2a.main(["score", "--hypothesis", "h2b", "--from-extractions", str(path)])
+        h2a.main(["score", "--hypothesis", "h2b", *frozen(path, "a")])
     with pytest.raises(SystemExit):
-        h2a.main(["score", "--hypothesis", "h2a", "--jsonl", str(path), "--from-extractions", str(path)])
+        h2a.main(["score", "--hypothesis", "h2a", "--jsonl", str(path), *frozen(path, "a")])
 
 
 def test_annotation_sheets_round_trip_through_load_annotations_and_validation_report(tmp_path, capsys):

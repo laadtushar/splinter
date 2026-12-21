@@ -2,7 +2,7 @@
 
   python -m splinter.eval.h2a score --hypothesis h2a --jsonl replies.jsonl [--holm-alpha 0.0125]
   python -m splinter.eval.h2a score --hypothesis h2b --jsonl replies.jsonl
-  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl [--holm-alpha 0.0125]
+  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl --items items.jsonl [--holm-alpha 0.0125]
   python -m splinter.eval.h2a validate --jsonl annotations.jsonl
   python -m splinter.eval.h2a extract --items items.jsonl --out extractions.jsonl      (needs ANTHROPIC_API_KEY; see h2a_runner)
   python -m splinter.eval.h2a annotation-sheets --items items.jsonl --human-out a.jsonl --adjudication-out b.jsonl [--extractions e.jsonl]
@@ -30,7 +30,7 @@ from pathlib import Path
 from . import groundedness
 from . import h2a_runner
 from .h2a_validation import AnnotationError, load_annotations, validation_report
-from .intervals import CONFIDENCE, KornGraubardBounds, cluster_bootstrap_upper, korn_graubard
+from .intervals import CONFIDENCE, KornGraubardBounds, betainc, cluster_bootstrap_upper, korn_graubard
 
 H2A_THRESHOLD = 0.05
 H2B_THRESHOLD = 0.90
@@ -87,14 +87,23 @@ def score_h2a(clusters: Sequence[tuple[int, int]], *, holm_alpha: float | None =
                                             "confidence": boot.confidence, "reps": boot.reps, "seed": boot.seed,
                                             "note": "sensitivity only; the decision uses Korn-Graubard (Amendment 1c, item 4)"}
     out["passed"] = passed
-    return out
+    return out | _family_input("primary", "H2a", b.p_value_ge if b.sample.n else None, "no claim to score")
+
+
+def _family_input(family: str, name: str, p: float | None, why: str) -> dict:
+    """What `rating_score holm` reads: the raw p, or the reason there is none."""
+    return {f"{family}_family_input": {} if p is None else {name: p}, f"{family}_family_not_run": {name: why} if p is None else {}}
 
 
 def score_h2b(clusters: Sequence[tuple[int, int]]) -> dict:
-    """H2b: precision of flagged claims (events = confirmed), 95% lower bound."""
+    """H2b: precision of flagged claims (events = confirmed), 95% lower bound, and the one-sided p for H0: precision <= .90, the exact
+    binomial P(X >= n* p | n*, .90) with the Korn-Graubard effective n, so p <= .05 exactly when the bound is at least .90."""
     b = korn_graubard(clusters, confidence=CONFIDENCE)
+    s = b.sample
+    p = None if not s.n else 1.0 if s.x_eff <= 0 else betainc(s.x_eff, s.n_eff - s.x_eff + 1.0, H2B_THRESHOLD)
     return {"hypothesis": "h2b", "interval": "korn_graubard_clopper_pearson", "sample": _sample(b), "confidence": CONFIDENCE,
-            "lower_bound": b.lower, "threshold": H2B_THRESHOLD, "passed": b.sample.n > 0 and b.lower >= H2B_THRESHOLD}
+            "lower_bound": b.lower, "threshold": H2B_THRESHOLD, "p_value": p, "passed": b.sample.n > 0 and b.lower >= H2B_THRESHOLD
+            } | _family_input("secondary", "H2b", p, "no flagged claim to score")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -105,6 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     src = sc.add_mutually_exclusive_group(required=True)
     src.add_argument("--jsonl")
     src.add_argument("--from-extractions", help="h2a only: an extraction file; a claim that is not supported is ungrounded")
+    sc.add_argument("--items", help="required with --from-extractions: the items file, whose every frozen item must have an extraction")
     sc.add_argument("--holm-alpha", type=float, help="H2a only: Holm's level for H2a's step, e.g. 0.0125")
     va = sub.add_parser("validate", help="the validation report and gate")
     va.add_argument("--jsonl", required=True)
@@ -128,6 +138,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return h2a_runner.cli_annotation_sheets(args.items, args.extractions, args.human_out, args.adjudication_out)
     if args.cmd == "score" and args.from_extractions and args.hypothesis != "h2a":
         ap.error("--from-extractions is for h2a only")
+    if args.cmd == "score" and bool(args.from_extractions) != bool(args.items):
+        ap.error("--from-extractions and --items go together")
     try:
         text = Path(args.jsonl or getattr(args, "from_extractions", None)).read_text(encoding="utf-8").splitlines()
         if args.cmd == "validate":
@@ -137,7 +149,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.holm_alpha is not None and (args.hypothesis != "h2a" or not 0 < args.holm_alpha < 1):
                 ap.error("--holm-alpha is for h2a and must be in (0, 1)")
             if args.from_extractions:
-                clusters = h2a_runner.extraction_clusters(h2a_runner.load_extractions(text))
+                rows = h2a_runner.load_extractions(text)
+                h2a_runner.check_complete(h2a_runner.load_items(Path(args.items).read_text(encoding="utf-8").splitlines()), rows)
+                clusters = h2a_runner.extraction_clusters(rows)
             else:
                 clusters = load_scored(text, args.hypothesis)
             report = score_h2a(clusters, holm_alpha=args.holm_alpha) if args.hypothesis == "h2a" else score_h2b(clusters)

@@ -26,11 +26,10 @@ def test_holm_is_step_down_and_monotone():
         {"a": 0.04, "c": 0.09, "b": 0.09, "x": 1.0})
 
 
-def test_normalised_accuracy_matches_the_registered_power_line():
-    na = d.normalised_accuracy(0.70, 0.80, 200)
-    assert na["value"] == pytest.approx(0.875)
-    assert d.Z95_TWO_SIDED * na["se"] == pytest.approx(0.100, abs=0.0015)  # power-output.txt: ±0.100 at 200
-    assert na["lower_95_one_sided"] < na["value"]
+def test_normalised_accuracy_is_the_mean_agreement_over_the_stable_share():
+    na = d.normalised_accuracy([(1.0, 1)] * 130 + [(0.0, 1)] * 30 + [(0.5, 0)] * 40, reps=2000)
+    assert na["value"] == pytest.approx(150 / 160)
+    assert na["lower_95_one_sided"] < na["value"] and na["p_one_sided"] < 0.05
 
 
 def test_small_helpers():
@@ -79,7 +78,7 @@ def test_registered_tests_follow_the_amendment():
     assert r["tests"]["H9"]["seen"]["n"] + r["tests"]["H9"]["unseen"]["n"] == 160
     assert r["arms"]["E3"]["accuracy_stable"] == pytest.approx(0.75)
     assert r["arms"]["E3"]["accuracy_wave1"] == pytest.approx(120 / 200)
-    assert r["arms"]["E3"]["normalised_accuracy"]["value"] == pytest.approx(0.6 / 0.8)
+    assert r["arms"]["E3"]["normalised_accuracy"]["value"] == pytest.approx((120 + 20) / 160)  # (stable agreed + 40 changed x 1/2) / stable
 
 
 def test_h10_is_falsified_when_w1_beats_e3():
@@ -199,4 +198,4 @@ def test_malformed_reply_files_are_refused_at_seal_time(tmp_path, capsys):
     bad.write_text(json.dumps({"id": "s000", "choice": "C"}) + "\n")
     assert d.main(["seal", "--replies", f"E0={bad}", "--out", str(tmp_path / "seal.json")]) == 2
     assert "must be" in capsys.readouterr().err
-    assert math.isnan(d.normalised_accuracy(0.5, 0.0, 10)["value"])
+    assert math.isnan(d.normalised_accuracy([(0.5, 0)] * 10)["value"])

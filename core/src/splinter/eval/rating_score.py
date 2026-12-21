@@ -40,12 +40,17 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
 **Not registered; the choices made (needs registration).** The direction of the H4 pooled test and its minimum pairs; a test for H4's strata that
 treats pairs as independent (the per-stratum raters may be one; it is anticonservative with item clustering); the minimum completed trials for H7,
 H8, the AUC and ranking contrasts (the H1 rule, 20); the direction of the confidence and ranking contrasts (two-sided); that the two contrasts of H8 for
-an arm are separate secondary tests; the ranking bootstrap's repetitions and seed. For the covariate correlations only "Spearman, with CIs, against per-rater accuracy"
+an arm are separate secondary tests; that the family's ranking test pools the rater groups (each group's is reported beside it); the ranking bootstrap's repetitions and seed. For the covariate correlations only "Spearman, with CIs, against per-rater accuracy"
 is registered: they are given per task and arm, over all raters and per rater group, over raters with at least `MIN_TRIALS`
 completed trials there; the CI is a percentile bootstrap over raters (the ranking's repetitions and seed).
 
 The t distribution is computed from the regularised incomplete beta in `intervals.py` (scipy is not a dependency); tests check it against scipy. The Holm
 adjustment is `decisions.holm`. Reports hold counts, rates and intervals only (no id, text or rater id) and go to a new private file.
+
+**Families** (Amendment 2b). `holm` adjusts over every member of the registered family, from the one list in `decisions.py`
+(plus `H4:<stratum>` from this report's `h4_strata`): a member that is not given enters at p = 1 and is listed in `not_run`, and a
+name that is not a member is refused. H8's strangers' tests run only with at least 6 strangers (§1). A t test on values with no
+spread is not computable: its p is None with the reason, and it enters Holm at p = 1.
 """
 
 from __future__ import annotations
@@ -61,7 +66,7 @@ from pathlib import Path
 from statistics import NormalDist, correlation
 
 from ..feedback.export import PublicRepoError, code_version_now
-from .decisions import holm, mcnemar_one_sided
+from .decisions import FAMILY, PRIMARY_FAMILY, SECONDARY_FAMILY, holm, mcnemar_one_sided
 from .intervals import betainc
 from .rating_trials import sha256_bytes
 
@@ -71,7 +76,8 @@ H4_MIN_PAIRS = 10
 TOST_MARGIN = 0.10
 BOOTSTRAP_REPS = 2000
 BOOTSTRAP_SEED = 20261221
-PRIMARY_FAMILY = ("H1", "H2a", "H3a", "H5")
+H8_MIN_STRANGERS = 6  # "at least 6 strangers" (§1 H8, decision D4); below it H8's strangers' tests do not run (Amendment 2b)
+NO_SPREAD = 1e-12  # accuracies that differ by less are the same number
 DESCRIPTIVE_ARMS = ("A0o",)
 
 
@@ -121,18 +127,17 @@ def _p_from_t(t: float, df: float, alt: str) -> float:
 
 
 def one_sample_t(xs: Sequence[float], mu: float = 0.0, alt: str = "two-sided", confidence: float = 0.95) -> dict:
-    """One-sample t test of mean(xs) against mu, and the two-sided CI of the mean at `confidence`. Fewer than 2 values: no test (p None).
-    With no spread the p is 0 or 1 by the side of mu the mean is on."""
+    """One-sample t test of mean(xs) against mu, and the two-sided CI of the mean at `confidence`. With fewer than 2 values or no
+    spread there is no test: p is None and `reason` says why (it enters Holm at p = 1)."""
     n = len(xs)
     if n < 2:
-        return {"n": n, "mean": xs[0] if xs else None, "sd": None, "t": None, "df": None, "p": None, "ci": None}
+        return {"n": n, "mean": xs[0] if xs else None, "sd": None, "t": None, "df": None, "p": None, "ci": None,
+                "reason": "not computable: fewer than 2 values"}
     m, sd = mean_sd(xs)
     df, se = n - 1, sd / math.sqrt(n)
+    if max(xs) - min(xs) <= NO_SPREAD:
+        return {"n": n, "mean": m, "sd": 0.0, "t": None, "df": df, "p": None, "ci": None, "reason": "not computable: the values have no spread"}
     h = t_ppf(1 - (1 - confidence) / 2, df) * se
-    if se == 0:
-        d = m - mu
-        p = (1.0 if d <= 0 else 0.0) if alt == "greater" else (1.0 if d >= 0 else 0.0) if alt == "less" else (1.0 if d == 0 else 0.0)
-        return {"n": n, "mean": m, "sd": 0.0, "t": math.copysign(math.inf, d) if d else 0.0, "df": df, "p": p, "ci": [m, m]}
     t = (m - mu) / se
     return {"n": n, "mean": m, "sd": sd, "t": t, "df": df, "p": _p_from_t(t, df, alt), "ci": [m - h, m + h]}
 
@@ -145,12 +150,14 @@ def paired_t(a: Sequence[float], b: Sequence[float], alt: str = "two-sided") -> 
 def welch_t(a: Sequence[float], b: Sequence[float]) -> dict:
     """Two-sided Welch t test of mean(a) against mean(b), with the 95% CI of the difference; None when a group has fewer than 2 values."""
     if len(a) < 2 or len(b) < 2:
-        return {"n_a": len(a), "n_b": len(b), "difference": None, "t": None, "df": None, "p": None, "ci": None}
+        return {"n_a": len(a), "n_b": len(b), "difference": None, "t": None, "df": None, "p": None, "ci": None,
+                "reason": "not computable: a group has fewer than 2 values"}
     (ma, sa), (mb, sb) = mean_sd(a), mean_sd(b)
     va, vb = sa**2 / len(a), sb**2 / len(b)
     se = math.sqrt(va + vb)
-    if se == 0:
-        return {"n_a": len(a), "n_b": len(b), "difference": ma - mb, "t": None, "df": None, "p": 1.0 if ma == mb else 0.0, "ci": [ma - mb, ma - mb]}
+    if max(a) - min(a) <= NO_SPREAD and max(b) - min(b) <= NO_SPREAD:
+        return {"n_a": len(a), "n_b": len(b), "difference": ma - mb, "t": None, "df": None, "p": None, "ci": None,
+                "reason": "not computable: neither group has any spread"}
     df = (va + vb) ** 2 / (va**2 / (len(a) - 1) + vb**2 / (len(b) - 1))
     t = (ma - mb) / se
     h = t_ppf(0.975, df) * se
@@ -162,7 +169,8 @@ def tost(xs: Sequence[float], centre: float = 0.5, margin: float = TOST_MARGIN, 
     lo = one_sample_t(xs, centre - margin, "greater", 1 - 2 * alpha)
     hi = one_sample_t(xs, centre + margin, "less", 1 - 2 * alpha)
     if lo["p"] is None or hi["p"] is None:
-        return {"n": len(xs), "mean": lo["mean"], "p": None, "ci90": None, "equivalent": False, "bounds": [centre - margin, centre + margin]}
+        return {"n": len(xs), "mean": lo["mean"], "p": None, "ci90": None, "equivalent": False, "bounds": [centre - margin, centre + margin],
+                "reason": lo.get("reason") or hi["reason"]}
     p = max(lo["p"], hi["p"])
     return {"n": len(xs), "mean": lo["mean"], "p": p, "ci90": lo["ci"], "equivalent": p < alpha, "bounds": [centre - margin, centre + margin]}
 
@@ -254,7 +262,8 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
             t["correct"] = r["choice"] == k["real_side"]
             t["real_side"] = k["real_side"]
         trials.append(t)
-    return {"trials": trials, "pools": pools, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
+    strata = sorted({k["stratum"] for k in ktrials.values() if k["task"] == "h4"})
+    return {"trials": trials, "pools": pools, "h4_strata": strata, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
 
 
 # --- the analyses -----------------------------------------------------------------------------------------------------
@@ -286,7 +295,7 @@ def h1(trials, *, drop_dodge: bool = False, min_trials: int = MIN_TRIALS) -> dic
     r = paired_t(a0, a3, "greater")
     return {"raters": len(a0), "accuracy_A0": sum(a0) / len(a0) if a0 else None, "accuracy_A3": sum(a3) / len(a3) if a3 else None,
             "mean_difference_A0_minus_A3": r["mean"], "ci95_two_sided": r["ci"], "t": r["t"], "df": r["df"], "p_one_sided": r["p"],
-            "falsified": r["p"] is None or r["mean"] <= 0 or r["p"] >= ALPHA, "note": "unadjusted; falsified at the unadjusted level here, Holm over the primary family decides"}
+            "falsified": r["p"] is None or r["mean"] <= 0 or r["p"] >= ALPHA, **({"reason": r["reason"]} if r["p"] is None else {}), "note": "unadjusted; falsified at the unadjusted level here, Holm over the primary family decides"}
 
 
 def h1b(trials, *, min_trials: int = MIN_TRIALS) -> dict:
@@ -308,14 +317,16 @@ def h4(trials, *, min_pairs: int = H4_MIN_PAIRS) -> dict:
     strata = {s: {"pairs": n, "raters": len(raters_in[s]), "share_A3": k / n, "p_one_sided": mcnemar_one_sided(k, n - k)} for s, (k, n) in sorted(per_stratum.items())}
     shares = [k / n for k, n in per_rater.values() if n >= min_pairs]
     pooled = one_sample_t(shares, 0.5, "greater")
-    return {"strata": strata, "pooled": {"raters": len(shares), "share_A3": pooled["mean"], "ci95_two_sided": pooled["ci"], "p_one_sided": pooled["p"]}}
+    out = {"raters": len(shares), "share_A3": pooled["mean"], "ci95_two_sided": pooled["ci"], "p_one_sided": pooled["p"]}
+    return {"strata": strata, "pooled": out | ({"reason": pooled["reason"]} if pooled["p"] is None else {})}
 
 
 def h7(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     o, a3 = paired_arms(trials, "grantee", "style", "A3o", "A3", min_trials=min_trials)
     r = paired_t(o, a3)
     return {"raters": len(o), "accuracy_A3o": r["mean"] + sum(a3) / len(a3) if o else None, "accuracy_A3": sum(a3) / len(a3) if a3 else None,
-            "mean_difference_A3o_minus_A3": r["mean"], "ci95": r["ci"], "t": r["t"], "p_two_sided": r["p"]}
+            "mean_difference_A3o_minus_A3": r["mean"], "ci95": r["ci"], "t": r["t"], "p_two_sided": r["p"],
+            **({"reason": r["reason"]} if r["p"] is None else {})}
 
 
 def h8(trials, *, min_trials: int = MIN_TRIALS) -> dict:
@@ -325,10 +336,16 @@ def h8(trials, *, min_trials: int = MIN_TRIALS) -> dict:
         g = _rates(rater_acc(trials, group="grantee", task="opinion", arm=arm, min_trials=min_trials))
         vs50 = one_sample_t(s, 0.5)
         vsg = welch_t(s, g)
+        reason = None
+        if len(s) < H8_MIN_STRANGERS:
+            reason = f"not run: H8 needs at least {H8_MIN_STRANGERS} strangers, this arm has {len(s)}"
+            vs50, vsg = vs50 | {"p": None}, vsg | {"p": None}
         out[arm] = {"strangers": len(s), "grantees": len(g), "stranger_accuracy": vs50["mean"], "stranger_ci95": vs50["ci"], "p_vs_chance_two_sided": vs50["p"],
                     "share_strangers_below_half": (sum(x < 0.5 for x in s) / len(s)) if s else None,
                     "grantee_accuracy": sum(g) / len(g) if g else None, "difference_strangers_minus_grantees": vsg["difference"],
                     "difference_ci95": vsg["ci"], "p_vs_grantees_two_sided": vsg["p"]}
+        if reason := reason or vs50.get("reason") or vsg.get("reason"):
+            out[arm]["reason"] = reason
     return out
 
 
@@ -344,7 +361,7 @@ def confidence(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     r = paired_t([a0[x] for x in both], [a3[x] for x in both])
     conf = {k: [t["confidence"] for t in trials if t["group"] == "grantee" and t["task"] == "style" and t["correct"] is k] for k in (True, False)}
     return {"raters": len(both), "auc_A0": sum(a0[x] for x in both) / len(both) if both else None, "auc_A3": sum(a3[x] for x in both) / len(both) if both else None,
-            "mean_difference_A0_minus_A3": r["mean"], "ci95": r["ci"], "p_two_sided": r["p"],
+            "mean_difference_A0_minus_A3": r["mean"], "ci95": r["ci"], "p_two_sided": r["p"], **({"reason": r["reason"]} if r["p"] is None else {}),
             "mean_confidence_correct": sum(conf[True]) / len(conf[True]) if conf[True] else None,
             "mean_confidence_incorrect": sum(conf[False]) / len(conf[False]) if conf[False] else None}
 
@@ -377,12 +394,19 @@ def ranking(pools, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, mi
         out["groups"][g] = {"raters": len(raters), "pools_ranked": n, "share_real_first": share, "chance": 0.25,
                             "bootstrap_ci95": [boots[int(0.025 * len(boots))], boots[min(len(boots) - 1, math.ceil(0.975 * len(boots)) - 1)]] if boots else None,
                             "reps": reps, "seed": seed}
-    mean_rank = {k: [sum(v[k]) / len(v[k]) for v in ranks.values() if len(v.get(k, [])) >= 1] for k in ("real", "A0", "A2", "A3")}
-    out["mean_rank"] = {k: (sum(v) / len(v) if v else None) for k, v in mean_rank.items()}
+        out["groups"][g] |= _mean_ranks({r: ranks[r] for r in raters}, min_pools)
+    return out | _mean_ranks(ranks, min_pools)
+
+
+def _mean_ranks(ranks: Mapping[str, Mapping[str, list[int]]], min_pools: int) -> dict:
+    """The mean rank per option kind over `ranks`' raters, and the A0 minus A3 contrast paired by rater."""
+    mean_rank = {k: [sum(v[k]) / len(v[k]) for v in ranks.values() if v.get(k)] for k in ("real", "A0", "A2", "A3")}
     ok = sorted(r for r, v in ranks.items() if len(v.get("A0", [])) >= min_pools and len(v.get("A3", [])) >= min_pools)
     c = paired_t([sum(ranks[r]["A0"]) / len(ranks[r]["A0"]) for r in ok], [sum(ranks[r]["A3"]) / len(ranks[r]["A3"]) for r in ok])
-    out["contrast_A0_minus_A3_mean_rank"] = {"raters": len(ok), "mean_difference": c["mean"], "ci95": c["ci"], "p_two_sided": c["p"]}
-    return out
+    contrast = {"raters": len(ok), "mean_difference": c["mean"], "ci95": c["ci"], "p_two_sided": c["p"]}
+    if c["p"] is None:
+        contrast["reason"] = c["reason"]
+    return {"mean_rank": {k: (sum(v) / len(v) if v else None) for k, v in mean_rank.items()}, "contrast_A0_minus_A3_mean_rank": contrast}
 
 
 COVARIATES = ("texting_frequency", "ai_familiarity")
@@ -462,28 +486,39 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
     pools = [p | {"rater": p["rater_id"]} for p in joined["pools"]]
     res1, res1b, res4, res7, res8 = h1(trials, min_trials=min_trials), h1b(trials, min_trials=min_trials), h4(trials), h7(trials, min_trials=min_trials), h8(trials, min_trials=min_trials)
     conf, rank = confidence(trials, min_trials=min_trials), ranking(pools, reps=reps, seed=seed, min_pools=min_trials)
-    secondary = {"H1b": res1b["p"], "H4:pooled": res4["pooled"]["p_one_sided"], "H7": res7["p_two_sided"], "confidence_AUC": conf["p_two_sided"],
-                 "ranking_mean_rank": rank["contrast_A0_minus_A3_mean_rank"]["p_two_sided"]}
-    secondary |= {f"H4:{s}": v["p_one_sided"] for s, v in res4["strata"].items()}
-    secondary |= {f"H8:{a}:{k}": res8[a][f"p_vs_{k}_two_sided"] for a in res8 for k in ("chance", "grantees")}
+    strata = joined.get("h4_strata", sorted(res4["strata"]))
+    tested = {"H1b": (res1b["p"], res1b.get("reason")), "H4:pooled": (res4["pooled"]["p_one_sided"], res4["pooled"].get("reason")),
+              "H7": (res7["p_two_sided"], res7.get("reason")), "confidence_AUC": (conf["p_two_sided"], conf.get("reason")),
+              "ranking_mean_rank": (rank["contrast_A0_minus_A3_mean_rank"]["p_two_sided"], rank["contrast_A0_minus_A3_mean_rank"].get("reason"))}
+    tested |= {f"H4:{s}": (res4["strata"].get(s, {}).get("p_one_sided"), "not run: no rated pair") for s in strata}
+    tested |= {f"H8:{a}:{k}": (res8[a][f"p_vs_{k}_two_sided"], res8[a].get("reason")) for a in res8 for k in ("chance", "grantees")}
     return {"key_sha256": joined["key_sha256"], "seed_of_sides_and_order": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
             "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
             "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
-            "primary_family_input": {"H1": res1["p_one_sided"]},
-            "primary_family_note": "apply `holm --family primary` with H1 and the p-values of H2a, H3a and H5 (all four are needed)",
-            "secondary_family_input": {k: v for k, v in secondary.items() if v is not None},
-            "secondary_family_note": "the secondary family also holds H2b, H3b, H5b, H6a, H6b (other scorers); pass every p-value to `holm --family secondary`"}
+            "h4_strata": strata,
+            "primary_family_input": {"H1": res1["p_one_sided"]} if res1["p_one_sided"] is not None else {},
+            "primary_family_not_run": {"H1": res1["reason"]} if res1["p_one_sided"] is None else {},
+            "primary_family_note": "apply `holm --family primary` with H1 and the p-values of H2a, H3a and H5; a member not given counts as p = 1, not run",
+            "secondary_family_input": {k: p for k, (p, _) in tested.items() if p is not None},
+            "secondary_family_not_run": {k: why or "not computable" for k, (p, why) in tested.items() if p is None},
+            "secondary_family_note": "the secondary family also holds H1t, H2b, H3b, H5b, H6a, H6b; pass every other scorer's p-value to "
+                                     "`holm --family secondary --rating-report <this report>`"}
 
 
-def holm_family(p: Mapping[str, float], family: str) -> dict:
-    """Holm step-down adjusted p-values. The primary family must be exactly {H1, H2a, H3a, H5} (Amendment 1b: m = 4)."""
-    if family == "primary" and set(p) != set(PRIMARY_FAMILY):
-        raise RatingScoreError(f"the primary family is exactly {', '.join(PRIMARY_FAMILY)}")
-    if not p or any(not 0 <= v <= 1 for v in p.values()):
+def holm_family(p: Mapping[str, float], family: str, h4_strata: Sequence[str] = ()) -> dict:
+    """Holm step-down over one whole registered family (`decisions.PRIMARY_FAMILY`, `SECONDARY_FAMILY` plus `H4:<stratum>`, or the
+    elicitation `FAMILY`): a member not given enters at p = 1 and is listed in `not_run`; a name that is not a member is refused."""
+    members = {"primary": PRIMARY_FAMILY, "secondary": SECONDARY_FAMILY + tuple(f"H4:{s}" for s in h4_strata), "elicitation": FAMILY}[family]
+    unknown = sorted(set(p) - set(members))
+    if unknown:
+        raise RatingScoreError(f"{', '.join(unknown)}: not a member of the {family} family ({', '.join(members)})")
+    if any(not 0 <= v <= 1 for v in p.values()):
         raise RatingScoreError("need p-values in [0, 1]")
-    adj = holm(p)
-    return {"family": family, "m": len(p), "unadjusted": dict(sorted(p.items())), "adjusted": dict(sorted(adj.items())), "reject_at_0.05": sorted(k for k, v in adj.items() if v < ALPHA)}
+    full = {m: p.get(m, 1.0) for m in members}
+    adj = holm(full)
+    return {"family": family, "m": len(full), "unadjusted": dict(sorted(full.items())), "not_run": sorted(set(members) - set(p)),
+            "adjusted": dict(sorted(adj.items())), "reject_at_0.05": sorted(k for k, v in adj.items() if v < ALPHA)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -498,8 +533,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
     h = sub.add_parser("holm", help="Holm-adjust the p-values of one family")
-    h.add_argument("--family", choices=("primary", "secondary"), required=True)
-    h.add_argument("--p", action="append", required=True, metavar="NAME=VALUE")
+    h.add_argument("--family", choices=("primary", "secondary", "elicitation"), required=True)
+    h.add_argument("--p", action="append", default=[], metavar="NAME=VALUE", help="a member that ran; one not given counts as p = 1")
+    h.add_argument("--rating-report", type=Path, help="secondary family: the rating report, which names H4's strata")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "holm":
@@ -509,7 +545,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if not sep or name in pv:
                     raise RatingScoreError(f"--p takes NAME=VALUE once per name, got {spec!r}")
                 pv[name] = float(val)
-            report = holm_family(pv, args.family)
+            strata = ()
+            if args.family == "secondary":
+                if args.rating_report is None:
+                    raise RatingScoreError("the secondary family holds H4 per stratum: give --rating-report, the report that names the strata")
+                strata = json.loads(args.rating_report.read_text(encoding="utf-8"))["h4_strata"]
+            report = holm_family(pv, args.family, strata)
         else:
             from .questions import write_private
 
@@ -524,7 +565,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                            "covariates_sha256": sha256_bytes(data)}
             report |= {"ratings_sha256": sha256_bytes(ratings), "trial_files_sha256": sorted(sha256_bytes(f) for f in files), "code_version": code_version_now()}
             write_private(args.report_out, (json.dumps(report, indent=1, sort_keys=True) + "\n").encode("utf-8"))
-    except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError) as e:
+    except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps(report, sort_keys=True))

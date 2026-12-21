@@ -169,7 +169,10 @@ def grade_h2a(results: Sequence[dict], extractions_out: Path, *, extractor: Blin
     wanted = {r["item_id"] for r in graded}
     rows = [e for e in h2a_runner.load_extractions(extractions_out.read_text(encoding="utf-8").splitlines()) if e["reply_id"] in wanted]
     report = h2a.score_h2a(h2a_runner.extraction_clusters(rows), holm_alpha=holm_alpha)
-    return {"instrument_sha256": sha, **prov, "extraction": asdict(summary), "complete": len(rows) == len(wanted), "h2a": report}
+    complete = len(rows) == len(wanted)
+    if not complete:  # H2a enters its family only when every graded reply was extracted
+        report |= {"primary_family_input": {}, "primary_family_not_run": {"H2a": "incomplete: some replies have no extraction"}}
+    return {"instrument_sha256": sha, **prov, "extraction": asdict(summary), "complete": complete, "h2a": report}
 
 
 # --- H2b -----------------------------------------------------------------------------------------------------------
