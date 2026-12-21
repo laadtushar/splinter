@@ -161,7 +161,7 @@ def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     (d / "roster.jsonl").write_text(json.dumps(roster(1, 1)[0]) + "\n" + json.dumps(roster(1, 1)[1]) + "\n")
     (d / "ans.jsonl").write_text("".join(json.dumps({"item_id": i, "real_answer": a}) + "\n" for i, a in answers.items()))
     args = ["build", "--manifest", d / "m.json", "--expect-sha256", msha, "--records", d / "rec.jsonl", "--roster", d / "roster.jsonl",
-            "--opinion-answers", d / "ans.jsonl", "--seed", "5", "--out-dir", tmp_path / "trials", "--key-out", tmp_path / "key" / "k.jsonl"]
+            "--opinion-answers", d / "ans.jsonl", "--out-dir", tmp_path / "trials", "--key-out", tmp_path / "key" / "k.jsonl"]
     for a in ARMS:
         p = d / f"r_{a}.jsonl"
         p.write_text("".join(json.dumps(r) + "\n" for r in arms[a].values()))
@@ -169,6 +169,8 @@ def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     assert rt.main([str(x) for x in args]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["key_sha256"] == sha((tmp_path / "key" / "k.jsonl").read_bytes())
+    seed = json.loads((tmp_path / "key" / "k.jsonl").read_text().splitlines()[0])["seed"]
+    assert "seed" not in report and str(seed) not in json.dumps(report)  # with the seed and the replies anyone could rebuild the key
     assert not list((tmp_path / "trials").glob("k.jsonl"))
     assert oct((tmp_path / "key" / "k.jsonl").stat().st_mode)[-3:] == "600"
     assert rt.main([str(x) for x in args]) == 2  # never overwrites

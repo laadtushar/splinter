@@ -3,14 +3,14 @@
   python -m splinter.eval.rating_trials build --manifest m.json --expect-sha256 <sha> --records records.jsonl \
       --roster roster.jsonl --opinion-answers opinion_answers.jsonl --results A0=r_a0.jsonl --results A0o=r_a0o.jsonl \
       --results A1=r_a1.jsonl --results A2=r_a2.jsonl --results A3=r_a3.jsonl --results A3o=r_a3o.jsonl \
-      --seed N --out-dir trials/ --key-out key/rating_key.jsonl [--h4-pairs 20]
+      --out-dir trials/ --key-out key/rating_key.jsonl [--h4-pairs 20]
 
 **Inputs.** The verified frozen manifest (`frozen.load_verified`); the freeze builder's Records file (`content_hash`, `text`, `thread`;
 the real reply of an item is its Record's text); one replay results file per arm, all of the same frozen manifest (A0, A0o, A1, A2,
-A3, A3o; the format `replay run` writes, `arm` on every row; A0 has no runner yet (#145) and is read in the same format); a roster,
+A3, A3o; the format `replay run` writes, `arm` on every row); a roster,
 one private JSON line per rater: `{rater_id, group: "grantee"|"stranger", threads: [...]}` (a Grantee's conversations, the `thread`
 values of their own chat; strangers have none); the Owner-written opinion answers `{item_id, real_answer}`. Opinion prompts are
-rows with `kind: "opinion"` in the results files of A0, A2 and A3 (no runner replays them yet).
+rows with `kind: "opinion"` in the results files of A0, A2 and A3 (no runner replays them yet: #153).
 
 **What it writes.** `trials_<rater_id>.jsonl` per rater: a header (`rater_id`, `group`, `key_sha256`) then, per trial, `{trial_id,
 session, position, question, prompt, left, right}`, and per ranking pool `{pool_id, prompt, options: [{option_id, text}]}`. Nothing in it
@@ -26,7 +26,8 @@ The printed report holds the sha256 of every input and every output.
 Arms are assigned to prompts by stratified block randomisation: the prompts are drawn proportionally from the relationship
 strata, and the arm labels are laid along the strata in an evenly spread (systematic) order, so each stratum holds each arm
 within about one trial of its proportional share; the real reply is on the left in half of each rater x arm block
-(exactly, or one apart when the count is odd). Seeded per rater from `--seed`; the same inputs and seed give the same files.
+(exactly, or one apart when the count is odd). Seeded per rater from one random seed that is
+drawn at build time, written only in the key file and never printed: with the seed and the results files anyone could rebuild the key.
 `style_topic` items are not used (Amendment 1f: reported separately, no trial enters H1 or H4 until the Owner confirms). Strangers get
 Owner-written opinion prompts only. Every rater (Grantee and stranger) gets the ranking pool of the 60 opinion prompts: the real answer
 and the A0, A2 and A3 replies, shuffled (A3o and A0o are not in it).
@@ -55,6 +56,7 @@ import argparse
 import hashlib
 import json
 import random
+import secrets
 import re
 import sys
 from collections import defaultdict
@@ -337,7 +339,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--roster", type=Path, required=True)
     b.add_argument("--opinion-answers", type=Path, required=True)
     b.add_argument("--results", action="append", required=True, metavar="ARM=PATH")
-    b.add_argument("--seed", type=int, required=True)
     b.add_argument("--h4-pairs", type=int, default=H4_PAIRS)
     b.add_argument("--out-dir", type=Path, required=True)
     b.add_argument("--key-out", type=Path, required=True, help="the key's own path, outside --out-dir (it goes to the trusted person)")
@@ -375,14 +376,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise RatingTrialError(f"opinion answers line {no}: need item_id and real_answer")
             answers[r["item_id"]] = r["real_answer"]
         roster = load_roster(Path(args.roster).read_bytes())
-        key, files, counts = build(arms, texts, threads, answers, roster, seed=args.seed, h4_pairs=args.h4_pairs,
+        key, files, counts = build(arms, texts, threads, answers, roster, seed=secrets.randbits(128), h4_pairs=args.h4_pairs,
                                    provenance={"inputs_sha256": inputs, "code_version": code_version_now()})
         write_private(key_out, key)
         outputs = {}
         for rid, data in files.items():
             write_private(out_dir / f"trials_{rid}.jsonl", data)
             outputs[f"trials_{rid}"] = sha256_bytes(data)
-        report = {"seed": args.seed, "key_sha256": sha256_bytes(key), "inputs_sha256": inputs, "outputs_sha256": outputs, **counts}
+        report = {"key_sha256": sha256_bytes(key), "inputs_sha256": inputs, "outputs_sha256": outputs, **counts}
     except (RatingTrialError, FreezeError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError) as e:
         print(f"error: {type(e).__name__ if isinstance(e, KeyError) else e}", file=sys.stderr)
         return 2
