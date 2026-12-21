@@ -176,3 +176,33 @@ def test_check_pin_needs_a_report(monkeypatch, capsys):
     monkeypatch.setenv("SPLINTER_OWNER_CONFIG_DIR", str(CONFIG_DIR))
     assert emb.main(["--owner-id", OWNER_A, "--check-pin"]) == 2
     assert "needs --selection-report" in capsys.readouterr().err
+
+
+def test_the_real_embedder_runs_one_encode_at_a_time():
+    """Replay workers and the served app share one embedder; a fast tokenizer raises "Already borrowed" under concurrent use."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from splinter.eval.retrieval_bench import SentenceTransformerEmbedder
+
+    class _Model:
+        def __init__(self):
+            self.inside, self.most = 0, 0
+            self._count = threading.Lock()
+
+        def encode(self, texts, **_):
+            with self._count:
+                self.inside += 1
+                self.most = max(self.most, self.inside)
+            time.sleep(0.02)
+            with self._count:
+                self.inside -= 1
+            return [[0.0] for _ in texts]
+
+    embedder = object.__new__(SentenceTransformerEmbedder)  # skips loading torch and a real model
+    embedder.model, embedder.batch_size, embedder.qp, embedder.pp = _Model(), 16, "", ""
+    embedder._lock = threading.Lock()
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda i: embedder.embed([f"t{i}"], query=True), range(16)))
+    assert embedder.model.most == 1
