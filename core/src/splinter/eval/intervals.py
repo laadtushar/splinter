@@ -1,4 +1,5 @@
-"""Korn-Graubard one-sided intervals for clustered proportions (Amendment 1c, item 4 and 5).
+"""Korn-Graubard one-sided intervals for clustered proportions (Amendment 1c, item 4 and 5), and the studentised bootstrap of a
+ratio over clusters that H5 (Amendment 2b) and H3b (Amendment 2e) share.
 
 Korn & Graubard (1998), "Confidence intervals for proportions with small expected number of positive
 counts estimated from survey data", Survey Methodology 24(2):193-201. The interval is exact
@@ -217,3 +218,53 @@ def cluster_bootstrap_upper(clusters: Sequence[tuple[int, int]], *, confidence: 
         rates.append(y_sum / m_sum)
     rates.sort()
     return BootstrapUpper(True, s.events, rates[math.ceil(confidence * reps) - 1], confidence, reps, seed)
+
+
+def studentised_bootstrap(units: Sequence[tuple[float, float]], *, bar: float, reps: int, seed: int, alpha: float = 0.05) -> dict:
+    """The one-sided studentised (bootstrap-t) bootstrap of the ratio sum(num) / sum(den) over `units`, one (num, den) per
+    independent cluster, resampled whole and in the order given. The standard error is the linearised cluster one.
+
+    `p_one_sided`, for H0: ratio <= `bar`, is (1 + resamples whose t is at least the observed one) / (reps + 1); `lower` is the
+    bound at 1 - alpha that inverts it, so p < alpha exactly when `lower` is above `bar`. A resample with no spread counts against
+    the test. With no spread in the data (every cluster has the same num / den), fewer than 2 clusters or a zero denominator,
+    nothing is computable: `p_one_sided` and `lower` are None and `reason` is "no_spread" or "no_data". `percentile_lower` is the
+    percentile bootstrap's bound at the same level, descriptive."""
+    import random
+
+    n = len(units)
+    kinds = sorted(set(units))
+    where = {k: i for i, k in enumerate(kinds)}
+    codes = [where[u] for u in units]
+
+    def ratio_se(counts):
+        num = sum(c * k[0] for c, k in zip(counts, kinds))
+        den = sum(c * k[1] for c, k in zip(counts, kinds))
+        if not den or n < 2:
+            return None, None
+        ratio = num / den
+        ss = sum(c * (k[0] - ratio * k[1]) ** 2 for c, k in zip(counts, kinds))
+        return ratio, (math.sqrt(ss / (n - 1) / n) / (den / n) if ss > 1e-12 else 0.0)
+
+    value, se = ratio_se([codes.count(k) for k in range(len(kinds))])
+    out = {"value": value, "se": se, "lower": None, "percentile_lower": None, "p_one_sided": None}
+    if not se:
+        return out | {"reason": "no_data" if value is None else "no_spread"}
+    observed = (value - bar) / se
+    rng, cache, ts, ratios = random.Random(seed), {}, [], []
+    for _ in range(reps):
+        sample = rng.choices(codes, k=n)
+        counts = tuple(sample.count(k) for k in range(len(kinds)))
+        if counts not in cache:
+            r, s = ratio_se(counts)
+            cache[counts] = ((r - value) / s if s else math.inf, -math.inf if r is None else r)
+        t, r = cache[counts]
+        ts.append(t)
+        ratios.append(r)
+    ts.sort(reverse=True)
+    ratios.sort()
+    k = max(1, math.ceil(alpha * (reps + 1) - 1))  # p < alpha exactly when fewer than k resamples reach the observed t
+    lower = value - ts[k - 1] * se
+    out["p_one_sided"] = (1 + sum(t >= observed - 1e-9 for t in ts)) / (reps + 1)
+    out["lower"] = lower if math.isfinite(lower) else None
+    out["percentile_lower"] = ratios[k - 1] if math.isfinite(ratios[k - 1]) else None
+    return out

@@ -281,9 +281,12 @@ def test_h1t_and_the_added_intervals_are_printed_with_the_scorers_numbers(tmp_pa
     assert got["H3a"]["Interval"] in (results_tables.NOT_WRITTEN, *([span(load("mqa")["H3a"]["difference_ci95"])] if "difference_ci95" in load("mqa")["H3a"] else []))
     mqa = load("mqa")
     mqa["H3a"]["difference_ci95"] = [0.25, 0.75]
+    mqa["A1o"] = {"must_abstain_success": {"k": 3, "n": 4, "estimate": 0.75, "wilson95": [0.3, 0.95], "cluster_bootstrap95": [0.25, 1.0]}}
     p = tmp_path / "mqa.json"
     p.write_text(json.dumps(mqa))
-    assert rows(make(tmp_path, {**reports, "mqa": p}, "h3a.md")[1])["H3a"]["Interval"] == "95% [0.2500, 0.7500]"
+    text = make(tmp_path, {**reports, "mqa": p}, "h3a.md")[1]
+    assert rows(text)["H3a"]["Interval"] == "95% [0.2500, 0.7500]"
+    assert "| Must-abstain success, A1o (the persona prompt on Claude) | 0.7500 | 3 of 4 | 95% [0.3000, 0.9500] | 95% [0.2500, 1.0000] |" in text
 
 
 def test_the_data_counts_and_the_per_rater_checks_are_aggregates(tmp_path, reports):
