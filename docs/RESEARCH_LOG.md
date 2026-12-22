@@ -1493,3 +1493,12 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - `--judge-estimate` prints a cost per model and in total and sends nothing. It assumes 1 token per 3 characters, 200 output tokens a request plus 10 a message labelled, and the third model on 3% of messages (the seven chats of 2026-12-06 differed on about 2.5%). [Guessing: not checked against billed usage]
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
 - LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
+
+## 2026-12-22: the real Decisions logged after E can now be computed
+
+- FOUND [Certain: read of the code]: Amendment 1g items 1 and 9 register, without a test, how often each arm chose what the Owner did on the real Decisions logged after E. Nothing computed it.
+- BUILT [Certain: tests on invented text, stub and fake backends; no API call]: `eval.real_decisions` (`build`, `seal`, `score`) and `decision_runner run --real-decisions`. The registered-bank check stays mandatory for the held-out bank; items of one set are refused as the other.
+- CHOICE [Likely, drafter's, not yet in the pre-registration]: one As-of for every item, the first instant after E. Records between E and a decision could describe it. The cost: no arm sees anything that happened after E, so a decision that turns on later events is harder for every arm.
+- CHOICE [Likely, drafter's]: which option is shown as A is drawn per item from a seeded hash, because a person tends to write the chosen option first. A decision made at or before E is left out and counted. A missing or malformed reply counts as not matching, and no arm is refused for low coverage.
+- LIMITATION [Certain]: the log is the Owner's own account. Which decisions get logged, and how the scenario is worded after the choice, cannot be checked by code.
+- LIMITATION [Likely: from the code of the turn, not run on a real decision]: the logged text is not pseudonymised, and the arms' Anthropic calls (claim check, query expansion) see it. The runbook says to name nobody.
