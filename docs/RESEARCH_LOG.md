@@ -1574,3 +1574,20 @@ The plan says work-call results "are reported by class" (Amendment 2f item 4) an
 - FOUND and FIXED [Certain: tests]: the development set's class mix was promised as "reported" and stayed in the private manifest; its counts report now holds it and the tables print it. `habit_probe build` refuses an items file whose sha256 is not the registered one. `data_counts --diary` counts the diary's entries and days without reading them out. The tables refuse a sensitivity run made without the ids the leak audit flagged, and an H2a report made by another route than the validation report names.
 - CHOICE [Likely, drafter's]: the first pass is the gate's reference and the second changes nothing, so the 14 days hold up no result. A stratum of H4 with fewer than 3 raters stays in its Holm family, and the paper prints only its verdict.
 - LIMITATION [Certain]: one person agreeing with themselves is not two people agreeing.
+
+## 2026-12-22: the trainer on Kaggle's free GPU, invented text only
+
+The laptop runbook's reference run (`scripts/modal_verify_voice.py --where laptop --stages sft,generate`, code at 22caf56, Qwen3-4B-Base at 906bfd4b, memory capped at 12 GiB) in a private Kaggle notebook, on one of the session's two Tesla T4s.
+
+| Quantity | Kaggle T4 | Modal A10, same run (2026-12-21) |
+|---|---|---|
+| SFT speed | 73.6 train tokens/s | 700.8 |
+| SFT peak memory | 8.75 GiB | 8.75 GiB |
+| Validation loss, epoch 1 then 2 | 0.936 then 0.909 | 0.935 then 0.909 |
+| Generation, one reply at a time | 9.4 tokens/s | 15.3 |
+| Generation, adapter merged, one at a time, then 8 per batch | 15.8, then 18.1 tokens/s | 31.0, then 75.9 |
+
+- FOUND [Certain: the run's own report]: it runs, fits, and learns the same as on the A10, at about a tenth of the training speed. The whole notebook took 48 minutes, 5 of them setup.
+- WHY it is this slow [Likely, not tested]: the recipe computes in bfloat16, which the T4 has no units for. PyTorch says "supported" because it counts [emulation](https://docs.pytorch.org/docs/stable/generated/torch.cuda.is_bf16_supported.html) by default. fp16 should be faster, but it changes the registered recipe's numbers, so it is not switched on.
+- MEANS (arithmetic): a 3-epoch run on 1.8M tokens per epoch would take about 20 hours on one T4, more than one 12-hour session and two thirds of a week's 30 GPU hours. Kaggle is for short checks on invented text, not for the sweep. Real text never goes there.
+- NOT MEASURED: DPO, the second T4, fp16.
