@@ -268,8 +268,8 @@ The second expression is the Korn-Graubard effective sample size for H2a, with r
 |---|---|---|
 | H1, A0 .75 vs Twin .60 | 9 raters, 50 trials per arm | .912 (40 trials: .879) |
 | H1, A0 .80 vs Twin .68 | same | .838 (40 trials: .799) |
-| H2a, true rate 2%, α .0125 | about 540 effective claims | .94 |
-| H2a, true rate 3%, α .0125 | same | .64 |
+| H2a, true rate 2%, α .0125 | about 540 effective claims | .92 |
+| H2a, true rate 3%, α .0125 | same | .45 |
 | Memory QA, ±5 pp at 80% | 245 items, ×1.3 for clustering | 320 answerable |
 | Memory QA on Counterpart Records (descriptive), about ±6.4 pp at 80% | 150 items, one per exchange | 150 answerable and their 150 must-abstain forms |
 | H5 half-width (true ratio .875, retest .8) | 200 vignettes | ±0.080 (Amendment 2b; the registered ±0.100 was for a ratio of two independent shares) |
