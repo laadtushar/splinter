@@ -184,8 +184,8 @@ export const setGrantFacets = (token: string, grantId: string, facetIds: string[
 // --- The rating page (laadtushar/splinter#146). Grantee-only: the Owner's token is a 403 `forbidden`. A response holds
 // the next unrated item and counts: no arm, no real side, no score.
 
-export type RatingItem = { id: string; session: 1 | 2; prompt: string } & (
-  | { kind: "trial"; question: "real" | "style"; left: string; right: string }
+export type RatingItem = { id: string; session: number; prompt: string } & (
+  | { kind: "trial"; question: "real" | "style" | "writing"; left: string; right: string }
   | { kind: "pool"; options: { option_id: string; text: string }[] }
 );
 export type RatingState =
@@ -193,7 +193,7 @@ export type RatingState =
   | { state: "not_assigned" }
   | { state: "covariates" }
   | { state: "done"; done: number; total: number }
-  | { state: "item"; done: number; total: number; session_started: boolean; item: RatingItem };
+  | { state: "item"; done: number; total: number; session_started: boolean; sessions: number; item: RatingItem };
 export type RatingAnswer = { id: string; choice: "left" | "right"; confidence: number } | { id: string; ranking: string[] };
 export type RatingError = ApiError | { code: "conflict"; reason: string };
 export type RatingResult = { kind: "ok"; data: RatingState } | { kind: "error"; error: RatingError };

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 
 import pytest
 
@@ -24,6 +25,7 @@ from splinter.twin.ratelimit import IpRateLimiter  # noqa: E402
 
 from pg_harness import as_session, claims  # noqa: E402
 from test_friend_gate import post, rows, service  # noqa: E402
+from test_rating_sittings_topic import build as build_topic, topic_world  # noqa: E402
 from test_rating_trials import build, make_world, roster  # noqa: E402
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic  # noqa: E402
 from twin_fixtures import OWNER_A, OWNER_B  # noqa: E402
@@ -109,7 +111,7 @@ def test_build_load_rate_release_export_score(world, trials):
     state, seen = start(c), []
     while state["state"] == "item":
         item = state["item"]
-        assert state["done"] == len(seen) and state["total"] == 360
+        assert state["done"] == len(seen) and state["total"] == 360 and state["sessions"] == 4
         assert set(item) == ({"id", "kind", "session", "prompt", "options"} if item["kind"] == "pool"
                              else {"id", "kind", "session", "prompt", "question", "left", "right"})
         assert state["session_started"] == any(s["session"] == item["session"] for s in seen)
@@ -119,7 +121,8 @@ def test_build_load_rate_release_export_score(world, trials):
         state = r.json()
     assert state == {"state": "done", "done": 360, "total": 360}
     assert [s["kind"] for s in seen] == ["pool"] * 60 + ["trial"] * 300  # every ranking pool before any trial
-    assert [s["session"] for s in seen] == sorted(s["session"] for s in seen) and {s["session"] for s in seen} == {1, 2}
+    assert [s["session"] for s in seen] == sorted(s["session"] for s in seen) and {s["session"] for s in seen} == {1, 2, 3, 4}
+    assert Counter(s["session"] for s in seen) == {1: 90, 2: 90, 3: 90, 4: 90}
     start(c, G1)  # the second rater, through the same database function, on one connection
     with psycopg.connect(db_url, autocommit=True) as conn:
         as_session(conn, claims(OWNER_A, G1))
@@ -148,6 +151,40 @@ def test_build_load_rate_release_export_score(world, trials):
     assert rs.main(["score", "--trials", str(tmp / "trials_g0.jsonl"), "--trials", str(tmp / "trials_g1.jsonl"), "--key", str(tmp / "key.jsonl"),
                     "--ratings", str(out), "--covariates", str(cov), "--report-out", str(scored), "--reps", "20"]) == 0
     assert "covariate_correlations_exploratory" in json.loads(scored.read_text())
+
+
+def test_topic_trials_load_rate_and_score(world, tmp_path):
+    """A stranger's topic trials go through the database (its session and 'writing' checks), the page's routes and the scorer."""
+    db_url, _, cli = world
+    with psycopg.connect(db_url, autocommit=True) as c:
+        c.execute("update access.grant set kind = 'stranger', facet_ids = '{}' where id = %s", [G_NONE])
+    shared, public = topic_world(31, threads=1)
+    key, files, _ = build_topic(shared, [{"rater_id": "s9", "group": "stranger", "threads": []}], public_topics=public)
+    (tmp_path / "trials_s9.jsonl").write_bytes(files["s9"])
+    assert cli("load", "--assign", f"s9={G_NONE}", tmp_path / "trials_s9.jsonl") == (0, {"raters": 1, "items": 150})
+    c = api(db_url)
+    state, seen = start(c, G_NONE), []
+    while state["state"] == "item":
+        seen.append(state["item"])
+        state = call(c, "answer", answer_for(state["item"], len(seen)), grant=G_NONE).json()
+    assert state == {"state": "done", "done": 150, "total": 150}
+    assert Counter(s["session"] for s in seen) == {1: 75, 2: 75}
+    assert [s.get("question") for s in seen[-30:]] == ["writing"] * 30
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    out = tmp_path / "r.jsonl"
+    assert cli("export", "--out", out)[0] == 0
+    report = rs.analyse(rs.join([files["s9"]], key, out.read_bytes()), reps=20)
+    assert report["H1t"]["raters"] == 1 and report["H1t"]["groups"]["stranger"]["raters"] == 1
+
+
+def test_load_refuses_sessions_that_skip_or_run_backwards(world, trials, tmp_path):
+    _, _, cli = world
+    head, *body = [json.loads(x) for x in trials[1]["g0"].decode().splitlines()]
+    for n, change in enumerate(({"session": 5}, {"session": 0}, {"session": True}, {"session": 3}, {"session": 2})):
+        bad = [head, body[0] | change, *body[1:]]  # the first row shown: it must be in sitting 1
+        (tmp_path / f"bad{n}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in bad))
+        code, err = cli("load", "--assign", f"g0={G0}", tmp_path / f"bad{n}.jsonl")
+        assert code == 2 and ("session" in err or "field" in err), err
 
 
 # --- refusals --------------------------------------------------------------------------------------------------------
