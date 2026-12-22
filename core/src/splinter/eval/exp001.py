@@ -88,7 +88,7 @@ bulale bulane bulata bulate bulaye bulalein bula bura bure
 chaahiye chaalu chada chahiye chahta chahte chai chaiyya chakkar chal chala chalein chalen chalenge chali chaliye
 chalo chalta chalte chalti chalu chalna chalne chalega chalegi chaman chamak chammak chand chane charcha chaska
 chat chaud chauk cheez cheezein chehra chhanta chhat chhod chhodo chhoot chhota chhote chhoti chhuk chill-maar
-chipak chipka chirag chodo chole chomu chor chota chotu chudail chuhe chup chupke chura churaya chutti
+chipak chipka chodo chole chomu chor chota chotu chudail chuhe chup chupke chura churaya chutti
 daakhil daal daala daalo daant daanta daantengi dabba dadi dafa dalunga darr dard das daud daudta dekh dekha dekhe
 dekhega dekhenge dekhi dekhke dekhna dekhne dekho dekhta dekhte dekhti dekhu dekhun dena dene denge deta dete deti
 dey dhaba dhamaal dhamaka dhang dhanteras dhoka dhoond dhoondh dhoom dhund dhundh dhyan dia diya diye dil dila
@@ -188,11 +188,11 @@ gaon isi afwaah toda darwaza taaza kaat badhte batane paseene achanak chalaya je
 AMBIGUOUS = frozenset("are do he hi is log main me pal par pass so the to us bus band din fan mana mood sir sun tie man ban chat hum".split())
 # Named entities are language independent (the paper's u): the names and places train.jsonl mentions.
 NAMES = frozenset("""
-aarav aditya afridi ambala amit andy animesh anjali ankit apurv arjun arpan aryan atal avisikta avneet ben bella bose
+aarav afridi ambala amit andy animesh apurv arjun arpan aryan atal avisikta avneet ben bella bose
 bumrah chadha chintu colombo deepti deeptish delhi dhoni dube durrani dave farhan farooq goa gurgaon hardik ind
 indiranagar ishan jai jane jason jimmy kabir kat kcr khadoos kishan kohli kolkata kuldeep kylie lana liam lonavala
 madonna mani marciano marvolo maruti mehra melanie michaela mirzapur moulee mumbai napoleon neha nirmal omni pakistan
-pandey pant patrick pooja poonam prasid priya puneet pune rahane rahul raj raju ravi reece riddle riya rohan rohit
+pandey pant patrick pooja prasid priya puneet pune rahane rahul raj raju ravi reece riddle riya rohan rohit
 sachin sam sameer sammie shaheen shakespeare sharma shillong shilpa shivaji shruti siddharth sid simran soumya
 somjit sonal surya tanisha takashi tegan tina toki tom valentia vikas vikram virat vicky yuvraj zaid zoya india usa
 """.split())
