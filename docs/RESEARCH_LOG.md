@@ -1466,6 +1466,15 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - RESULT [Certain: counts on the private Records]: the five calls gave 2,403 spoken lines with no unreadable line; 2,372 became Records, 16 went to the Vault and 15 were dropped by rule. 593 of the Owner's replies in them can be test items, all in March 2026. **With the four required classes of Amendment 2f a T now qualifies: 2026-02** (before the import, none did). T is not chosen: the rule runs again on freeze day, on the full exports.
 - FIXED: the freeze-day commands named two conversation classes and own writing, three of the four required; they now name all four.
 
+## 2026-12-22: the real Decisions logged after E can now be computed
+
+- FOUND [Certain: read of the code]: Amendment 1g items 1 and 9 register, without a test, how often each arm chose what the Owner did on the real Decisions logged after E. Nothing computed it.
+- BUILT [Certain: tests on invented text, stub and fake backends; no API call]: `eval.real_decisions` (`build`, `seal`, `score`) and `decision_runner run --real-decisions`. The registered-bank check stays mandatory for the held-out bank; items of one set are refused as the other.
+- CHOICE [Likely, drafter's, not yet in the pre-registration]: one As-of for every item, the first instant after E. Records between E and a decision could describe it. The cost: no arm sees anything that happened after E, so a decision that turns on later events is harder for every arm.
+- CHOICE [Likely, drafter's]: which option is shown as A is drawn per item from a seeded hash, because a person tends to write the chosen option first. A decision made at or before E is left out and counted. A missing or malformed reply counts as not matching, and no arm is refused for low coverage.
+- LIMITATION [Certain]: the log is the Owner's own account. Which decisions get logged, and how the scenario is worded after the choice, cannot be checked by code.
+- LIMITATION [Likely: from the code of the turn, not run on a real decision]: the logged text is not pseudonymised, and the arms' Anthropic calls (claim check, query expansion) see it. The runbook says to name nobody.
+
 ## 2026-12-22: the import command takes the ticked names lists
 
 - FOUND [Certain: test on invented text]: the import command (`python -m splinter.ingestion`) knew by name only the people of the conversations it read. Someone who is only talked about stayed in the text unless the context judge dropped the whole message. The private imports of December were made by a script that did use the ticked lists, so the Records already imported are not affected.
