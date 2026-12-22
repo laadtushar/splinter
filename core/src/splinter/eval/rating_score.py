@@ -74,6 +74,7 @@ from .rating_trials import sha256_bytes
 ALPHA = 0.05
 MIN_TRIALS = 20
 H4_MIN_PAIRS = 10
+SEEN = ("yes", "no", "unsure")  # answers to "had you seen either text before?" (Amendment 2g)
 TOPIC_MIN_TRIALS = 5  # completed topic trials per arm for H1t: a rater has at most 10 or 15 of each, so MIN_TRIALS cannot apply
 TOST_MARGIN = 0.10
 BOOTSTRAP_REPS = 2000
@@ -263,6 +264,10 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
         else:
             t["correct"] = r["choice"] == k["real_side"]
             t["real_side"] = k["real_side"]
+        if k["task"] == "topic":
+            t["seen"] = r.get("seen")
+            if t["seen"] not in (*SEEN, None):
+                raise RatingScoreError(f"ratings line {no}: seen must be yes, no or unsure")
         trials.append(t)
     strata = sorted({k["stratum"] for k in ktrials.values() if k["task"] in ("h4", "topic_h4")})
     assigned = sorted({(k["group"], k["task"], k["arm"], k["rater_id"]) for k in ktrials.values() if k["task"] not in ("h4", "topic_h4")})
@@ -342,6 +347,14 @@ def h1t(trials, *, min_trials: int = TOPIC_MIN_TRIALS) -> dict:
             "mean_difference_A0_minus_A3": r["mean"], "ci95_two_sided": r["ci"], "t": r["t"], "df": r["df"], "p_one_sided": r["p"],
             "min_trials": min_trials, "groups": groups,
             **({"reason": r["reason"] if any(t["task"] == "topic" for t in trials) else "not run: no topic trial was rated"} if r["p"] is None else {})}
+
+
+def h1t_not_recognised(trials) -> dict:
+    """Amendment 2g: H1t on the topic trials whose rater had not seen either text before; 'yes', 'unsure' and unanswered are left
+    out. A sensitivity result: it is in no family and never replaces H1t. `answers` counts every topic trial by arm and answer."""
+    topic = [t for t in trials if t["task"] == "topic"]
+    answers = {arm: {s or "unanswered": sum(t["arm"] == arm and t["seen"] == s for t in topic) for s in (*SEEN, None)} for arm in ("A0", "A3")}
+    return h1t([t for t in topic if t["seen"] == "no"]) | {"answers": answers}
 
 
 def h4_own_writing(trials) -> dict:
@@ -493,6 +506,14 @@ def read_covariates(data: bytes) -> dict[str, dict[str, int]]:
     return out
 
 
+def read_lookups(data: bytes) -> dict[str, int]:
+    """How many raters answered the closing question (Amendment 2g), and how many of them said they looked the study up."""
+    said = [r.get("looked_up") for r in _jsonl(data, "covariates")]
+    if any(s is not None and not isinstance(s, bool) for s in said):
+        raise RatingScoreError("covariates: looked_up must be true, false or null")
+    return {"answered": sum(s is not None for s in said), "looked_up": sum(s is True for s in said), "unanswered": sum(s is None for s in said)}
+
+
 def descriptive(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     """Per group, task and arm: the rater-level accuracy with its t interval (arms not in any hypothesis, A0o, included), d' and the share of left choices."""
     out: dict = {}
@@ -546,7 +567,8 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
         tested["H4:own_writing"] = (own["p_one_sided"], "not run: no rated pair")
     return {"key_sha256": joined["key_sha256"], "seed_of_sides_and_order": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
             "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
-            "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t, "H4_own_writing": own,
+            "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t,
+            "H1t_not_recognised_sensitivity": h1t_not_recognised(trials), "H4_own_writing": own,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
             "rater_checks": rater_checks(trials, joined.get("assigned", ()), min_trials=min_trials),
             "h4_strata": strata,
@@ -617,7 +639,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.covariates:
                 data = args.covariates.read_bytes()
                 report |= {"covariate_correlations_exploratory": covariate_correlations(joined["trials"], read_covariates(data), reps=args.reps, seed=args.seed),
-                           "covariates_sha256": sha256_bytes(data)}
+                           "rater_lookups": read_lookups(data), "covariates_sha256": sha256_bytes(data)}
             report |= {"ratings_sha256": sha256_bytes(ratings), "trial_files_sha256": sorted(sha256_bytes(f) for f in files), "code_version": code_version_now()}
             write_private(args.report_out, (json.dumps(report, indent=1, sort_keys=True) + "\n").encode("utf-8"))
     except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError) as e:

@@ -119,7 +119,8 @@ def test_build_load_rate_release_export_score(world, trials):
         assert r.status_code == 200 and not BLIND_WORDS.search(r.text), r.text
         seen.append(item)
         state = r.json()
-    assert state == {"state": "done", "done": 360, "total": 360}
+    assert state == {"state": "closing", "done": 360, "total": 360}  # no topic trial here, so no recognition question
+    assert call(c, "closing", {"looked_up": False}).json() == {"state": "done", "done": 360, "total": 360}
     assert [s["kind"] for s in seen] == ["pool"] * 60 + ["trial"] * 300  # every ranking pool before any trial
     assert [s["session"] for s in seen] == sorted(s["session"] for s in seen) and {s["session"] for s in seen} == {1, 2, 3, 4}
     assert Counter(s["session"] for s in seen) == {1: 90, 2: 90, 3: 90, 4: 90}
@@ -138,7 +139,7 @@ def test_build_load_rate_release_export_score(world, trials):
     assert cli("release", "--analysis-commit", "b" * 40)[0] == 2  # the record is not changed
     assert cli("export", "--out", out, "--covariates-out", cov) == (0, {"analysis_commit": COMMIT, "ratings": 720, "raters_with_covariates": 2})
     assert cli("export", "--out", out)[0] == 2 and out.stat().st_mode & 0o777 == 0o600
-    assert json.loads(cov.read_text().splitlines()[0]) == {"rater_id": "g0", "texting_frequency": 4, "ai_familiarity": 6}
+    assert json.loads(cov.read_text().splitlines()[0]) == {"rater_id": "g0", "texting_frequency": 4, "ai_familiarity": 6, "looked_up": False}
 
     key, files = trials
     joined = rs.join(list(files.values()), key, out.read_bytes())
@@ -151,6 +152,10 @@ def test_build_load_rate_release_export_score(world, trials):
     assert rs.main(["score", "--trials", str(tmp / "trials_g0.jsonl"), "--trials", str(tmp / "trials_g1.jsonl"), "--key", str(tmp / "key.jsonl"),
                     "--ratings", str(out), "--covariates", str(cov), "--report-out", str(scored), "--reps", "20"]) == 0
     assert "covariate_correlations_exploratory" in json.loads(scored.read_text())
+
+
+def said(n):
+    return "yes" if n % 10 == 0 else "unsure" if n % 10 == 5 else "no"
 
 
 def test_topic_trials_load_rate_and_score(world, tmp_path):
@@ -166,15 +171,91 @@ def test_topic_trials_load_rate_and_score(world, tmp_path):
     state, seen = start(c, G_NONE), []
     while state["state"] == "item":
         seen.append(state["item"])
-        state = call(c, "answer", answer_for(state["item"], len(seen)), grant=G_NONE).json()
-    assert state == {"state": "done", "done": 150, "total": 150}
+        item = state["item"]
+        state = call(c, "answer", answer_for(item, len(seen)), grant=G_NONE).json()
+        if item.get("question") == "writing":  # asked after the choice is saved, with the same texts and never the choice
+            assert state == {"state": "seen", "done": len(seen), "total": 150, "item": {k: item[k] for k in ("id", "session", "prompt", "left", "right")}}
+            state = call(c, "seen", {"id": item["id"], "seen": said(len(seen))}, grant=G_NONE).json()
+        else:
+            assert state["state"] == "item"
+    assert state == {"state": "closing", "done": 150, "total": 150}
+    assert call(c, "closing", {"looked_up": True}, grant=G_NONE).json() == {"state": "done", "done": 150, "total": 150}
     assert Counter(s["session"] for s in seen) == {1: 75, 2: 75}
     assert [s.get("question") for s in seen[-30:]] == ["writing"] * 30
     assert cli("release", "--analysis-commit", COMMIT)[0] == 0
     out = tmp_path / "r.jsonl"
-    assert cli("export", "--out", out)[0] == 0
+    cov = tmp_path / "c.jsonl"
+    assert cli("export", "--out", out, "--covariates-out", cov)[0] == 0
+    assert rs.read_lookups(cov.read_bytes()) == {"answered": 1, "looked_up": 1, "unanswered": 0}
+    exported = [json.loads(x) for x in out.read_text().splitlines()]
+    assert Counter(r.get("seen", "not asked") for r in exported) == {"not asked": 120, "no": 24, "yes": 3, "unsure": 3}
     report = rs.analyse(rs.join([files["s9"]], key, out.read_bytes()), reps=20)
     assert report["H1t"]["raters"] == 1 and report["H1t"]["groups"]["stranger"]["raters"] == 1
+    left = report["H1t_not_recognised_sensitivity"]
+    assert {s: left["answers"]["A0"][s] + left["answers"]["A3"][s] for s in left["answers"]["A0"]} == {"yes": 3, "no": 24, "unsure": 3, "unanswered": 0}
+    assert not any("recognised" in k for k in (*report["secondary_family_input"], *report["secondary_family_not_run"]))
+
+
+def load_topic(world, tmp_path):
+    """A stranger's file cut to its last two topic trials: (client, the two item ids)."""
+    db_url, _, cli = world
+    with psycopg.connect(db_url, autocommit=True) as c:
+        c.execute("update access.grant set kind = 'stranger', facet_ids = '{}' where id = %s", [G_NONE])
+    shared, public = topic_world(31, threads=1)
+    _, files, _ = build_topic(shared, [{"rater_id": "s9", "group": "stranger", "threads": []}], public_topics=public)
+    (tmp_path / "trials_s9.jsonl").write_bytes(files["s9"])
+    assert cli("load", "--assign", f"s9={G_NONE}", tmp_path / "trials_s9.jsonl")[0] == 0
+    with psycopg.connect(db_url, autocommit=True) as c:
+        c.execute("delete from twin.rating_item where rater_id = 's9' and seq <= 148")
+        ids = [r[0] for r in c.execute("select item_id from twin.rating_item where rater_id = 's9' order by seq")]
+    c = api(db_url)
+    start(c, G_NONE)
+    return c, ids
+
+
+def test_the_recognition_and_closing_questions_are_asked_once_and_in_order(world, tmp_path):
+    db_url, _, cli = world
+    c, (one, two) = load_topic(world, tmp_path)
+    go = lambda path, body: (lambda r: (r.status_code, r.json()))(call(c, path, body, grant=G_NONE))  # noqa: E731
+    pick = lambda i: {"id": i, "choice": "left", "confidence": 3}  # noqa: E731
+    assert go("seen", {"id": one, "seen": "no"}) == (404, {"error": "not_found"})  # nothing saved for it yet
+    assert go("closing", {"looked_up": False}) == (409, {"error": "out_of_order"})
+    assert go("answer", pick(one))[1]["state"] == "seen"
+    assert go("next", {})[1]["item"]["id"] == one  # a reload asks it again
+    assert go("answer", pick(two)) == (409, {"error": "seen_first"})
+    for bad in ({"id": one}, {"id": one, "seen": "maybe"}, {"id": one, "seen": True}, {"seen": "no"}):
+        assert go("seen", bad)[0] == 422
+    assert go("seen", {"id": one, "seen": "unsure"})[1]["item"]["id"] == two
+    assert go("seen", {"id": one, "seen": "no"}) == (409, {"error": "already_answered"})
+    assert go("answer", pick(two))[1]["state"] == "seen"
+    assert go("closing", {"looked_up": False}) == (409, {"error": "out_of_order"})  # the last recognition question is open
+    assert go("seen", {"id": two, "seen": "yes"})[1] == {"state": "closing", "done": 2, "total": 2}
+    for bad in ({}, {"looked_up": None}, {"looked_up": "no"}, {"looked_up": 0}):
+        assert go("closing", bad)[0] == 422
+    assert go("closing", {"looked_up": True})[1]["state"] == "done"
+    assert go("closing", {"looked_up": False}) == (409, {"error": "already_answered"})
+    assert rows(db_url, "select seen from twin.rating_response order by seen") == [("unsure",), ("yes",)]
+    assert rows(db_url, "select looked_up from twin.rating_closing") == [(True,)]
+    # the Owner reads neither before the release, another rater never, and nobody writes them past the functions
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        n = lambda t: conn.execute(f"select count(*) from {t}").fetchone()[0]  # noqa: E731
+        as_session(conn, claims(OWNER_A))
+        assert (n("twin.rating_closing"), n("twin.rating_response")) == (0, 0)
+        as_session(conn, claims(OWNER_A, G1))
+        assert (n("twin.rating_closing"), n("twin.rating_response")) == (0, 0)
+        assert conn.execute("select twin.record_seen(%s, 'no')", [one]).fetchone()[0] in ("notice_first", "not_found")
+        as_session(conn, claims(OWNER_A, G_NONE))
+        assert n("twin.rating_closing") == 1
+        for sql in ("update twin.rating_closing set looked_up = false", "delete from twin.rating_closing", "update twin.rating_response set seen = 'no'",
+                    f"insert into twin.rating_closing (owner_id, rater_id, looked_up) values ('{OWNER_A}', 's9', false)"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(sql)
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        as_session(conn, claims(OWNER_A))
+        assert conn.execute("select looked_up from twin.rating_closing").fetchall() == [(True,)]
+    assert post(c, {}, "/v1/withdraw", grant=G_NONE).status_code == 200
+    assert rows(db_url, "select count(*) from twin.rating_closing") == [(0,)]
 
 
 def test_load_refuses_sessions_that_skip_or_run_backwards(world, trials, tmp_path):
@@ -189,7 +270,8 @@ def test_load_refuses_sessions_that_skip_or_run_backwards(world, trials, tmp_pat
 
 # --- refusals --------------------------------------------------------------------------------------------------------
 
-BODIES = [("next", {}), ("covariates", {"texting_frequency": 1, "ai_familiarity": 1}), ("answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]})]
+BODIES = [("next", {}), ("covariates", {"texting_frequency": 1, "ai_familiarity": 1}), ("answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}),
+          ("seen", {"id": "g0-t001", "seen": "no"}), ("closing", {"looked_up": False})]
 
 
 @pytest.mark.parametrize("path,body", BODIES)

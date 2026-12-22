@@ -1477,6 +1477,13 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHOICE [Likely, drafter's]: the first is a word list, like the one that sorts the Vault, and favours recall. Its precision on real replies is not measured. "He" alone does not count as a third person, because many people write "hai" that way.
 - LIMITATION [Certain]: a third person called by a plain first name, with no pronoun or relation word near, is not seen. Evidence holds Pseudonyms, which are seen; a name can come only from what the friend typed.
 
+## 2026-12-22: the Owner's answers to the points left open for the filing (Amendment 2g)
+
+- DECISION (Owner) [Certain]: the ten answers are in Amendment 2g of the pre-registration. Two needed building: a "seen before?" question after each topic trial, and a closing question on looking the study up. The three Vault labellers are built separately.
+- CORRECTED before it was filed: the Owner first chose a rating friend as the second grader of the H2a validation. If the instrument fails its gate, that person scores replies to frozen-set items, so a rater would see replies before rating them. The second grader is now someone who does not rate.
+- BUILT [Certain: tests on synthetic trials]: both questions are saved by database functions that refuse them out of order, twice, or for another rater. The recognition question comes only after the choice is locked. The Owner reads neither answer before the analysis commit is recorded, so the closing answer has a table of its own: the Owner can always read the table that holds the covariate answers.
+- CHECKED [Certain: arithmetic]: H3b's rule for arms that never differ passes from 59 exchanges (.95^59 = .0485; .95^58 = .0510).
+
 ## 2026-12-22: the December exports are labelled by two models and a third, as the earlier sources were
 
 - DECISION (Owner): the December exports get the same labelling as the sources read before: two models each read every thread whole and a third settles disagreements. `--judge claude`, one model deciding alone, stays as it was. [Certain: decision]

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "../lib/supabase";
-import { agreeRating, loadRating, saveCovariates, saveRating, withdraw, type RatingAnswer, type RatingError, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
+import { agreeRating, loadRating, saveClosing, saveCovariates, saveRating, saveSeen, withdraw, type RatingAnswer, type RatingError, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
 
 // The registered covariate questions and scales, word for word (preregistration Amendment 1 item 3). Do not reword.
 const TEXTING = {
@@ -17,6 +17,13 @@ const FAMILIARITY = {
     "Use them somewhat frequently", "Use them frequently in my workflow", "Use them frequently in my workflow and know how they work"],
 };
 const QUESTION = { real: "Which is the real reply?", style: "Which sounds more like the Owner?", writing: "Which one did the Owner write?" };
+
+// Preregistration Amendment 2g, word for word. Do not reword.
+const SEEN = { question: "Before today, had you seen either of these two texts?", answers: [["yes", "Yes"], ["no", "No"], ["unsure", "Not sure"]] as const };
+const LOOKED_UP = {
+  question: "While you were taking part, did you look up this study, or search for any text you were shown?",
+  answers: [[true, "Yes"], [false, "No"]] as const,
+};
 
 async function freshToken(fallback: string): Promise<string> {
   const { data } = await getSupabase().auth.getSession();
@@ -111,7 +118,28 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   } else if (state.state === "not_assigned") body = <p tabIndex={-1} ref={focusScreen}>There is nothing for you to rate yet.</p>;
   else if (state.state === "done") body = <p tabIndex={-1} ref={focusScreen}>All done. Your {state.total} answers are saved. Thank you.</p>;
   else if (state.state === "covariates") body = <Covariates busy={busy} save={(t, f) => void call((tok) => saveCovariates(tok, t, f))} />;
-  else if (state.item.session > startedSession && !state.session_started) {
+  else if (state.state === "closing") {
+    body = (
+      <OneQuestion key="closing" lead="One last question. Your answers count either way." question={LOOKED_UP.question} answers={LOOKED_UP.answers}
+        busy={busy} save={(v) => void call((tok) => saveClosing(tok, v))} />
+    );
+  } else if (state.state === "seen") {
+    const { item } = state;
+    body = (
+      <OneQuestion key={`seen-${item.id}`} lead="Your choice is saved. One question about the same two texts." question={SEEN.question} answers={SEEN.answers}
+        busy={busy} save={(v) => void call((tok) => saveSeen(tok, item.id, v))}>
+        <div className="notice"><span>{item.prompt}</span></div>
+        <div className="pair">
+          {(["left", "right"] as const).map((side) => (
+            <div key={side} className="reply">
+              <span className="who">{side === "left" ? "Left" : "Right"}</span>
+              <span className="text">{item[side]}</span>
+            </div>
+          ))}
+        </div>
+      </OneQuestion>
+    );
+  } else if (state.item.session > startedSession && !state.session_started) {
     const { item: { session: next }, sessions } = state;
     body = (
       <>
@@ -167,6 +195,36 @@ function Scale({ name, legend, answers, value, onChange }: { name: string; legen
         </label>
       ))}
     </fieldset>
+  );
+}
+
+/** One question with a few fixed answers; `children` is what it is about. */
+function OneQuestion<T extends string | boolean>({ lead, question, answers, busy, save, children }: {
+  lead: string; question: string; answers: readonly (readonly [T, string])[]; busy: boolean; save: (value: T) => void; children?: ReactNode;
+}) {
+  const [value, setValue] = useState<T | null>(null);
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (value !== null) save(value);
+  }
+  return (
+    <form onSubmit={submit}>
+      <p tabIndex={-1} ref={focusScreen}>{lead}</p>
+      {children}
+      <fieldset>
+        <legend>{question}</legend>
+        {answers.map(([v, text]) => (
+          <label key={text} className="pick">
+            <input type="radio" name="one-question" checked={value === v} onChange={() => setValue(v)} />
+            <span>{text}</span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="muted">A saved answer cannot be changed.</p>
+      <div className="row">
+        <button type="submit" className="primary" disabled={busy || value === null}>Save and continue</button>
+      </div>
+    </form>
   );
 }
 

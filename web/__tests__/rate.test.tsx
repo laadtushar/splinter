@@ -64,6 +64,32 @@ describe("the rating page", () => {
     expect(container.textContent).not.toMatch(/correct|wrong|score/i);
   });
 
+  it("asks whether a topic text was seen before only once the choice is saved, then the closing question", async () => {
+    const topic = { ...TRIAL, question: "writing" };
+    const { kind: _kind, question: _question, ...texts } = topic;
+    answer(json(at(topic)), json({ state: "seen", done: 1, total: 1, item: texts }), json({ state: "closing", done: 1, total: 1 }), json({ state: "done", done: 1, total: 1 }));
+    render(<RateApp />);
+    await screen.findByRole("group", { name: "Which one did the Owner write?" });
+    expect(screen.queryByText(/had you seen/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: /Left/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "3" }));
+    await userEvent.click(save());
+    expect(await screen.findByRole("group", { name: "Before today, had you seen either of these two texts?" })).toBeInTheDocument();
+    expect(screen.getByText("Your choice is saved. One question about the same two texts.")).toHaveFocus();
+    expect(screen.getByText("haan chalo")).toBeInTheDocument();
+    expect(screen.getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked)).toBe(true);
+    expect(save()).toBeDisabled();
+    await userEvent.click(screen.getByRole("radio", { name: "Not sure" }));
+    await userEvent.click(save());
+    expect(await screen.findByRole("group", { name: /did you look up this study/ })).toBeInTheDocument();
+    expect(save()).toBeDisabled(); // the last answer is not carried over
+    await userEvent.click(screen.getByRole("radio", { name: "No" }));
+    await userEvent.click(save());
+    expect(await screen.findByText(/All done/)).toBeInTheDocument();
+    expect(sent(2)).toEqual(["rating/seen", { id: "g0-t001", seen: "unsure" }]);
+    expect(sent(3)).toEqual(["rating/closing", { looked_up: false }]);
+  });
+
   it("ranks a pool by tapping every reply in order", async () => {
     answer(json(at(POOL)), json({ state: "done", done: 1, total: 1 }));
     render(<RateApp />);

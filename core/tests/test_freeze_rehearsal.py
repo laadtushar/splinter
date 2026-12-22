@@ -1985,9 +1985,14 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 if state["state"] == "notice":
                     call(rater, "agree", {"version": state["notice"]["version"]})
                 state, n, seen = call(rater, "covariates", {"texting_frequency": 4, "ai_familiarity": 3}), 0, []
-                while state["state"] == "item":
-                    seen.append((state["sessions"], state["item"]["session"], state["item"].get("question")))
-                    state, n = call(rater, "answer", answer_for(state["item"], n)), n + 1
+                while state["state"] in ("item", "seen", "closing"):
+                    if state["state"] == "seen":
+                        state = call(rater, "seen", {"id": state["item"]["id"], "seen": "no"})
+                    elif state["state"] == "closing":
+                        state = call(rater, "closing", {"looked_up": False})
+                    else:
+                        seen.append((state["sessions"], state["item"]["session"], state["item"].get("question")))
+                        state, n = call(rater, "answer", answer_for(state["item"], n)), n + 1
                 assert state["state"] == "done" and state["done"] == state["total"] == n > 0, (rater, state)
                 sittings = 2 if rater == "s1" else 4
                 sizes = Counter(x[1] for x in seen)
