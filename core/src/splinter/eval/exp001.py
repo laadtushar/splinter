@@ -32,18 +32,22 @@ BOOTSTRAP, BOOTSTRAP_SEED = 10_000, 2026  # "10,000 resamples"; the seed is not 
 
 # `serving`: the registered tie-break, "the one with better serving support"; lower is better (run sheet, open choice 6).
 # `pinned`: loads in transformers 4.57.6, the version `core[train]` pins (run sheet, "Candidate models").
+# The four planned arms (registration: qwen3, gemma3; the Owner's default of 2026-12-18 adds qwen35 and gemma4: a Deviation).
+# Listed in running order: gemma3 is gated and runs later, with the same library versions.
 ARMS = {
-    "qwen3": {"repo": "Qwen/Qwen3-4B-Base", "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539", "serving": 0, "pinned": True},
-    "gemma3": {"repo": "google/gemma-3-4b-pt", "revision": "cc012e0a6d0787b4adcc0fa2c4da74402494554d", "serving": 1, "pinned": True},
-    "gemma4": {"repo": "google/gemma-4-E4B", "revision": "11b8250ef59eb3ebc5dae7b21144d7b84f2c06dd", "serving": 2, "pinned": False},
-    "qwen35": {"repo": "Qwen/Qwen3.5-4B-Base", "revision": "1001bb4d826a52d1f399e183466143f4da7b741b", "serving": 3, "pinned": False},
+    "qwen3": {"repo": "Qwen/Qwen3-4B-Base", "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539"},
+    "qwen35": {"repo": "Qwen/Qwen3.5-4B-Base", "revision": "1001bb4d826a52d1f399e183466143f4da7b741b"},
+    "gemma4": {"repo": "google/gemma-4-E4B", "revision": "11b8250ef59eb3ebc5dae7b21144d7b84f2c06dd"},
+    "gemma3": {"repo": "google/gemma-3-4b-pt", "revision": "cc012e0a6d0787b4adcc0fa2c4da74402494554d"},
 }
-REGISTERED = ("qwen3", "gemma3")
-DEFAULT_ARM = "qwen3"  # "Qwen3-4B-Base on a tie" (preregistration Amendment 1 item 4)
+DEFAULT_ARM = "qwen3"
+SEEDS = (0, 1, 2, 3, 4)  # registered: five seeds, averaged per prompt
 CONDITIONS = ("asis", "lora")
-DECIDING = "lora"  # the registration does not say which condition decides (run sheet, open choice 1)
-# Every linear layer of the language model, never the vision tower or the output head; on Qwen3 this is peft's "all-linear".
-LORA_TARGETS = r"(?!.*vision).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"
+DECIDING = "lora"
+# the language model's attention and MLP projections: no vision or audio tower, no output head, and none of Qwen3.5's
+# Gated-DeltaNet in_proj_*/out_proj (docs/research/infra.md section 2)
+LORA_TARGETS = r"(?!.*(vision|visual|audio)).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"
+SAME_VERSIONS = ("torch", "transformers", "peft", "bitsandbytes", "accelerate")
 
 
 class Exp001Error(ValueError):
@@ -242,29 +246,24 @@ def cell_name(arm: str, seed: int | None) -> str:
     return f"{arm}__asis.json" if seed is None else f"{arm}__seed{seed}.json"
 
 
-def cells_of(arms: Sequence[str], seeds: Sequence[int]) -> list[tuple[str, int | None]]:
-    return [(a, s) for a in arms for s in (None, *seeds)]
+def cells_of(arms: Sequence[str]) -> list[tuple[str, int | None]]:
+    return [(a, s) for a in arms for s in (None, *SEEDS)]
 
 
-def check_plan(arms: Sequence[str], seeds: Sequence[int]) -> None:
-    if unknown := [a for a in arms if a not in ARMS]:
-        raise Exp001Error(f"unknown arm(s): {', '.join(unknown)}")
-    if missing := [a for a in REGISTERED if a not in arms]:
-        raise Exp001Error(f"the registered arm(s) {', '.join(missing)} are missing")
-    if not seeds or len(set(seeds)) != len(seeds) or len(set(arms)) != len(arms):
-        raise Exp001Error("seeds must be a non-empty list without repeats, and so must arms")
+def excluded_name(arm: str) -> str:
+    """Written by the runner when the arm ran out of memory in training under the 12 GiB cap: the only logged exclusion."""
+    return f"{arm}__does_not_fit.json"
 
 
-def load_runs(run_dir: Path) -> tuple[list[str], list[int], dict[tuple[str, int | None], dict]]:
-    """plan.json and every cell it names. A missing arm, seed or as-is cell, a short cell or another test file is refused."""
-    try:
-        plan = json.loads((run_dir / "plan.json").read_text(encoding="utf-8"))
-        arms, seeds = list(plan["arms"]), list(plan["seeds"])
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise Exp001Error(f"plan.json cannot be read ({type(e).__name__})") from None
-    check_plan(arms, seeds)
+def load_runs(run_dir: Path) -> tuple[list[str], list[str], dict[tuple[str, int | None], dict]]:
+    """(complete arms, excluded arms, their cells). Every planned arm must be one or the other; a short cell, another test
+    file or model revision, or cells run on different library versions are refused."""
+    excluded = [a for a in ARMS if (run_dir / excluded_name(a)).is_file()]
+    if DEFAULT_ARM in excluded:
+        raise Exp001Error(f"{DEFAULT_ARM} is excluded: the rule compares every arm with it, so there is no decision")
+    arms = [a for a in ARMS if a not in excluded]
     cells, missing = {}, []
-    for arm, seed in cells_of(arms, seeds):
+    for arm, seed in cells_of(arms):
         path = run_dir / cell_name(arm, seed)
         if not path.is_file():
             missing.append(path.name)
@@ -276,7 +275,9 @@ def load_runs(run_dir: Path) -> tuple[list[str], list[int], dict[tuple[str, int 
         cells[arm, seed] = cell
     if missing:
         raise Exp001Error(f"missing cell(s), no decision: {', '.join(missing)}")
-    return arms, seeds, cells
+    if len({tuple(c.get("versions", {}).get(n) for n in SAME_VERSIONS) for c in cells.values()}) > 1:
+        raise Exp001Error("the cells were run on different library versions")
+    return arms, excluded, cells
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -290,9 +291,9 @@ def mean(values: Sequence[float]) -> float:
 
 
 def decide(scores: Mapping[str, Sequence[float]]) -> dict:
-    """The registered rule on per-prompt scores (seed means), lower better: a model is chosen over Qwen3-4B-Base only if the
-    paired 95% interval of its difference lies wholly below 0. Several such models: the lowest mean, unless another of them is
-    within an interval that includes 0, which goes to the one with better serving support."""
+    """The registered rule on per-prompt scores (seed means), lower better: an arm is chosen over Qwen3-4B-Base only if the
+    paired 95% interval of its difference lies wholly below 0; several such arms: the lowest mean. The 95% level is as
+    registered and is not corrected for three comparisons."""
     base = scores[DEFAULT_ARM]
     diffs = {}
     for arm, s in scores.items():
@@ -302,19 +303,17 @@ def decide(scores: Mapping[str, Sequence[float]]) -> dict:
     winners = [a for a, d in diffs.items() if d["ci"][1] < 0]
     if not winners:
         return {"chosen": DEFAULT_ARM, "reason": "tie rule: no arm's interval against Qwen3-4B-Base lies wholly below 0", "vs_qwen3": diffs}
-    best = min(winners, key=lambda a: mean(scores[a]))
-    tied = [a for a in winners if interval([x - y for x, y in zip(scores[a], scores[best], strict=True)])[0] <= 0]
-    chosen = min(tied, key=lambda a: ARMS[a]["serving"])
     reason = "lower primary score than Qwen3-4B-Base, interval excludes 0"
-    if len(tied) > 1:
-        reason += f"; tied with {', '.join(a for a in tied if a != chosen)}, better serving support chosen"
-    return {"chosen": chosen, "reason": reason, "vs_qwen3": diffs}
+    if len(winners) > 1:
+        reason += f"; lowest mean of {', '.join(winners)}"
+    return {"chosen": min(winners, key=lambda a: mean(scores[a])), "reason": reason, "vs_qwen3": diffs}
 
 
 def analyse(run_dir: Path, data_dir: Path, english: Collection[str] | None = None) -> dict:
     """Scores every saved reply (scores.jsonl: one row per arm, seed and prompt) and applies the rule (decision.json)."""
     english = english_words() if english is None else english
-    arms, seeds, cells = load_runs(run_dir)
+    arms, excluded, cells = load_runs(run_dir)
+    seeds = SEEDS
     refs = [r["completion"] for r in load_split(data_dir, "test")]
     ref_cmi = [cmi(r, english) for r in refs]
     rows, per = [], {c: {} for c in CONDITIONS}
@@ -333,6 +332,8 @@ def analyse(run_dir: Path, data_dir: Path, english: Collection[str] | None = Non
             report[condition][arm] = {"mean_abs_cmi_diff": mean(scores), "ci": interval(scores),
                                       "english_drift_rate": mean(drift) if drift else None,
                                       "replies_with_no_tagged_word": sum(r["tagged_words"] == 0 for r in mine),
+                                      "replies_empty": sum(not reply for s in ([None] if condition == "asis" else seeds)
+                                                           for reply in cells[arm, s]["replies"]),
                                       "replies_cut_at_the_token_cap": sum(cells[arm, s].get("n_truncated", 0)
                                                                           for s in ([None] if condition == "asis" else seeds))}
         # FR-5.4, first half: greedy replies with and without the adapter; the worst seed counts. vLLM is not compared here.
@@ -340,7 +341,8 @@ def analyse(run_dir: Path, data_dir: Path, english: Collection[str] | None = Non
         report["lora"][arm]["differs_from_asis"] = differ
         report["lora"][arm]["adapter_effect_pass"] = differ >= 0.95
     rule = decide(per[DECIDING])
-    out = {"experiment": "EXP-001", "deciding_condition": DECIDING, "arms": arms, "seeds": seeds, "tagger_sha256": TAGGER_SHA256,
+    out = {"experiment": "EXP-001", "deciding_condition": DECIDING, "arms": arms, "excluded_does_not_fit": excluded,
+           "interval": "95%, paired bootstrap, not corrected for three comparisons", "seeds": list(seeds), "tagger_sha256": TAGGER_SHA256,
            "reference_cmi_mean": mean(ref_cmi), "results": report, **rule,
            "asis_rule_for_information": decide(per["asis"])["chosen"]}
     (run_dir / "scores.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8")

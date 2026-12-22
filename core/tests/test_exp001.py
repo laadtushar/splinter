@@ -15,7 +15,7 @@ import modal_exp001 as runner  # noqa: E402
 
 DATA = ROOT / "data" / "exp-001"
 EN = frozenset("the you are a party see is to me ok then late bring food".split())
-ARMS, SEEDS = ["qwen3", "gemma3"], [0, 1]
+ARMS = list(x.ARMS)
 
 
 def test_cmi_is_das_and_gamback_over_tagged_words():
@@ -48,6 +48,7 @@ def test_lora_targets_skip_the_vision_tower_and_the_output_head():
     hit = lambda n: bool(re.fullmatch(x.LORA_TARGETS, n))  # noqa: E731
     assert hit("model.layers.0.self_attn.q_proj") and hit("model.language_model.layers.3.mlp.gate_proj")
     assert not hit("model.vision_tower.encoder.layers.0.self_attn.q_proj") and not hit("lm_head")
+    assert not hit("model.audio_tower.layers.0.self_attn.q_proj") and not hit("model.layers.1.linear_attn.in_proj_qkv")
 
 
 def scores(level, spread=0.0):
@@ -63,62 +64,78 @@ def test_planted_winner_wins_and_overlap_is_the_tie_rule():
     assert tie["vs_qwen3"]["gemma3"]["ci"][0] < 0 < tie["vs_qwen3"]["gemma3"]["ci"][1]
 
 
-def test_two_winners_that_tie_go_to_better_serving_support():
-    out = x.decide({"qwen3": scores(20), "gemma4": scores(10, 0.5), "gemma3": scores(10, 0.5)})
-    assert out["chosen"] == "gemma3" and "serving" in out["reason"]
+def test_several_winners_go_to_the_lowest_mean():
+    out = x.decide({"qwen3": scores(20), "gemma4": scores(9, 0.5), "gemma3": scores(10, 0.5)})
+    assert out["chosen"] == "gemma4" and "lowest mean" in out["reason"]
 
 
-def fake_cell(winner):
+def fake_cell(winner, **extra):
     """The "winner" copies the references when adapted; every other reply is empty."""
     refs = [r["completion"] for r in x.load_split(DATA, "test")]
 
     def run(arm, seed):
         replies = refs if arm == winner and seed is not None else [""] * x.N_TEST
         return {"arm": arm, "seed": seed, "revision": x.ARMS[arm]["revision"], "test_sha256": x.DATA_SHA["test"],
-                "replies": replies, "seconds": 1.0, "n_truncated": 0}
+                "replies": replies, "seconds": 1.0, "n_truncated": 0, "versions": {"transformers": "5.18.0"}} | extra
 
     return run
 
 
-def test_one_command_reaches_the_decision_and_reruns_only_what_is_missing(tmp_path):
+def smoke_pass(arm):
+    return {"arm": arm, "does_not_fit": False, "cell_seconds_estimate": 600}
+
+
+def test_smoke_then_run_reaches_the_decision_and_reruns_only_what_is_missing(tmp_path):
     english = frozenset("the you a party is ok party plan bro chill".split())
-    out = runner.drive(fake_cell("gemma3"), ARMS, SEEDS, tmp_path, 5.0, english=english)
-    assert out["chosen"] == "gemma3" and out["results"]["lora"]["gemma3"]["mean_abs_cmi_diff"] == 0
-    assert out["results"]["lora"]["gemma3"]["adapter_effect_pass"] and not out["results"]["lora"]["qwen3"]["adapter_effect_pass"]
-    rows = (tmp_path / "scores.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(rows) == x.N_TEST * len(ARMS) * (len(SEEDS) + 1)
+    runner.drive_smoke(smoke_pass, ARMS, tmp_path)
+    runner.drive(fake_cell("gemma4"), ARMS, tmp_path, 100.0)
+    out = x.analyse(tmp_path / "run", DATA, english)
+    assert out["chosen"] == "gemma4" and out["results"]["lora"]["gemma4"]["mean_abs_cmi_diff"] == 0
+    assert out["results"]["lora"]["gemma4"]["adapter_effect_pass"] and not out["results"]["lora"]["qwen3"]["adapter_effect_pass"]
+    assert out["results"]["asis"]["qwen3"]["replies_empty"] == x.N_TEST and out["excluded_does_not_fit"] == []
+    rows = (tmp_path / "run" / "scores.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == x.N_TEST * len(ARMS) * (len(x.SEEDS) + 1)
 
     calls = []
-    (tmp_path / "qwen3__seed1.json").unlink()
-    cell = fake_cell("gemma3")
-    runner.drive(lambda a, s: calls.append((a, s)) or cell(a, s), ARMS, SEEDS, tmp_path, 5.0, english=english)
+    (tmp_path / "run" / "qwen3__seed1.json").unlink()
+    cell = fake_cell("gemma4")
+    runner.drive(lambda a, s: calls.append((a, s)) or cell(a, s), ARMS, tmp_path, 100.0)
     assert calls == [("qwen3", 1)]
 
 
-@pytest.mark.parametrize("gone", ["gemma3__asis.json", "gemma3__seed1.json", "qwen3__seed0.json"])
-def test_a_missing_cell_is_refused(tmp_path, gone):
-    runner.drive(fake_cell("qwen3"), ARMS, SEEDS, tmp_path, 5.0, english=EN)
-    (tmp_path / gone).unlink()
-    with pytest.raises(x.Exp001Error, match=gone):
-        x.analyse(tmp_path, DATA, EN)
+def test_no_decision_while_an_arm_is_missing_and_only_a_memory_failure_excludes_one(tmp_path):
+    runner.drive_smoke(lambda a: {"does_not_fit": True} if a == "gemma4" else smoke_pass(a), ARMS, tmp_path)
+    runner.drive(fake_cell("qwen35"), ["qwen3", "qwen35", "gemma4"], tmp_path, 100.0)
+    with pytest.raises(x.Exp001Error, match="gemma3__asis"):  # gemma3 is planned and has not run
+        x.analyse(tmp_path / "run", DATA, EN)
+    runner.drive(fake_cell("qwen35"), ["gemma3"], tmp_path, 100.0)
+    assert x.analyse(tmp_path / "run", DATA, EN)["excluded_does_not_fit"] == ["gemma4"]
+    (tmp_path / "run" / x.excluded_name("qwen3")).write_text("{}")
+    with pytest.raises(x.Exp001Error, match="qwen3 is excluded"):
+        x.analyse(tmp_path / "run", DATA, EN)
 
 
-def test_a_missing_arm_no_seed_a_short_cell_and_a_wrong_revision_are_refused(tmp_path):
-    for arms, seeds in ((["qwen3"], [0]), (ARMS, []), (ARMS, [0, 0])):
-        with pytest.raises(x.Exp001Error):
-            x.check_plan(arms, seeds)
-    runner.drive(fake_cell("qwen3"), ARMS, [0], tmp_path, 5.0, english=EN)
-    path = tmp_path / "gemma3__seed0.json"
+def test_a_short_cell_a_wrong_revision_and_other_versions_are_refused(tmp_path):
+    runner.drive_smoke(smoke_pass, ARMS, tmp_path)
+    runner.drive(fake_cell("qwen3"), ARMS, tmp_path, 100.0)
+    path = tmp_path / "run" / "gemma3__seed0.json"
     good = json.loads(path.read_text(encoding="utf-8"))
-    for bad in ({"replies": good["replies"][:-1]}, {"revision": "main"}):
+    for bad in ({"replies": good["replies"][:-1]}, {"revision": "main"}, {"versions": {"transformers": "5.19.0"}}):
         path.write_text(json.dumps(good | bad), encoding="utf-8")
         with pytest.raises(x.Exp001Error):
-            x.analyse(tmp_path, DATA, EN)
+            x.analyse(tmp_path / "run", DATA, EN)
 
 
-def test_runner_refuses_an_unloadable_arm_and_an_estimate_over_the_cap(tmp_path, capsys):
-    with pytest.raises(x.Exp001Error, match="4.57.6"):
-        runner.plan([*ARMS, "qwen35"], [0], tmp_path)
-    with pytest.raises(x.Exp001Error, match="max-usd"):
-        runner.drive(None, ARMS, [0, 1, 2, 3, 4], tmp_path, 1.0, english=EN)
-    assert runner.drive(None, ARMS, [0], tmp_path / "dry", 5.0, dry_run=True) is None and not (tmp_path / "dry").exists()
+def test_runner_needs_a_smoke_run_stops_at_max_usd_and_skips_a_failing_arm(tmp_path, capsys):
+    def boom(arm, seed):
+        raise RuntimeError("boom")
+
+    runner.drive(boom, ARMS, tmp_path, 100.0)
+    assert "run `smoke` first" in capsys.readouterr().out
+    runner.drive_smoke(smoke_pass, ARMS, tmp_path)
+    ticks = iter(range(0, 10**6, 600))  # every cell takes 600 s, about USD 0.24
+    runner.drive(fake_cell("qwen3"), ARMS, tmp_path, 0.5, clock=lambda: next(ticks))
+    assert "--max-usd" in capsys.readouterr().out and len(list((tmp_path / "run").glob("*.json"))) == 2
+    runner.drive(boom, ["qwen35", "gemma4"], tmp_path, 100.0)
+    out = capsys.readouterr().out
+    assert "skipping the rest of qwen35" in out and "skipping the rest of gemma4" in out
