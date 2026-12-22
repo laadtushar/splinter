@@ -15,12 +15,14 @@ import pytest
 pytest.importorskip("psycopg", reason="the scorers' fixtures need the `db` extra: pip install -e '.[db]'")
 
 from splinter.eval import decisions as dec  # noqa: E402
-from splinter.eval import h2a, mqa_score, probes, rating_score, results_tables, s9_grader  # noqa: E402
+from splinter.eval import h2a, mqa_score, probes, rating_score, results_tables, s9_grader, testset  # noqa: E402
 
 import test_eval_decisions as td  # noqa: E402
 import test_mqa_score as tm  # noqa: E402
 import test_probes as tp  # noqa: E402
+import test_rating_sittings_topic as ts  # noqa: E402
 import test_rating_trials as tr  # noqa: E402
+import test_style_items as tst  # noqa: E402
 import test_s9_grader as tg  # noqa: E402
 import test_voice_audit as ta  # noqa: E402
 
@@ -35,19 +37,29 @@ def quiet(main, argv, **kw):
 
 
 def _rating(d):
-    arms, texts, thread_of, answers, *_ = tr.make_world({f"th{i}": 250 for i in range(9)})
-    key, files, _ = tr.build(arms, texts, thread_of, answers, tr.roster(9, 6), seed=20261221)
+    world, public = ts.topic_world(threads=9)
+    key, files, _ = ts.build(world, tr.roster(9, 6), public_topics=public)  # own-writing topic trials, so H1t has numbers
     (d / "key.jsonl").write_bytes(key)
-    (d / "ratings.jsonl").write_bytes(tr.simulate(key, tr.ACC, seed=3))
+    (d / "ratings.jsonl").write_bytes(ts.rated(key, files, p_a0=0.75, p_a3=0.6, p_h4=0.6, topic=(0.9, 0.5)))
     trials = []
     for rid, data in files.items():
         (d / f"t_{rid}.jsonl").write_bytes(data)
         trials += ["--trials", d / f"t_{rid}.jsonl"]
-    raters = list(files)
     (d / "cov.jsonl").write_text("".join(json.dumps({"rater_id": r, "texting_frequency": 1 + i % 7, "ai_familiarity": 1 + (i * 3) % 7}) + "\n"
-                                         for i, r in enumerate(raters)))
+                                         for i, r in enumerate(files)))
     assert quiet(rating_score.main, ["score", *trials, "--key", d / "key.jsonl", "--ratings", d / "ratings.jsonl", "--covariates", d / "cov.jsonl",
                                      "--report-out", d / "rating.json", "--reps", "20"])[0] == 0
+
+
+def _data_counts(d):
+    """The freeze through its own CLI, with --counts-out; the other manifests' counts by the same emitter."""
+    src, roster, _ = tst._pool_world(d, {"g1": 100, "g2": 20})
+    assert quiet(lambda a: testset.main(a) or 0, ["--records", src, "--out", d / "frozen.json", "--seed", "1", "--total", "30", "--floor", "3",
+                                                  "--last-month-complete", "--roster", roster, "--counts-out", d / "freeze_counts.json"])[0] == 0
+    manifest = json.loads((d / "frozen.json").read_text())
+    for name in ("dev", "qa"):
+        testset.write_counts(d / f"{name}_counts.json", testset.manifest_counts(manifest, "0" * 64))
+    (d / "abstain_manifest.json").write_text(json.dumps({"counts": {"total": 7, "by_kind": {"future_leak": 5, "pre_knowledge": 2}}}))
 
 
 def _grounding(d):
@@ -64,9 +76,9 @@ def _grounding(d):
     assert quiet(s9_grader.main, ["h2b-score", "--sheet", filled, "--key", d / "hkey.jsonl", "--report-out", d / "h2b.json"])[0] == 1
     ann = tg.write(d / "ann.jsonl", [{"reply_id": "r1", "human_claims": [{"text": "a claim", "supported": True}],
                                       "instrument_claims": [{"text": "a claim", "supported": True, "matches": 0}]}])
-    rc, out = quiet(h2a.main, ["validate", "--jsonl", ann])
-    assert rc in (0, 1)
-    (d / "validation.json").write_text(out)
+    rc, out = quiet(h2a.main, ["validate", "--jsonl", ann, "--report-out", d / "validation.json"])
+    assert rc in (0, 1) and (d / "validation.json").read_text() == out
+    assert quiet(h2a.main, ["validate", "--jsonl", ann, "--report-out", d / "validation.json"])[0] == 2  # never overwritten
 
 
 def _memory(d):
@@ -119,13 +131,16 @@ def reports(tmp_path_factory):
     probe_report = _decisions(d)
     (d / "audit").mkdir()
     ta.audit(d / "audit")
+    _data_counts(d)
     audit = next(p for p in (d / "audit").rglob("report.json"))
     # R is not installed in CI: the shape `mixed_model.R` writes
     (d / "mixed.json").write_text(json.dumps({"trials": 900, "raters": 9, "H1_wald": {"p_one_sided": 0.001, "rejects_at_0.05": True}}))
     return {"rating": d / "rating.json", "h2a": d / "h2a.json", "h2a-a3o": d / "h2a_a3o.json", "h2b": d / "h2b.json", "mqa": d / "mqa.json",
             "decisions": d / "decisions_main.json", "decisions-b": d / "decisions_b.json", "decisions-sensitivity": d / "sensitivity.json",
             "probes": probe_report, "audit": audit, "w1-audit": audit, "h2a-validation": d / "validation.json", "mqa-kappa": d / "mqa_kappa.json",
-            "abstain-kappa": d / "abstain_kappa.json", "counterpart": d / "cqa.json", "mixed-model": d / "mixed.json"}
+            "abstain-kappa": d / "abstain_kappa.json", "counterpart": d / "cqa.json", "mixed-model": d / "mixed.json",
+            "freeze-counts": d / "freeze_counts.json", "dev-counts": d / "dev_counts.json", "qa-counts": d / "qa_counts.json",
+            "abstain-manifest": d / "abstain_manifest.json"}
 
 
 def make(tmp_path, paths, name="results.md"):
@@ -148,7 +163,7 @@ def rows(text: str) -> dict[str, list[str]]:
     return out
 
 
-STRATA = ("friend_group", "friend_one_to_one", "professional")
+STRATA = ("friend_group", "friend_one_to_one", "professional", "own_writing")
 REGISTERED = (*dec.PRIMARY_FAMILY, *dec.SECONDARY_FAMILY, *dec.FAMILY)
 
 
@@ -158,8 +173,7 @@ def test_every_registered_hypothesis_has_a_row_with_the_scorers_numbers(tmp_path
     got = rows(text)
     assert set(REGISTERED) | {f"H4:{s}" for s in STRATA} <= set(got) and "**H3c**" in text
     assert [s for s in re.findall(r"^### (\S+)", text, flags=re.M)] == ["6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "Inputs"]
-    # the rating fixtures rate no topic trial, so H1t is the one row not run, with the scorer's own reason
-    assert {h: r["Estimate"] for h, r in got.items() if r["Verdict"] == "not run"} == {"H1t": "not run: no topic trial was rated"}
+    assert not {h: r["Estimate"] for h, r in got.items() if r["Verdict"] == "not run"}
 
     load = lambda flag: json.loads(reports[flag].read_text())  # noqa: E731
     rating, decisions_main = load("rating"), load("decisions")
@@ -214,6 +228,8 @@ def test_planted_rater_ids_and_text_never_reach_the_output(tmp_path, reports):
         body = json.loads(src.read_text())
 
         def plant(node):
+            if isinstance(node, dict) and node and all(type(v) is int for v in node.values()):
+                return
             if isinstance(node, dict):
                 for v in list(node.values()):
                     plant(v)
@@ -242,6 +258,55 @@ def test_text_in_a_scorers_numeric_field_is_refused_and_not_echoed(tmp_path, rep
     p.write_text(json.dumps(body))
     rc, text, err = make(tmp_path, {**reports, flag: p})
     assert rc == 2 and text is None and SECRET not in err
+
+
+def test_h1t_and_the_added_intervals_are_printed_with_the_scorers_numbers(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    got = rows(text)
+    load = lambda flag: json.loads(reports[flag].read_text())  # noqa: E731
+    rating, main_, b = load("rating"), load("decisions"), load("decisions-b")
+    h1t = rating["H1t"]
+    assert got["H1t"]["n"] == f"{h1t['raters']} raters" and got["H1t"]["p (unadjusted)"] == f"{h1t['p_one_sided']:.4g}"
+    assert f"A0 {h1t['accuracy_A0']:.4f}, A3 {h1t['accuracy_A3']:.4f}" in got["H1t"]["Estimate"] and got["H1t"]["Verdict"] != "not run"
+    span = lambda x: f"95% [{x[0]:.4f}, {x[1]:.4f}]"  # noqa: E731
+    for h in dec.FAMILY:
+        assert got[h]["Interval"] == span(main_["tests"][h]["difference_ci95"])
+    for h in ("H6a", "H6b"):
+        assert got[h]["Interval"] == span(b["h6_tests"][h]["difference_ci95"])
+    assert span(main_["h5b_test"]["vs_majority"]["difference_ci95"]) in got["H5b"]["Interval"]
+    for s in STRATA:
+        block = rating["H4_own_writing"] if s == "own_writing" else rating["H4"]["strata"][s]
+        assert got[f"H4:{s}"]["Interval"] == "Wilson " + span(block["ci95_two_sided"])
+    # H3a's interval is read when the memory-QA report holds one
+    assert got["H3a"]["Interval"] in (results_tables.NOT_WRITTEN, *([span(load("mqa")["H3a"]["difference_ci95"])] if "difference_ci95" in load("mqa")["H3a"] else []))
+    mqa = load("mqa")
+    mqa["H3a"]["difference_ci95"] = [0.25, 0.75]
+    p = tmp_path / "mqa.json"
+    p.write_text(json.dumps(mqa))
+    assert rows(make(tmp_path, {**reports, "mqa": p}, "h3a.md")[1])["H3a"]["Interval"] == "95% [0.2500, 0.7500]"
+
+
+def test_the_data_counts_and_the_per_rater_checks_are_aggregates(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    counts = json.loads(reports["freeze-counts"].read_text())
+    assert f"| Cutoff T (month) | {counts['t']} |" in text and f"{counts['items']} items: style_pairwise" in text
+    g = counts["top_ups_per_grantee"]
+    assert f"per Grantee min {g['min']}, median" in text and g["grantees"] == 2 and "7 items: future_leak 5, pre_knowledge 2" in text
+    checks_ = json.loads(reports["rating"].read_text())["rater_checks"]
+    c = checks_["grantee/style/A3"]
+    assert c["raters"] == 9 and c["raters_below_min_trials"] == 0 and 0 <= c["left_share"]["min"] <= c["left_share"]["median"] <= c["left_share"]["max"] <= 1
+    assert f"| grantee/style/A3 | 9 | 0 (below 20) | {c['left_share']['min']:.4f} |" in text
+    assert "grantee/topic/A3 90" in text  # topic trials rated
+    bad = json.loads(reports["freeze-counts"].read_text())
+    bad["by_kind_and_stratum"]["style_pairwise"]["friend"] = SECRET
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps(bad))
+    rc, out, err = make(tmp_path, {**reports, "freeze-counts": p}, "bad.md")
+    assert rc == 2 and out is None and SECRET not in err
+
+
+def test_a_holm_level_the_h2a_report_was_not_made_with_is_said(tmp_path, reports):
+    assert "rerun it with `--holm-alpha" in make(tmp_path, reports)[1]
 
 
 def test_the_same_reports_give_the_same_bytes_wherever_they_are(tmp_path, reports):

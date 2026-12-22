@@ -242,7 +242,7 @@ def early(tmp_path_factory):
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2, "--require", OWN,
-                      "--roster", str(w.roster)])
+                      "--roster", str(w.roster), "--counts-out", str(priv / "freeze_counts.json")])
     w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     # 2: both anchor sets, no text
     w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
@@ -268,13 +268,14 @@ def early(tmp_path_factory):
     # 4
     w.dev = priv / "dev_manifest.json"
     rc, out, err = run(devset.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
-                                     "--size", 40, "--queries", w.queries, "--out", w.dev])
+                                     "--size", 40, "--queries", w.queries, "--out", w.dev, "--counts-out", priv / "dev_counts.json"])
     assert rc == 0, err
     w.step4 = last_json(out)
     w.dev_sha = w.step4["dev_manifest_sha256"]
     w.qa = priv / "frozen_qa_manifest.json"
     rc, out, err = run(frozen_qa.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", MQA_SEED,
-                                        "--size", 40, "--queries", w.qfiles["frozen"].queries, "--out", w.qa])
+                                        "--size", 40, "--queries", w.qfiles["frozen"].queries, "--out", w.qa,
+                                        "--counts-out", priv / "qa_counts.json"])
     assert rc == 0, err
     w.step4f = last_json(out)
     w.qa_sha = w.step4f["frozen_qa_manifest_sha256"]
@@ -1632,6 +1633,7 @@ LAPTOP = REPO / "docs" / "runbooks" / "laptop-training.md"
 DONE_BY_EARLY = {"splinter.eval.freeze_input": 1, "splinter.eval.testset": 0, "splinter.eval.devset": 0, "splinter.eval.must_abstain": 0,
                  "splinter.eval.self_model_brief": 0, "splinter.eval.questions": 0, "splinter.eval.frozen_qa": 0}
 EARLY_FILES = ("ingested.jsonl", "records.jsonl", "corpus.jsonl", "frozen.json", "dev_manifest.json", "frozen_qa_manifest.json", "topics.jsonl",
+               "freeze_counts.json", "dev_counts.json", "qa_counts.json",
                "abstain_authored.json", "abstain_manifest.json", "self_model_brief.txt", "self_model_brief.txt.meta.json", "selection")
 TRAIT_ANSWERS = 12  # elicited answers: half anchor presence probes, half absence probes
 

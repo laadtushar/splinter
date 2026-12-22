@@ -63,11 +63,12 @@ import sys
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from statistics import NormalDist, correlation
+from statistics import NormalDist, correlation, median
 
 from ..feedback.export import PublicRepoError, code_version_now
 from .decisions import FAMILY, PRIMARY_FAMILY, SECONDARY_FAMILY, holm, mcnemar_one_sided
 from .intervals import betainc
+from .mqa_score import wilson
 from .rating_trials import sha256_bytes
 
 ALPHA = 0.05
@@ -264,7 +265,8 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
             t["real_side"] = k["real_side"]
         trials.append(t)
     strata = sorted({k["stratum"] for k in ktrials.values() if k["task"] in ("h4", "topic_h4")})
-    return {"trials": trials, "pools": pools, "h4_strata": strata, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
+    assigned = sorted({(k["group"], k["task"], k["arm"], k["rater_id"]) for k in ktrials.values() if k["task"] not in ("h4", "topic_h4")})
+    return {"trials": trials, "pools": pools, "assigned": assigned, "h4_strata": strata, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
 
 
 # --- the analyses -----------------------------------------------------------------------------------------------------
@@ -315,7 +317,8 @@ def h4(trials, *, min_pairs: int = H4_MIN_PAIRS) -> dict:
             per_rater[t["rater"]][0] += t["pref_a3"]
             per_rater[t["rater"]][1] += 1
             raters_in[t["stratum"]].add(t["rater"])
-    strata = {s: {"pairs": n, "raters": len(raters_in[s]), "share_A3": k / n, "p_one_sided": mcnemar_one_sided(k, n - k)} for s, (k, n) in sorted(per_stratum.items())}
+    strata = {s: {"pairs": n, "raters": len(raters_in[s]), "share_A3": k / n, "p_one_sided": mcnemar_one_sided(k, n - k),
+                  "ci95_two_sided": list(wilson(k, n))} for s, (k, n) in sorted(per_stratum.items())}
     shares = [k / n for k, n in per_rater.values() if n >= min_pairs]
     pooled = one_sample_t(shares, 0.5, "greater")
     out = {"raters": len(shares), "share_A3": pooled["mean"], "ci95_two_sided": pooled["ci"], "p_one_sided": pooled["p"]}
@@ -346,6 +349,7 @@ def h4_own_writing(trials) -> dict:
     mine = [t for t in trials if t["task"] == "topic_h4"]
     k, n = sum(t["pref_a3"] for t in mine), len(mine)
     return {"pairs": n, "raters": len({t["rater"] for t in mine}), "share_A3": k / n if n else None,
+            "ci95_two_sided": list(wilson(k, n)) if n else None,
             "p_one_sided": mcnemar_one_sided(k, n - k) if n else None}
 
 
@@ -509,6 +513,22 @@ def descriptive(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     return out
 
 
+def rater_checks(trials: Sequence[Mapping], assigned: Sequence[Sequence[str]], *, min_trials: int = MIN_TRIALS) -> dict:
+    """Per group/task/arm (preregistration §5, manipulation checks), over the raters the key assigned a trial of it: how many completed
+    fewer than the minimum, and the minimum, median and maximum of the raters' shares of "left" choices. No rater is named."""
+    out = {}
+    for group, task, arm_ in sorted({tuple(a[:3]) for a in assigned}):
+        raters = [a[3] for a in assigned if tuple(a[:3]) == (group, task, arm_)]
+        done = {r: [t["choice"] == "left" for t in trials if (t["rater"], t["group"], t["task"], t["arm"]) == (r, group, task, arm_)] for r in raters}
+        need = TOPIC_MIN_TRIALS if task == "topic" else min_trials
+        shares = [sum(v) / len(v) for v in done.values() if v]
+        out[f"{group}/{task}/{arm_}"] = {
+            "raters": len(raters), "raters_below_min_trials": sum(len(v) < need for v in done.values()), "min_trials": need,
+            "trials": sum(len(v) for v in done.values()),
+            "left_share": {"raters": len(shares), "min": min(shares), "median": median(shares), "max": max(shares)} if shares else None}
+    return out
+
+
 def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, min_trials: int = MIN_TRIALS) -> dict:
     trials = joined["trials"]
     pools = [p | {"rater": p["rater_id"]} for p in joined["pools"]]
@@ -528,6 +548,7 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
             "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
             "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t, "H4_own_writing": own,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
+            "rater_checks": rater_checks(trials, joined.get("assigned", ()), min_trials=min_trials),
             "h4_strata": strata,
             "primary_family_input": {"H1": res1["p_one_sided"]} if res1["p_one_sided"] is not None else {},
             "primary_family_not_run": {"H1": res1["reason"]} if res1["p_one_sided"] is None else {},
@@ -549,7 +570,9 @@ def holm_family(p: Mapping[str, float], family: str, h4_strata: Sequence[str] = 
         raise RatingScoreError("need p-values in [0, 1]")
     full = {m: p.get(m, 1.0) for m in members}
     adj = holm(full)
-    return {"family": family, "m": len(full), "unadjusted": dict(sorted(full.items())), "not_run": sorted(set(members) - set(p)),
+    # the level Holm's step gives each member, in the step-down order: H2a's bound is reported at 1 - its level (Amendment 1c item 5)
+    level = {k: ALPHA / (len(full) - i) for i, k in enumerate(sorted(full, key=lambda k: (full[k], k)))}
+    return {"family": family, "m": len(full), "level": dict(sorted(level.items())), "unadjusted": dict(sorted(full.items())), "not_run": sorted(set(members) - set(p)),
             "adjusted": dict(sorted(adj.items())), "reject_at_0.05": sorted(k for k, v in adj.items() if v < ALPHA)}
 
 
