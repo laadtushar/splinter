@@ -9,16 +9,20 @@ import hashlib
 import io
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("psycopg", reason="the scorers' fixtures need the `db` extra: pip install -e '.[db]'")
 
-from splinter.eval import data_counts, decisions as dec  # noqa: E402
+from splinter.eval import data_counts, decisions as dec, devset, h2a_sample, h2a_validation, habit_probe, leak_audit, real_decisions  # noqa: E402
 from splinter.eval import h2a, mqa_score, opinions, probes, rating_score, results_tables, s9_grader, testset  # noqa: E402
 
 import test_by_class as tbc  # noqa: E402
+import test_eval_habit_probe as th  # noqa: E402
+import test_eval_real_decisions as tr_real  # noqa: E402
 import test_eval_decisions as td  # noqa: E402
+import test_leak_audit as tla  # noqa: E402
 import test_mqa_score as tm  # noqa: E402
 import test_probes as tp  # noqa: E402
 import test_rating_sittings_topic as ts  # noqa: E402
@@ -118,8 +122,8 @@ def _grounding(d):
     assert quiet(s9_grader.main, ["h2b-sheet", "--results", res, "--sheet-out", d / "sheet.jsonl", "--key-out", d / "hkey.jsonl"])[0] == 0
     filled = tg.write(d / "filled.jsonl", [r | {"claims": [c | {"confirmed": True} for c in r["claims"]]} for r in tg.read(d / "sheet.jsonl")])
     assert quiet(s9_grader.main, ["h2b-score", "--sheet", filled, "--key", d / "hkey.jsonl", "--report-out", d / "h2b.json"])[0] == 1
-    ann = tg.write(d / "ann.jsonl", [{"reply_id": "r1", "human_claims": [{"text": "a claim", "supported": True}],
-                                      "instrument_claims": [{"text": "a claim", "supported": True, "matches": 0}]}])
+    ann = tg.write(d / "ann.jsonl", [{"reply_id": "r1", "human_claims": [{"supported": True}, {"supported": False}],
+                                      "instrument_claims": [{"supported": True, "matches": 0}, {"supported": False, "matches": 1}]}])
     rc, out = quiet(h2a.main, ["validate", "--jsonl", ann, "--report-out", d / "validation.json"])
     assert rc in (0, 1) and (d / "validation.json").read_text() == out
     assert quiet(h2a.main, ["validate", "--jsonl", ann, "--report-out", d / "validation.json"])[0] == 2  # never overwritten
@@ -170,9 +174,39 @@ def _decisions(d):
         extra = ["--h10a-report", probe_report] if name == "main" else []
         assert quiet(dec.main, [*score, *extra, "--report-out", d / f"decisions_{name}.json"])[0] == 0
         if name == "main":
-            (d / "flagged.txt").write_text("s000\ns001\n")
-            assert quiet(dec.main, [*score, "--drop-flagged", d / "flagged.txt", "--report-out", d / "sensitivity.json"])[0] == 0
+            (d / name / "flagged.txt").write_text("s000\ns001\n")
+            assert quiet(dec.main, [*score, "--drop-flagged", d / name / "flagged.txt", "--report-out", d / "sensitivity.json"])[0] == 0
     return probe_report
+
+
+def _later(d, probe_dir):
+    """The held-out leak audit, the real Decisions and the habit probe, each through its own CLI."""
+    (d / "leak").mkdir()
+    assert quiet(leak_audit.main, tla._argv(d / "leak"))[0] == 0
+    body = json.loads((d / "leak" / "leak_audit.json").read_text())
+    body["sha256"]["flagged_ids"] = hashlib.sha256((probe_dir / "flagged.txt").read_bytes()).hexdigest()  # the ids `_decisions` dropped
+    (d / "leak_audit.json").write_text(json.dumps(body))
+
+    (d / "real").mkdir()
+    log = tr_real.write_jsonl(d / "real" / "log.jsonl", [tr_real.entry(n, chosen=n % 2) for n in range(5)])
+    items, answers = d / "real" / "items.jsonl", d / "real" / "answers.jsonl"
+    rc, out = quiet(real_decisions.main, ["build", "--log", log, "--elicitation-closed", tr_real.CLOSED.isoformat(), "--items-out", items, "--answers-out", answers])
+    assert rc == 0
+    made = json.loads(out)
+    built = SimpleNamespace(items=items, answers=answers, items_sha256=made["items_sha256"], answers_sha256=made["answers_sha256"])
+    done = {r["id"]: r["chosen"] for r in tr_real.read(answers)}
+    outs = {"E0": tr_real.run(d / "real", built, "E0", lambda i: f"{done[i.id]}. yes")}
+    assert quiet(real_decisions.main, ["seal", "--replies", f"E0={outs['E0']}", "--out", d / "real" / "seal.json"])[0] == 0
+    assert quiet(real_decisions.main, tr_real.score_args(built, d / "real" / "seal.json", outs, d / "real_decisions.json"))[0] == 0
+
+    (d / "habit").mkdir()
+    rc, out = quiet(habit_probe.main, th.build_argv(th.write_jsonl(d / "habit" / "items.jsonl", [th.item(n) for n in range(9)]), d / "habit" / "run.jsonl"))
+    assert rc == 0
+    built = SimpleNamespace(items=d / "habit" / "run.jsonl", items_sha256=json.loads(out)["items_sha256"])
+    outs = {"E0": th.run(d / "habit", built, "E0", {i: (u if u != "none" else "B") for i, _, u in th.ANSWERS})}
+    assert quiet(habit_probe.main, th.seal_args(outs, d / "habit" / "seal.json"))[0] == 0
+    answered = th.write_jsonl(d / "habit" / "answers.jsonl", [th.answer(*a) for a in th.ANSWERS])
+    assert quiet(habit_probe.main, th.score_args(built, answered, d / "habit" / "seal.json", outs, d / "habit_probe.json"))[0] == 0
 
 
 @pytest.fixture(scope="module")
@@ -186,6 +220,7 @@ def reports(tmp_path_factory):
     (d / "audit").mkdir()
     ta.audit(d / "audit")
     _data_counts(d)
+    _later(d, d / "main")
     audit = next(p for p in (d / "audit").rglob("report.json"))
     # R is not installed in CI: the shape `mixed_model.R` writes
     (d / "mixed.json").write_text(json.dumps({"trials": 900, "raters": 9, "H1_wald": {"p_one_sided": 0.001, "rejects_at_0.05": True}}))
@@ -194,7 +229,8 @@ def reports(tmp_path_factory):
             "probes": probe_report, "audit": audit, "w1-audit": audit, "h2a-validation": d / "validation.json", "mqa-kappa": d / "mqa_kappa.json",
             "abstain-kappa": d / "abstain_kappa.json", "counterpart": d / "cqa.json", "mixed-model": d / "mixed.json",
             "freeze-counts": d / "freeze_counts.json", "dev-counts": d / "dev_counts.json", "qa-counts": d / "qa_counts.json",
-            "abstain-manifest": d / "abstain_manifest.json", "data-counts": d / "data_counts.json", "opinion-counts": d / "opinion_counts.json"}
+            "abstain-manifest": d / "abstain_manifest.json", "data-counts": d / "data_counts.json", "opinion-counts": d / "opinion_counts.json",
+            "leak-audit": d / "leak_audit.json", "real-decisions": d / "real_decisions.json", "habit-probe": d / "habit_probe.json"}
 
 
 def make(tmp_path, paths, name="results.md"):
@@ -482,7 +518,7 @@ def test_the_registered_figures_are_the_same_with_and_without_the_breakdowns(tmp
         assert extra and {k: v for k, v in b.items() if k not in extra} == {k: v for k, v in a.items() if k != "by_relationship_class_descriptive"}
     with_, without = make(tmp_path, reports, "a.md")[1], make(tmp_path, {**reports, **plain}, "b.md")[1]
     assert rows(with_) == rows(without)
-    cut = lambda t: re.sub(r"[0-9a-f]{64}", "H", re.sub(r"\*\*By relationship class.*?(?=\*\*Distortion)", "", t, flags=re.S))  # noqa: E731
+    cut = lambda t: re.sub(r"[0-9a-f]{64}", "H", re.sub(r"\*\*By relationship class.*?(?=\*\*The frozen-set)", "", t, flags=re.S))  # noqa: E731
     assert cut(with_) == cut(without)
 
 
@@ -509,8 +545,8 @@ def test_the_breakdowns_print_the_scorers_figures_and_no_figure_for_a_small_cell
     assert "| H3b, H3c: answerable accuracy | partner | - | not shown: below 3 Counterparts | - | - |" in text
     w = load("mqa")["by_relationship_class_descriptive"]["must_abstain"]["cells"]["work"]["arms"]["A3"]
     assert (w["k"], w["n"]) == (4, 5) and "| H3a, H3c: must-abstain success | work | A3 | 0.8000 |" in text and "| 4 of 5 |" in text
-    assert "**Per-pool style results** (exploratory" in text and "**Distortion, the frozen-set retrieval comparison" in text
-    assert "Per-pool style results, distortion" not in text
+    assert "**Per-pool style results** (exploratory" in text and "**The frozen-set retrieval comparison:** not an input here" in text
+    assert f"**The third-party training run:** {results_tables.NOT_WRITTEN}." in text and "Distortion, the" not in text
 
 
 def test_a_report_without_the_breakdown_or_no_report_says_why(tmp_path, reports):
@@ -532,3 +568,173 @@ def test_a_cell_name_off_the_list_is_refused_and_not_echoed(tmp_path, reports, k
     p.write_text(json.dumps(body))
     rc, text, err = make(tmp_path, {**reports, "rating": p})
     assert rc == 2 and text is None and name not in err
+
+
+# --- the leak audit, real Decisions, habit probe and distortion ------------------------------------------------------------
+
+def _edited(tmp_path, reports, flag, change, name="e"):
+    """The made report of `flag` with `change` applied to it, as a new file."""
+    body = json.loads(reports[flag].read_text())
+    change(body)
+    p = tmp_path / f"{name}-{flag}.json"
+    p.write_text(json.dumps(body))
+    return p
+
+
+def test_the_leak_audit_is_printed_and_must_match_the_sensitivity_run(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    assert ("Held-out leak audit (Amendment 1g, item 11): 3 of 5 held-out vignettes flagged; by source: exemplar 1, interview 1, questionnaire 1 "
+            "(one vignette can be flagged by more than one).") in text
+    other = _edited(tmp_path, reports, "leak-audit", lambda b: b["sha256"].update(flagged_ids="0" * 64))
+    rc, text, err = make(tmp_path, {**reports, "leak-audit": other}, "o.md")
+    assert rc == 2 and text is None and "flagged_ids sha256 differs" in err
+    none = _edited(tmp_path, reports, "leak-audit", lambda b: b.update(flagged_items=0, flagged_by_source=dict.fromkeys(b["flagged_by_source"], 0)), "z")
+    text = make(tmp_path, {**{k: v for k, v in reports.items() if k != "decisions-sensitivity"}, "leak-audit": none}, "z.md")[1]
+    assert "0 of 5 held-out vignettes flagged" in text and "Sensitivity run without flagged items: there is none, because no item was flagged." in text
+    text = make(tmp_path, {k: v for k, v in reports.items() if k != "leak-audit"}, "m.md")[1]
+    assert "Held-out leak audit: not run: no held-out leak audit report was given (--leak-audit)." in text
+
+
+def test_the_real_decisions_and_the_habit_probe_are_printed_as_descriptive(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    r = json.loads(reports["real-decisions"].read_text())["arms"]["E0"]
+    span = lambda x: f"95% [{x[0]:.4f}, {x[1]:.4f}]"  # noqa: E731
+    assert "**Real Decisions logged after E** (descriptive" in text and f"| E0 | 5 of 5 | 1.0000 | {span(r['wilson95'])} | 1.0000 |" in text
+    h = json.loads(reports["habit-probe"].read_text())
+    o, a = h["owner"]["chose_usual"], h["arms"]["E0"]
+    assert ("6 situations answered, 3 unanswered. The Owner: departures 3, same as usual 2, no usual 1; picked the usual "
+            f"2 of 5; 0.4000; {span(o['wilson95'])}.") in text
+    cell = lambda x: f"{x.get('agreed', x.get('picked'))} of {x['n']}; {x['share']:.4f}; {span(x['wilson95'])}"  # noqa: E731
+    assert f"| E0 | {cell(a['all'])} | {cell(a['departure'])} | {cell(a['same_as_usual'])} | {cell(a['picked_usual'])} | 1.0000 |" in text
+    empty = _edited(tmp_path, reports, "real-decisions", lambda b: b.update(n=0, arms={}))
+    unanswered = _edited(tmp_path, reports, "habit-probe", lambda b: b.update(n=0, unanswered=9))
+    text = make(tmp_path, {**reports, "real-decisions": empty, "habit-probe": unanswered}, "0.md")[1]
+    assert "None: no real Decision was logged after E (n = 0)." in text and "| Arm | Agreed |" not in text
+    assert "None: no situation was answered (9 unanswered, n = 0)." in text
+    none = make(tmp_path, {}, "none.md")[1]
+    assert "Not run: no real-Decisions report was given (--real-decisions)." in none and "Not run: no habit-probe report was given (--habit-probe)." in none
+    rc, text, err = make(tmp_path, {**reports, "habit-probe": reports["real-decisions"]}, "w.md")
+    assert rc == 2 and text is None and "not a report of the habit_probe set" in err
+
+
+def test_distortion_is_printed_beside_the_owners_figures_or_says_why_not(tmp_path, reports):
+    def add(b):
+        b["arms"]["E0"] |= {"riskier_share": 0.25, "self_agreement": {"items": 7, "mean": 0.8}}
+        b["arms"]["E1"].pop("riskier_share", None), b["arms"]["E1"].pop("self_agreement", None)
+        b |= {"owner_riskier_share": 0.375, "owner_retest_agreement": 0.875}
+
+    text = make(tmp_path, {**reports, "decisions": _edited(tmp_path, reports, "decisions", add)})[1]
+    assert "| E0 | 0.2500 | 0.3750 | 0.8000 | 7 | 0.8750 |" in text
+    assert "| E1 | not run: no item names a riskier option | - | not run: no reply has samples | - | - |" in text
+
+    def strip(b):
+        for e in b["arms"].values():
+            e.pop("riskier_share", None), e.pop("self_agreement", None)
+
+    paths = {**reports, "decisions": _edited(tmp_path, reports, "decisions", strip, "s"), "decisions-b": _edited(tmp_path, reports, "decisions-b", strip, "s")}
+    assert "Not run: the decision report holds no riskier share" in make(tmp_path, paths, "s.md")[1]
+    assert "**Distortion** (descriptive" in make(tmp_path, {}, "n.md")[1]
+
+
+# --- leak flags, the dev set's mix and small H4 strata ------------------------------------------------------------------------
+
+def test_leak_flag_rates_are_printed_by_chats_kind_and_outcome(tmp_path, reports):
+    assert "Not run: the data counts report was made without the leak flags inputs." in make(tmp_path, reports)[1].replace("not run:", "Not run:")
+    rows_ = [("g1", [("name", "refused")]), ("g2", []), ("g3", [(SECRET, "allowed")]), ("g3", []), (None, [("name", "regenerated")]), (None, [])]
+    got = data_counts.leak_flag_counts(rows_)
+    p = _edited(tmp_path, reports, "data-counts", lambda b: b.update(leak_flags=got))
+    text = make(tmp_path, {**reports, "data-counts": p}, "f.md")[1]
+    lo, hi = got["grantee"]["kinds"]["name"]["refused"]["ci95"]
+    assert f"| Grantees' chats | name | refused | 1 | 1 of 4 | 0.2500 | 95% [{lo:.4f}, {hi:.4f}] |" in text
+    assert "| Owner's chats | name | regenerated | 1 | 1 of 2 | 0.5000 |" in text and "| Owner's chats | vault |" not in text
+    assert "ignores clustering by person. Grantees' chats: unknown_flags 1; Owner's chats: unknown_flags 0." in text and SECRET not in text
+    p = _edited(tmp_path, reports, "data-counts", lambda b: b.update(leak_flags=data_counts.leak_flag_counts(rows_[:2])), "two")
+    assert "| Grantees' chats | - | - | not shown: turns from fewer than 3 Grantees | - | - | - |" in make(tmp_path, {**reports, "data-counts": p}, "g.md")[1]
+
+
+def test_the_dev_mix_is_printed_beside_the_frozen_mix_when_the_counts_hold_it(tmp_path, reports):
+    assert "Not run: the development-set counts hold no strata_mix." in make(tmp_path, reports)[1]
+    mix = devset.strata_mix([{"strata": {"relationship_class": c}} for c in ("work", "work", "friend_group")], {"work": 3, "?": 1})
+    p = _edited(tmp_path, reports, "dev-counts", lambda b: b.update(strata_mix=mix))
+    text = make(tmp_path, {**reports, "dev-counts": p}, "m.md")[1]
+    assert "| unknown | 0 | 1 |" in text and "| work | 2 | 3 |" in text and "| friend_group | 1 | 0 |" in text
+    assert f"Total variation distance between the two mixes: {mix['tvd_relationship_class']:.4f}." in text
+    assert "Not run: no development-set counts was given (--dev-counts)." in make(tmp_path, {}, "n.md")[1]
+
+
+def test_an_h4_stratum_with_fewer_than_three_raters_shows_the_verdict_only(tmp_path, reports):
+    clean = rows(make(tmp_path, reports)[1])
+
+    def shrink(b):
+        b["H4"]["strata"]["professional"] |= {"raters": 2, "pairs": 17, "share_A3": 0.987654}
+        b["H4_own_writing"] |= {"raters": 1, "pairs": 19}
+
+    rc, text, err = make(tmp_path, {**reports, "rating": _edited(tmp_path, reports, "rating", shrink)}, "h.md")
+    assert rc == 0, err
+    got = rows(text)
+    hidden = "not shown: below 3 raters"
+    for h in ("H4:professional", "H4:own_writing"):
+        r = got[h]
+        assert (r["Estimate"], r["Interval"], r["n"], r["p (unadjusted)"], r["p (Holm)"]) == (hidden, hidden, hidden, "-", "-")
+        assert r["Verdict"] in ("held (Holm rejects)", "not held (Holm does not reject)")
+        assert r["Verdict"].startswith("held") is clean[h]["Verdict"].startswith("held")
+    assert f"professional {hidden}" in text and "professional 17" not in text and "0.9877" not in text.split("**By relationship class")[0]
+    # the family and the Holm step are unchanged
+    assert {h: r["p (Holm)"] for h, r in got.items() if h not in ("H4:professional", "H4:own_writing")} == \
+        {h: r["p (Holm)"] for h, r in clean.items() if h not in ("H4:professional", "H4:own_writing")}
+    assert re.findall(r"Holm over m = .*", text) == re.findall(r"Holm over m = .*", make(tmp_path, reports, "c.md")[1])
+
+
+# --- H2a by the Owner's route ------------------------------------------------------------------------------------------------
+
+def _owner_route(tmp_path, recheck=True):
+    sheet = [SimpleNamespace(reply_id=f"r{n}") for n in range(5)]
+    marked = [{"reply_id": i.reply_id, "human_claims": [{"supported": True, "second": True}, {"supported": False, "second": True}]} for i in sheet]
+    got = h2a_sample.fallback_report(sheet, marked, recheck=sheet if recheck else None, holm_alpha=0.0125)
+    (tmp_path / "h2a_owner.json").write_text(json.dumps(got))
+    failed = h2a_validation.validation_report([{"reply_id": "v1", "human_claims": [{"supported": True}], "instrument_claims": []}])
+    (tmp_path / "failed.json").write_text(json.dumps(failed))
+    return tmp_path / "h2a_owner.json", tmp_path / "failed.json", got
+
+
+def test_the_owner_marked_h2a_is_read_and_said(tmp_path, reports):
+    h2a_path, failed, got = _owner_route(tmp_path)
+    rc, text, err = make(tmp_path, {**reports, "h2a": h2a_path, "h2a-validation": failed})
+    assert rc == 0, err
+    r = rows(text)["H2a"]
+    assert r["Estimate"] == "rate 0.5000 (5 ungrounded)" and r["n"] == "10 claims in 5 replies" and r["Verdict"] != "not run"
+    assert "H2a: the 5 replies were marked by the Owner, not by the instrument, because the instrument failed its gate." in text
+    assert "10 claims, 5 replies with claims, 5 replies marked by the Owner |" in text
+    assert "| H2a claims against the registered target | 10 claims; target 700 not met |" in text and "| H2a achieved power, assumed true rate 2% |" in text
+    assert "not run: the Owner-marked H2a report holds no breakdown" in text
+    assert f"| Frozen manifest sha256 | {json.loads(reports['freeze-counts'].read_text())['manifest_sha256']} |" in text
+    again = got["recheck"]
+    assert "| The Owner's second pass over the replies H2a is scored on | Result |" in text and f"| Claims in both passes | {again['claims_in_both']} |" in text
+    assert "The Owner's second pass over the validation sample: not run: the Owner's second pass is not in the report." in text
+    assert "two people" not in text and "adjudicated" not in text
+    h2a_path, failed, _ = _owner_route(tmp_path, recheck=False)
+    text = make(tmp_path, {**reports, "h2a": h2a_path, "h2a-validation": failed}, "n.md")[1]
+    assert "The Owner's second pass over the replies H2a is scored on: not run: the Owner's second pass is not in the report." in text
+
+
+def test_the_validation_report_prints_the_recheck(tmp_path, reports):
+    marked = [{"reply_id": "v1", "human_claims": [{"supported": True, "second": True}, {"supported": False, "second": False}, {"supported": True}],
+               "second_only": 2, "instrument_claims": [{"supported": True, "matches": 0}, {"supported": False, "matches": 1}]}]
+    got = h2a_validation.validation_report(marked, ["v1"])
+    (tmp_path / "v.json").write_text(json.dumps(got))
+    assert got["h2a_scoring_route"] == "owner"  # recall 2 of 3
+    h2a_path = _owner_route(tmp_path)[0]
+    text = make(tmp_path, {**reports, "h2a": h2a_path, "h2a-validation": tmp_path / "v.json"})[1]
+    for line in ("| Replies, claims the Owner marked | 1, 3 |", "| Claims in the first pass only | 1 |", "| Claims in the second pass only | 2 |",
+                 f"| Alpha between the Owner's two passes | {got['recheck']['alpha']:.4f} |"):
+        assert line in text
+
+
+def test_a_route_the_validation_contradicts_is_refused(tmp_path, reports):
+    h2a_path, failed, _ = _owner_route(tmp_path)
+    for paths in ({**reports, "h2a": h2a_path}, {**reports, "h2a-validation": failed}):
+        rc, text, err = make(tmp_path, paths)
+        assert rc == 2 and text is None and "h2a_scoring_route" in err
+    bad = _edited(tmp_path, {"h2a": h2a_path}, "h2a", lambda b: b.update(route=SECRET))
+    rc, text, err = make(tmp_path, {**reports, "h2a": bad})
+    assert rc == 2 and text is None and SECRET not in err

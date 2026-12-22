@@ -490,7 +490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         dev = build_dev_manifest(s, load_queries(args.queries))
         write_manifest(dev, args.out)
         if args.counts_out is not None:
-            write_counts(args.counts_out, manifest_counts(dev.manifest, dev.sha256))
+            write_counts(args.counts_out, manifest_counts(dev.manifest, dev.sha256) | {"strata_mix": dev.manifest["strata_mix"]})
     except (FreezeError, PublicRepoError, FileExistsError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

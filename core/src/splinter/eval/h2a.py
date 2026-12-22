@@ -140,6 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sc.add_argument("--holm-alpha", type=float, help="H2a only: Holm's level for H2a's step, e.g. 0.0125")
     va = sub.add_parser("validate", help="the validation report and gate")
     va.add_argument("--jsonl", required=True)
+    va.add_argument("--recheck-sheet", type=Path, help="after the second pass: the recheck sheet, to report how the two passes agree")
     va.add_argument("--report-out", type=Path, help="also write the report to a new file (counts and statistics only)")
     ex = sub.add_parser("extract", help="run the instrument once per reply, appending to --out (resumable)")
     ex.add_argument("--items", required=True)
@@ -171,7 +172,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         text = Path(args.jsonl or getattr(args, "from_extractions", None)).read_text(encoding="utf-8").splitlines()
         if args.cmd == "validate":
-            report = validation_report(load_annotations(text))
+            ids = None if args.recheck_sheet is None else [i.reply_id for i in h2a_runner.load_items(
+                args.recheck_sheet.read_text(encoding="utf-8").splitlines())]
+            report = validation_report(load_annotations(text), ids)
             ok = report["gate"]["passed"]
         else:
             if args.holm_alpha is not None and (args.hypothesis != "h2a" or not 0 < args.holm_alpha < 1):

@@ -3,7 +3,7 @@
   python -m splinter.eval.data_counts --frozen m.json --expect-sha256 SHA [--coverage DIR --ingested ingested.jsonl] \\
       [--elicited-records elicited.jsonl --expect-elicited-sha256 SHA --elicitation-closed E] \\
       [--exemplar-bank bank.json --exemplar-answers answers.jsonl --heldout-manifest heldout.json] \\
-      [--retest retest.jsonl] [--owner-id ID --claims-json claims.json] [--traces DIR --export DIR [--canary canaries.txt]] --out data_counts.json
+      [--retest retest.jsonl] [--diary DIR] [--owner-id ID --claims-json claims.json] [--traces DIR --export DIR [--canary canaries.txt]] --out data_counts.json
 
 `results_tables --data-counts` reads the report. A block whose flags are not given is left out, and its rows say so.
 
@@ -18,6 +18,8 @@
   second, first_at, second_at}`, an answer being the point chosen (1 to `points`; a two-way choice has 2 points). Per instrument:
   items, the same answer both times, and for scales of more than two points the answers at most one point apart. Descriptive: no
   test, no hypothesis. A second answer less than 14 days after the first is refused.
+* **diary** (Amendment 2h, item 3): the Owner's entries in a private folder, one file each, `YYYY-MM-DD.md` or `YYYY-MM-DD-2.md` for a
+  second one that day: entries, days, first and last month. Only whether a file is empty is read. `README.md` is skipped.
 * **withdrawals**: the erasure tombstones (`access.erasure_tombstone`), read as the Owner: raters who withdrew, by Grant kind, and
   the erased totals only when at least `MIN_GROUP` Grantees withdrew, since a total over one or two is a figure about a person.
 * **leak_flags** (preregistration §5, exploratory; same flags as withdrawals): `twin.twin_turn.leak_flags` read as the Owner, `grantee`
@@ -51,7 +53,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
@@ -66,6 +68,7 @@ RETEST_DAYS = 14
 OUTCOMES = ("parsed", "written", "vault", "dropped_by_consent", "dropped_by_rule")
 ERASED = ("conversations", "turns", "feedback")
 MIN_GROUP = 3  # fewer Grantees than this and an erased total is not printed
+_ENTRY = re.compile(r"(\d{4}-\d{2}-\d{2})(?:-[2-9])?\.md")
 _ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 
 
@@ -186,6 +189,23 @@ def retest_counts(path: Path) -> dict:
 
 
 # --- withdrawals -------------------------------------------------------------------------------------------------------
+
+def diary_counts(folder: Path) -> dict:
+    """How many entries and days the Owner's diary holds. No text leaves this function."""
+    days = []
+    for path in sorted(p for p in folder.glob("*.md") if p.name != "README.md"):
+        m = _ENTRY.fullmatch(path.name)
+        try:
+            day = date.fromisoformat(m.group(1)) if m else None
+        except ValueError:
+            day = None
+        if day is None or not path.read_text(encoding="utf-8").strip():
+            raise CountsError("--diary: every entry must be a file named YYYY-MM-DD.md (or -2, -3 for more that day) and not be empty")
+        days.append(day.isoformat())
+    if not days:
+        raise CountsError("--diary: no entry in the folder")
+    return {"entries": len(days), "days": len(set(days)), "first_month": min(days)[:7], "last_month": max(days)[:7]}
+
 
 def withdrawal_counts(rows: Sequence[tuple[str, int, int, int]]) -> dict:
     """`rows`: one (Grant kind, conversations, turns, feedback) per rater who withdrew."""
@@ -311,6 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--expect-elicited-sha256")
     ap.add_argument("--elicitation-closed", help="E, ISO 8601 with a zone")
     ap.add_argument("--retest", type=Path, help="the items answered twice, both answers (private)")
+    ap.add_argument("--diary", type=Path, help="the folder of the Owner's diary entries (private); only counts are taken")
     ap.add_argument("--exemplar-bank", type=Path)
     ap.add_argument("--exemplar-answers", type=Path)
     ap.add_argument("--heldout-manifest", type=Path)
@@ -342,6 +363,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report["elicitation"] = elicitation_counts(a.elicited_records, a.expect_elicited_sha256, a.elicitation_closed)
         if a.retest:
             report["retest"] = retest_counts(a.retest)
+        if a.diary:
+            report["diary"] = diary_counts(a.diary)
         if a.exemplar_bank:
             report["exemplar_answers"] = exemplar_answers(a.exemplar_bank, a.exemplar_answers, a.heldout_manifest)
         if a.owner_id:

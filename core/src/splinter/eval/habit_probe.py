@@ -2,7 +2,7 @@
 situations, each with a circumstance that may pull against habit; the Owner marks what they would do this time (`choice`) and what
 they usually do (`usual`). Descriptive: no hypothesis, no p-value, no family input.
 
-  python -m splinter.eval.habit_probe build --items habit_items.jsonl --elicitation-closed E --items-out run_items.jsonl
+  python -m splinter.eval.habit_probe build --items habit_items.jsonl --expect-sha256 <registered> --elicitation-closed E --items-out run_items.jsonl
   python -m splinter.eval.decision_runner run --item-set habit_probe --items run_items.jsonl --expect-items-sha256 <sha> ...   (E0, E3, W1, A0)
   python -m splinter.eval.habit_probe seal --replies E0=habit_e0.jsonl ... --out seal.json
   python -m splinter.eval.habit_probe score --items run_items.jsonl --expect-items-sha256 <sha> --answers answers.jsonl --seal seal.json \\
@@ -113,6 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="write the runner's items from the private items (no answers read)")
     b.add_argument("--items", type=Path, required=True, help="the private items (JSON Lines: id, domain, scenario, options {A, B})")
+    b.add_argument("--expect-sha256", required=True, help="the items file's registered sha256 (Amendment 2h, item 2)")
     b.add_argument("--elicitation-closed", required=True, help="E (ISO 8601 with a zone): the items are asked As-of the first instant after it")
     b.add_argument("--items-out", type=Path, required=True, help="new private file (refused inside the public repo)")
     s = sub.add_parser("seal", help="hash every arm's reply file before the answers are opened")
@@ -131,6 +132,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cmd == "build":
             closed = parse_closed(args.elicitation_closed)
             refuse_public_repo(args.items_out.parent)
+            if dec.sha256_file(args.items) != args.expect_sha256:
+                raise RealDecisionsError("--items is not the file --expect-sha256 names")
             items = build(args.items, closed)
             raw = _jsonl_bytes(items)
             write_private(args.items_out, raw)

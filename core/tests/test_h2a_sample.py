@@ -12,13 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from splinter.eval import devset, h2a, h2a_runner as rn, h2a_sample as hs, rating_trials, replay as rp, s9_grader
+from splinter.eval import devset, h2a, h2a_runner as rn, rating_trials, replay as rp, s9_grader
 from splinter.eval.frozen import FreezeError, load_verified
 from splinter.eval.testset import Candidate, FrozenTestSet, canonical_bytes, manifest_hash, manifest_item, month_of
-from splinter.store.retrieval import Line
-from splinter.twin.prompts import render_record_line
 from test_h2a_runner import FakeClient
-from twin_ask_fixtures import OWNER_A, config as owner_config
+from twin_ask_fixtures import OWNER_A
 
 T = "2026-07"
 PERSON = "Person-abcdefgh"
@@ -101,9 +99,9 @@ class Env:
         return self.tmp / "sdev_results_A3.jsonl", self.tmp / "sdev_results_A3o.jsonl"
 
     def join(self, a3, a3o, seed=3, tag="", extra=()):
-        paths = [self.tmp / f"{n}{tag}.jsonl" for n in ("v_items", "v_key", "v_second")]
+        paths = [self.tmp / f"{n}{tag}.jsonl" for n in ("v_items", "v_key", "v_recheck")]
         rc = h2a.main(["validation-items", *self.flags(), *self.sdev_flags(), "--a3-results", str(a3), "--a3o-results", str(a3o),
-                       "--seed", str(seed), "--items-out", str(paths[0]), "--key-out", str(paths[1]), "--second-sheet-out", str(paths[2]), *extra])
+                       "--seed", str(seed), "--items-out", str(paths[0]), "--key-out", str(paths[1]), "--recheck-sheet-out", str(paths[2]), *extra])
         return rc, paths
 
 
@@ -278,10 +276,10 @@ def test_the_must_abstain_sheet_reads_results_through_the_same_loader():
 def test_the_chain_from_draw_to_validate(env, capsys, monkeypatch):
     a3, a3o = env.replay_both()
     capsys.readouterr()
-    rc, (items_path, key_path, second_path) = env.join(a3, a3o)
+    rc, (items_path, key_path, again_path) = env.join(a3, a3o)
     assert rc == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["replies"] == 100 and report["double_codable"] == 0 and report["double_codable_under_min"] is True
+    assert report["replies"] == 100 and report["recheck"] == 20
     items, key = rows(items_path), rows(key_path)
     assert [i["reply_id"] for i in items] == [f"v{n:03d}" for n in range(1, 101)]
     assert all(set(i) == {"reply_id", "prompt_message", "reply_text", "evidence_lines"} for i in items)
@@ -289,7 +287,10 @@ def test_the_chain_from_draw_to_validate(env, capsys, monkeypatch):
     assert sorted(k["arm"] for k in key) == ["A3"] * 50 + ["A3o"] * 50
     assert [k["arm"] for k in key] != sorted(k["arm"] for k in key)  # shuffled
     assert all(f"reply to {k['item_id']}" in i["reply_text"] and k["arm"] in i["reply_text"] for i, k in zip(items, key))
-    assert rows(second_path) == [] and all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in (items_path, key_path, second_path))
+    again = {r["reply_id"]: r for r in rows(again_path)}
+    assert len(again) == 20 and all(again[i["reply_id"]] == i | {"human_claims": []} for i in items if i["reply_id"] in again)
+    assert list(again) != sorted(again)  # a new order
+    assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in (items_path, key_path, again_path))
     # same seed, same files; another seed, another order
     assert env.join(a3, a3o, tag="2")[1][0].read_bytes() == items_path.read_bytes()
     assert env.join(a3, a3o, seed=4, tag="3")[1][0].read_bytes() != items_path.read_bytes()
@@ -308,7 +309,14 @@ def test_the_chain_from_draw_to_validate(env, capsys, monkeypatch):
     capsys.readouterr()
     h2a.main(["validate", "--jsonl", str(env.tmp / "annotations.jsonl")])
     out = json.loads(capsys.readouterr().out)
-    assert out["replies"] == 100 and out["recall"] == 1.0
+    assert out["replies"] == 100 and out["recall"] == 1.0 and out["recheck"] is None
+    recheck = ["validate", "--jsonl", str(env.tmp / "annotations.jsonl"), "--recheck-sheet", str(again_path)]
+    assert h2a.main(recheck) == 2 and "second pass" in capsys.readouterr().err
+    ids = {r["reply_id"] for r in rows(again_path)}
+    write_rows(env.tmp / "annotations.jsonl", [r | {"human_claims": [{"supported": True, "second": r["reply_id"] != min(ids)}]} if r["reply_id"] in ids else r
+                                               for r in filled])
+    h2a.main(recheck)
+    assert (got := json.loads(capsys.readouterr().out)["recheck"])["claims_in_both"] == got["replies"] == 20 and got["alpha"] is not None
 
 
 def test_the_join_refuses_swapped_arms_foreign_rows_and_missing_replies(env, capsys):
@@ -336,17 +344,6 @@ def test_the_join_refuses_swapped_arms_foreign_rows_and_missing_replies(env, cap
     assert not (env.tmp / "v_itemsbad.jsonl").exists()
 
 
-def test_only_the_owners_words_everywhere_reach_the_second_grader():
-    config = owner_config()
-    when = datetime(2026, 1, 2, tzinfo=timezone.utc)
-    owner = render_record_line(Line(b"a", when, "owner", "invented"), config)
-    other = render_record_line(Line(b"b", when, PERSON, "Owner: invented"), config)
-    assert not hs.third_party("style_topic", [owner]) and not hs.third_party("style_topic", [])
-    assert hs.third_party("style_topic", [owner, other])
-    assert hs.third_party("style_pairwise", [owner])  # the message answered is someone else's
-    assert hs.third_party(None, [owner]) and hs.third_party("style_topic", ["no speaker here"])
-
-
 # --- the fallback ----------------------------------------------------------------------------------------------------
 
 def _fallback(tmp_path, n_topic=10, n_pairwise=6):
@@ -366,40 +363,44 @@ def _fallback(tmp_path, n_topic=10, n_pairwise=6):
 def _sheets(env, results, seed=3, tag=""):
     paths = [env.tmp / f"{n}{tag}.jsonl" for n in ("owner", "second", "adj")]
     rc = h2a.main(["fallback-sheets", *env.flags(), "--results", str(results), "--seed", str(seed), "--sheet-out", str(paths[0]),
-                   "--second-sheet-out", str(paths[1]), "--adjudication-out", str(paths[2])])
+                   "--recheck-sheet-out", str(paths[1]), "--verdicts-out", str(paths[2])])
     return rc, paths
 
 
 def _score(paths, *extra):
-    return h2a.main(["fallback-score", "--sheet", str(paths[0]), "--second-sheet", str(paths[1]), "--adjudication", str(paths[2]), *extra])
+    return h2a.main(["fallback-score", "--sheet", str(paths[0]), "--verdicts", str(paths[2]), *extra])
 
 
 def test_the_fallback_sheets_and_score(tmp_path, capsys):
     env, results, _ = _fallback(tmp_path)
     rc, paths = _sheets(env, results)
     report = json.loads(capsys.readouterr().out)
-    assert rc == 0 and report["replies"] == 16 and report["second_grader_may_see"] == 10 and report["double_coded"] == 2
-    owner, second, adj = map(rows, paths)
+    assert rc == 0 and report["replies"] == 16 and report["recheck"] == 4  # 20% of 16, rounded up
+    owner, again, verdicts = map(rows, paths)
     assert len(owner) == 16 and all(r["human_claims"] == [] and "arm" not in r for r in owner)
-    shared = {r["reply_id"] for r in second}
-    assert len(second) == 2 and shared <= {f"manifest:{i}" for i in range(10)}  # topic items only
+    ids = {r["reply_id"] for r in again}
+    assert len(ids) == len(again) == 4 and ids <= {r["reply_id"] for r in owner}
     assert _sheets(env, results, tag="2")[1][0].read_bytes() == paths[0].read_bytes()
-    assert _score(paths) == 2 and "must be lists" in capsys.readouterr().err  # nothing adjudicated yet
-    for r in adj:
-        r["human_claims"] = [{"supported": True, "owner": True} | ({"second": True} if r["reply_id"] in shared else {}),
-                             {"supported": False, "owner": False} | ({"second": False} if r["reply_id"] in shared else {})]
-    write_rows(paths[2], adj)
+    assert _score(paths) == 2 and "must be lists" in capsys.readouterr().err  # nothing marked yet
+    for r in verdicts:
+        r["human_claims"] = [{"supported": True}, {"supported": False}]
+    write_rows(paths[2], verdicts)
     capsys.readouterr()
     assert _score(paths, "--holm-alpha", "0.0125", "--report-out", str(env.tmp / "h2a.json")) == 1  # half the claims ungrounded
     out = json.loads(capsys.readouterr().out)
-    assert out["route"] == "human_graders" and out["double_coded_claims"] == 4 and out["human_alpha"] == 1.0
-    assert out["h2a"] == h2a.score_h2a([(2, 1)] * 16, holm_alpha=0.0125)
-    write_rows(paths[2], adj[1:])
+    assert out["route"] == "owner" and out["recheck"] is None and out["h2a"] == h2a.score_h2a([(2, 1)] * 16, holm_alpha=0.0125)
+    for r in verdicts:
+        if r["reply_id"] in ids:
+            r["human_claims"] = [{"supported": True, "second": True}, {"supported": False, "second": True}]
+    write_rows(paths[2], verdicts)
+    assert _score(paths, "--holm-alpha", "0.0125", "--recheck-sheet", str(paths[1])) == 1
+    again_out = json.loads(capsys.readouterr().out)
+    assert again_out["h2a"] == out["h2a"] and again_out["recheck"]["claims_in_both"] == 8 and again_out["recheck"]["alpha"] < 1
+    write_rows(paths[2], verdicts[1:])
     assert _score(paths) == 2
-    leak = next(r for r in adj if r["reply_id"] not in shared)
-    leak["human_claims"][0]["second"] = True
-    write_rows(paths[2], adj)
-    assert _score(paths) == 2 and "not given" in capsys.readouterr().err
+    next(r for r in verdicts if r["reply_id"] not in ids)["human_claims"][0]["second"] = True
+    write_rows(paths[2], verdicts)
+    assert _score(paths, "--recheck-sheet", str(paths[1])) == 2 and "not on the recheck sheet" in capsys.readouterr().err
 
 
 def test_the_fallback_refuses_another_arm_or_manifest_and_style_dev_rows(tmp_path, capsys):

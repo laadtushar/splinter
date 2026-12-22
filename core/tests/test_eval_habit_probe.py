@@ -3,6 +3,7 @@ situation and answer is invented."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import timedelta
 from pathlib import Path
@@ -30,7 +31,7 @@ def answer(i, choice, usual, **over) -> dict:
 
 
 def build_argv(src, out) -> list[str]:
-    return ["build", "--items", str(src), "--elicitation-closed", CLOSED.isoformat(), "--items-out", str(out)]
+    return ["build", "--items", str(src), "--expect-sha256", hashlib.sha256(Path(src).read_bytes()).hexdigest(), "--elicitation-closed", CLOSED.isoformat(), "--items-out", str(out)]
 
 
 def build(tmp_path, capsys, rows):
@@ -196,3 +197,12 @@ def test_the_sets_cannot_be_taken_for_each_other(tmp_path, capsys):
     assert rd.main(seal_args(outs, other)) == 0
     assert hp.main(score_args(built, answers, other, outs, tmp_path / "r.json")) == 2
     assert "not made by `habit_probe seal`" in capsys.readouterr().err
+
+
+def test_build_refuses_items_that_are_not_the_registered_file(tmp_path, capsys):
+    src, out = write_jsonl(tmp_path / "items.jsonl", [item(0)]), tmp_path / "run.jsonl"
+    argv = build_argv(src, out)
+    write_jsonl(src, [item(1)])
+    assert hp.main(argv) == 2
+    said = capsys.readouterr()
+    assert not out.exists() and "--expect-sha256" in said.err and "zz" not in said.out + said.err

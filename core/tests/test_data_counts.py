@@ -158,6 +158,23 @@ def test_a_report_left_out_or_given_twice_is_refused(tmp_path, capsys):
     assert rc == 2 and report is None and SECRET not in out.err
 
 
+# --- the diary ------------------------------------------------------------------------------------------------------------
+
+def test_the_diary_is_counted_and_never_read_out(tmp_path):
+    for name in ("2027-02-01.md", "2027-02-01-2.md", "2027-03-05.md", "README.md"):
+        (tmp_path / name).write_text("VIOLET entry\n", encoding="utf-8")
+    assert data_counts.diary_counts(tmp_path) == {"entries": 3, "days": 2, "first_month": "2027-02", "last_month": "2027-03"}
+
+
+@pytest.mark.parametrize("name,text", [("notes.md", "x"), ("2027-02-30.md", "x"), ("2027-02-01-1.md", "x"), ("2027-02-01.md", " \n"), (None, None)])
+def test_a_diary_with_a_misnamed_or_empty_entry_or_none_is_refused(tmp_path, name, text):
+    if name:
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    with pytest.raises(data_counts.CountsError) as e:
+        data_counts.diary_counts(tmp_path)
+    assert name is None or name not in str(e.value)
+
+
 # --- the elicitation and the withdrawals -----------------------------------------------------------------------------------
 
 def test_the_elicitation_and_exemplar_counts(tmp_path, capsys):
