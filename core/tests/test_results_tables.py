@@ -17,6 +17,7 @@ pytest.importorskip("psycopg", reason="the scorers' fixtures need the `db` extra
 from splinter.eval import data_counts, decisions as dec  # noqa: E402
 from splinter.eval import h2a, mqa_score, opinions, probes, rating_score, results_tables, s9_grader, testset  # noqa: E402
 
+import test_by_class as tbc  # noqa: E402
 import test_eval_decisions as td  # noqa: E402
 import test_mqa_score as tm  # noqa: E402
 import test_probes as tp  # noqa: E402
@@ -38,7 +39,9 @@ def quiet(main, argv, **kw):
 
 def _rating(d):
     world, public = ts.topic_world(threads=9)
-    key, files, _ = ts.build(world, tr.roster(9, 6), public_topics=public)  # own-writing topic trials, so H1t has numbers
+    frozen, sha = _rating_manifest(d, world[4])
+    key, files, _ = ts.build(world, tr.roster(9, 6), public_topics=public,  # own-writing topic trials, so H1t has numbers
+                             provenance={"inputs_sha256": {"manifest": sha}})
     (d / "key.jsonl").write_bytes(key)
     (d / "ratings.jsonl").write_bytes(ts.rated(key, files, p_a0=0.75, p_a3=0.6, p_h4=0.6, topic=(0.9, 0.5)))
     trials = []
@@ -47,8 +50,24 @@ def _rating(d):
         trials += ["--trials", d / f"t_{rid}.jsonl"]
     (d / "cov.jsonl").write_text("".join(json.dumps({"rater_id": r, "texting_frequency": 1 + i % 7, "ai_familiarity": 1 + (i * 3) % 7}) + "\n"
                                          for i, r in enumerate(files)))
-    assert quiet(rating_score.main, ["score", *trials, "--key", d / "key.jsonl", "--ratings", d / "ratings.jsonl", "--covariates", d / "cov.jsonl",
-                                     "--report-out", d / "rating.json", "--reps", "20"])[0] == 0
+    argv = ["score", *trials, "--key", d / "key.jsonl", "--ratings", d / "ratings.jsonl", "--covariates", d / "cov.jsonl", "--reps", "20"]
+    assert quiet(rating_score.main, [*argv, "--report-out", d / "rating_plain.json"])[0] == 0
+    assert quiet(rating_score.main, [*argv, "--manifest", frozen, "--expect-sha256", sha, "--report-out", d / "rating.json"])[0] == 0
+    assert quiet(rating_score.main, [*argv, "--manifest", frozen, "--expect-sha256", "0" * 64, "--report-out", d / "no.json"])[0] == 2
+    assert quiet(rating_score.main, [*argv, "--manifest", frozen, "--report-out", d / "no.json"])[0] == 2
+    other = dict(world[4], seed=2)  # a manifest the key was not built from
+    (d / "other.json").write_text(json.dumps(other))
+    assert quiet(rating_score.main, [*argv, "--manifest", d / "other.json", "--expect-sha256", testset.manifest_hash(other), "--report-out", d / "no.json"])[0] == 2
+    assert not (d / "no.json").exists()
+
+
+def _rating_manifest(d, manifest):
+    """The made world's manifest with a style pool per thread: threads 0 to 3 casual_chat, 4 to 7 professional, 8 alone in no_pool."""
+    for it in manifest["items"]:
+        th = int(it["record_ids"][0].split("-th")[1].split("-")[0]) if it["kind"] == "style_pairwise" else 8
+        it["strata"] = {"relationship_class": "work", "channel": "whatsapp", "style_pool": "casual_chat" if th < 4 else "professional" if th < 8 else "no_pool"}
+    (d / "rating_frozen.json").write_text(json.dumps(manifest))
+    return d / "rating_frozen.json", testset.manifest_hash(manifest)
 
 
 def _data_counts(d):
@@ -81,9 +100,17 @@ def _opinions(d):
 
 def _grounding(d):
     """H2a through `s9_grader h2a` (the tests' fake extractor and judge) and H2b through its blind sheet and score."""
-    rows = [tg.result(f"i{n}", checks=[tg.check(0, False, "unsupported")]) | {"arm": "A3"} for n in range(3)]
+    (d / "g").mkdir()
+    frozen, sha = tbc.manifest(d / "g", [((c, "whatsapp", "casual_chat"), "aa" * 32, {"item_id": f"i{n}"}) for n, c in enumerate(("work", "work", "partner"))])
+    records = tbc.records(d / "g", {"aa" * 32: ["p1", "p2", "p3"]})
+    rows = [tg.result(f"i{n}", checks=[tg.check(0, False, "unsupported")], manifest=sha) | {"arm": "A3"} for n in range(3)]
     res = tg.write(d / "res_a3.jsonl", rows)
-    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a.json"],
+    with_class = ["--manifest", frozen, "--expect-sha256", sha, "--records", records]
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e_plain.jsonl", "--report-out", d / "h2a_plain.json"],
+                 client_factory=tg.FakeClient)[0] in (0, 1)
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "no.json", "--manifest", frozen],
+                 client_factory=tg.FakeClient)[0] == 2
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a.json", *with_class],
                  client_factory=tg.FakeClient)[0] in (0, 1)
     live = tg.write(d / "res_a3o.jsonl", [r | {"arm": "A3o"} for r in rows])
     assert quiet(s9_grader.main, ["h2a", "--results", live, "--extractions-out", d / "eo.jsonl", "--report-out", d / "h2a_a3o.json"],
@@ -104,7 +131,16 @@ def _memory(d):
     argv = ["score", "--answerable-sheet", ans["sheet"], "--answerable-key", ans["key"], "--abstain-sheet", ab["sheet"], "--abstain-key", ab["key"],
             *[x for p in ans["results"] for x in ("--answerable-results", p)], *[x for p in ab["results"] for x in ("--abstain-results", p)],
             "--reps", "50", "--report-out", d / "mqa.json"]
-    assert quiet(mqa_score.main, argv)[0] == 0
+    (d / "qa").mkdir(), (d / "ab").mkdir()
+    cell = lambda c, i: ((c, "whatsapp", "casual_chat"), f"rec-{i}", {"item_id": i})  # noqa: E731
+    qa, qa_sha = tbc.manifest(d / "qa", [cell("work" if i < "q3" else "partner", i) for i in ("q1", "q2", "q3", "q4")])
+    abm, ab_sha = tbc.manifest(d / "ab", [cell("work", f"i{n}") for n in range(1, 6)])
+    who = tbc.records(d, {f"rec-{i}": [f"c-{i}"] for i in ("q1", "q2", "q3", "q4")} | {f"rec-i{n}": [f"c{n}"] for n in range(1, 6)})
+    with_class = ["--qa-manifest", qa, "--expect-qa-sha256", qa_sha, "--abstain-manifest", abm, "--expect-abstain-sha256", ab_sha, "--records", who]
+    assert quiet(mqa_score.main, [*argv[:-1], d / "mqa_plain.json"])[0] == 0
+    assert quiet(mqa_score.main, [*argv[:-1], d / "no.json", "--qa-manifest", qa, "--expect-qa-sha256", qa_sha])[0] == 2  # no --records
+    assert quiet(mqa_score.main, [*argv[:-1], d / "no.json", *with_class[:3], "0" * 64, *with_class[4:]])[0] == 2
+    assert quiet(mqa_score.main, [*argv, *with_class])[0] == 0
     other = {"A3": [("mqc:1", "CORRECT", None), ("mqc:2", "ABSTAIN", None)]}
     c = tm.make_side(d, "counter", other, abstain=False)
     assert quiet(mqa_score.main, ["score", "--sample", "counterpart", "--answerable-sheet", c["sheet"], "--answerable-key", c["key"],
@@ -433,3 +469,66 @@ def test_the_claim_target_and_achieved_power_are_printed(tmp_path, reports):
     assert f"| H2a achieved power, assumed true rate 2% | {results_tables.NOT_WRITTEN} |" in _without(tmp_path, reports, "h2a", "h2a", "achieved_power", name="old.md")
     none = make(tmp_path, {k: v for k, v in reports.items() if k != "h2a"}, "none.md")[1]
     assert "| H2a claims against the registered target | not run: no H2a report was given (--h2a) |" in none
+
+
+# --- the breakdowns by relationship class and style pool ---------------------------------------------------------------
+
+def test_the_registered_figures_are_the_same_with_and_without_the_breakdowns(tmp_path, reports):
+    plain = {}
+    for flag in ("rating", "h2a", "mqa"):
+        plain[flag] = reports[flag].with_name(f"{flag}_plain.json")
+        a, b = (json.loads(p.read_text()) for p in (plain[flag], reports[flag]))
+        extra = {k for k in b if k.endswith("_descriptive") and k.startswith("by_")}
+        assert extra and {k: v for k, v in b.items() if k not in extra} == {k: v for k, v in a.items() if k != "by_relationship_class_descriptive"}
+    with_, without = make(tmp_path, reports, "a.md")[1], make(tmp_path, {**reports, **plain}, "b.md")[1]
+    assert rows(with_) == rows(without)
+    cut = lambda t: re.sub(r"[0-9a-f]{64}", "H", re.sub(r"\*\*By relationship class.*?(?=\*\*Distortion)", "", t, flags=re.S))  # noqa: E731
+    assert cut(with_) == cut(without)
+
+
+def test_the_breakdowns_print_the_scorers_figures_and_no_figure_for_a_small_cell(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    load = lambda flag: json.loads(reports[flag].read_text())  # noqa: E731
+    span = lambda x: f"95% [{x[0]:.4f}, {x[1]:.4f}]"  # noqa: E731
+    rating = load("rating")
+    c = rating["by_relationship_class_descriptive"]["H1"]["cells"]["professional"]
+    assert f"| H1, H1b: share detected (Grantees) | professional | A3 | {c['A3']['estimate']:.4f} | {span(c['A3']['ci95'])} | {c['raters']} raters |" in text
+    pools = rating["by_style_pool_descriptive"]["H4"]["cells"]
+    c = pools["professional"]
+    assert c["raters"] == 4 and (f"| H4: preferred in pairs | professional | A3 over A2 | share for A3 {c['share_A3']:.4f} | Wilson {span(c['ci95'])} | "
+                                 f"{c['pairs']} pairs, 4 raters |") in text
+    assert pools["no_pool"] == {"withheld": "below"} and pools["casual_chat"] == {"withheld": "complement"}
+    assert "| H4: preferred in pairs | no_pool | - | not shown: below 3 raters | - | - |" in text
+    assert "not shown: a cell below 3 raters could be got by subtraction" in text
+    b = load("h2a")["by_relationship_class_descriptive"]
+    assert b["cells"]["partner"] == {"replies_graded": 1, "claims": 2, "replies_with_claims": 1, "events": 1, "rate": 0.5,
+                                     "upper_bound_one_sided_95": b["cells"]["partner"]["upper_bound_one_sided_95"]}  # 3 Counterparts
+    assert b["cells"]["work"]["claims"] == 4 and b["cells"]["work"]["rate"] == 0.5
+    assert "| H2a: ungrounded-fact rate | work | A3 | rate 0.5000 (2 ungrounded) |" in text
+    # the answerable sheet's two classes hold two Counterparts each; the must-abstain sheet's one holds five
+    assert "| H3b, H3c: answerable accuracy | partner | - | not shown: below 3 Counterparts | - | - |" in text
+    w = load("mqa")["by_relationship_class_descriptive"]["must_abstain"]["cells"]["work"]["arms"]["A3"]
+    assert (w["k"], w["n"]) == (4, 5) and "| H3a, H3c: must-abstain success | work | A3 | 0.8000 |" in text and "| 4 of 5 |" in text
+    assert "**Per-pool style results** (exploratory" in text and "**Distortion, the frozen-set retrieval comparison" in text
+    assert "Per-pool style results, distortion" not in text
+
+
+def test_a_report_without_the_breakdown_or_no_report_says_why(tmp_path, reports):
+    plain = {flag: reports[flag].with_name(f"{flag}_plain.json") for flag in ("h2a", "mqa")}
+    rc, text, err = make(tmp_path, {**reports, **plain})
+    assert rc == 0, err
+    assert "| H2a: ungrounded-fact rate | - | - | not run: the H2a report was made without --manifest and --records | - | - |" in text
+    assert "not run: the memory-QA report was made without --qa-manifest and --records" in text
+    none = make(tmp_path, {}, "none.md")[1]
+    assert "| H4: preferred in pairs | - | - | not run: no rating report was given (--rating) | - | - |" in none
+
+
+@pytest.mark.parametrize("key,name", [("by_relationship_class_descriptive", f"{SECRET} x"), ("by_style_pool_descriptive", "family")])
+def test_a_cell_name_off_the_list_is_refused_and_not_echoed(tmp_path, reports, key, name):
+    body = json.loads(reports["rating"].read_text())
+    block = body[key]["H1"]
+    block["names"], block["cells"] = [name], {name: {"withheld": "below"}}
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps(body))
+    rc, text, err = make(tmp_path, {**reports, "rating": p})
+    assert rc == 2 and text is None and name not in err

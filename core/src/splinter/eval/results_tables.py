@@ -29,12 +29,14 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from . import decisions, mqa_score
+from . import by_class, decisions, mqa_score
 from .data_counts import ERASED, MIN_GROUP, RETEST_INSTRUMENTS, SOURCE_KINDS
 from .rating_score import holm_family
+from .strata import POOL_GROUPS
 
 ARMS = tuple(sorted(set(decisions.ARMS) | {"A0o", "A1", "A1o", "A2", "A3", "A3o"}))
 NOT_WRITTEN = "not written by any scorer"
+POOLS = (*POOL_GROUPS, by_class.MIXED, by_class.UNKNOWN)
 STYLE_AND_QA_KINDS = ("style_pairwise", "style_topic", "memory_qa")  # a manifest's item kinds; only these are printed
 ABSTAIN_KINDS = ("future_leak", "historical_state", "pre_knowledge")
 
@@ -847,6 +849,79 @@ def results(rep: Reports) -> list[str]:
     return out
 
 
+# --- by relationship class and style pool (descriptive; `by_class` holds the small-cell rule) -------------------------------
+
+BREAKDOWN_HEADER = ("Result", "Cell", "Arm or contrast", "Estimate", "Interval", "n")
+
+
+def pool(x) -> str:
+    if x not in POOLS:
+        raise TablesError("a style pool is not a known pool")
+    return x
+
+
+def cells(result: str, block: Mapping, name, lines) -> list[list[str]]:
+    """The block's cells in order, read by its own list of names (each through `name`), so no other key is printed. `lines(cell)` gives
+    (arm, estimate, interval, n) rows; a withheld cell prints no figure and no count."""
+    unit = block["unit"]
+    if unit not in ("raters", "Counterparts"):
+        raise TablesError("a breakdown's unit is not known")
+    out = []
+    for key in block["names"]:
+        label, c = name(key), block["cells"][key]
+        if "withheld" not in c:
+            out += [[result, label, *line] for line in lines(c)]
+            continue
+        low = f"below {count(block['min_group'])} {unit}"
+        why = f"not shown: {low}" if c["withheld"] == "below" else f"not shown: a cell {low} could be got by subtraction"
+        out.append([result, label, "-", why, "-", "-"])
+    return out
+
+
+def h1_lines(c: Mapping) -> list[tuple]:
+    return [(a, fmt(c[k]["estimate"]), interval(c[k]["ci95"], "95%"), raters(c["raters"])) for k, a in (("A0", "A0"), ("A3", "A3"), ("A0_minus_A3", "A0 - A3"))]
+
+
+def h4_lines(c: Mapping) -> list[tuple]:
+    return [("A3 over A2", f"share for A3 {fmt(c['share_A3'])}", f"Wilson {interval(c['ci95'], '95%')}", f"{fmt(c['pairs'])} pairs, {raters(c['raters'])}")]
+
+
+def h2a_lines(c: Mapping) -> list[tuple]:
+    bound = c["upper_bound_one_sided_95"]
+    return [("A3", f"rate {fmt(c['rate'])} ({fmt(c['events'])} ungrounded)", "not computable" if bound is None else f"95% one-sided upper bound {fmt(bound)}",
+             f"{fmt(c['claims'])} claims in {fmt(c['replies_with_claims'])} replies")]
+
+
+def mqa_lines(c: Mapping) -> list[tuple]:
+    return [(a, fmt(r["estimate"]), f"Wilson {interval(r['wilson95'], '95%')}; cluster bootstrap {interval(r['cluster_bootstrap95'], '95%')}",
+             f"{fmt(r['k'])} of {fmt(r['n'])}") for a in ARMS if (r := c["arms"].get(a)) is not None]
+
+
+def breakdown_rows(rep: Reports, result: str, flag: str, key: str, block: str | None, name, lines, flags: str) -> list[list[str]]:
+    """One result's rows of a breakdown table, or why there are none."""
+    r = rep.get(flag)
+    got = None if r is None else r.get(key) if block is None else r.get(key, {}).get(block)
+    if got is None:
+        why = rep.why[flag] if r is None else f"the {INPUTS[flag][0]} was made without {flags}"
+        return [[result, "-", "-", f"not run: {why}", "-", "-"]]
+    return cells(result, got, name, lines)
+
+
+def by_class_tables(rep: Reports) -> list[str]:
+    cls, pools = "by_relationship_class_descriptive", "by_style_pool_descriptive"
+    rows = [
+        *breakdown_rows(rep, "H1, H1b: share detected (Grantees)", "rating", cls, "H1", stratum, h1_lines, "it"),
+        *breakdown_rows(rep, "H2a: ungrounded-fact rate", "h2a", cls, None, stratum, h2a_lines, "--manifest and --records"),
+        *breakdown_rows(rep, "H3b, H3c: answerable accuracy", "mqa", cls, "answerable", stratum, mqa_lines, "--qa-manifest and --records"),
+        *breakdown_rows(rep, "H3a, H3c: must-abstain success", "mqa", cls, "must_abstain", stratum, mqa_lines, "--abstain-manifest and --records"),
+    ]
+    out = ["**By relationship class** (descriptive: no test, no p-value, in no family; Amendment 2f, item 4; H4 by class is its registered strata in 6.4).", ""]
+    out += table(BREAKDOWN_HEADER, rows)
+    rows = [*breakdown_rows(rep, "H1, H1b: share detected (Grantees)", "rating", pools, "H1", pool, h1_lines, "--manifest"),
+            *breakdown_rows(rep, "H4: preferred in pairs", "rating", pools, "H4", pool, h4_lines, "--manifest")]
+    return out + ["**Per-pool style results** (exploratory: no test, no p-value, in no family).", ""] + table(BREAKDOWN_HEADER, rows)
+
+
 def exploratory(rep: Reports) -> list[str]:
     out = ["### 6.6 Exploratory and descriptive (not tests)", ""]
     rating, mqa, dec = rep.get("rating"), rep.get("mqa"), rep.get("decisions")
@@ -961,7 +1036,8 @@ def exploratory(rep: Reports) -> list[str]:
                      [[kind, a, fmt(r["answer_rate"]), f"{fmt(r['answered'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%")]
                       for kind in ("absence", "presence") for a in ARMS if (r := probes[kind].get(a)) is not None])
 
-    out += [f"**Per-pool style results, distortion, the frozen-set retrieval comparison, the third-party training run:** {NOT_WRITTEN}, or not an input here.", ""]
+    out += by_class_tables(rep)
+    out += [f"**Distortion, the frozen-set retrieval comparison, the third-party training run:** {NOT_WRITTEN}, or not an input here.", ""]
     return out
 
 
