@@ -371,6 +371,56 @@ def test_panel_failure_of_any_model_writes_nothing(tmp_path, capsys, model, how)
     assert "neend" not in io.err + io.out
 
 
+@pytest.mark.parametrize("workers", ["1", "4"])
+def test_a_stopped_run_goes_on_from_its_saved_replies(tmp_path, capsys, workers):
+    replies = tmp_path / "replies.jsonl"
+    argv = (*PANEL, "--judge-replies", str(replies), "--judge-workers", workers)
+    (a := tmp_path / "a").mkdir(), (b := tmp_path / "b").mkdir(), (c := tmp_path / "c").mkdir()
+    refused = PanelClient(DISPUTE, stop={SECOND: "refusal"})
+    code, _, paths = _run(a, *argv, client=refused)
+    assert code == 3 and not any(paths[k].exists() for k in ("out", "vault", "cov"))
+    assert replies.stat().st_mode & 0o777 == 0o600
+    spent = sum(json.loads(x)["usd"] for x in replies.read_text().splitlines())
+    with replies.open("a") as fh:
+        fh.write('{"request": "half a li')  # killed while writing
+
+    fake = PanelClient(DISPUTE)
+    code, rows, paths = _run(b, *argv, client=fake)
+    assert code == 0 and [r["model"] for r in fake.requests] == [SECOND, THIRD]  # the first model is not paid twice
+    j = json.loads(paths["cov"].read_text())["judge"]
+    assert (j["replies_reused"], j["calls"]) == (1, 4) and j["spent_usd"] > spent
+    for raw in ("neend", "psychology", "Friend B", "Owner A", "Person-", "Xk9"):
+        assert raw not in replies.read_text()
+
+    again = PanelClient(DISPUTE)
+    code, same, _ = _run(c, *argv, client=again)
+    assert code == 0 and again.requests == [] and same == rows
+    assert "3 saved replies reused" in capsys.readouterr().out
+
+
+def test_saved_spend_counts_towards_the_cap(tmp_path):
+    replies = tmp_path / "replies.jsonl"
+    argv = ("--judge", "panel", "--judge-max-cost-usd", "0.8", "--judge-replies", str(replies))
+    (a := tmp_path / "a").mkdir(), (b := tmp_path / "b").mkdir()
+    _run(a, *argv, client=PanelClient(DISPUTE, output_tokens=10_000))
+    fake = PanelClient(DISPUTE, output_tokens=10_000)
+    code, _, _ = _run(b, *argv, client=fake)
+    assert code == 3 and fake.requests == []
+
+
+def test_an_unreadable_answer_is_asked_for_again(tmp_path):
+    reply = lambda text: SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=text)],  # noqa: E731
+                                         usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+    path, answers = tmp_path / "r.jsonl", iter(["not json", '{"sensitive": []}'])
+    inner = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: reply(next(answers))))
+    kw = dict(model=MODEL, max_tokens=10, messages=[{"role": "user", "content": "x"}])
+    for reused in (0, 0, 1):
+        capped = CappedClient(inner, max_cost_usd=1, replies=path)
+        r = capped.create(**kw)
+        assert capped.reused == reused
+    assert r.content[0].text == '{"sensitive": []}'
+
+
 def test_panel_models_share_one_cap(tmp_path, capsys):
     # Billed: Opus $0.204, then Fable $0.408. Fable's worst case (about $0.65) is over what $0.80 leaves after Opus.
     fake = PanelClient(DISPUTE, output_tokens=10_000)
@@ -401,7 +451,8 @@ def test_estimate_never_touches_a_client_it_was_given(tmp_path):
     assert code == 0 and fake.requests == []
 
 
-@pytest.mark.parametrize("extra", [["--judge", "panel"], ["--judge", "none", "--judge-estimate"]])
+@pytest.mark.parametrize("extra", [["--judge", "panel"], ["--judge", "none", "--judge-estimate"],
+                                   ["--judge", "none", "--judge-replies", "r.jsonl"]])
 def test_panel_and_estimate_flags_are_checked(tmp_path, extra):
     with pytest.raises(SystemExit) as exc:
         _run(tmp_path, *extra, client=FakeClient())

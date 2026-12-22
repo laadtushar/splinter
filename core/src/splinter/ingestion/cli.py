@@ -24,7 +24,10 @@ addresses are replaced, the speaker given as "owner" or a Pseudonym; never a thr
 Every thread is judged before anything is written. A judge failure (an API error, a truncated or malformed
 answer) or a request that could take the spend past the cap (its worst case is counted before it is sent)
 stops the run with exit code 3, writes no file and prints the counts judged so far; an error's own text is
-never printed. The key is the Anthropic SDK's own environment variable, never read or printed here.
+never printed. `--judge-replies FILE` (JSON Lines, mode 600, refused inside the public repo) saves each reply as it
+arrives, as a hash of the request, its cost and the message numbers and kinds it named, with no message text; the
+same command again reuses them, sends only what is missing, and counts the file's spend towards the cap. Use one
+file for one import. The key is the Anthropic SDK's own environment variable, never read or printed here.
 `--judge-workers N` sends N requests at once. `--judge-estimate` (with claude or panel) stops before the judge,
 prints an estimated cost per model and in total under stated assumptions, sends nothing, writes no file, needs
 no API key and no cap, and exits 0. The coverage report then also holds the judge's counts:
@@ -194,9 +197,10 @@ def _judge_line(stats: dict) -> str:
         models = ", ".join(stats["models"])
         panel = (f"; {stats['disputed']} disputed, {stats['undecided']} undecided; "
                  f"prompt sha256 {stats['prompt_sha256']}")
+    reused = f", {stats['replies_reused']} saved replies reused" if "replies_reused" in stats else ""
     return (f"judge {stats['mode']} ({models}): {stats['messages_judged']} messages in {stats['threads_judged']} "
             f"threads judged, {stats['messages_flagged']} flagged, {stats['messages_pending']} not judged; "
-            f"{stats['calls']} requests, ${stats['spent_usd']:.4f} of ${stats['max_cost_usd']:.2f}{panel}")
+            f"{stats['calls']} requests, ${stats['spent_usd']:.4f} of ${stats['max_cost_usd']:.2f}{reused}{panel}")
 
 
 def _estimate_line(mode: str, turns: dict[int, Turn], threads: list[list[int]]) -> str:
@@ -239,6 +243,9 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     ap.add_argument("--judge-max-cost-usd", type=float, help="spend cap for the judge on this run (required with --judge "
                     "claude or panel); a request that could pass it is not sent and nothing is written")
     ap.add_argument("--judge-workers", type=int, default=None, help="judge requests at once (--judge claude or panel; default 1)")
+    ap.add_argument("--judge-replies", type=Path, metavar="FILE", help="save each judge reply here (no message text; "
+                    "mode 600, outside the public repo), so a stopped run started again sends only what is missing; "
+                    "the cap then covers every run that shares the file")
     ap.add_argument("--judge-estimate", action="store_true", help="print the judge's estimated cost and stop (--judge "
                     "claude or panel): sends nothing, writes nothing, needs no API key")
     args = ap.parse_args(argv)
@@ -274,13 +281,14 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
             ap.error(f"--judge-max-cost-usd (a positive number) is required with --judge {args.judge}: the judge's spend is capped")
         if args.judge_workers is not None and args.judge_workers < 1:
             ap.error("--judge-workers must be at least 1")
-    elif args.judge_max_cost_usd is not None or args.judge_workers is not None or args.judge_estimate:
-        ap.error("--judge-max-cost-usd, --judge-workers and --judge-estimate apply only with --judge claude or panel")
+    elif args.judge_max_cost_usd is not None or args.judge_workers is not None or args.judge_estimate or args.judge_replies:
+        ap.error("--judge-max-cost-usd, --judge-workers, --judge-replies and --judge-estimate apply only with --judge claude or panel")
     try:
         tz = ZoneInfo(args.tz) if args.tz else ZoneInfo("UTC")
     except (KeyError, ValueError, OSError):
         ap.error(f"--tz {args.tz!r} is not an IANA time zone")
-    for flag, path in (("--out", args.out), ("--vault-out", args.vault_out), ("--coverage", args.coverage)):
+    for flag, path in (("--out", args.out), ("--vault-out", args.vault_out), ("--coverage", args.coverage),
+                       ("--judge-replies", args.judge_replies)):
         if path is None:
             continue
         try:
@@ -310,7 +318,8 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     capped: CappedClient | None = None
     if args.judge != "none" and not args.judge_estimate:
         try:
-            capped = CappedClient(client if client is not None else _client(), max_cost_usd=args.judge_max_cost_usd)
+            capped = CappedClient(client if client is not None else _client(), max_cost_usd=args.judge_max_cost_usd,
+                                  replies=args.judge_replies)
         except Exception as exc:  # SDK errors can echo configuration: keep the class name only
             print(f"error: the Claude client could not start ({type(exc).__name__}); nothing written", file=sys.stderr)
             return 2
@@ -393,6 +402,8 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
 
         def tally() -> None:
             stats["calls"], stats["spent_usd"] = capped.calls, capped.spent_usd
+            if args.judge_replies is not None:
+                stats["replies_reused"] = capped.reused
             if counts is not None:
                 stats["disputed"], stats["undecided"] = counts.disputed, counts.undecided
 
