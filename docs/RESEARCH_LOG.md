@@ -1350,3 +1350,10 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - RISK [Likely]: public writing can be found by a web search or remembered by a friend, which would raise accuracy on both arms; a rating notice sentence asks raters not to search. Not measured.
 - FOUND [Certain]: the runbook's A3 top-up replay named an unset `$ADAPTER`, and the rehearsal ran a command for an items file that was not written; both fixed, and the rehearsal passes.
 - NOT DONE [Certain]: the page is not deployed, no migration is applied to a live database, and no real rating exists.
+
+## 2026-12-22: the rating page checked for accessibility (#104; synthetic data only)
+
+- MEASURED [Certain, for this browser]: every state of `/rate` in Chromium with a faked API at 360x640, 390x844 and 1280x800, light and dark, at 200% text and by keyboard only. axe-core reports nothing after the fixes; targets are at least 44 px; no sideways scroll.
+- FIXED [Certain]: focus lost after a failed save, an ended session and the code step; a repeated error not announced; rank buttons read without "Rank"; the first-load error screen had no heading; the withdraw warning not tied to its dialog.
+- UNCHANGED, open to the Owner before rating starts: a long reply beside a short one makes two tall, narrow columns on a phone (stacking would change how replies are compared), and Enter saves a trial once both answers are given.
+- NOT DONE [Certain]: no real phone, Safari or screen reader has been tried.
