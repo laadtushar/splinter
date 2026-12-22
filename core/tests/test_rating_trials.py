@@ -30,7 +30,7 @@ def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None 
     style item and A0, A2, A3 to every opinion item. skip: {(arm, item_id)} replies left out."""
     skip = skip or {}
     items, texts, thread_of = [], {}, {}
-    manifest = {"items": []}
+    manifest = {"seed": 1, "items": []}
     for th, n in threads.items():
         for i in range(n):
             rec = f"rec-{th}-{i:03d}"
@@ -63,6 +63,18 @@ def opinion_manifest(n: int = 60):
     return m, manifest_hash(m)
 
 
+def plan(arms: dict, thread_of: dict, roster_rows, *, seed: int, h4_pairs: int = 20):
+    """The assignment `rating_trials assign` would make over the made world's style items."""
+    style = {i: {"thread": thread_of[r["record_ids"][0]], "stratum": r["relationship"], "prompt": r["prompt_message"],
+                 "record_id": r["record_ids"][0], "top_up": False, "replay": {"item_id": i}}
+             for i, r in arms["A0"].items() if r["kind"] == "style_pairwise"}
+    return rt.assign(style, roster_rows, seed=seed, h4_pairs=h4_pairs)
+
+
+def build(arms, texts, thread_of, answers, roster_rows, *, seed: int, **kw):
+    return rt.build(arms, texts, answers, roster_rows, plan(arms, thread_of, roster_rows, seed=seed), seed=seed, **kw)
+
+
 def roster(n_grantees: int, n_strangers: int, per_thread: dict | None = None):
     return ([{"rater_id": f"g{i}", "group": "grantee", "threads": [f"th{i}"]} for i in range(n_grantees)]
             + [{"rater_id": f"s{i}", "group": "stranger", "threads": []} for i in range(n_strangers)])
@@ -71,7 +83,7 @@ def roster(n_grantees: int, n_strangers: int, per_thread: dict | None = None):
 @pytest.fixture(scope="module")
 def built():
     arms, texts, thread_of, answers, manifest, msha = make_world({f"th{i}": 250 for i in range(9)})
-    key, files, counts = rt.build(arms, texts, thread_of, answers, roster(9, 6), seed=20261221)
+    key, files, counts = build(arms, texts, thread_of, answers, roster(9, 6), seed=20261221)
     return {"arms": arms, "texts": texts, "thread_of": thread_of, "answers": answers, "key": key, "files": files, "counts": counts}
 
 
@@ -132,46 +144,117 @@ def test_blind_files_carry_no_arm_and_the_key_hash(built):
 
 def test_deterministic_and_seed_changes_it():
     w = make_world({"th0": 250})
-    a = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
-    b = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
-    c = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=2)
+    a = build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    b = build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+    c = build(w[0], w[1], w[2], w[3], roster(1, 0), seed=2)
     assert a[0] == b[0] and a[1] == b[1] and a[0] != c[0]
 
 
-def test_too_few_prompts_is_a_clear_error_without_text():
-    w = make_world({"th0": 239})
-    with pytest.raises(rt.RatingTrialError) as e:
-        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
-    msg = str(e.value)
-    assert "g0" in msg and "239" in msg and "240" in msg and "A0 50" in msg and "real reply" not in msg
-    # an arm missing a reply drops the prompt from every arm's use: the item is incomplete
-    w = make_world({"th0": 240}, skip={("A1", "manifest:3")})
-    with pytest.raises(rt.RatingTrialError, match="239 usable"):
-        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
-    w = make_world({"th0": 240}, opinion=59)
+# --- a short Grantee (Amendment 1y) --------------------------------------------------------------------------------
+
+def test_the_allocation_is_exact_for_every_n():
+    full = {"A0": 50, "A3": 50, "A1": 30, "A2": 30, "A3o": 30, "A0o": 30, "H4": 20}
+    before = dict.fromkeys(full, 0)
+    for n in range(241):
+        got = rt.allocation(n)
+        assert list(got) == list(full) and sum(got.values()) == n and all(0 <= got[a] <= full[a] for a in full), n
+        assert got == rt.allocation(n)
+        if n >= 150:  # only A0o, A1 and A2 are short, evenly (equal sizes)
+            assert all(got[a] == full[a] for a in ("A0", "A3", "A3o", "H4")) and max(got["A0o"], got["A1"], got["A2"]) - min(got["A0o"], got["A1"], got["A2"]) <= 1, n
+        elif n >= 100:  # then A3o and the H4 pairs, pro rata 30:20
+            assert got["A0"] == got["A3"] == 50 and got["A0o"] == got["A1"] == got["A2"] == 0 and abs(got["A3o"] - (n - 100) * 0.6) < 1, n
+        else:  # only A0 and A3, equally
+            assert got["A0"] + got["A3"] == n and abs(got["A0"] - got["A3"]) <= 1 and got["A0"] >= got["A3"], n
+        assert all(got[a] >= before[a] - (1 if a in ("A0", "A3") else 0) for a in full), n
+        before = got
+    assert rt.allocation(10_000) == rt.allocation(240) == full
+    table = {n: list(rt.allocation(n).values()) for n in (240, 180, 140, 100, 80)}
+    assert table == {240: [50, 50, 30, 30, 30, 30, 20], 180: [50, 50, 10, 10, 30, 10, 20], 140: [50, 50, 0, 0, 24, 0, 16],
+                     100: [50, 50, 0, 0, 0, 0, 0], 80: [40, 40, 0, 0, 0, 0, 0]}
+
+
+def test_a_short_grantee_gets_the_allocation_and_is_not_dropped():
+    w = make_world({"th0": 180, "th1": 3})
+    key, _, counts = build(w[0], w[1], w[2], w[3], roster(2, 0), seed=1)
+    for rid, n in (("g0", 180), ("g1", 3)):
+        mine = [r for r in key_rows(key) if r.get("type") == "trial" and r["rater_id"] == rid and r["task"] != "opinion"]
+        got = Counter("H4" if r["task"] == "h4" else r["arm"] for r in mine)
+        assert got == Counter({a: k for a, k in rt.allocation(n).items() if k}) and len({r["item_id"] for r in mine}) == n
+    assert counts["lost"] == {} and counts["trials_per_rater"] == {"g0": 240, "g1": 63}
+    w = make_world({"th0": 250}, opinion=59)
     with pytest.raises(rt.RatingTrialError, match="59 usable opinion"):
-        rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
+        build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
 
 
-def test_style_topic_items_are_left_out():
+def test_an_unusable_reply_loses_that_trial_only():
+    w = make_world({"th0": 250})
+    assigned = plan(w[0], w[2], roster(1, 0), seed=5)
+    a1 = next(a["item_id"] for a in assigned if a["arm"] == "A1")
+    h4 = next(a["item_id"] for a in assigned if a["arm"] == "H4")
+    other = next(a["item_id"] for a in assigned if a["arm"] == "A0")
+    before = rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5)[0]
+    w[0]["A1"][a1]["reply_text"] = ""
+    w[0]["A2"][h4]["guard_outcome"] = "paused"
+    w[0]["A3"][other]["reply_text"] = ""  # an arm the item is not assigned to: no effect
+    key, _, counts = rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5)
+    assert counts["lost"] == {"g0": {"A1": 1, "H4": 1}} and key_rows(key)[0]["lost"] == counts["lost"]
+    items = lambda k: {r["item_id"] for r in key_rows(k) if r.get("type") == "trial"}  # noqa: E731
+    assert items(before) - items(key) == {a1, h4} and not items(key) - items(before)
+    del w[0]["A1"][a1]  # no reply row at all: the replay did not finish
+    with pytest.raises(rt.RatingTrialError, match="--accept-missing.*A1 1"):
+        rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5)
+    assert rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5, accept_missing=True)[2]["lost"] == counts["lost"]
+
+
+def test_a_prompt_several_items_share_is_used_once():
+    # the Owner answered one message with three: three items, one prompt (case and spacing apart)
+    w = make_world({"th0": 250})
+    for arm in ARMS:
+        for n, text in ((3, "Same prompt"), (4, "same  prompt"), (5, "same prompt ")):
+            w[0][arm][f"manifest:{n}"]["prompt_message"] = text
+    drawn = set()
+    for seed in range(12):
+        _, files, _ = build(w[0], w[1], w[2], w[3], roster(1, 0), seed=seed)
+        prompts = [rt.prompt_key(r["prompt"]) for r in key_rows(files["g0"]) if r["type"] == "trial"]
+        assert len(prompts) == len(set(prompts)) == 300
+        items = rt.one_per_prompt({f"i{n}": {"prompt": "p"} for n in range(3)}, rt._rng(seed, "g0", "prompt"))
+        drawn |= set(items)
+        assert len(items) == 1
+    assert drawn == {"i0", "i1", "i2"}  # any of them can be the one
     w = make_world({"th0": 241})
-    for a in ARMS:
-        w[0][a]["manifest:0"]["kind"] = "style_topic"
-    key, _, counts = rt.build(w[0], w[1], w[2], w[3], roster(1, 0), seed=1)
-    assert counts["left_out"] == {"style_topic": 1} and "manifest:0" not in key.decode()
+    for arm in ARMS:
+        for n in (3, 4, 5):
+            w[0][arm][f"manifest:{n}"]["prompt_message"] = "same prompt"
+    assert sum(a["arm"] != "" for a in plan(w[0], w[2], roster(1, 0), seed=1)) == 239
 
 
-def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
+def test_cli_assign_then_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     arms, texts, thread_of, answers, manifest, msha = make_world({"th0": 250})
     d = tmp_path / "in"
     d.mkdir()
     (d / "m.json").write_text(json.dumps(manifest))
-    (d / "rec.jsonl").write_text("".join(json.dumps({"content_hash": r, "text": t, "thread": thread_of[r]}) + "\n" for r, t in texts.items()))
+    records = []
+    for n, (r, t) in enumerate(texts.items()):  # each reply follows a Counterpart message, `prompt manifest:<n>`
+        records += [{"content_hash": f"cp-{n}", "text": f"prompt manifest:{n}", "thread": thread_of[r], "order": 2 * n, "author": "Person-x"},
+                    {"content_hash": r, "text": t, "thread": thread_of[r], "order": 2 * n + 1, "author": "owner", "event_date": AS_OF}]
+    (d / "rec.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
     (d / "roster.jsonl").write_text(json.dumps(roster(1, 1)[0]) + "\n" + json.dumps(roster(1, 1)[1]) + "\n")
     (d / "ans.jsonl").write_text("".join(json.dumps({"item_id": i, "real_answer": a}) + "\n" for i, a in answers.items()))
     om, om_sha = opinion_manifest()
+    common = ["--manifest", d / "m.json", "--expect-sha256", msha, "--records", d / "rec.jsonl", "--roster", d / "roster.jsonl"]
+    assign = [str(x) for x in ["assign", *common, "--out-dir", tmp_path / "assignment"]]
+    assert rt.main(assign) == 0
+    printed = capsys.readouterr().out
+    assert json.loads(printed)["allocation"]["g0"] == rt.allocation(240)
+    assert not any(w in printed for w in ("prompt manifest", "real reply", "th0", "manifest:"))
+    made = {p.name: p for p in (tmp_path / "assignment").iterdir()}
+    # no top-up in this manifest: the arms that answered the whole sample need no items file
+    assert set(made) == {"assignment.jsonl", "items_A0o.jsonl", "items_A1.jsonl"} and len(made["items_A1.jsonl"].read_text().splitlines()) == 30
+    assert all(oct(p.stat().st_mode)[-3:] == "600" for p in made.values())
+    assert rt.main(assign) == 2 and "never overwritten" in capsys.readouterr().err
     (d / "om.json").write_bytes(canonical_bytes(om))
-    args = ["build", "--opinion-manifest", d / "om.json", "--expect-opinion-sha256", om_sha, "--manifest", d / "m.json", "--expect-sha256", msha, "--records", d / "rec.jsonl", "--roster", d / "roster.jsonl",
+    args = ["build", "--opinion-manifest", d / "om.json", "--expect-opinion-sha256", om_sha, *common,
+            "--assignment", tmp_path / "assignment" / "assignment.jsonl",
             "--opinion-answers", d / "ans.jsonl", "--out-dir", tmp_path / "trials", "--key-out", tmp_path / "key" / "k.jsonl"]
     for a in ARMS:  # an arm's style and opinion replies are two files, as `replay run` writes them
         for name, opinion in ((f"r_{a}", False), (f"r_opinion_{a}", True)):
@@ -186,7 +269,8 @@ def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     head = json.loads((tmp_path / "key" / "k.jsonl").read_text().splitlines()[0])
     hashes = head["provenance"]["inputs_sha256"]
     assert hashes["results_A0"] == sha((d / "r_A0.jsonl").read_bytes()) and hashes["results_A0_2"] == sha((d / "r_opinion_A0.jsonl").read_bytes())
-    assert hashes["opinion_manifest"] == om_sha and report["opinion_items_usable"] == 60
+    assert hashes["opinion_manifest"] == om_sha and report["opinion_items_usable"] == 60 and report["lost"] == {}
+    assert hashes["assignment"] == sha(made["assignment.jsonl"].read_bytes())
     seed = json.loads((tmp_path / "key" / "k.jsonl").read_text().splitlines()[0])["seed"]
     assert "seed" not in report and str(seed) not in json.dumps(report)  # with the seed and the replies anyone could rebuild the key
     assert not list((tmp_path / "trials").glob("k.jsonl"))
@@ -208,6 +292,8 @@ def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
 
     refused(lambda a: a.extend(["--results", f"A0={d / 'r_opinion_A0.jsonl'}"]), "two files hold the same item", "twice")
     refused(lambda a: a.extend(["--results", "A0"]), "takes ARM=PATH", "spec")
+    (d / "roster2.jsonl").write_text((d / "roster.jsonl").read_text() + "\n")
+    refused(lambda a: a.__setitem__(a.index("--roster") + 1, str(d / "roster2.jsonl")), "assignment is of another", "roster")
     (d / "ans2.jsonl").write_text((d / "ans.jsonl").read_text().replace("real opinion 7", "real opinion edited"))
     refused(lambda a: a.__setitem__(a.index("--opinion-answers") + 1, str(d / "ans2.jsonl")), "not the one the manifest sealed", "edited")
     (d / "ans3.jsonl").write_text("".join((d / "ans.jsonl").read_text().splitlines(True)[1:]))
@@ -255,8 +341,9 @@ def test_auc_dprime_holm():
     assert rs.dprime(50, 100) == pytest.approx(0.0) and rs.dprime(100, 100) < 5
     out = rs.holm_family({"H1": 0.01, "H2a": 0.02, "H3a": 0.03, "H5": 0.04}, "primary")
     assert out["adjusted"] == {"H1": 0.04, "H2a": 0.06, "H3a": 0.06, "H5": 0.06} and out["reject_at_0.05"] == ["H1"]
+    assert rs.holm_family({"H1": 0.01}, "primary")["not_run"] == ["H2a", "H3a", "H5"]
     with pytest.raises(rs.RatingScoreError):
-        rs.holm_family({"H1": 0.01}, "primary")
+        rs.holm_family({"H9": 0.01}, "primary")
 
 
 # --- the scorer's refusals -----------------------------------------------------------------------------------------------

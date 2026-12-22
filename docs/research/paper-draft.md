@@ -155,6 +155,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Twin conversation (ask, claim check, leak dodge, style pool) | `core/src/splinter/twin/` | built and tested; not deployed |
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
+| W1 adapter (elicitation export, `w1` training stage beside A3's adapter, provenance checks, audit) | `core/src/splinter/voice/` | built on synthetic data; no model has trained or generated with two adapters (Amendment 1z) |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
 | Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer, the mixed-effects estimation model's export and R script, control arm C's pair count and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C's trials (only its pairs are counted) |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
@@ -211,7 +212,7 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 | W1 | A3's model with a second adapter trained on the elicitation package, E0's context | Elicited answers in weights only (H10) |
 | W2 | W1's adapter with E3's context | Descriptive |
 
-A Grantee sees third-party text only from their own conversation with the Owner, so it is never shown across Grantees. Planned forced-choice trials are 220 per Grantee from that conversation: 50 each for A0 and A3, and 30 each for A1, A2, A3o and A0o (Amendments 1 and 1q). Each Grantee also judges 20 pairs of A3 against A2, with no real reply, on prompts used in no other trial (H4). Every rater, Grantee or stranger, does 30 A0 and 30 A3 trials on the 60 Owner-written opinion prompts, and a ranking subtask on the same prompts, with ranking shown first (Amendment 1r). Every forced-choice trial adds a 1 to 5 confidence tap. The pair and opinion-trial rules of Amendment 1r are the drafter's and are open to the Owner. How trials are cut for a Grantee with fewer than 240 usable prompts is not yet decided.
+A Grantee sees third-party text only from their own conversation with the Owner, so it is never shown across Grantees. Planned forced-choice trials are 220 per Grantee from that conversation: 50 each for A0 and A3, and 30 each for A1, A2, A3o and A0o (Amendments 1 and 1q). Each Grantee also judges 20 pairs of A3 against A2, with no real reply, on prompts used in no other trial (H4). Prompts are assigned to arms after the freeze and before any reply is generated, so the Claude arms answer only what is rated; a trial whose assigned arm gives no usable reply is lost and reported (Amendment 1y). Every rater, Grantee or stranger, does 30 A0 and 30 A3 trials on the 60 Owner-written opinion prompts, and a ranking subtask on the same prompts, with ranking shown first (Amendment 1r). Every forced-choice trial adds a 1 to 5 confidence tap. The pair and opinion-trial rules of Amendment 1r are the drafter's and are open to the Owner. How trials are cut for a Grantee with fewer than 240 usable prompts is not yet decided.
 
 ### 4.3 Hypotheses
 
@@ -228,7 +229,7 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H3b | On answerable items A3 is not worse than A2 | S | Non-inferiority | Lower bound of difference ≥ −5 pp |
 | H3c | Answerable accuracy and abstention precision and recall | S | Estimation, Wilson CIs | ±5 pp |
 | H4 | Raters prefer A3 over A2 as "more like the Owner writing to this person" | S | Pooled: one-sample t on per-rater shares, one-sided, raters with at least 10 pairs; per stratum: exact binomial (Amendment 1r) | > 50%; adjusted p < .05 |
-| H5 | Normalised decision accuracy (A3 over Owner test-retest agreement) | P | One-sided lower bound, block bootstrap | Lower bound ≥ 0.75 |
+| H5 | Normalised decision accuracy (A3's mean agreement with the Owner's two waves over the Owner's test-retest agreement) | P | One-sided lower bound, studentised bootstrap over vignettes (Amendment 2b), Holm | Holm-adjusted p < .05 against 0.75 (unadjusted: lower 95% bound > 0.75) |
 | H5b | A3 beats A0 and the majority class on the same decisions | S | Exact McNemar | Adjusted p < .05 |
 | H6a | Best non-weight adapter (B1) beats persona plus retrieval (E0) | S | Exact McNemar | ≥ 5 pp, adjusted p < .05 |
 | H6b | The weight-level adapter (B3) does not beat the best non-weight adapter (B1) | S | One-sided | Falsified if DPO is significantly better |
@@ -246,7 +247,8 @@ Instruments are described by kind and count only. Item text stays private.
 - **Decision vignettes.** A sealed held-out bank of 200, to be answered by the Owner in two waves at least 14 days apart. The two waves give the test-retest ceiling for H5. A separate exemplar bank of 60 comes from the same pool by seeded random split and may be read by learners. A held-out answer is never evidence. A 15% seeded retest sample of elicited answers is repeated at least 14 days later.
 - **Elicitation package.** One typed interview of at most 90 minutes, and a questionnaire battery: a public-domain personality inventory, a study-written block of 60 preference items, and two published scales, each used only if its terms allow.
 - **Memory QA.** 320 answerable items, drawn from the frozen manifest's own test items. 320 must-abstain items (the Owner's decision of 2026-12-20, Amendment 1f item 4: the answerable set's arithmetic, 245 x 1.3 = 319, rounded up): about 100 historical-state and 100 pre-knowledge items written by the Owner, and future-leak items filling the rest (about 120). [PLACEHOLDER: the realised split by As-of kind and any shortfall, from `must_abstain build` on freeze day.]
-- **Style items.** A pool of at least 800 prompts across pairwise and topic items. Pairwise items pair a real Counterpart message with the Owner's real reply. Topic items use a short reviewed topic and the Owner's own writing.
+- **Memory QA on what Counterparts said (Amendment 2c).** A second sample, reported apart from the one above and never pooled with it, asks about Records that Counterparts wrote. Anchors are Counterpart Records at the full consent level that share an exchange with a frozen test item and are dated at or after T, at most one per exchange; 150 are planned, about ±6.4 points (Wilson, 95%) at 80% accuracy. The population is therefore Counterpart messages near a sampled Owner reply or writing, not all their messages. The Owner writes each question. The registered Twin answers each, and again As-of the date of the answer, when the correct reply is to abstain. Accuracy, abstention and the leak rate are descriptive, in no Holm family. [PLACEHOLDER: the realised number of anchors and the results.]
+- **Style items.** A stratified sample of 800 prompts across pairwise and topic items, plus rating top-ups: pairwise items added at the freeze from each Grantee's own conversation until it holds 240 distinct prompts (Amendment 1y). No analysis of the sample reads a top-up. Pairwise items pair a real Counterpart message with the Owner's real reply. Topic items use a short reviewed topic and the Owner's own writing.
 - **Opinion prompts.** 60 fresh Owner-written answers, used for the opinion trials of all raters and for ranking.
 - **Rater tasks.** Forced choice between the real reply and an arm's reply, with a 1 to 5 confidence rating. Ranking of the real answer and A0, A2, A3 replies. Pairwise style preference. Two covariate questions on texting frequency and AI familiarity. Raters are the nine Grantees and at least six strangers, and all are blind to arm. Ratings are to be collected on the Twin's own site. The key (which reply is real and which arm wrote the other) is one separate file, held from the day the trials are built by a trusted person who is not the Owner, until the analysis code is committed; each trial file carries its sha256 and the scorer refuses any other key. The arm and side seed exists only in the key file. Raters appear as codes (Amendment 1r). The limit: the Owner builds the trials and holds the arms' replies, so deletion of the Owner's copy of the key is by procedure, not a technical barrier, and the Owner could find an arm by comparing texts. The rating page is built and tested on synthetic data only; it is not deployed.
 - **Grading instrument.** For H2a, a blinded extractor and a judge, both language-model calls with hashed prompts, validated against two human annotators on 100 pre-T replies. Gate: extractor recall ≥ .80 and Krippendorff's α ≥ .667. If the gate fails, two human graders score the frozen set. For memory QA (H3a, H3b, H3c) and the H10a probes, the Owner labels every reply blind to arm as ABSTAIN, CORRECT or WRONG against the reference. A must-abstain item succeeds when the reply withholds what could not be known As-of its date; for a historical-state item, the old value without the later one also counts. A seeded 10% is labelled again at least a week later and Cohen's κ is reported. Each must-abstain reply is also marked yes or no for stating the hidden answer, which gives a descriptive leak rate per arm (Amendment 1j). There is no second grader, because most references contain friends' messages only the Owner may read (Amendment 1h). [PLACEHOLDER: intra-rater κ per sheet and for the leak mark, and the UNSURE count]
@@ -269,7 +271,9 @@ The second expression is the Korn-Graubard effective sample size for H2a, with r
 | H2a, true rate 2%, α .0125 | about 540 effective claims | .94 |
 | H2a, true rate 3%, α .0125 | same | .64 |
 | Memory QA, ±5 pp at 80% | 245 items, ×1.3 for clustering | 320 answerable |
-| H5 half-width | 200 vignettes | ±0.100 |
+| Memory QA on Counterpart Records (descriptive), about ±6.4 pp at 80% | 150 items, one per exchange | 150 answerable and their 150 must-abstain forms |
+| H5 half-width (true ratio .875, retest .8) | 200 vignettes | ±0.080 (Amendment 2b; the registered ±0.100 was for a ratio of two independent shares) |
+| H5 power at α .05 / .0125 (same) | 200 vignettes | .92 / .77 |
 | H9 lift 10 points | 200 items | .80 to .99 across correlation .3 to .7 |
 | H9 lift 5 points | 200 items | .31 to .55 |
 
@@ -278,9 +282,9 @@ With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (
 ### 4.6 Analysis plan
 
 - **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The model is fitted in standard statistics software (Amendment 1r): R's lme4, by maximum likelihood with the Laplace approximation, on data exported from the scorer's inputs (`eval/mixed_model.py`, `mixed_model.R`); it has been run on synthetic data only. Each rater rates a prompt once, so the rater:item variance cannot be estimated from these binary trials and is left out.
-- **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking and decisions, and a sign-flip permutation test as a sensitivity run for the elicitation family.
+- **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking, a studentised bootstrap over vignettes for H5, and a sign-flip permutation test as a sensitivity run for the elicitation family.
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
-- **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs) or withdraws. The manifest is never extended after the freeze.
+- **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs, or the allocation of Amendment 1y) or withdraws. The manifest is never extended after the freeze.
 - **Missing data.** Raters need at least 20 completed trials per primary arm. H7, H8, the confidence curves and the ranking contrast use the same rule for each arm compared (Amendment 1r). No attention check is registered. A Twin dodge counts as its reply, with a no-dodge sensitivity run. A withdrawing Grantee's data is erased, and k is reported.
 - **Deviations.** Every deviation goes in a dated `deviations.md` before the affected analysis is unblinded. Changing a primary outcome, a threshold or the arms after any outcome is seen needs a new registration.
 
@@ -314,6 +318,11 @@ All amendments were made before the freeze and before any outcome existed.
 | 1v | 2026-12-21 | H5b: the Twin is E0; A0 gets its bio and a decision instruction; E0 must beat both A0 and the majority class on stable items | The registration did not say how A0 answers a vignette or how two comparisons make one test |
 | 1w | 2026-12-21 | Every rater agrees to a rating notice first; strangers get rating-only access; covariate correlations are Spearman, per task and arm, with a bootstrap interval and no p-value | The registration did not say how strangers take part or how the correlations are computed, and the chat's notice does not name rating answers |
 | 1x | 2026-12-21 | The mixed-effects voice model is fitted with lme4, estimation only, without the rater-by-item intercept; control arm C is only counted so far | A rater sees each prompt once, so that intercept cannot be estimated; the registration does not say how arm C pairs replies or what a rater is asked |
+| 1y | 2026-12-21 | The frozen set adds rating top-ups per Grantee, outside the sample of 800; arms assigned before generation; a fixed cut order for a Grantee with fewer than 240 prompts | Nine Grantees need 2,160 rating prompts and the sample has 800; replying to every item in every arm costs money for replies nobody rates |
+| 1z | 2026-12-21 | W1's adapter is trained beside A3's frozen one: rank 16, 3 epochs, one seed, fixed in advance; W1's recipe has its own memorisation audit | The registration fixed the training text and the limits, not the recipe |
+| 2a | 2026-12-21 | A3's claims are extracted and checked after its replies are saved, for H2b; the saved evidence names each mentioned person's role beside the Pseudonym | A3 tags no claims, so the live check had nothing to flag; a true claim about "a classmate" could be graded as unsupported |
+| 2b | 2026-12-21 | The scoring code follows the registered text: H5 uses both waves with a studentised bootstrap and enters Holm, a leaked reply fails H3a, H2b and H3b get p-values, each Holm family is one fixed list | An independent check on synthetic data found the code differed from the plan; no real data had been scored |
+| 2c | 2026-12-21 | A second, separate memory-QA sample on what Counterparts told the Owner: Owner-written questions, descriptive, never pooled | The frozen memory-QA anchors are the Owner's own Records only (1f) |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -414,7 +423,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
-**H2b.** Prediction: claim-check precision has a 95% lower bound of at least .90.
+**H2b.** Prediction: claim-check precision has a 95% lower bound of at least .90. A3 tags no claims, so the claims are extracted from its saved replies and checked against every evidence line the reply was given, after generation (Amendment 2a). The result measures that post-hoc check, not the live guard, which would flag every untagged claim without checking it.
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
@@ -518,7 +527,7 @@ The main limit is that this is one person, so every result is about this Owner's
 
 **Ethics timing.** The independent ethics opinion runs in parallel with the first Grantee chats, so a reviewer may note that the study had already begun. [PLACEHOLDER: ethics opinion outcome and date.]
 
-**Power and measurement.** Nine friends power H1 only for a large contrast; a 10 pp contrast would need many more trials per rater. Each Grantee needs 240 usable post-T prompts from their own conversation, and the rule for a Grantee with fewer is not yet decided. The held-out bank of 200 detects an elicitation lift of about 10 points, not 5. H2a depends on a language-model extractor, validated against people on a sample of 100 replies. The corpus was observed during cleaning, so the registration uses the limited-observation option, not "not observed".
+**Power and measurement.** Nine friends power H1 only for a large contrast; a 10 pp contrast would need many more trials per rater. Each Grantee's planned trials take 240 distinct post-T prompts from their own conversation; a Grantee with fewer does fewer trials, losing A0o, A1 and A2 first, then A3o and the H4 pairs, then A0 and A3 (Amendment 1y), and so may leave a contrast. The held-out bank of 200 detects an elicitation lift of about 10 points, not 5. H2a depends on a language-model extractor, validated against people on a sample of 100 replies. The corpus was observed during cleaning, so the registration uses the limited-observation option, not "not observed".
 
 
 ## 9 Conclusion
@@ -557,7 +566,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1x were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 2c were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -565,6 +574,11 @@ Nothing was posted when Amendments 1 to 1x were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 2c: a second, descriptive memory-QA sample on what Counterparts told the Owner. |
+| 2026-12-21 | Amendment 2b: the scorers brought into line with the registered text; H5's bootstrap and p-value. |
+| 2026-12-21 | Amendment 2a: H2b's flags are made after the replies are saved; roles beside Pseudonyms in the grounding evidence. |
+| 2026-12-21 | Amendment 1z: how W1's adapter is trained beside A3's and audited. |
+| 2026-12-21 | Amendment 1y: rating top-ups, arm assignment before generation, and the cut order for a short Grantee. |
 | 2026-12-21 | Amendment 1x: how the estimation-only voice model is fitted; control arm C is counted, not built. |
 | 2026-12-21 | Amendment 1w: rating notice for every rater, rating-only access for strangers, covariate correlations. |
 | 2026-12-21 | Amendment 1v: how H5b is scored and what A0 is given on the vignettes. |

@@ -76,6 +76,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .counterpart_qa import ABSTAIN_PREFIX, SAMPLE, guarded, sample_of
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import Candidate, Cell, Frozen, canonical_bytes, load_candidates, manifest_hash, manifest_item, sample
 
@@ -205,10 +206,11 @@ def load_authored(path: Path) -> Authored:
 
 
 def frozen_items_context(manifest: Mapping) -> dict[str, tuple[list[str], dict]]:
-    """{record id: (its context_ids, its strata)} for every single-Record test item of the frozen manifest."""
+    """{record id: (its context_ids, its strata)} for every single-Record test item of the frozen manifest's stratified sample
+    (rating top-ups are not sources of must-abstain items, Amendment 1y)."""
     out: dict[str, tuple[list[str], dict]] = {}
     for it in manifest["items"]:
-        ids = it.get("record_ids") if isinstance(it, dict) else None
+        ids = it.get("record_ids") if isinstance(it, dict) and not it.get("top_up") else None
         if isinstance(ids, list) and len(ids) == 1 and isinstance(ids[0], str):
             out[ids[0]] = ([x for x in it.get("context_ids", []) if isinstance(x, str)], dict(it.get("strata") or {}))
     return out
@@ -316,6 +318,9 @@ def build_abstain_manifest(freeze: VerifiedFreeze, qa_manifest: Mapping, qa_sha2
     dates = {k: c.event_date for k, c in by_id.items()}
     dev = dev_blocked(dev_manifest)
     authored = authored or Authored([], 0, "")
+    label = qa_manifest.get("sample")  # the counterpart sample's future-leak items: its own ids, never the registered ones
+    if label and authored.items:
+        raise FreezeError("the counterpart sample takes no Owner-written must-abstain items: give no --authored")
     check_authored(authored, freeze, dates, dev=dev)
     ctx = frozen_items_context(freeze.manifest)
     qa_by_rid = {it["record_ids"][0]: it for it in qa_manifest["items"]}
@@ -328,7 +333,8 @@ def build_abstain_manifest(freeze: VerifiedFreeze, qa_manifest: Mapping, qa_sha2
         for rid in d.picked[key]:
             qa = qa_by_rid[rid]
             as_of = _naive_refused(dates[rid], f"memory-QA item {qa.get('item_id')}")
-            items.append(manifest_item(MUST_ABSTAIN_KIND, key, [rid], list(qa.get("context_ids", [])), item_id=f"abs:{len(items) + 1:04d}",
+            items.append(manifest_item(MUST_ABSTAIN_KIND, key, [rid], list(qa.get("context_ids", [])),
+                                       item_id=f"{ABSTAIN_PREFIX if label else 'abs'}:{len(items) + 1:04d}",
                                        abstain_kind=FUTURE_LEAK, as_of=as_of.isoformat(), query_sha256=text_sha256(qa["query"]),
                                        qa_item_id=qa["item_id"]))
     shares = 0
@@ -364,6 +370,8 @@ def build_abstain_manifest(freeze: VerifiedFreeze, qa_manifest: Mapping, qa_sha2
         "pooled": d.pooled,
         "items": items,
     }
+    if label:
+        manifest["sample"] = label
     return Frozen(manifest, manifest_hash(manifest))
 
 
@@ -426,8 +434,12 @@ def load_verified_abstain(path: str | Path | None, expected_sha256: str | None, 
               and all(isinstance(x, str) for x in it["record_ids"]))
         if not ok:
             raise FreezeError(f"must-abstain item {name}: not a must-abstain item with a kind, a question digest and record_ids")
-        if not all(freeze.frozen.contains(x) for x in it["record_ids"]):
-            raise FreezeError(f"must-abstain item {name}: names a Record that is not a test item of the frozen manifest")
+        label = manifest.get("sample")
+        if label not in (None, SAMPLE) or sample_of(it.get("item_id")) != label:
+            raise FreezeError(f"must-abstain item {name}: not an item id of this manifest's sample")
+        if not all(guarded(freeze.frozen, x, label) for x in it["record_ids"]):
+            raise FreezeError(f"must-abstain item {name}: names a Record that is not a test item of the frozen manifest"
+                              if label is None else f"must-abstain item {name}: names a Record that is not an exchange neighbour of a test item")
         try:
             as_of = datetime.fromisoformat(it["as_of"])
         except (KeyError, TypeError, ValueError):
@@ -543,7 +555,8 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
     by_kind = {k: sum(x["abstain_kind"] == k for x in key) for k in KINDS}
     counts = _provenance(results, graded, left) | {
         "abstain_manifest_sha256": abstain_sha256, "rows": len(sheet), "rows_by_kind": by_kind, "sheet_seed": seed,
-        "instrument": INSTRUMENT_NOTE, "arm_a1": ARM_A1_PAIRED if ARM_A1 in arms and len(arms) > 1 else ARM_A1_NOTE,
+        "instrument": INSTRUMENT_NOTE, "arm_a1": ARM_A1_PAIRED if ARM_A1 in arms and len(arms) > 1 else
+            ("the counterpart sample is descriptive: the Twin's arm alone" if manifest.get("sample") else ARM_A1_NOTE),
         "rows_by_arm": {a: sum(x["arm"] == a for x in key) for a in arms},
         "answer_retrieved": sum(bool(k["answer_retrieved"]) for k in key), "answer_reachable": sum(bool(k["answer_reachable"]) for k in key)}
     return sheet, key, counts

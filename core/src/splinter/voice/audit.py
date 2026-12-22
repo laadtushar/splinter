@@ -3,6 +3,11 @@
 
   python -m splinter.voice.audit --config sft.json --data <export dir> --out <new dir> --where laptop|modal [--seed N]
       [--audit-config audit.json] [--check]
+  python -m splinter.voice.audit --config w1.json --data <elicitation export dir> --a3-adapter <A3 adapter dir> ...   (W1's recipe)
+
+For W1 (Amendment 1g item 8, "passes the canary and membership audits") the audit model is trained by the `w1` stage beside A3's adapter, on the
+elicitation export plus the canaries; it is scored with both adapters active, and the reference attack subtracts the loss under A3's adapter
+alone, which is what stood before W1's training (Amendment 1z). Its run JSON carries `canary_audit`, so no arm answers with it.
 
 It trains a SEPARATE audit model, never the shipped one: a copy of the training export with synthetic canary messages added
 (`--data` is read, never changed; the copy goes to `<out>/export/`), trained with the same config as A3. Then, on that model:
@@ -30,7 +35,8 @@ replies flagged. The defaults below are the values registered in Amendment 1s.
 **The report** (`<out>/report.json`, mode 600): the resolved config and its sha256, `passed`, the failed rules, the group
 aggregates, per canary its synthetic id, repeat, rank, exposure and whether it was extracted, the overlap counts, and sha256 values
 (source and audit manifests, the canary set, the sampled replies, the adapter). It holds no training text, no reply and no canary
-text. The run's output directory is refused inside the public repo and must not exist. The model work is behind `Backend`, so tests
+text. A config that changes a registered limit still runs, and the report says `registered: false` with
+the changed values (Amendment 2b). The run's output directory is refused inside the public repo and must not exist. The model work is behind `Backend`, so tests
 run without torch; `TorchBackend` is not run in CI, only by `scripts/modal_verify_claims.py --checks memorisation_audit`.
 """
 
@@ -55,6 +61,7 @@ from ..eval.questions import write_private
 from ..eval.rating_score import auc
 from ..eval.testset import canonical_bytes, manifest_hash
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from . import stack
 from . import train as tr
 from .export import MANIFEST_FILE, SPLITS, TRAIN_FILE, ExportError, load_training_dir, train_bytes
 from .generate import DEFAULT_DECODING, STOP_MARKERS, HFBackend, cut_reply, render_prompt
@@ -122,6 +129,12 @@ def load_audit_config(raw: Mapping[str, Any]) -> AuditConfig:
     cfg = AuditConfig(**values)
     cfg.validate()
     return cfg
+
+
+def unregistered_overrides(cfg: AuditConfig) -> dict:
+    """The registered limits (Amendment 1s: the defaults) that `cfg` changes. The canary seed picks the invented names, not a limit."""
+    default = config_dict(AuditConfig())
+    return {k: v for k, v in config_dict(cfg).items() if k != "canary_seed" and v != default[k]}
 
 
 def config_dict(cfg: AuditConfig) -> dict:
@@ -317,7 +330,9 @@ def run_audit(src: Path, out: Path, cfg: AuditConfig, backend: Backend, *, where
     plan = plan_audit(src, cfg)
     out.mkdir(parents=True, mode=0o700)
     t0 = clock()
+    changed = unregistered_overrides(cfg)
     report: dict[str, Any] = {"format": REPORT_FORMAT, "status": "failed", "passed": None, "where": where, "config": config_dict(cfg),
+                              "registered": not changed, "unregistered_overrides": changed,
                               "config_sha256": config_sha256(cfg), "source_manifest_sha256": plan.source_manifest_sha256,
                               "audit_manifest_sha256": manifest_hash(plan.manifest), "canaries_sha256": plan.manifest["canary_audit"]["canaries_sha256"],
                               "template_sha256": tr.TEMPLATE_SHA256, "code_version": code_version_now()}
@@ -377,14 +392,17 @@ class TorchBackend:
     `generate.LocalGenerator` takes by default, and scored with the training loss's own tokens (`train.TorchBackend._encode`). Needs a CUDA
     GPU; not run in CI."""
 
-    def __init__(self, cfg: tr.SftConfig, where: str, *, score_batch: int = 32, generate_batch: int = 8):
+    def __init__(self, cfg: tr.SftConfig, where: str, *, score_batch: int = 32, generate_batch: int = 8, a3_adapter: Path | None = None):
         self.cfg, self.where, self.score_batch, self.generate_batch = cfg, where, score_batch, generate_batch
+        self.a3_adapter = a3_adapter  # W1's audit: the audit model is a second adapter beside A3's, and "base" means A3's alone
         self._hf: HFBackend | None = None
         self._adapter: Path | None = None
 
     def train(self, export_dir: Path, out_dir: Path) -> str:
-        train_rows, val_rows, data = tr.plan_sft(self.cfg, export_dir)
-        run = tr.run_job("sft", self.cfg, train_rows=train_rows, val_rows=val_rows, data=data, where=self.where, out_dir=out_dir, backend=tr.TorchBackend())
+        stage = "w1" if self.a3_adapter else "sft"
+        train_rows, val_rows, data = tr.plan_w1(export_dir, self.a3_adapter) if self.a3_adapter else tr.plan_sft(self.cfg, export_dir)
+        run = tr.run_job(stage, self.cfg, train_rows=train_rows, val_rows=val_rows, data=data, where=self.where, out_dir=out_dir,
+                         backend=tr.TorchBackend(), init_adapter=self.a3_adapter)
         self._adapter = out_dir / "adapter"
         return run["adapter_sha256"]
 
@@ -396,7 +414,7 @@ class TorchBackend:
 
             gc.collect()
             torch.cuda.empty_cache()  # the trainer's 4-bit model is garbage by now
-            self._hf = HFBackend(self.cfg.base_model, str(self._adapter))
+            self._hf = HFBackend(self.cfg.base_model, str(self._adapter), under=self.a3_adapter and str(self.a3_adapter))
         return self._hf
 
     def score(self, messages, completions):
@@ -427,12 +445,18 @@ class TorchBackend:
         if any(r is None for r in rows):
             raise AuditError("a sampled reply has no loss token")
         out: list[float] = []
-        with hf.model.disable_adapter() if base else nullcontext():
+        reference = hf.model.disable_adapter() if base else nullcontext()
+        if base and self.a3_adapter:  # W1's reference is what stood before its training: A3's adapter alone
+            hf.model.base_model.set_adapter([stack.A3], inference_mode=True)
+            reference = nullcontext()
+        with reference:
             for lo in range(0, len(rows), self.generate_batch):
                 ids, lab, mask = tr.TorchBackend._batch(torch, [r[:2] for r in rows[lo:lo + self.generate_batch]], pad)
                 with torch.no_grad():
                     nll = tr.TorchBackend._token_nll(torch, hf.model, ids, lab, mask)
                 out += [float(x) for x in nll.sum(dim=1) / (lab[:, 1:] != tr.IGNORE).sum(dim=1)]
+        if base and self.a3_adapter:
+            hf.model.base_model.set_adapter(stack.BOTH, inference_mode=True)
         return out
 
     def generate(self, prompts):
@@ -455,6 +479,8 @@ def main(argv: Sequence[str] | None = None, *, backend: Backend | None = None) -
     ap.add_argument("--out", type=Path, required=True, help="a new directory, outside the public repo: export/, train/ and report.json go here")
     ap.add_argument("--where", choices=tr.WHERE, required=True, help="where this run executes, recorded in the report")
     ap.add_argument("--seed", type=int, help="overrides the trainer config's seed")
+    ap.add_argument("--a3-adapter", type=Path, help="audit W1's recipe: --data is the elicitation export, --config the w1 config, and the audit "
+                    "model is a second adapter beside this A3 adapter (which is read, never written)")
     ap.add_argument("--audit-config", type=Path, help="a JSON object of AuditConfig fields; omitted, the registered defaults")
     ap.add_argument("--check", action="store_true", help="validate the configs and the data, print the plan, train nothing and import no heavy library")
     a = ap.parse_args(argv)
@@ -466,20 +492,24 @@ def main(argv: Sequence[str] | None = None, *, backend: Backend | None = None) -
             raise AuditError(f"a config cannot be read ({type(e).__name__})") from None
         if a.seed is not None and isinstance(raw, dict):
             raw = {**raw, "seed": a.seed}
-        train_cfg = tr.load_config("sft", raw)
+        train_cfg = tr.load_config("w1" if a.a3_adapter else "sft", raw)
         cfg = load_audit_config(raw_audit)
         plan = plan_audit(a.data, cfg)
+        if (plan.manifest.get("source") == tr.ELICITATION_SOURCE) != bool(a.a3_adapter):
+            raise AuditError("--a3-adapter goes with the elicitation export, and the elicitation export needs it")
+        if a.a3_adapter and not (a.a3_adapter / tr.ADAPTER_FILE).is_file():
+            raise AuditError(f"--a3-adapter must hold {tr.ADAPTER_FILE}")
         if a.check:
             print(json.dumps({"n_canaries": len(plan.canaries), "n_copies": plan.manifest["canary_audit"]["n_copies"], "n_examples": len(plan.examples),
                               "n_overlap_prompts": len(plan.overlap_contexts), "n_mia": len(plan.members), "audit_manifest_sha256": manifest_hash(plan.manifest),
                               "canaries_sha256": plan.manifest["canary_audit"]["canaries_sha256"], "source_manifest_sha256": plan.source_manifest_sha256,
-                              "config_sha256": config_sha256(cfg), "where": a.where}, sort_keys=True))
+                              "config_sha256": config_sha256(cfg), "where": a.where, "registered": not unregistered_overrides(cfg)}, sort_keys=True))
             return 0
-        report = run_audit(a.data, a.out, cfg, backend or TorchBackend(train_cfg, a.where), where=a.where)
+        report = run_audit(a.data, a.out, cfg, backend or TorchBackend(train_cfg, a.where, a3_adapter=a.a3_adapter), where=a.where)
     except (AuditError, tr.TrainError, ExportError, RenderError, PublicRepoError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(json.dumps({"out": str(a.out), "passed": report["passed"], "failed_rules": report["failed_rules"], "adapter_sha256": report["adapter_sha256"],
+    print(json.dumps({"out": str(a.out), "registered": report["registered"], "passed": report["passed"], "failed_rules": report["failed_rules"], "adapter_sha256": report["adapter_sha256"],
                       "gate_group": next(g for g in report["groups"] if g["repeat"] == cfg.gate_repeat), "overlap": report["overlap"],
                       "membership_inference": report["membership_inference"]}, sort_keys=True))
     return 0 if report["passed"] else 1

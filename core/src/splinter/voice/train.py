@@ -4,6 +4,8 @@ export `splinter.feedback.export` writes (`docs/research/training-protocol.md` s
   python -m splinter.voice.train sft --config cfg.json --data <export dir> --out <new dir> --where laptop|modal [--seed N] [--check]
   python -m splinter.voice.train dpo --config cfg.json --data <preference export dir> --adapter <SFT adapter dir> --out <new dir> \
       --where laptop|modal [--seed N] [--check]
+  python -m splinter.voice.train w1 --config cfg.json --data <elicitation export dir> --a3-adapter <A3 adapter dir> --out <new dir> \
+      --where laptop|modal [--seed N] [--check]
 
 Runs on the Owner's laptop or on Modal (`--where`, recorded, never inferred), on private data only: `--out` is refused inside the
 public repo and must not exist. `--check` validates the config and the data and prints the plan; it imports no heavy library.
@@ -25,6 +27,9 @@ are computed once, before training, with no second model in memory (section 4, "
 sigmoid DPO loss, `-log sigmoid(beta * ((pc - rc) - (pr - rr)))`, a small loop here instead of TRL (no new dependency; the loss is a
 pure function tested without torch). Validation is the export's own validation split (it is cut by date, as the protocol asks).
 KTO is not built here.
+
+**W1** (Amendment 1g item 8, Amendment 1z) is the SFT loop with a second adapter beside A3's (`voice.stack`): A3's is loaded frozen, only the
+new one trains and is saved, the run JSON has stage `w1` and A3's sha256 as `init_adapter_sha256`, and the run fails if A3's file changed.
 
 **The run JSON** (`<out>/run.json`, mode 600; Amendment 1l item 3 and training-protocol section 5): the resolved config and its sha256, `seed`,
 the data manifest sha256, train and validation id hashes, `template_sha256`, `where`, GPU name and count, library versions
@@ -52,13 +57,16 @@ from typing import Any, Protocol
 from ..eval.questions import write_private
 from ..eval.testset import canonical_bytes, manifest_hash
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo, sha256_file
+from . import stack
 from .export import ExportError, load_training_dir
 from .generate import UNPINNED, base_revision
 from .render import IGNORE, TEMPLATE_SHA256, RenderError, drop_oldest_context, render_example, token_labels
 
 RUN_FORMAT = "voice_run/1"
 WHERE = ("laptop", "modal")
-STAGES = ("sft", "dpo")
+STAGES = ("sft", "dpo", "w1")
+ELICITATION_SOURCE = "elicitation_package"  # the manifest of `voice.elicitation_export`, W1's training set
+W1_MAX_RANK, W1_MAX_EPOCHS = 16, 3  # Amendment 1g item 8
 LIBRARIES = ("torch", "transformers", "peft", "bitsandbytes", "accelerate")
 ADAPTER_FILE = "adapter_model.safetensors"
 PREFERENCE_FORMAT_VERSION = 1
@@ -112,6 +120,18 @@ class SftConfig:
 
 
 @dataclass(frozen=True)
+class W1Config(SftConfig):
+    """W1's recipe (Amendment 1g item 8, Amendment 1z): A3's, except that an interview answer is long, so 2,048 tokens, not 512."""
+
+    max_seq_len: int = 2048
+
+    def validate(self) -> None:
+        super().validate()
+        _check(self.lora_rank <= W1_MAX_RANK, "lora_rank", f"must be at most {W1_MAX_RANK} (Amendment 1g item 8)")
+        _check(self.epochs <= W1_MAX_EPOCHS, "epochs", f"must be at most {W1_MAX_EPOCHS} (Amendment 1g item 8)")
+
+
+@dataclass(frozen=True)
 class DpoConfig:
     base_model: str = "Qwen/Qwen3-4B-Base"
     base_revision: str | None = None
@@ -146,13 +166,13 @@ def _check(ok: bool, key: str, why: str) -> None:
 def load_config(stage: str, raw: Mapping[str, Any]) -> SftConfig | DpoConfig:
     """The config for `stage` from a JSON object: unknown keys, wrong types and out-of-range values are refused, naming the key. For
     SFT a `lora_alpha` is accepted only when it equals 2 x `lora_rank`."""
-    cls = {"sft": SftConfig, "dpo": DpoConfig}.get(stage)
+    cls = {"sft": SftConfig, "dpo": DpoConfig, "w1": W1Config}.get(stage)
     if cls is None:
         raise TrainError(f"stage must be one of {', '.join(STAGES)}")
     if not isinstance(raw, Mapping):
         raise TrainError("config: not a JSON object")
     values = dict(raw)
-    if stage == "sft" and "lora_alpha" in values:
+    if stage != "dpo" and "lora_alpha" in values:
         if values["lora_alpha"] != 2 * values.get("lora_rank", SftConfig.lora_rank):
             raise TrainError("config: lora_alpha must equal 2 x lora_rank")
         del values["lora_alpha"]
@@ -366,6 +386,7 @@ def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], v
                            "seed": cfg.seed, "data": dict(data), "where": where,
                            "template_sha256": TEMPLATE_SHA256, "base_model": cfg.base_model, "code_version": code_version_now(),
                            "started_at": started}
+    a3_before = None if init_adapter is None else sha256_file(init_adapter / ADAPTER_FILE)
     try:
         env = backend.environment()
         run.update(gpu_name=env.gpu_name, n_gpus=env.n_gpus, versions=dict(env.versions))
@@ -376,7 +397,10 @@ def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], v
                    adapter_file=outcome.adapter_file.name, adapter_sha256=sha256_file(outcome.adapter_file), wall_time_s=round(wall, 3),
                    gpu_hours=round(wall * env.n_gpus / 3600, 6), counts=dict(outcome.extra))
         if init_adapter is not None:
-            run["init_adapter_sha256"] = sha256_file(init_adapter / ADAPTER_FILE)
+            if sha256_file(init_adapter / ADAPTER_FILE) != a3_before:
+                run.update(status="failed")
+                raise TrainError("the adapter this stage started from changed while it trained: refusing the run")
+            run["init_adapter_sha256"] = a3_before
     except BaseException as e:
         run.update(error=type(e).__name__, wall_time_s=round(clock() - t0, 3))
         raise
@@ -388,10 +412,30 @@ def run_job(stage: str, cfg: SftConfig | DpoConfig, *, train_rows: list[dict], v
 
 def plan_sft(cfg: SftConfig, data_dir: Path) -> tuple[list[dict], list[dict], dict]:
     manifest, examples, sha = load_training_dir(data_dir)
+    if manifest.get("source") == ELICITATION_SOURCE:
+        raise TrainError("this is W1's elicitation export: A3 is not trained on elicited answers (use the w1 stage)")
+    return _plan_examples("sft", manifest, examples, sha)
+
+
+def plan_w1(data_dir: Path, adapter: Path) -> tuple[list[dict], list[dict], dict]:
+    """W1's input: the elicitation export, and A3's adapter, which the second adapter trains beside."""
+    manifest, examples, sha = load_training_dir(data_dir)
+    if manifest.get("source") != ELICITATION_SOURCE:
+        raise TrainError("--data is not an elicitation export (`python -m splinter.voice.elicitation_export`)")
+    if not (adapter / ADAPTER_FILE).is_file() or not (adapter / "adapter_config.json").is_file():
+        raise TrainError(f"--a3-adapter must hold {ADAPTER_FILE} and adapter_config.json")
+    train, val, data = _plan_examples("w1", manifest, examples, sha)
+    data |= {k: manifest.get(k) for k in ("elicited_records_sha256", "exemplar_set_sha256", "examples_sha256")}
+    if "canary_audit" in manifest:  # an audit model: marked, so that no arm can answer with it
+        data["canary_audit"] = manifest["canary_audit"]
+    return train, val, data
+
+
+def _plan_examples(kind: str, manifest: dict, examples: list[dict], sha: str) -> tuple[list[dict], list[dict], dict]:
     if manifest.get("template_sha256") != TEMPLATE_SHA256:
         raise TrainError("the export was rendered for a different prompt template than this trainer's: re-export it")
     train, val = partition(examples)
-    data = {"kind": "sft", "manifest_sha256": sha, "data_version": manifest.get("data_version"), "n_examples": len(examples),
+    data = {"kind": kind, "manifest_sha256": sha, "data_version": manifest.get("data_version"), "n_examples": len(examples),
             "n_train": len(train), "n_val": len(val), "train_ids_sha256": ids_hash([e["id"] for e in train]),
             "val_ids_sha256": ids_hash([e["id"] for e in val]), "frozen_manifest_sha256": manifest.get("frozen_manifest_sha256"), "validation": manifest.get("validation")}
     return train, val, data
@@ -443,7 +487,11 @@ class TorchBackend:
         model.config.use_cache = False
         model = peft.prepare_model_for_kbit_training(model, use_gradient_checkpointing=cfg.gradient_checkpointing,
                                                      gradient_checkpointing_kwargs={"use_reentrant": False})
-        if init_adapter is None:
+        if cfg.__class__ is W1Config:
+            if init_adapter is None:
+                raise TrainError("the w1 stage needs A3's adapter")
+            model = stack.training_model(peft, model, init_adapter, rank=cfg.lora_rank, alpha=cfg.lora_alpha, dropout=cfg.lora_dropout)
+        elif init_adapter is None:
             lora = peft.LoraConfig(r=cfg.lora_rank, lora_alpha=cfg.lora_alpha, lora_dropout=cfg.lora_dropout, target_modules="all-linear",
                                    bias="none", task_type="CAUSAL_LM")
             model = peft.get_peft_model(model, lora)
@@ -495,12 +543,12 @@ class TorchBackend:
         return opt, torch.optim.lr_scheduler.LambdaLR(opt, lambda s: cosine_lr(s, steps, warm))
 
     def train(self, job: Job) -> Outcome:
-        return self._sft(job) if job.stage == "sft" else self._dpo(job)
+        return self._dpo(job) if job.stage == "dpo" else self._sft(job)
 
     # -- SFT
     def _sft(self, job: Job) -> Outcome:
         cfg = job.config
-        torch, tok, model, revision = self._load(cfg, None)
+        torch, tok, model, revision = self._load(cfg, job.init_adapter)
         pad = tok.pad_token_id if tok.pad_token_id is not None else 0
 
         def encode(rows):
@@ -546,7 +594,10 @@ class TorchBackend:
             improved, stop = stopper.update(val_loss)
             epochs.append({"epoch": epoch, "train_loss": nll_sum / tok_sum, "val_loss": val_loss, "improved": improved})
             if improved:
-                model.save_pretrained(str(adapter_dir))  # the best adapter so far replaces the last
+                if job.stage == "w1":  # the best adapter so far replaces the last
+                    stack.save_second(model, adapter_dir)
+                else:
+                    model.save_pretrained(str(adapter_dir))
             if stop:
                 break
         return Outcome(epochs, adapter_dir / ADAPTER_FILE, revision,
@@ -660,18 +711,22 @@ def main(argv: Sequence[str] | None = None, *, backend: Backend | None = None) -
     ap = argparse.ArgumentParser(prog="splinter.voice.train", description="QLoRA SFT and DPO for the Voice style adapter (private data only)")
     sub = ap.add_subparsers(dest="stage", required=True)
     for stage in STAGES:
-        p = sub.add_parser(stage, help="supervised style fine-tuning on the training export" if stage == "sft"
-                           else "DPO on the preference export, starting from the SFT adapter")
+        p = sub.add_parser(stage, help={"sft": "supervised style fine-tuning on the training export",
+                                        "dpo": "DPO on the preference export, starting from the SFT adapter",
+                                        "w1": "W1's second adapter, beside A3's, on the elicitation export"}[stage])
         p.add_argument("--config", type=Path, required=True, help="a JSON object of the stage's config fields")
         p.add_argument("--data", type=Path, required=True,
-                       help="the training export directory (train.jsonl, manifest.json)" if stage == "sft"
-                       else "the preference export directory (dpo.train.jsonl, dpo.validation.jsonl, manifest.json)")
+                       help={"sft": "the training export directory (train.jsonl, manifest.json)",
+                             "dpo": "the preference export directory (dpo.train.jsonl, dpo.validation.jsonl, manifest.json)",
+                             "w1": "the elicitation export directory (`voice.elicitation_export`)"}[stage])
         p.add_argument("--out", type=Path, required=True, help="a new directory, outside the public repo: the adapter and run.json go here")
         p.add_argument("--where", choices=WHERE, required=True, help="where this run executes, recorded in the run JSON")
         p.add_argument("--seed", type=int, help="overrides the config's seed (a sweep over seeds)")
         p.add_argument("--check", action="store_true", help="validate the config and data, print the plan, import no heavy library")
         if stage == "dpo":
             p.add_argument("--adapter", type=Path, required=True, help="the SFT adapter directory the DPO stage starts from")
+        if stage == "w1":
+            p.add_argument("--a3-adapter", type=Path, required=True, help="A3's adapter directory: read, never written")
     a = ap.parse_args(argv)
     try:
         try:
@@ -681,12 +736,14 @@ def main(argv: Sequence[str] | None = None, *, backend: Backend | None = None) -
         if a.seed is not None and isinstance(raw, dict):
             raw = {**raw, "seed": a.seed}
         cfg = load_config(a.stage, raw)
-        train, val, data = plan_sft(cfg, a.data) if a.stage == "sft" else plan_dpo(a.data, a.adapter)
+        init = getattr(a, "a3_adapter" if a.stage == "w1" else "adapter", None)
+        train, val, data = (plan_sft(cfg, a.data) if a.stage == "sft" else plan_w1(a.data, init) if a.stage == "w1"
+                            else plan_dpo(a.data, init))
         if a.check:
             print(json.dumps({"stage": a.stage, "config_hash": config_hash(cfg), "data": data, "where": a.where}, sort_keys=True))
             return 0
         run = run_job(a.stage, cfg, train_rows=train, val_rows=val, data=data, where=a.where, out_dir=a.out,
-                      backend=backend or TorchBackend(), init_adapter=getattr(a, "adapter", None))
+                      backend=backend or TorchBackend(), init_adapter=init)
     except (TrainError, ExportError, RenderError, PublicRepoError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

@@ -113,6 +113,20 @@ def swap_names(text: str, grantee: GranteeLabel | None, config: OwnerConfig) -> 
     return SwapResult(out, own, roles, survivors + hidden)
 
 
+def label_roles(text: str, config: OwnerConfig) -> str:
+    """`text` with the role after each mapped Pseudonym: 'Person-abcdefgh (classmate)', as
+    `prompts.speaker_label` writes a speaker. For whoever checks a reply
+    whose names `swap_names` has already turned into roles: the evidence then names the same role, and two people of
+    one class stay apart."""
+    classes = {canonical(p): c for p, c in config.relationship_classes.items()}
+
+    def add(m: re.Match) -> str:
+        role = classes.get(PREFIX + _letters(m.group(0)))
+        return f"{m.group(0)} ({' '.join(role.replace('_', ' ').split())})" if role else m.group(0)
+
+    return _LOOSE.sub(add, text)
+
+
 # --- the Vault --------------------------------------------------------------------------------------
 SHINGLE_WORDS = 5  # a 5-word run is specific enough to be a Vault Record's wording and rare in ordinary chat
 MIN_SHINGLE_WORDS = 3  # a shorter Vault message contributes nothing: too short to tell from chat

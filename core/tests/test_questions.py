@@ -148,7 +148,8 @@ def test_only_the_records_pseudonymised_text_reaches_the_prompt(tmp_path):
     records.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     anchors = _anchors(tmp_path, cands, 3)
     fake = FakeAnthropic()
-    assert questions.main(["draft", "--anchors", str(anchors), "--records", str(records), "--set", "frozen", "--max-cost-usd", "1",
+    # the dev set: its anchors may be anyone's, while a frozen-set Record that is not the Owner's is never sent (Amendment 2c)
+    assert questions.main(["draft", "--anchors", str(anchors), "--records", str(records), "--set", "dev", "--max-cost-usd", "1",
                            "--out", str(tmp_path / "d.jsonl")], client=fake) == 0
     calls = fake.of("question")
     assert len(calls) == 3

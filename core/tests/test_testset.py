@@ -340,8 +340,10 @@ def test_cli_writes_manifest_and_prints_hash(tmp_path, capsys):
     cands = synth_candidates()
     src, dst = tmp_path / "records.jsonl", tmp_path / "manifest.json"
     write_jsonl(src, cands)
+    roster = tmp_path / "roster.jsonl"
+    roster.write_text('{"rater_id": "s1", "group": "stranger"}\n')  # no Grantee: no prompt count to meet
     args = ["--records", str(src), "--out", str(dst), "--seed", "9", "--floor", "5", "--total", "50",
-            "--min-tokens", "1", "--last-month-complete"]
+            "--min-tokens", "1", "--last-month-complete", "--roster", str(roster)]
     main(args)
     h1 = json.loads(dst.read_text(encoding="utf-8"))
     out = capsys.readouterr().out

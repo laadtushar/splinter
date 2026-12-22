@@ -10,6 +10,7 @@ import json
 import stat
 import subprocess
 import sys
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -244,6 +245,124 @@ def test_topic_review_and_apply_write_the_topics_file_and_its_sha(tmp_path, caps
     assert summary["out_sha256"] == out["out_sha256"] and summary["max_shared_run"] == questions.TOPIC_MAX_SHARED_RUN
     for p in priv.iterdir():
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+
+
+# --- each Grantee's prompts (laadtushar/splinter#150) --------------------------------------------------------------
+
+def _pool_world(tmp_path, grantees: dict[str, int]):
+    """A records file and a roster: per rater code, one thread with `grantees[code]` Owner replies a month for twelve
+    months of 2026 (the three after the latest T are October to December). Returns (records, roster, candidates)."""
+    cands = []
+    for n, (rid, per_month) in enumerate(grantees.items()):
+        for i in range(12 * per_month):
+            when = datetime(2026, 1 + i // per_month, 2, tzinfo=UTC) + timedelta(hours=i % per_month)
+            for k, author in enumerate((FRIEND, "owner")):
+                cands.append(cand(10_000 * n + 2 * i + k, when + timedelta(minutes=k), author=author, thread=f"thread-{rid}", order=2 * i + k))
+    src, roster = tmp_path / "records.jsonl", tmp_path / "roster.jsonl"
+    src.write_text("".join(json.dumps({**c.__dict__, "event_date": c.event_date.isoformat(), "vault_kinds": []}) + "\n" for c in cands))
+    roster.write_text("".join(json.dumps(r) + "\n" for r in [{"rater_id": rid, "group": "grantee", "threads": [f"thread-{rid}"]} for rid in grantees]
+                              + [{"rater_id": "s1", "group": "stranger", "threads": []}]))
+    return src, roster, cands
+
+
+def _pool_rows(out: str) -> dict[tuple[str, str], list[int]]:
+    lines = out.split("prompts per Grantee")[1].splitlines()[2:]
+    return {(x[0], x[1]): [int(v) for v in x[2:]] for x in (line.split("\t") for line in lines) if len(x) > 2}
+
+
+def test_counts_only_reports_each_grantees_prompts_per_t_without_text_or_thread(tmp_path, capsys):
+    src, roster, cands = _pool_world(tmp_path, {"g1": 4, "g2": 1})
+    testset.main(["--records", str(src), "--counts-only", "--floor", "3", "--total", "30", "--last-month-complete", "--roster", str(roster)])
+    out = capsys.readouterr().out
+    rows = _pool_rows(out)
+    assert rows[("2026-10 (D7)", "g1")][:2] == [12, 12] and rows[("2026-10 (D7)", "g2")][:2] == [3, 3]  # eligible, distinct prompts
+    assert rows[("2026-02", "g1")][0] == 44  # every boundary the rule considers, back to the second month
+    assert rows[("2026-10 (D7)", "g1")][2] == 12 and rows[("2026-02", "g1")][2] == 24  # expected in a sample of 30: all, then 4 of 5
+    assert not any(k[1] == "s1" for k in rows)  # strangers rate Owner-written prompts
+    assert not any(c.text in out or c.content_hash in out for c in cands) and "thread-" not in out
+
+
+def test_consecutive_replies_count_as_items_but_as_one_prompt():
+    t0 = datetime(2026, 3, 1, tzinfo=UTC)
+    cands = [cand(n, t0 + timedelta(minutes=n), author=FRIEND if n == 0 else "owner", order=n) for n in range(3)]
+    frame = style_frame(cands, min_tokens=3)
+    row, = testset.grantee_pools(cands, frame, [{"rater_id": "g1", "group": "grantee", "threads": ["t1"]}], ["2026-03"], total=10, floor=1)
+    assert (row["eligible"], row["distinct_prompts"]) == (2, 1)
+
+
+def _freeze(tmp_path, src, roster, total, name="m.json"):
+    out = tmp_path / name
+    testset.main(["--records", str(src), "--out", str(out), "--seed", "1", "--total", str(total), "--floor", "3", "--last-month-complete", "--roster", str(roster)])
+    return json.loads(out.read_text())
+
+
+def test_the_freeze_adds_top_ups_after_an_unchanged_sample_and_reports_the_allocation(tmp_path, capsys):
+    src, roster, cands = _pool_world(tmp_path, {"g1": 100, "g2": 20})  # 300 and 60 prompts after T
+    m = _freeze(tmp_path, src, roster, 100)
+    out = capsys.readouterr().out
+    plain = build_manifest(testset.load_candidates(src), seed=1, floor=3, total=100, last_month_complete=True).manifest
+    sample = [it for it in m["items"] if not it.get("top_up")]
+    assert m["items"][: len(sample)] == sample == plain["items"]  # the stratified sample, byte for byte, before every top-up
+    top = m["items"][len(sample):]
+    assert m["rating_top_up"] == {"items": len(top)} and all(it["top_up"] and it["kind"] == KIND and it["context_ids"] for it in top)
+    rows = _pool_rows(out.split("allocation")[0])
+    (e1, d1, s1, t1, r1), (e2, d2, s2, t2, r2) = rows[("2026-10", "g1")], rows[("2026-10", "g2")]
+    assert (e1, d1, t1, r1) == (300, 300, 240 - s1, 240) and (e2, d2, t2, r2) == (60, 60, 60 - s2, 60) and s1 + s2 == 100
+    assert "allocation g1: A0 50 A3 50 A1 30 A2 30 A3o 30 A0o 30 H4 20" in out and "allocation g2: A0 30 A3 30 A1 0" in out
+    assert f"rating top-ups {len(top)}" in out and "thread-" not in out and not any(c.text in out or c.content_hash in out for c in cands[:200])
+    assert _freeze(tmp_path, src, roster, 100, "again.json") == m  # seeded
+
+    frozen = testset.FrozenTestSet.load(tmp_path / "m.json")
+    ids = {i for it in top for i in it["record_ids"]}
+    assert frozen.top_up_ids == ids and ids <= frozen.ids  # the guard hides a top-up like any test item
+    assert all(frozen.blocks(i) for it in top for i in [*it["record_ids"], *it["context_ids"]])
+
+
+def test_top_ups_stay_out_of_everything_defined_on_the_sample(tmp_path, capsys):
+    from splinter.eval import frozen_qa, must_abstain, rating_trials as rt, s9_grader
+
+    src, roster, _ = _pool_world(tmp_path, {"g1": 100})
+    m = _freeze(tmp_path, src, roster, 100)
+    records = [json.loads(x) for x in src.read_text().splitlines()]
+    top = {i for it in m["items"] if it.get("top_up") for i in it["record_ids"]}
+    sample = {i for it in m["items"] if not it.get("top_up") for i in it["record_ids"]}
+    assert len(top) == 140 and set(frozen_qa.manifest_test_records(m)) == sample == set(must_abstain.frozen_items_context(m))
+    items, _ = rp.build_items(m, records)
+    assert {i for it in items for i in it["record_ids"]} == sample
+    everything, _ = rp.build_items(m, records, top_ups=True)
+    assert everything[: len(items)] == items and len(everything) == 240
+    lines = [json.dumps(i) for i in everything]
+    loaded = rp.load_items(lines, testset.FrozenTestSet.load(tmp_path / "m.json"))
+    assert [i.top_up for i in loaded] == [False] * 100 + [True] * 140
+    graded, left = s9_grader.select([{"item_id": "a"}, {"item_id": "b", "top_up": True}])
+    assert [r["item_id"] for r in graded] == ["a"] and left["top_up"] == 1
+
+    # the assignment: every prompt once, A0o and A1 answer all of theirs, the others only their top-ups
+    style = rt.style_items(m, records)
+    rows = rt.assign(style, rt.load_roster(roster.read_bytes()), seed=m["seed"])
+    assert Counter(r["arm"] for r in rows) == {a: k for a, k in rt.allocation(240).items() if k} and len({r["item_id"] for r in rows}) == 240
+    files = rt.arm_items(rows, style)
+    for arm, got in files.items():
+        mine = {r["item_id"] for r in rows if r["arm"] == arm or (r["arm"] == "H4" and arm in ("A3", "A2"))}
+        want = mine if arm in ("A0o", "A1") else {r["item_id"] for r in rows if r["item_id"] in mine and r["top_up"]}
+        assert {i["item_id"] for i in got} == want and len(got) == len(want)
+    assert set(files) == set(rt.STYLE_ARMS)
+
+
+def test_the_freeze_refuses_a_grantee_whose_threads_hold_nothing(tmp_path, capsys):
+    src, roster, _ = _pool_world(tmp_path, {"g1": 4})
+    roster.write_text(roster.read_text() + json.dumps({"rater_id": "g9", "group": "grantee", "threads": ["thread-typo"]}) + "\n")
+    with pytest.raises(SystemExit) as e:
+        testset.main(["--records", str(src), "--out", str(tmp_path / "m.json"), "--seed", "1", "--last-month-complete", "--roster", str(roster)])
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and "g9" in err and "g1" not in err and "thread-" not in err and not (tmp_path / "m.json").exists()
+
+
+def test_the_freeze_needs_the_roster(tmp_path, capsys):
+    src, _, _ = _pool_world(tmp_path, {"g1": 4})
+    with pytest.raises(SystemExit) as e:
+        testset.main(["--records", str(src), "--out", str(tmp_path / "m.json"), "--seed", "1"])
+    assert e.value.code == 2 and "--roster" in capsys.readouterr().err and not (tmp_path / "m.json").exists()
 
 
 def _manifest_with_topics(tmp_path):

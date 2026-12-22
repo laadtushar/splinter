@@ -221,14 +221,13 @@ def test_h6_on_a_null_is_not_significant():
     assert all(p > 0.05 for p in r["secondary_family_input"].values())
 
 
-def test_h6_takes_the_wave_it_is_told_and_an_arm_not_run_goes_in_at_one():
+def test_h6_uses_the_stable_items_and_an_arm_not_run_goes_in_at_one():
     bank = _bank()
-    bank.replies = {"E0": _arm(bank, 100), "B1": _arm(bank, 130)}
-    for items, n in (("stable", 160), ("w1", 200), ("w2", 200)):
-        bank.h6 = H6 | {"items": items}
-        r = d.score(bank)
-        assert r["h6_tests"]["H6a"]["n"] == n
-        assert r["h6_tests"]["H6b"]["scored"] is False and r["secondary_family_input"]["H6b"] == 1.0
+    bank.replies, bank.h6 = {"E0": _arm(bank, 100), "B1": _arm(bank, 130)}, H6
+    r = d.score(bank)
+    assert r["h6_tests"]["H6a"]["n"] == 160
+    assert r["h6_tests"]["H6b"]["scored"] is False and r["secondary_family_input"]["H6b"] == 1.0
+    assert "B3" in r["secondary_family_not_run"]["H6b"]
 
 
 @pytest.mark.parametrize("h6", [None, {}, H6 | {"best": "B3"}, H6 | {"baseline": "B1"}, H6 | {"items": None}])
