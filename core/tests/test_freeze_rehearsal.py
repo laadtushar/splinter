@@ -1942,6 +1942,12 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             jsonl(priv / "real_decisions_log.jsonl",
                   [{"id": f"d{n}", "decided_at": f"2027-01-{day}T09:00:00+00:00", "logged_at": "2027-02-01T09:00:00+00:00",
                     "scenario": f"synthetic logged decision number {n}", "options": ["go", "stay"], "chosen": 0} for n, day in enumerate((11, 13, 14))])
+        if (module, sub) == ("splinter.eval.habit_probe", "build"):  # the situations, before any answer exists
+            jsonl(priv / "habit_items.jsonl", [{"id": f"h{n}", "domain": "synthetic", "scenario": f"synthetic habit situation number {n}",
+                                                "options": {"A": "go", "B": "stay"}} for n in range(3)])
+        if (module, sub) == ("splinter.eval.habit_probe", "score"):  # the Owner's answers: one departure, one as usual, one with no habit
+            jsonl(priv / "habit_answers.jsonl", [{"item": f"h{n}", "choice": "A", "usual": u, "at": "2027-02-01T09:00:00+00:00"}
+                                                 for n, u in enumerate(("B", "A", "none"))])
         if (module, sub) == ("splinter.eval.probes", "score"):  # the Owner labels the probe sheet (the `cp` above made it)
             label(priv / "probe_filled.jsonl", label=lambda i: "ABSTAIN" if i % 2 else "CORRECT")
         if module == "splinter.eval.rating_trials":
@@ -2036,6 +2042,9 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             got = printed[(module, sub)]
             assert got["items"] == 2 and got["left_out"] == {"decided_at_or_before_E": 1}
             env |= {"REAL_ITEMS_SHA": got["items_sha256"], "REAL_ANSWERS_SHA": got["answers_sha256"]}
+        if (module, sub) == ("splinter.eval.habit_probe", "build"):
+            assert printed[(module, sub)]["items"] == 3
+            env["HABIT_ITEMS_SHA"] = printed[(module, sub)]["items_sha256"]
         if module == "splinter.ingestion":
             env["ELICITED_SHA"] = hashlib.sha256((priv / "elicited.jsonl").read_bytes()).hexdigest()
             env["HELDOUT_SHA"] = hashlib.sha256(write_jsonl(priv / "heldout_items.jsonl", HELDOUT_ROWS).read_bytes()).hexdigest()
@@ -2079,6 +2088,9 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     real = json.loads((priv / "real_score.json").read_text(encoding="utf-8"))
     assert real["n"] == 2 and len(real["arms"]) == 12 and all(a["coverage"] == 1.0 for a in real["arms"].values())
     assert {r["as_of"] for r in read_jsonl(priv / "real_e3.jsonl")} == {"2027-01-12T00:00:00.000001+00:00"}
+    habit = json.loads((priv / "habit_score.json").read_text(encoding="utf-8"))
+    assert habit["n"] == 3 and set(habit["arms"]) == {"E0", "E3", "W1", "A0"} and all(a["coverage"] == 1.0 for a in habit["arms"].values())
+    assert {k: habit["owner"][k] for k in ("departures", "same_as_usual", "no_usual")} == {"departures": 1, "same_as_usual": 1, "no_usual": 1}
     assert (priv / "mixed_model.csv").read_text(encoding="utf-8").startswith("correct,arm,position,rater,item\n")
     assert {"splinter.eval.decision_runner", "splinter.eval.probe_runner", "splinter.eval.rating_score", "splinter.voice.audit"} <= set(ran)
 

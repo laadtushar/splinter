@@ -10,8 +10,10 @@
   B2 --b2-candidates, B3 --a3-adapter with its DPO adapter as --adapter; A0 takes --bio and --expect-bio-sha256, and no --adapter)
   python -m splinter.eval.decisions seal --replies E0=choices_e0.jsonl ... --out seal.json   (before the answers file is opened)
 
-**The real Decisions** (`--real-decisions`, items from `eval.real_decisions build`): the same arms on what the Owner logged after E,
-in place of the registered-bank check; the As-of is the first instant after E, read from the items file, and `--as-of` is refused.
+**The descriptive sets** (`--item-set real_decisions` or `habit_probe`, items from that `eval` module's `build`): arms on items that are
+not the held-out bank, in place of the registered-bank check. `real_decisions` is what the Owner logged after E (every arm);
+`habit_probe` the Owner's answered situations (E0, E3, W1 and A0 only). The As-of is the first instant after E, read from the items
+file, and `--as-of` is refused.
 
 **What it does.** Each held-out vignette is put, in the bank's stored option order (A is the item's `a`, B its `b`), through the
 arm's service as the Owner, as a replay, As-of `--as-of` (a date after the elicitation closed), with the fixed decision prompt
@@ -77,6 +79,8 @@ TEMPLATE_NAME = "decision"
 LETTERS = {"a": "A", "b": "B"}
 N_SAMPLES = 5  # Amendment 1g item 10: "agreement with itself over five samples"
 REAL_SET = "real_decisions"  # the items' mark: the Owner's logged Decisions, never a vignette bank
+HABIT_SET = "habit_probe"  # the items' mark: the habit probe's situations
+SET_ARMS = {REAL_SET: ARMS, HABIT_SET: ("E0", "E3", "W1", "A0")}  # the descriptive sets (`--item-set`, each named as its `eval` module) and their arms
 SAMPLE_TOKENS = 16  # `parse_choice` reads the start of the first line only
 _CHOICE = re.compile(r"^\W{0,3}(?i:option\s+)?\(?([AB])\)?\s*(?:$|[.:,;!)*\"'\-–—])")
 
@@ -90,7 +94,7 @@ class HeldOutItem:
     id: str
     scenario: str
     options: Mapping[str, str]  # {"a": ..., "b": ...}
-    item_set: str | None = None  # `REAL_SET` for the Owner's logged Decisions (`eval.real_decisions build`); None for a vignette bank
+    item_set: str | None = None  # a key of `SET_ARMS` for a descriptive set; None for a vignette bank
     as_of: str | None = None  # that set's one As-of
 
 
@@ -129,7 +133,7 @@ def check_registered_bank(items: Sequence[HeldOutItem], manifest: HeldOutSet) ->
     from ..twin.vignettes import scenario_digest
 
     if any(i.item_set for i in items):
-        raise DecisionRunnerError("the items file is not the registered held-out bank: it is marked as another set (--real-decisions is for that one)")
+        raise DecisionRunnerError("the items file is not the registered held-out bank: it is marked as another set (--item-set is for those)")
     ids = {i.id for i in items}
     digests = {scenario_digest(i.scenario) for i in items}
     if ids != set(manifest.ids) or digests != set(manifest.digests):
@@ -137,14 +141,14 @@ def check_registered_bank(items: Sequence[HeldOutItem], manifest: HeldOutSet) ->
                                   "held-out manifest's")
 
 
-def check_real_set(items: Sequence[HeldOutItem]) -> datetime:
-    """The one As-of of the real-Decisions set, or DecisionRunnerError unless every item is `eval.real_decisions build`'s and says it."""
-    if any(i.item_set != REAL_SET for i in items) or len({i.as_of for i in items}) != 1:
-        raise DecisionRunnerError("--real-decisions takes only the items `python -m splinter.eval.real_decisions build` wrote")
+def check_item_set(items: Sequence[HeldOutItem], item_set: str) -> datetime:
+    """The one As-of of a descriptive set, or DecisionRunnerError unless every item is that set's `build`'s and says it."""
+    if any(i.item_set != item_set for i in items) or len({i.as_of for i in items}) != 1:
+        raise DecisionRunnerError(f"--item-set {item_set} takes only the items `python -m splinter.eval.{item_set} build` wrote")
     try:
         return _parse_as_of(items[0].as_of or "")
     except DecisionRunnerError:
-        raise DecisionRunnerError("the real-Decisions items hold no readable As-of: build them again") from None
+        raise DecisionRunnerError(f"the {item_set} items hold no readable As-of: build them again") from None
 
 
 def render_decision(template_text: str, item: HeldOutItem) -> str:
@@ -404,9 +408,9 @@ def main(argv: Sequence[str] | None = None, *, service_factory=None) -> int:
     run.add_argument("--expect-freeze-sha256", required=True, help="the freeze addendum's manifest sha256")
     run.add_argument("--owner-id", required=True)
     run.add_argument("--claims-json", required=True, help="the Owner's verified JWT claims (row-level security sees the Owner)")
-    run.add_argument("--as-of", help="the As-of of every item: ISO 8601 with a zone, after the elicitation closed (required, unless --real-decisions)")
-    run.add_argument("--real-decisions", action="store_true", help="the items are the Owner's logged Decisions (`eval.real_decisions build`), "
-                     "not the held-out bank; their As-of is in the file")
+    run.add_argument("--as-of", help="the As-of of every item: ISO 8601 with a zone, after the elicitation closed (required, unless --item-set)")
+    run.add_argument("--item-set", choices=tuple(SET_ARMS), help="the items are that descriptive set's (`eval.<name> build`), not the "
+                     "held-out bank; their As-of is in the file")
     run.add_argument("--out", type=Path, required=True, help="private choice file (refused inside the public repo)")
     run.add_argument("--base-model", required=True, help="the base model's directory (Hugging Face snapshot)")
     run.add_argument("--adapter", help="W1, W2: the adapter trained on the elicitation package; B3: its DPO adapter; A0: none (refused); "
@@ -423,18 +427,20 @@ def main(argv: Sequence[str] | None = None, *, service_factory=None) -> int:
             raise DecisionRunnerError("arm A0 is the untrained base model: it takes no --adapter")
         if not ea.SPECS[args.arm].bio and not args.adapter:
             raise DecisionRunnerError(f"arm {args.arm} needs --adapter")
-        if args.real_decisions and args.as_of:
-            raise DecisionRunnerError("--real-decisions takes no --as-of: the items file holds it")
-        as_of = None if args.real_decisions else _parse_as_of(_required(args, "as_of"))
+        if args.item_set and args.arm not in SET_ARMS[args.item_set]:
+            raise DecisionRunnerError(f"--item-set {args.item_set} is run with {', '.join(SET_ARMS[args.item_set])} only, not {args.arm}")
+        if args.item_set and args.as_of:
+            raise DecisionRunnerError("--item-set takes no --as-of: the items file holds it")
+        as_of = None if args.item_set else _parse_as_of(_required(args, "as_of"))
         items, items_sha = load_items(args.items, args.expect_items_sha256)
-        if args.real_decisions:
-            as_of = check_real_set(items)
+        if args.item_set:
+            as_of = check_item_set(items, args.item_set)
         else:
             check_registered_bank(items, HeldOutSet.load(_required(args, "heldout_manifest")))
         v = load_verified(args.freeze_manifest, args.expect_freeze_sha256)
         inputs = ea.load_arm_inputs(args, args.arm, args.owner_id)  # before any model is loaded
         ea.check_as_of(inputs, as_of)
-        if args.real_decisions:
+        if args.item_set:
             if inputs.elicited is not None and as_of != inputs.elicited.closed + timedelta(microseconds=1):
                 raise DecisionRunnerError("the items were built with another E than --elicitation-closed")
             if inputs.exemplars is not None and any(e.ts >= as_of for e in inputs.exemplars.items):
