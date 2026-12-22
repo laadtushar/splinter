@@ -62,6 +62,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
 | `ratings.jsonl`, `covariates.jsonl`, `rating_score.json` | step 27 | the exported choices, confidences and rankings; the two covariate answers per rater; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
 | `mixed_model.csv`, `mixed_model.json` | step 27 | one row per Grantee style trial (correct, arm, side, rater code, item); the estimation model's coefficients and random-effect SDs | the paper |
+| `results_tables.md` | step 28 | the tables of the paper's section 6 (aggregates only, with each input report's sha256) | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 2 | the Owner's verified JWT claims | steps 17, 20, 25 to 27 |
 
@@ -171,7 +172,7 @@ Add one `--require` per registered conversation class beyond the two shown, and 
 Same flags as step 4, plus the seed and `--out`. It draws the stratified sample of `--total`, then **adds rating top-ups** (Amendment 1y): from each Grantee's own conversation, `style_pairwise` items with prompts the sample does not hold, drawn from the seed, until that Grantee has 240 distinct prompts in the manifest or all they have. A top-up is marked `top_up` and follows the 800, which are the same items with or without it. To everything that hides the frozen set (retrieval, style pools, exports, training, tuning) a top-up is a test item like any other, with its exchange; to everything defined on the sample (the memory-QA and dev anchors, must-abstain sources, H2a, H2b, the replay items of step 16) it is not there. It prints, per Grantee code, `eligible`, `distinct_prompts`, `sampled`, `top_up`, `rated` and the trials allocated to each arm; copy them into the private note and the addendum. It exits 2 and writes nothing only when a Grantee's threads hold no Record (a wrong `thread` value in the roster). This writes the manifest and prints its sha256. It is the one number the preregistration publishes. The command can overwrite an earlier manifest at the same path: run it **once**.
 
 ```bash
-python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/frozen.json" --seed "$SEED" --floor 20 --total 800 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "own_writing" --roster "$PRIV/roster.jsonl"
+python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/frozen.json" --seed "$SEED" --floor 20 --total 800 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "own_writing" --roster "$PRIV/roster.jsonl" --counts-out "$PRIV/freeze_counts.json"
 chmod a-w "$PRIV/frozen.json"
 ```
 
@@ -255,8 +256,8 @@ The third writes `{record_id, topic, decision}` lines and prints `out_sha256`, t
 `devset build` draws the same dev anchors again (same seed, same Records) and attaches the questions; `frozen_qa build` does the same for the frozen memory-QA set. Each prints its manifest's sha256. These are the second and third fingerprints, next to the frozen manifest's. The must-abstain manifest is built from both (below).
 
 ```bash
-python -m splinter.eval.devset build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$DEV_SEED" --queries "$PRIV/dev_queries.jsonl" --out "$PRIV/dev_manifest.json"
-python -m splinter.eval.frozen_qa build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$MQA_SEED" --queries "$PRIV/frozen_queries.jsonl" --out "$PRIV/frozen_qa_manifest.json"
+python -m splinter.eval.devset build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$DEV_SEED" --queries "$PRIV/dev_queries.jsonl" --out "$PRIV/dev_manifest.json" --counts-out "$PRIV/dev_counts.json"
+python -m splinter.eval.frozen_qa build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$MQA_SEED" --queries "$PRIV/frozen_queries.jsonl" --out "$PRIV/frozen_qa_manifest.json" --counts-out "$PRIV/qa_counts.json"
 ```
 
 Copy `dev_manifest_sha256` into `DEV_SHA` and `frozen_qa_manifest_sha256` into `QA_SHA`, and both into the private note.
@@ -493,7 +494,7 @@ H2a (the ungrounded-fact rate) runs the registered instrument: a blinded extract
 python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --report-out "$PRIV/h2a.json"
 ```
 
-Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; the report's `arm` says `A3`. Replies of arm A3o (the live Opus path) go through the same grader and are descriptive (the report says so): run the same command on `$PRIV/results.jsonl` with its own `--extractions-out` and `--report-out` if you want them. A file that mixes A3 and A3o, or holds arm A1, is refused. The extractor and the judge see the message, the reply and the evidence lines only: the generator's model id, adapter and decoding never reach them.
+Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; the report's `arm` says `A3`. Replies of arm A3o (the live Opus path) go through the same grader and are descriptive (the report says so); if you want them: `python -m splinter.eval.s9_grader h2a --results "$PRIV/results.jsonl" --extractions-out "$PRIV/extractions_a3o.jsonl" --report-out "$PRIV/h2a_a3o.json"`. If you run the instrument's validation against human annotations (Amendment 1c), save its report: `python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --report-out "$PRIV/h2a_validation.json"`. A file that mixes A3 and A3o, or holds arm A1, is refused. The extractor and the judge see the message, the reply and the evidence lines only: the generator's model id, adapter and decoding never reach them.
 
 **Done when:** the printed report has `"arm": "A3"`, `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one and `replies_graded` equal to the results minus the left-out counts; `$PRIV/h2a.json` exists.
 
@@ -794,6 +795,8 @@ python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --i
 
 B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family and H5b are unscored by design (H5b is left out of `secondary_family_input`; H5 is in both reports and is the same number); step 26's report is the one for H9 to H10a, H5 and H5b.
 
+**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged: repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
+
 **Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
 
 ## Step 27. Build the rating trials, hand the key to the trusted person, and score the ratings **[HUMAN]**
@@ -832,7 +835,7 @@ python -m splinter.eval.rating_site release --owner-id "$OWNER_ID" --claims-json
 python -m splinter.eval.rating_site export --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/ratings.jsonl" --covariates-out "$PRIV/covariates.jsonl"
 ```
 
-Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value). The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over each family, from one member list in the code: each report's `primary_family_input` and `secondary_family_input` give the p-values (H1 here, H2a in step 18's `h2a.p_value`, H3a and H3b in step 24, H2b in step 19, H5 and H5b in step 26, H6a and H6b in the B arms' report). A member not passed is put in at p = 1 and listed under `not_run`; a name that is not a member of the family is refused. The secondary family also needs `--rating-report`, which names H4's strata. H1t has no scorer yet: it stays at p = 1.
+Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value). The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over each family, from one member list in the code: each report's `primary_family_input` and `secondary_family_input` give the p-values (H1 here, H2a in step 18's `h2a.p_value`, H3a and H3b in step 24, H2b in step 19, H5 and H5b in step 26, H6a and H6b in the B arms' report). A member not passed is put in at p = 1 and listed under `not_run`; a name that is not a member of the family is refused. The secondary family also needs `--rating-report`, which names H4's strata. H1t's p is in the rating report's `secondary_family_input`; with no topic trial it is listed as not run and stays at p = 1.
 
 ```bash
 python -m splinter.eval.rating_score score --trials "$PRIV/rating_trials/trials_g1.jsonl" --trials "$PRIV/rating_trials/trials_g2.jsonl" --key "$PRIV/rating_key_returned.jsonl" --ratings "$PRIV/ratings.jsonl" --covariates "$PRIV/covariates.jsonl" --report-out "$PRIV/rating_score.json"
@@ -841,6 +844,12 @@ python -m splinter.eval.rating_score holm --family secondary --rating-report "$P
 ```
 
 (Pass one `--trials` per rater file; the two above are the pattern. The `holm` values are placeholders: read H1's from `rating_score.json`.)
+
+H2a's upper bound is reported at its Holm level (Amendment 1c item 5). `holm --family primary` prints a `level` for every member: score H2a again with its own, here 0.0125 as a placeholder. The same `--extractions-out` file is read back, so nothing is sent to the extractor or judged again.
+
+```bash
+python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --holm-alpha 0.0125 --report-out "$PRIV/h2a_holm.json"
+```
 
 **Done when:** `build` exits 0, prints `"lost"` (copy it into the addendum) and `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8`, `H1t`, `H4_own_writing` and `primary_family_input`, and `holm --family primary` and `holm --family secondary` exit 0, each with every member of its family and a `not_run` list that holds only hypotheses that did not run.
 
@@ -852,6 +861,20 @@ Rscript core/src/splinter/eval/mixed_model.R "$PRIV/mixed_model.csv" "$PRIV/mixe
 ```
 
 (Pass every rater's `--trials`, as for `score`; the export refuses a file set that does not match the key.) The report names the step of the registered simplification order it kept, why the earlier ones were left, and that the rater:item intercept is left out when no rater rated an item twice. Report its `H1_wald` beside H1's t test; if they disagree, the t test decides. **Done when:** both commands exit 0 and `mixed_model.json` has `coefficients`; if R cannot be run, report the model as not run (Amendment 1r).
+
+## Step 28. Make the results tables
+
+One Markdown file with the tables of the paper's section 6, from the reports of the steps above. **It computes no statistic**: every number is a scorer's, and the primary and secondary Holm steps are the family code's (`rating_score.holm_family`) on the reports' `*_family_input`, so the `holm` commands of step 27 are not needed for it. It reads the fields it prints by name and nothing else, so no rater, item or text reaches the file. Name every report: one that was never made is printed as "not run" with the reason. The A3 audit's report is step 5a of `laptop-training.md`.
+
+```bash
+python -m splinter.eval.results_tables --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
+```
+
+The last three reports are optional (A3o's H2a and the instrument's validation in step 18, the sensitivity run in step 26): a path with no file is printed as "not run". So is `--counterpart`, step 24b's report of the second sample, which is left off the line above so that no command there names both samples' files; add it if you made it. Withdrawals are in no file: write them into the paper's data table by hand.
+
+It refuses a sensitivity run given as a main decision report, a report whose numeric field holds text, and an existing `--out`. The file holds aggregates and each input's sha256, so it may be copied to the public repository; read it first.
+
+**Done when:** it exits 0, `reports_missing` names only reports that were not made (with the reason known to you), and every hypothesis in the tables has a verdict or "not run".
 
 ## What this runbook cannot rehearse
 

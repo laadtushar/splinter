@@ -118,6 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sc.add_argument("--holm-alpha", type=float, help="H2a only: Holm's level for H2a's step, e.g. 0.0125")
     va = sub.add_parser("validate", help="the validation report and gate")
     va.add_argument("--jsonl", required=True)
+    va.add_argument("--report-out", type=Path, help="also write the report to a new file (counts and statistics only)")
     ex = sub.add_parser("extract", help="run the instrument once per reply, appending to --out (resumable)")
     ex.add_argument("--items", required=True)
     ex.add_argument("--out", required=True, help="no default: real data lives in a private repository")
@@ -159,7 +160,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ScoredSetError, AnnotationError, h2a_runner.ItemsError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(json.dumps(report, indent=2, sort_keys=True))
+    body = json.dumps(report, indent=2, sort_keys=True)
+    if getattr(args, "report_out", None) is not None:
+        try:
+            with args.report_out.open("x", encoding="utf-8") as f:
+                f.write(body + "\n")
+        except OSError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+    print(body)
     return 0 if ok else 1
 
 

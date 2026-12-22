@@ -82,6 +82,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from .intervals import binom_cdf
@@ -184,7 +185,7 @@ def h10a_test(rep: Mapping | None) -> dict:
     if rep.get("arms") != H10A_ARMS or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (b, c, n)) or b + c > n:
         raise DecisionsError("the H10a probe report is malformed (arms W1 vs E3, and counts n >= better_only + other_only >= 0)")
     return {"arms": H10A_ARMS, "n": n, "better_only": b, "other_only": c, "difference": (b - c) / n if n else math.nan,
-            "p_one_sided": mcnemar_one_sided(b, c), "items": "absence probes", "answer": "label CORRECT or WRONG"}
+            "difference_ci95": difference_ci95({"better_only": b, "other_only": c, "n": n}), "p_one_sided": mcnemar_one_sided(b, c), "items": "absence probes", "answer": "label CORRECT or WRONG"}
 
 
 def holm(pvalues: Mapping[str, float]) -> dict[str, float]:
@@ -204,6 +205,19 @@ def bootstrap_interval(diffs: Sequence[float], rng: random.Random, reps: int = B
         return (math.nan, math.nan)
     means = sorted(sum(diffs[rng.randrange(n)] for _ in range(n)) / n for _ in range(reps))
     return (means[int(0.025 * reps)], means[min(reps - 1, int(math.ceil(0.975 * reps)) - 1)])
+
+
+@lru_cache(maxsize=None)
+def _difference_ci(better_only: int, other_only: int, n: int) -> tuple[float, float]:
+    diffs = [1] * better_only + [-1] * other_only + [0] * (n - better_only - other_only)
+    return bootstrap_interval(diffs, random.Random(DEFAULT_SEED), BOOTSTRAP)
+
+
+def difference_ci95(t: Mapping) -> list[float]:
+    """The 95% interval reported beside a paired McNemar comparison (preregistration §5, "no p-value stands alone"; Amendment 1g:
+    a bootstrap over items): `bootstrap_interval` over the items' differences (+1, -1 or 0), BOOTSTRAP resamples, DEFAULT_SEED.
+    It decides nothing."""
+    return list(_difference_ci(t["better_only"], t["other_only"], t["n"]))
 
 
 def sign_flip_p(diffs: Sequence[float], rng: random.Random, reps: int = PERMUTATIONS) -> float:
@@ -354,6 +368,7 @@ def score_h6(bank: Bank, stable: Sequence[str]) -> dict:
             out[h] = head | {"scored": False, "reason": f"no reply file for {' and '.join(missing)}"}
             continue
         t = compare(bank, better, other, stable)
+        t["difference_ci95"] = difference_ci95(t)
         if h == "H6a":
             t["difference_at_least_5pp"] = t["difference"] >= H6A_MARGIN
         out[h] = head | t
@@ -370,6 +385,8 @@ def score_h5b(bank: Bank, stable: Sequence[str]) -> dict:
     majority = Bank(bank.items, bank.answers, {"E0": bank.replies["E0"], "majority": {i: Reply(letter) for i in stable}})
     vs_a0 = compare(bank, "E0", "A0", stable)
     vs_majority = compare(majority, "E0", "majority", stable) | {"letter": letter}
+    for t in (vs_a0, vs_majority):
+        t["difference_ci95"] = difference_ci95(t)
     return head | {"vs_A0": vs_a0, "vs_majority": vs_majority, "p_one_sided": max(vs_a0["p_one_sided"], vs_majority["p_one_sided"])}
 
 
@@ -433,6 +450,7 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
     for h, (better, other) in TESTS.items():
         if better in bank.replies and other in bank.replies:
             t = compare(bank, better, other, stable)
+            t["difference_ci95"] = difference_ci95(t)
             for label in ("seen", "unseen"):
                 t[label] = compare(bank, better, other, [i for i in stable if bank.items[i].seen == (label == "seen")])
             diffs = [_wave_mean(bank.replies[better].get(i), bank.answers[i]) - _wave_mean(bank.replies[other].get(i), bank.answers[i])
