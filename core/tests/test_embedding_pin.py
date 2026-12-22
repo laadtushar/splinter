@@ -7,6 +7,7 @@ revision. Fake factories only: no model is downloaded and no network is used."""
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 
 import pytest
@@ -170,6 +171,25 @@ def test_check_pin_cli_refuses_a_different_revision(monkeypatch, tmp_path, capsy
 def test_check_pin_cli_refuses_an_unset_revision(monkeypatch, tmp_path, capsys):
     rc, _, err = _cli(monkeypatch, tmp_path, capsys, "", report())
     assert rc == 2 and "revision is not set" in err
+
+
+@pytest.mark.parametrize("flags", [[], ["--swap"], ["--before-freeze", "--frozen", "m.json"]])
+def test_the_job_must_be_told_the_frozen_set_or_that_there_is_none(monkeypatch, capsys, flags):
+    """After the freeze a run that forgot the manifest would put the held-out units back in the index."""
+    monkeypatch.setenv("SPLINTER_OWNER_CONFIG_DIR", str(CONFIG_DIR))
+    monkeypatch.delenv("DATABASE_URL", raising=False)  # refused before the database or a model is reached
+    assert emb.main(["--owner-id", OWNER_A, *flags], embedder_factory=lambda *a, **k: pytest.fail("a model was loaded")) == 2
+    assert "--before-freeze if no test set is frozen yet" in capsys.readouterr().err
+
+
+def test_every_embedding_command_in_the_docs_names_the_freeze_state():
+    root = CONFIG_DIR.parents[2]
+    found = 0
+    for p in [root / "deploy" / "README.md", *(root / "docs" / "runbooks").glob("*.md")]:
+        for cmd in re.findall(r"python -m splinter\.store\.embedding (--[^`\n]*)", p.read_text(encoding="utf-8")):
+            found += 1
+            assert any(f in cmd for f in ("--frozen ", "--before-freeze", "--check-pin")), f"{p.name}: {cmd[:80]}"
+    assert found >= 5
 
 
 def test_check_pin_needs_a_report(monkeypatch, capsys):

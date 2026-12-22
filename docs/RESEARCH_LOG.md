@@ -1466,6 +1466,15 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - RESULT [Certain: counts on the private Records]: the five calls gave 2,403 spoken lines with no unreadable line; 2,372 became Records, 16 went to the Vault and 15 were dropped by rule. 593 of the Owner's replies in them can be test items, all in March 2026. **With the four required classes of Amendment 2f a T now qualifies: 2026-02** (before the import, none did). T is not chosen: the rule runs again on freeze day, on the full exports.
 - FIXED: the freeze-day commands named two conversation classes and own writing, three of the four required; they now name all four.
 
+## 2026-12-22: the real Decisions logged after E can now be computed
+
+- FOUND [Certain: read of the code]: Amendment 1g items 1 and 9 register, without a test, how often each arm chose what the Owner did on the real Decisions logged after E. Nothing computed it.
+- BUILT [Certain: tests on invented text, stub and fake backends; no API call]: `eval.real_decisions` (`build`, `seal`, `score`) and `decision_runner run --real-decisions`. The registered-bank check stays mandatory for the held-out bank; items of one set are refused as the other.
+- CHOICE [Likely, drafter's, not yet in the pre-registration]: one As-of for every item, the first instant after E. Records between E and a decision could describe it. The cost: no arm sees anything that happened after E, so a decision that turns on later events is harder for every arm.
+- CHOICE [Likely, drafter's]: which option is shown as A is drawn per item from a seeded hash, because a person tends to write the chosen option first. A decision made at or before E is left out and counted. A missing or malformed reply counts as not matching, and no arm is refused for low coverage.
+- LIMITATION [Certain]: the log is the Owner's own account. Which decisions get logged, and how the scenario is worded after the choice, cannot be checked by code.
+- LIMITATION [Likely: from the code of the turn, not run on a real decision]: the logged text is not pseudonymised, and the arms' Anthropic calls (claim check, query expansion) see it. The runbook says to name nobody.
+
 ## 2026-12-22: the import command takes the ticked names lists
 
 - FOUND [Certain: test on invented text]: the import command (`python -m splinter.ingestion`) knew by name only the people of the conversations it read. Someone who is only talked about stayed in the text unless the context judge dropped the whole message. The private imports of December were made by a script that did use the ticked lists, so the Records already imported are not affected.
@@ -1494,11 +1503,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
 - LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
 
-## 2026-12-22: the real Decisions logged after E can now be computed
+## 2026-12-22: the runbooks' commands checked against the code
 
-- FOUND [Certain: read of the code]: Amendment 1g items 1 and 9 register, without a test, how often each arm chose what the Owner did on the real Decisions logged after E. Nothing computed it.
-- BUILT [Certain: tests on invented text, stub and fake backends; no API call]: `eval.real_decisions` (`build`, `seal`, `score`) and `decision_runner run --real-decisions`. The registered-bank check stays mandatory for the held-out bank; items of one set are refused as the other.
-- CHOICE [Likely, drafter's, not yet in the pre-registration]: one As-of for every item, the first instant after E. Records between E and a decision could describe it. The cost: no arm sees anything that happened after E, so a decision that turns on later events is harder for every arm.
-- CHOICE [Likely, drafter's]: which option is shown as A is drawn per item from a seeded hash, because a person tends to write the chosen option first. A decision made at or before E is left out and counted. A missing or malformed reply counts as not matching, and no arm is refused for low coverage.
-- LIMITATION [Certain]: the log is the Owner's own account. Which decisions get logged, and how the scenario is worded after the choice, cannot be checked by code.
-- LIMITATION [Likely: from the code of the turn, not run on a real decision]: the logged text is not pseudonymised, and the arms' Anthropic calls (claim check, query expansion) see it. The runbook says to name nobody.
+- CHECKED [Certain: read against each command's parser]: 175 `python -m splinter` and `scripts/*.py` mentions in the runbooks and READMEs. Every module, flag and choice exists. Six faults were in the text around them.
+- FOUND [Certain: code], the serious one: after a restore, `restore.md` had the Owner run the embedding job without the frozen manifest, and gave "0 units without a vector" as done. After the freeze the held-out units have no vector on purpose, so that would have put the test set back in the index. It never ran: nothing is frozen or deployed yet.
+- FIXED: `python -m splinter.store.embedding` now refuses to start unless it is given `--frozen` or told `--before-freeze`. `restore.md` separates the two cases, and `deploy/README.md` step 12 uses the command instead of a pasted script. A test reads every embedding command in the runbooks for one of the flags.
+- FIXED, the rest: the restore steps now enable the two database extensions that the skipped migrations used to make; `grants revoke` carries the two settings it refuses to run without; the laptop runbook uses the freeze runbook's private folder and says where A2's other replies come from; the embedding revision is copied from step 13, where it is chosen, not step 12.

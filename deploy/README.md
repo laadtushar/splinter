@@ -168,15 +168,11 @@ curl -si -X OPTIONS $API/v1/ask -H "Origin: https://other.example.net" -H "Acces
 The Owner's Records come from the private pipeline (ingestion, privacy), which runs on the Owner's machine and calls `PostgresRecordStore(conn, OWNER_ID).write_records(records, facet_id=...)` with the **admin** connection (`SPLINTER_ADMIN_DATABASE_URL`, the Owner's own, never the service's). Then the embedding job (`pip install -e 'core[db,bench]'`):
 
 ```
-SPLINTER_OWNER_CONFIG_DIR=<private dir> python - <<'PY'
-import os, psycopg
-from splinter.twin.config import OwnerConfig
-from splinter.store.embedding import run_embedding_job
-cfg = OwnerConfig.load(os.environ["SPLINTER_OWNER_ID"])
-with psycopg.connect(os.environ["SPLINTER_ADMIN_DATABASE_URL"], autocommit=True) as conn:
-    print(run_embedding_job(conn, cfg))   # the model id and the targets come from the config
-PY
+SPLINTER_OWNER_CONFIG_DIR=<private dir> DATABASE_URL="$SPLINTER_ADMIN_DATABASE_URL" \
+  python -m splinter.store.embedding --owner-id <OWNER_ID> --before-freeze   # the model id and the targets come from the config
 ```
+
+After the freeze, replace `--before-freeze` with `--frozen <frozen.json> --expect-sha256 <SHA>`. The command refuses to run with neither: it would put the held-out test units back in the index.
 
 Friend chat stays off until the test set is frozen (spec §12 item 3); until then embed in Owner mode as above.
 
