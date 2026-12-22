@@ -256,6 +256,11 @@ def test_h1t_is_reported_apart_and_no_other_figure_moves(built):
     extra = {"H1t", "H4:own_writing"}
     assert {k: v for k, v in topic["secondary_family_input"].items() if k not in extra} == plain["secondary_family_input"]
     assert not extra & set(plain["secondary_family_input"]) and extra <= set(topic["secondary_family_input"])
+    # Amendment 2b: H1t is a member of the fixed secondary family; when it cannot be computed it says why
+    assert plain["secondary_family_not_run"]["H1t"] == "not run: no topic trial was rated" and "H1t" not in topic["secondary_family_not_run"]
+    assert topic["h4_strata"] == sorted([*plain["h4_strata"], "own_writing"])
+    held = rs.holm_family(topic["secondary_family_input"], "secondary", topic["h4_strata"])
+    assert {"H1t", "H4:own_writing"} <= set(held["reject_at_0.05"]) | set(held["adjusted"]) and "H1t" not in held["not_run"]
     h1t = topic["H1t"]
     assert h1t["raters"] == 5 and h1t["accuracy_A0"] > 0.8 and h1t["accuracy_A3"] < 0.3
     assert h1t["p_one_sided"] < 0.01 and h1t["p_one_sided"] == topic["secondary_family_input"]["H1t"]
@@ -270,6 +275,7 @@ def test_h1t_needs_five_trials_on_each_arm(built):
     key, files, _ = build(world, roster(1, 1), public_topics=public)  # 5 A0 and 4 A3 each
     out = analyse(key, files, rated(key, files, p_a0=0.9, p_a3=0.5))
     assert out["H1t"]["raters"] == 0 and out["H1t"]["p_one_sided"] is None and "H1t" not in out["secondary_family_input"]
+    assert out["secondary_family_not_run"]["H1t"] == "not computable: fewer than 2 values"
     assert rs.TOPIC_MIN_TRIALS == 5
 
 

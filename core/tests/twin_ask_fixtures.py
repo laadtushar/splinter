@@ -107,7 +107,7 @@ class FakeAnthropic:
     def _kind(kw: dict) -> str:
         props = kw.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
         return ("generation" if "reply_text" in props else "claim_check" if "verdicts" in props
-                else "extraction" if "untagged_claims" in props else "question" if "question" in props
+                else "extraction" if "untagged_claims" in props or "claims" in props else "question" if "question" in props
                 else "topic" if "topic" in props else "expansion")
 
     def _create(self, **kw):
@@ -136,4 +136,5 @@ class FakeAnthropic:
                 claim, _, lines = b.partition("\nCited messages:\n")
                 verdicts.append({"claim": n, "verdict": self.judge(claim.split(": ", 1)[1], lines.splitlines())})
             return _response(json.dumps({"verdicts": verdicts}), usage=self.check_usage)
-        return _response(json.dumps({"untagged_claims": self.extracted}), usage=self.extract_usage)
+        key = "claims" if "claims" in kw["output_config"]["format"]["schema"]["properties"] else "untagged_claims"  # H2a's extractor, or the live one
+        return _response(json.dumps({key: self.extracted}), usage=self.extract_usage)

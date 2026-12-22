@@ -341,8 +341,9 @@ def test_auc_dprime_holm():
     assert rs.dprime(50, 100) == pytest.approx(0.0) and rs.dprime(100, 100) < 5
     out = rs.holm_family({"H1": 0.01, "H2a": 0.02, "H3a": 0.03, "H5": 0.04}, "primary")
     assert out["adjusted"] == {"H1": 0.04, "H2a": 0.06, "H3a": 0.06, "H5": 0.06} and out["reject_at_0.05"] == ["H1"]
+    assert rs.holm_family({"H1": 0.01}, "primary")["not_run"] == ["H2a", "H3a", "H5"]
     with pytest.raises(rs.RatingScoreError):
-        rs.holm_family({"H1": 0.01}, "primary")
+        rs.holm_family({"H9": 0.01}, "primary")
 
 
 # --- the scorer's refusals -----------------------------------------------------------------------------------------------

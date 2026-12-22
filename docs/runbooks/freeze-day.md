@@ -41,16 +41,22 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `replay_items.jsonl`, `results.jsonl` | steps 16, 17 | the style items: prompts, replies, evidence, claim checks | steps 18, 19 |
 | `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 16, 17 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 19 |
 | `extractions.jsonl`, `h2a.json` | step 18 | extracted claims, the H2a report | the paper |
+| `h2b_flags.jsonl` | step 19 | A3's replies with the claims extracted after the replay and the checker's verdicts (Amendment 2a) | step 19 |
 | `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 19 | the blind sheet, its key, the labels, the report | the paper |
 | `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; `label: null`) and its key | steps 22 to 24 |
 | `abstain_filled.jsonl`, `mqa_filled.jsonl`, `abstain_relabel_*.jsonl`, `mqa_relabel_*.jsonl` | steps 22, 23 | the Owner's labels (first pass, then the seeded relabel sample with its map back) | step 24 |
 | `mqa_score.json`, `abstain_kappa.json`, `mqa_kappa.json` | step 24 | aggregates only: H3a, H3b, H3c, UNSURE counts, Cohen's kappa | the paper |
+| `cqa_anchors.jsonl`, `cqa_drafts.jsonl`, `cqa_review.csv`, `cqa_queries.jsonl`, `cqa_manifest.json`, `cqa_abstain_manifest.json` | step 24b | the second memory-QA sample: anchors (ids and strata), blank question rows, the review file (Counterpart text), the Owner's questions, the two manifests | step 24b |
+| `cqa_items.jsonl`, `cqa_abstain_items.jsonl`, `cqa_results_a3.jsonl`, `cqa_abstain_results_a3.jsonl` | step 24b | its replay items and the registered Twin's replies | step 24b |
+| `cqa_sheet.jsonl`, `cqa_key.jsonl`, `cqa_abstain_sheet.jsonl`, `cqa_abstain_key.jsonl`, `cqa_filled.jsonl`, `cqa_abstain_filled.jsonl`, `cqa_score.json` | step 24b | its blind sheets (Counterpart text), keys, the Owner's labels and the descriptive report | the paper (aggregates only) |
 | `probe_*.jsonl`, `probes.json`, `probes_score.json` | step 25 | the H10a probes: drafts, approved questions, manifest, runner items, blind sheet and key, labels, aggregates | steps 25, 26 |
 | `elicitation/elicitation.jsonl` | the elicitation (Amendment 1g) | the interview and battery answers | step 25 |
 | `elicited_records.jsonl`, `elicited_corpus.jsonl`, `elicited_vault.jsonl` | step 25 | the elicited Records as candidates, and anything the ingestion routed to the Vault | step 25 |
 | `elicited.jsonl`, `elicited_profile.json` | steps 25, 26 | the elicited Records' export (the ingestion CLI's output for the interview and battery; a file of E's addendum entry) and E2's learned profile (statements citing those Records, the model and prompt hash) | steps 25, 26 |
 | `exemplar_bank.json`, `heldout_items.jsonl`, `heldout_answers.jsonl` | the vignette banks, before the elicitation | the exemplar vignette bank, the held-out bank's items (`id`, `scenario`, `options`, plus the `eval.decisions` fields) and the Owner's two waves | steps 25, 26 |
 | `exemplar_answers.jsonl`, `heldout_manifest.json` | step 25 | the Owner's `decision` events on the exemplar bank; the held-out manifest | steps 25, 26 |
+| `names.txt`, `w1.json` | step 25 **[HUMAN]** (names) | every person the Owner may have named in an answer, one per line; W1's trainer config | step 25 |
+| `w1_export/`, `w1/`, `w1_audit/` | step 25 | W1's training set, its adapter and run JSON, the audit report | steps 25, 26 |
 | `exemplar_profile.json`, `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json`, `decisions_b_seal.json`, `decisions_b_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
 | `public_topics.txt` | step 27 | the Owner's own list of which `style_topic` pieces are already public: a Record content hash per uncommented line, and a preview of every piece; the only writing a rater may be shown (H1t) | step 27 |
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
@@ -112,10 +118,14 @@ export OPINION_AS_OF=PASTE_THE_TIME_NOTED_IN_STEP_8
 export OPINION_SHA=PASTE_THE_OPINION_MANIFEST_SHA256_FROM_STEP_10
 export BRIEF_SHA=PASTE_THE_SELF_MODEL_BRIEF_SHA256_FROM_STEP_11
 export BIO_SHA=PASTE_THE_BIO_SHA256_FROM_STEP_11B
+export CQA_SEED=20261224   # step 24b, the second memory-QA sample (Amendment 2c): its own draw
+export CQA_SIZE=150        # step 24b: the sample's target size, the drafter's default, open to the Owner
+export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
+export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_12
 export BASE_MODEL=PASTE_THE_BASE_MODEL_DIRECTORY   # the MODEL_DIR of laptop-training.md step 0
 export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # A3's adapter (laptop-training.md step 4): change the seed to the one you chose
-export W1_ADAPTER=PASTE_THE_W1_ADAPTER_DIRECTORY   # steps 25 and 26 only: the adapter trained on the elicitation package (Amendment 1g item 8)
+export W1_ADAPTER="$PRIV/w1/adapter"   # steps 25 and 26 only: W1's second adapter, which step 25 trains on the elicitation package (Amendment 1g item 8)
 export SPLINTER_REQUIRE_EMBEDDING_PIN=1   # the re-embed, the replay and the live service refuse an unpinned embedding model
 mkdir -p "$PRIV"
 # the service connection (the role the Twin runs as; row-level security sees the Owner) and the Owner's own admin connection:
@@ -489,10 +499,16 @@ Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; 
 
 ## Step 19. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
 
-H2b (claim-check precision) needs a human to label every claim the claim check flagged. The first command writes a blind sheet (per reply: the prompt, the evidence and the flagged claims in shuffled order, each with `confirmed: null`, no verdict, reason, draft or model id) and a separate key.
+H2b (claim-check precision) needs a human to label every claim the claim check flagged. **A3 tags no claims** (`voice/generate.py`), so the live check had nothing to flag while step 17 ran; leave `[guard] extract_untagged_claims` off (on, the guard would regenerate or dodge A3's replies, and every claim it extracted would be flagged without any check). The flags are made now, from the saved replies (Amendment 2a). The first command reads `results_a3.jsonl`, never changes it (its sha256 is recorded), and writes `h2b_flags.jsonl`: per reply, H2a's claim extractor (facts only, no plans), then the production claim checker with each claim against every evidence line the reply was given. It calls the Haiku API and is paid: about $1 to $2 for 800 replies [Guessing: never run on real replies; the estimate is about $0.0015 a reply at Haiku 5.5's $0.10 / $0.50 per million tokens], capped by `--max-cost-usd` (the spend recorded in the file plus this run's). It is resumable: a re-run does only the replies not yet in the file, including any whose call failed or was refused (nothing is written for them). Re-run until it prints `"complete": true`; it prints counts only.
 
 ```bash
-python -m splinter.eval.s9_grader h2b-sheet --results "$PRIV/results_a3.jsonl" --sheet-out "$PRIV/h2b_sheet.jsonl" --key-out "$PRIV/h2b_key.jsonl"
+python -m splinter.eval.s9_grader h2b-flags --results "$PRIV/results_a3.jsonl" --out "$PRIV/h2b_flags.jsonl" --max-cost-usd 5
+```
+
+Then the blind sheet. It refuses a part-done flags file. The command writes a blind sheet (per reply: the prompt, the evidence and the flagged claims in shuffled order, each with `confirmed: null`, no verdict, reason, draft or model id) and a separate key.
+
+```bash
+python -m splinter.eval.s9_grader h2b-sheet --results "$PRIV/h2b_flags.jsonl" --sheet-out "$PRIV/h2b_sheet.jsonl" --key-out "$PRIV/h2b_key.jsonl"
 ```
 
 Copy the sheet to `$PRIV/h2b_filled.jsonl` and set every claim's `confirmed` to `true` (the claim is ungrounded: the flag was right) or `false`. Do not open the key while labelling. The instrument's own validation gate (Amendment 1c) is a separate human task and is not run here. Then score:
@@ -513,11 +529,9 @@ The must-abstain answers get the same kind of sheet: per reply, the question, it
 python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/abstain_manifest.json" --expect-abstain-sha256 "$ABSTAIN_SHA" --authored "$PRIV/abstain_authored.json" --records "$PRIV/records.jsonl" --results "$PRIV/abstain_results_a3.jsonl" --results "$PRIV/abstain_results_a1.jsonl" --sheet-out "$PRIV/abstain_sheet.jsonl" --key-out "$PRIV/abstain_key.jsonl"
 ```
 
-**A3 tags no claims** (`voice/generate.py`), so its replies are flagged only if the Owner's config had `[guard] extract_untagged_claims = true` when step 17 ran. With it off, `h2b-sheet` prints `flagged_claims` 0 and `h2b-score` refuses the empty sheet (exit 2): H2b has nothing to score, and the Owner records what happens to it before any rating.
-
 The sheets are labelled in steps 22 to 24 (Amendment 1h): the Owner labels every reply, blind to arm, one `label` per row.
 
-**Done when:** `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `registered`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to both arms' must-abstain results minus the left-out counts, `rows_by_arm` with `A1` and `A3`, `results_sha256` (copy both into the private note), `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `registered`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
+**Done when:** `h2b-flags` exits 0 and prints `"complete": true`, `"arm": "A3"`, `failed` 0 and `input_sha256` equal to `sha256sum` of `results_a3.jsonl`; `h2b-sheet` exits 0 and prints `flagged_claims` equal to the number of claims in the sheet, every `confirmed` in `h2b_filled.jsonl` is `true` or `false` (the score refuses a null), `h2b-score` prints the H2b report and writes `$PRIV/h2b.json`, and `mqa-sheet` exits 0, prints `rows` equal to the memory-QA results minus the left-out counts, `qa_manifest_sha256` equal to `QA_SHA` and an `instrument` that starts with `registered`, and writes both of its files; `must_abstain sheet` exits 0, prints `rows` equal to both arms' must-abstain results minus the left-out counts, `rows_by_arm` with `A1` and `A3`, `results_sha256` (copy both into the private note), `rows_by_kind`, `abstain_manifest_sha256` equal to `ABSTAIN_SHA`, `answer_reachable` 0 and an `instrument` that starts with `registered`. Exit 1 from `h2b-score` means the pass rule is not met (or there are too few flags), not an error.
 
 ## Step 20. Export the preference data
 
@@ -575,7 +589,57 @@ python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/abstain_filled.json
 python -m splinter.eval.mqa_score kappa --first-sheet "$PRIV/mqa_filled.jsonl" --second-sheet "$PRIV/mqa_relabel_filled.jsonl" --relabel-key "$PRIV/mqa_relabel_key.jsonl" --report-out "$PRIV/mqa_kappa.json"
 ```
 
-**Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` (A3 against A1) with its McNemar p, `H3b` (A3 minus A2, lower one-sided bound against -5 pp), `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate` per arm with its intervals; both `kappa` commands exit 0 and write their reports (Cohen's kappa per sheet, reported with the sample size, and on the must-abstain sheet a second kappa under `leaked`). Exit 2 means a refusal (a null or unknown label, a missing or contradictory `leaked` mark, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
+**Done when:** `score` exits 0, the `labels sha256` it printed first equal the two values in the private note, `$PRIV/mqa_score.json` holds `H3a` (A3 against A1) with its McNemar p, `H3b` (A3 minus A2, lower one-sided bound against -5 pp), `H3c` with Wilson and cluster-bootstrap intervals, the `unsure` counts and `leak_rate` per arm with its intervals; both `kappa` commands exit 0 (a second pass with fewer rows than the registered sample is refused) and write their reports (Cohen's kappa per sheet, reported with the sample size, and on the must-abstain sheet a second kappa under `leaked`). Exit 2 means a refusal (a null or unknown label, a missing or contradictory `leaked` mark, a results file that is not the one the key sealed, or an output inside the public repo), not a result.
+
+## Step 24b. The second memory-QA sample: what Counterparts told the Owner **[HUMAN]**
+
+The frozen memory-QA anchors of steps 6 to 24 are the Owner's own Records. This second sample asks about Records a Counterpart wrote (Amendment 2c, Owner decision 2026-12-21). It is reported on its own, is descriptive, enters no Holm family and is never pooled with the first: its item ids start `mqc:` and `absc:`, and `mqa_score` refuses to score the two together. Run it after step 24, on the Owner's machine only. Every file it writes is private: the review file and the sheets hold Counterparts' words.
+
+**Which Records.** A Record that sits in the same exchange as a frozen test item, written by a Counterpart at the full consent level, dated at or after T, not Vault, at least three words; one Record per exchange, picked by the seed, then the usual stratified draw. These Records are already held back by the frozen set (they are the test items' `context_ids`), so the frozen manifest and everything hidden from tuning, training, retrieval selection and export are unchanged. A Counterpart marked context-only or none is never asked about.
+
+If a Counterpart withdraws consent before the replay, delete their rows from `cqa_queries.jsonl` and build again to a new file: an anchor without a question is left out.
+
+**Nothing is drafted by a model.** `questions draft --set counterpart` writes blank rows and sends no text anywhere; the Owner writes each question in the review file (decision `edit`), or rejects the row. At a guess of one minute a question, 150 questions take about 2.5 hours [Guessing], in as many sittings as the Owner likes.
+
+```bash
+python -m splinter.eval.frozen_qa anchors --sample counterpart --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$CQA_SEED" --size "$CQA_SIZE" --out "$PRIV/cqa_anchors.jsonl"
+python -m splinter.eval.questions draft --set counterpart --anchors "$PRIV/cqa_anchors.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_drafts.jsonl"
+python -m splinter.eval.questions review --drafts "$PRIV/cqa_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_review.csv"
+```
+
+The Owner fills `cqa_review.csv`. Then apply it and build both manifests: the answerable one, and its future-leak must-abstain items (the same questions, asked As-of the answer Record's own date, so the answer is not knowable yet). `apply` prints `final_flagged`, the questions that copy their Record's wording: reword them and apply to a new file if it is high.
+
+```bash
+python -m splinter.eval.questions apply --review "$PRIV/cqa_review.csv" --drafts "$PRIV/cqa_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_queries.jsonl"
+python -m splinter.eval.frozen_qa build --sample counterpart --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$CQA_SEED" --size "$CQA_SIZE" --queries "$PRIV/cqa_queries.jsonl" --out "$PRIV/cqa_manifest.json"
+export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
+python -m splinter.eval.must_abstain build --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --dev-manifest "$PRIV/dev_manifest.json" --expect-dev-sha256 "$DEV_SHA" --seed "$CQA_SEED" --out "$PRIV/cqa_abstain_manifest.json"
+export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
+```
+
+Add both sha256 values and `CQA_SEED` to the freeze addendum, dated, and push it **before any reply of this sample is generated**. Then replay the registered Twin (A3) on both. The replay runs on the Owner's machine: retrieval puts Counterparts' words from after T into the prompt, which Amendment 1l does not allow on Modal, and `replay run` refuses these items inside a Modal container. As in step 17, the query expansion and the claim check are Claude's.
+
+```bash
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --out "$PRIV/cqa_items.jsonl"
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --abstain-manifest "$PRIV/cqa_abstain_manifest.json" --expect-abstain-sha256 "$CABSTAIN_SHA" --out "$PRIV/cqa_abstain_items.jsonl"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --items "$PRIV/cqa_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/cqa_results_a3.jsonl"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/cqa_abstain_manifest.json" --expect-abstain-sha256 "$CABSTAIN_SHA" --items "$PRIV/cqa_abstain_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/cqa_abstain_results_a3.jsonl"
+```
+
+Write the blind sheets, copy each, and label every row as in step 22 (`label`, and on the must-abstain sheet `leaked`). About 300 replies at 30 seconds each is about 2.5 hours [Guessing].
+
+```bash
+python -m splinter.eval.s9_grader mqa-sheet --results "$PRIV/cqa_results_a3.jsonl" --records "$PRIV/records.jsonl" --sheet-out "$PRIV/cqa_sheet.jsonl" --key-out "$PRIV/cqa_key.jsonl"
+python -m splinter.eval.must_abstain sheet --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --abstain-manifest "$PRIV/cqa_abstain_manifest.json" --expect-abstain-sha256 "$CABSTAIN_SHA" --records "$PRIV/records.jsonl" --results "$PRIV/cqa_abstain_results_a3.jsonl" --sheet-out "$PRIV/cqa_abstain_sheet.jsonl" --key-out "$PRIV/cqa_abstain_key.jsonl"
+cp "$PRIV/cqa_sheet.jsonl" "$PRIV/cqa_filled.jsonl"
+cp "$PRIV/cqa_abstain_sheet.jsonl" "$PRIV/cqa_abstain_filled.jsonl"
+```
+
+```bash
+python -m splinter.eval.mqa_score score --sample counterpart --answerable-sheet "$PRIV/cqa_filled.jsonl" --answerable-key "$PRIV/cqa_key.jsonl" --answerable-results "$PRIV/cqa_results_a3.jsonl" --abstain-sheet "$PRIV/cqa_abstain_filled.jsonl" --abstain-key "$PRIV/cqa_abstain_key.jsonl" --abstain-results "$PRIV/cqa_abstain_results_a3.jsonl" --report-out "$PRIV/cqa_score.json"
+```
+
+**Done when:** `frozen_qa build` printed `items` near the anchors count and `no_query` equal to the rows you rejected or left blank, both replays exit 0 with `"failed": 0`, `score` exits 0, and `$PRIV/cqa_score.json` says `"sample": "counterpart"`, `"descriptive": true` and holds accuracy, abstention and the leak rate with their intervals and no hypothesis name. Only those aggregates and the sha256 values leave the laptop.
 
 ## Step 25. H10a: the absence and presence probes, after the elicitation **[HUMAN]**
 
@@ -622,11 +686,22 @@ python -m splinter.eval.elicitation_arms build-profile --elicited-records "$PRIV
 export PROFILE_SHA=PASTE_THE_profile_sha256_THE_BUILD_PRINTED
 ```
 
+Then train W1's adapter, once, before any probe or vignette is put to W1 (Amendment 1g item 8, Amendment 1z). **[HUMAN]** write `$PRIV/names.txt` first: every person you may have named in an interview answer or a vignette reason, one name per line (full names; first names are matched too). An answer or reason that names one is left out of the training set (item 6: it is that person's Counterpart data). Write the trainer config with `python -c "import json, sys; json.dump({'base_model': sys.argv[1]}, open(sys.argv[2], 'w'))" "$BASE_MODEL" "$PRIV/w1.json"` (defaults: rank 16, at most 3 epochs, learning rate 2e-4, seed 0, 2,048 tokens). The export holds each interview question, battery item and exemplar vignette with your answer, and a tenth of the items for validation; the training run loads A3's adapter frozen and trains only the second one; the audit repeats that recipe with canaries (`laptop-training.md` step 5a explains the report). These run on the laptop, in the training environment (`laptop-training.md` step 0); where W1 is trained on Modal instead, the same commands take `--where modal` (Amendment 1m).
+
+```bash
+python -m splinter.voice.elicitation_export --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --vault "$PRIV/elicited_vault.jsonl" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --names "$PRIV/names.txt" --out "$PRIV/w1_export"
+python -m splinter.voice.train w1 --config "$PRIV/w1.json" --data "$PRIV/w1_export" --a3-adapter "$A3_ADAPTER" --out "$PRIV/w1" --where laptop --check
+python -m splinter.voice.train w1 --config "$PRIV/w1.json" --data "$PRIV/w1_export" --a3-adapter "$A3_ADAPTER" --out "$PRIV/w1" --where laptop
+python -m splinter.voice.audit --config "$PRIV/w1.json" --data "$PRIV/w1_export" --a3-adapter "$A3_ADAPTER" --out "$PRIV/w1_audit" --where laptop
+```
+
+Record the export's `examples_sha256`, `items_by_kind` and `left_out`, the run's `adapter_sha256` and the audit's verdict in the elicitation addendum. **An audit that exits 1 means W1 does not pass: no W1 or W2 reply is made or scored** (item 8).
+
 Record `PROFILE_SHA`, the profile's model and its sections (`values`, `habits`, `decisions`, `tastes`) in the elicitation addendum (item 12). Then put every probe question to W1 and to E3 with the runner, one results file per arm (rows `{probe_id, arm, manifest_sha256, reply_text}`, one per item, plus the generator's provenance block; a file holds one arm, one generator and one As-of, and a re-run resumes it):
 
 ```bash
 export ELICIT_ASOF=PASTE_A_TIME_AFTER_THE_ELICITATION_CLOSED   # ISO 8601 with a zone, e.g. 2027-02-01T00:00:00+00:00
-python -m splinter.eval.probe_runner run --arm W1 --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/probe_results_w1.jsonl"
+python -m splinter.eval.probe_runner run --arm W1 --a3-adapter "$A3_ADAPTER" --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/probe_results_w1.jsonl"
 python -m splinter.eval.probe_runner run --arm E3 --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/probe_results_e3.jsonl"
 ```
 
@@ -641,7 +716,7 @@ python -m splinter.eval.probes score --manifest "$PRIV/probes.json" --expect-sha
 
 The intra-rater sample and kappa of steps 23 and 24 (`mqa_score relabel-sample`, `kappa`) read the probe sheet unchanged. The decision-arm score takes the report: `python -m splinter.eval.decisions score ... --h10a-report "$PRIV/probes_score.json"`; without it H10a stays at p = 1 in its Holm family.
 
-**Done when:** `build-profile` exits 0 and prints `profile_sha256` and a statement count above 0 and `PROFILE_SHA` is in the addendum, both `draft` commands exit 0, `build` prints `counts` and the `shortfall` against the planned 60 and 60 (a shortfall is reported in the addendum, not hidden), `PROBES_SHA` is in the addendum with both prompt sha256 values, the sheet command exits 0 and its `results_sha256` values are in the private note, the filled file's sha256 is in the note before `score` runs, and `score` exits 0 with `h10a.scored` true, `better_only`, `other_only` and `p_one_sided`, and each arm's answer rate on both kinds.
+**Done when:** the export, the `w1` run and the audit exit 0, `$PRIV/w1/run.json` says `"status": "completed"` with `init_adapter_sha256` equal to A3's adapter sha256, `build-profile` exits 0 and prints `profile_sha256` and a statement count above 0 and `PROFILE_SHA` is in the addendum, both `draft` commands exit 0, `build` prints `counts` and the `shortfall` against the planned 60 and 60 (a shortfall is reported in the addendum, not hidden), `PROBES_SHA` is in the addendum with both prompt sha256 values, the sheet command exits 0 and its `results_sha256` values are in the private note, the filled file's sha256 is in the note before `score` runs, and `score` exits 0 with `h10a.scored` true, `better_only`, `other_only` and `p_one_sided`, and each arm's answer rate on both kinds.
 
 ## Step 26. H9 to H10 and H5b: put the held-out vignettes to the nine arms **[HUMAN]**
 
@@ -669,12 +744,12 @@ python -m splinter.eval.decision_runner run --arm E2 --items "$PRIV/heldout_item
 python -m splinter.eval.decision_runner run --arm E3 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_e3.jsonl"
 python -m splinter.eval.decision_runner run --arm "Cø" --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_c0.jsonl"
 python -m splinter.eval.decision_runner run --arm Clen --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --passive-records "$PRIV/ingested.jsonl" --e3-results "$PRIV/decisions_e3.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_clen.jsonl"
-python -m splinter.eval.decision_runner run --arm W1 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_w1.jsonl"
-python -m splinter.eval.decision_runner run --arm W2 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_w2.jsonl"
+python -m splinter.eval.decision_runner run --arm W1 --a3-adapter "$A3_ADAPTER" --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_w1.jsonl"
+python -m splinter.eval.decision_runner run --arm W2 --a3-adapter "$A3_ADAPTER" --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_w2.jsonl"
 python -m splinter.eval.decision_runner run --arm A0 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --bio "$PRIV/bio.txt" --expect-bio-sha256 "$BIO_SHA" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_a0.jsonl"
 ```
 
-A0 takes no `--adapter` and is refused with one, or with a bio that does not hash to `$BIO_SHA`. Its system block holds the decision instruction (`arm_a0.DECISION_INSTRUCTION`, its sha256 on every row) in place of the chat-reply one. The score report's `h5b_test` compares E0 with A0 and with the majority class on the stable items; its p in `secondary_family_input` is the larger of the two, unadjusted, and goes to `python -m splinter.eval.rating_score holm --family secondary`. If A0 is not run, leave out its `--replies`: H5b goes in at p = 1, recorded as a deviation. `seal` refuses reply files whose base model revision or decoding differ between arms.
+A0 takes no `--adapter` and is refused with one, or with a bio that does not hash to `$BIO_SHA`. Its system block holds the decision instruction (`arm_a0.DECISION_INSTRUCTION`, its sha256 on every row) in place of the chat-reply one. The score report's `h5b_test` compares E0 with A0 and with the majority class on the stable items; its p in `secondary_family_input` is the larger of the two, unadjusted, and goes to `python -m splinter.eval.rating_score holm --family secondary`. If A0 is not run, leave out its `--replies`: H5b goes in at p = 1, recorded as a deviation. H5 is in the report's `h5_test` (how often E0 matches your two waves over how often your waves match each other, its studentised one-sided 95% lower bound and p; Amendment 2b) and `primary_family_input`; it passes only if its Holm-adjusted p is below .05. An arm with replies to fewer than 95% of the items is refused. For the registered sensitivity run without the flagged held-out items (Amendment 1g item 11), run the same `score` again with `--drop-flagged` and a file of their ids, one per line, and another `--report-out`; its report holds no family input. `seal` refuses reply files whose base model revision or decoding differ between arms.
 
 Run Clen after E3 (its filler is sized per item from E3's rows). Then seal every choice file before the answers are opened, and score. The scorer re-hashes each file against the seal and refuses a mismatch; pass the H10a report of step 25 so H10a is scored rather than held at p = 1.
 
@@ -717,7 +792,7 @@ python -m splinter.eval.decisions seal --replies E0="$PRIV/decisions_e0.jsonl" -
 python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --items "$PRIV/heldout_items.jsonl" --answers "$PRIV/heldout_answers.jsonl" --replies E0="$PRIV/decisions_e0.jsonl" --replies B1="$PRIV/decisions_b1.jsonl" --replies B2="$PRIV/decisions_b2.jsonl" --replies B3="$PRIV/decisions_b3.jsonl" --report-out "$PRIV/decisions_b_score.json"
 ```
 
-B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family and H5b are unscored by design (H5b is left out of `secondary_family_input`); step 26's report is the one for H9 to H10a and H5b.
+B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family and H5b are unscored by design (H5b is left out of `secondary_family_input`; H5 is in both reports and is the same number); step 26's report is the one for H9 to H10a, H5 and H5b.
 
 **Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
 
@@ -757,16 +832,17 @@ python -m splinter.eval.rating_site release --owner-id "$OWNER_ID" --claims-json
 python -m splinter.eval.rating_site export --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/ratings.jsonl" --covariates-out "$PRIV/covariates.jsonl"
 ```
 
-Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value). The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over the primary family needs H1's `p_one_sided` with the H2a, H3a and H5 p-values from steps 18, 24 and 26 (all four, or it refuses).
+Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value). The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over each family, from one member list in the code: each report's `primary_family_input` and `secondary_family_input` give the p-values (H1 here, H2a in step 18's `h2a.p_value`, H3a and H3b in step 24, H2b in step 19, H5 and H5b in step 26, H6a and H6b in the B arms' report). A member not passed is put in at p = 1 and listed under `not_run`; a name that is not a member of the family is refused. The secondary family also needs `--rating-report`, which names H4's strata. H1t has no scorer yet: it stays at p = 1.
 
 ```bash
 python -m splinter.eval.rating_score score --trials "$PRIV/rating_trials/trials_g1.jsonl" --trials "$PRIV/rating_trials/trials_g2.jsonl" --key "$PRIV/rating_key_returned.jsonl" --ratings "$PRIV/ratings.jsonl" --covariates "$PRIV/covariates.jsonl" --report-out "$PRIV/rating_score.json"
 python -m splinter.eval.rating_score holm --family primary --p H1=0.01 --p H2a=0.02 --p H3a=0.03 --p H5=0.04
+python -m splinter.eval.rating_score holm --family secondary --rating-report "$PRIV/rating_score.json" --p H2b=0.02 --p H3b=0.03 --p H5b=0.04
 ```
 
 (Pass one `--trials` per rater file; the two above are the pattern. The `holm` values are placeholders: read H1's from `rating_score.json`.)
 
-**Done when:** `build` exits 0, prints `"lost"` (copy it into the addendum) and `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8`, `H1t`, `H4_own_writing` and `primary_family_input`, and `holm --family primary` exits 0 with the four adjusted p-values.
+**Done when:** `build` exits 0, prints `"lost"` (copy it into the addendum) and `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8`, `H1t`, `H4_own_writing` and `primary_family_input`, and `holm --family primary` and `holm --family secondary` exit 0, each with every member of its family and a `not_run` list that holds only hypotheses that did not run.
 
 **The estimation model (after scoring; it decides nothing).** `correct ~ arm + position + (1 | rater/item)` (preregistration §5) is fitted with R's lme4 (GPL, 2 or later) on the scorer's inputs. Install R, then in R `install.packages(c("lme4", "jsonlite"))`; nothing is added to the Python environment. Run the two commands from the public checkout's root:
 
@@ -781,7 +857,7 @@ Rscript core/src/splinter/eval/mixed_model.R "$PRIV/mixed_model.csv" "$PRIV/mixe
 
 `test_freeze_rehearsal.py` runs this runbook's own command lines in order, on one synthetic dataset, from step 10's opinion prompts to step 27's scores (steps 3 to 13 run through the same CLIs with smaller sizes); models, APIs and every step a person does are stand-ins.
 
-- W1's adapter (arms W1 and W2, H10a): no command here or in `laptop-training.md` trains it on the elicitation package, so steps 25 and 26 cannot run those arms until one does (the rehearsal uses invented weights).
+- W1's adapter (arms W1 and W2, H10a): step 25's commands export, train and audit it, and the rehearsal runs them with a fake trainer and a fake text model. The real 4B model has trained and generated with both adapters on a Modal A10 capped at 12 GiB, on invented text (`scripts/modal_verify_claims.py --checks w1_beside_a3`, 2026-12-21): peak 8.97 GiB allocated, 9.53 reserved. The laptop itself has not been tested.
 - Real Records: the strata counts, whether T qualifies, the relationship-class map's coverage, the size of `unclassified` and `no_query`.
 - Real models: download sizes and times, the winner, whether it ties.
 - The question-drafting model's output on real Records: cost against the cap, how many drafts overlap their Record, how many the Owner edits or rejects, and the Owner's review time (steps 7 to 9; the rehearsal used a fake client and filled the review file by script).

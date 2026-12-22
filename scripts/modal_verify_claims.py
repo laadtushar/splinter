@@ -20,6 +20,8 @@ Checks (name: what it settles):
   micro_batch_sweep       the slice at micro-batch 8 x 2 and 16 x 1, same effective batch of 16 (#138)
   full_scale_epoch        ONE epoch of the registered recipe at ~1.8M train tokens (30k examples x ~60 tokens): time, tokens/s, peak memory
   gpu_monitor_command     the runbook's nvidia-smi logging command, run for real, field by field
+  w1_beside_a3            W1's second adapter beside A3's (Amendment 1z): training time and peak memory at typical and full lengths, A3's file
+                          unchanged, and generation with both adapters active (bf16 and 4-bit base)
   memorisation_audit      `splinter.voice.audit` end to end on the real trainer: canaries inserted once must pass, canaries inserted 100 times must fail
   library_versions        torch/transformers/peft/bitsandbytes/accelerate/CUDA/driver, GPU name and compute capability
 
@@ -74,6 +76,7 @@ CHECKS = {
     "micro_batch_sweep": (1150, 2400, "the epoch slice at micro-batch 8 x 2 and 16 x 1, no token cap (4 x 4 measured by epoch_slice before Amendment 1o): rate, peak memory, validation loss"),  # 2 x (554 measured at 4 x 4 + load)
     "full_scale_epoch": (2700, 5400, "1 epoch at ~1.8M train tokens, registered recipe. FAILED on Modal at the 5400 s timeout (returned nothing): do not rerun before the slice's rate is known"),  # 1.8M / 702 tok/s = 2564 s + val + load; 702 was at 475-token examples
     "memorisation_audit": (480, 2400, "the memorisation audit twice: canaries x1 (expected pass), canaries x100 (expected fail)"),  # 476 s measured
+    "w1_beside_a3": (900, 2400, "W1 training and generation with A3's adapter beneath: seconds, peak memory under the cap, A3's file unchanged"),  # no measured piece for two adapters
     GPU_MONITOR: (100, 300, "the runbook's nvidia-smi logging command, run for real"),  # 70 s of logging + field queries
     "library_versions": (30, 300, "library, CUDA, driver and GPU versions"),
 }
@@ -219,8 +222,10 @@ class generator:
     """`with generator(ctx, adapter, merge=True) as (g, backend):` a real `LocalGenerator` and its loaded `HFBackend`; freed on exit.
     `self.load_s` and `self.load_peak_gib` describe the load."""
 
-    def __init__(self, ctx, adapter, *, merge=False, four_bit=False, batch_size=1):
+    def __init__(self, ctx, adapter, *, merge=False, four_bit=False, batch_size=1, under=None):
         self.c, self.adapter, self.kw = ctx, adapter, {"merge_adapter": merge, "load_in_4bit": four_bit, "batch_size": batch_size}
+        if under is not None:
+            self.kw["under"] = str(under)
 
     def __enter__(self):
         c = self.c
@@ -651,6 +656,51 @@ def check_token_cap(c):
     return res
 
 
+W1_FULL_REPEAT = 100  # invented sentences per message: an example of about 2,000 tokens, at the w1 stage's max_seq_len (2,048)
+
+
+def invented_w1_export(vf, **kw):
+    """`build_sft_export`'s invented examples marked as an elicitation export, which is all `voice.train w1` asks of its input."""
+    files = vf.build_sft_export(**kw)
+    manifest = json.loads(files["manifest.json"]) | {"source": "elicitation_package", "elicited_records_sha256": "0" * 64, "exemplar_set_sha256": "0" * 64}
+    files["manifest.json"] = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    return files
+
+
+def check_w1_beside_a3(c):
+    """W1 as the laptop would train and run it (Amendment 1g item 8, Amendment 1z): A3's adapter trained first (two short epochs would change
+    nothing here: one), then `voice.train w1` with the shipped recipe on 200 invented examples of up to 475 tokens, then one epoch on 30
+    examples of about 2,000 tokens (the memory ceiling), then both adapters answering, on the bf16 base and on the 4-bit base."""
+    a3_out, a3_summary = train_sft(c, c.vf.build_sft_export(), "sft")
+    a3 = a3_out / "adapter"
+    before = c.train.sha256_file(a3 / c.train.ADAPTER_FILE)
+    res = {"a3_train": a3_summary}
+    runs = {"recipe": ({"repeat": LONG_REPEAT}, None), "full_length": ({"repeat": W1_FULL_REPEAT, "n_train_sessions": 3, "n_val_sessions": 1}, 1)}
+    for name, (shape, epochs) in runs.items():
+        data = c.vf.write_files(invented_w1_export(c.vf, **shape), c.work / f"w1_{name}_export")
+        cfg = c.work / f"w1_{name}.json"
+        cfg.write_text(json.dumps({"base_model": c.model_path} | ({"epochs": epochs} if epochs else {})), encoding="utf-8")
+        out, backend = c.work / f"w1_{name}_out", timed_backend(c)
+        c.reset_peaks()
+        rc = c.train.main(["w1", "--config", str(cfg), "--data", str(data), "--a3-adapter", str(a3), "--out", str(out), "--where", c.where], backend=backend)
+        if rc != 0:
+            raise RuntimeError(f"train.main w1 returned {rc}")
+        res[name] = run_summary(out) | {"load_s": round(backend.load_s, 1), "train_s_incl_validation": round(backend.train_s, 1), **c.peaks()}
+        c.free()
+    res["a3_file_unchanged"] = c.train.sha256_file(a3 / c.train.ADAPTER_FILE) == before
+    w1 = c.work / "w1_recipe_out" / "adapter"
+    long_prompt = " ".join(c.vf.PROMPTS) * 30  # a few thousand tokens, as a W2 prompt with exemplars and retrieved lines can be
+    for name, four_bit in (("bf16_base", False), ("four_bit_base", True)):
+        g = generator(c, w1, four_bit=four_bit, under=a3)
+        with g as (_, be):
+            ids, *row = gen_ids(c, be, list(c.vf.PROMPTS[:N_PROMPTS]), batch=1)
+            res[name] = {"load_s": g.load_s, "load_peak_gib": g.load_peak_gib, "active_adapters": list(be.model.active_adapters), **_row("x", ids, *row)["x"], **c.peaks()}
+            c.reset_peaks()
+            ids, *row = gen_ids(c, be, [long_prompt], batch=1)
+            res[name]["long_prompt"] = _row("x", ids, *row)["x"] | {"prompt_tokens": len(be.tokenizer(long_prompt)["input_ids"]), **c.peaks()}
+    return res
+
+
 def check_library_versions(c):
     return {"note": "the same block is in every check's `environment`"}
 
@@ -739,7 +789,7 @@ FUNCTIONS = {"greedy_equivalence": check_greedy_equivalence, "sampled_reproducib
              "stop_tokens": check_stop_tokens,
              "load_in_4bit_generation": check_load_in_4bit_generation, "sft_determinism": check_sft_determinism,
              "full_scale_epoch": check_full_scale_epoch, "epoch_slice": check_epoch_slice, "micro_batch_sweep": check_micro_batch_sweep, "token_cap": check_token_cap, "library_versions": check_library_versions, GPU_MONITOR: check_gpu_monitor,
-             "memorisation_audit": check_memorisation_audit}
+             "memorisation_audit": check_memorisation_audit, "w1_beside_a3": check_w1_beside_a3}
 
 
 def runbook_commands():
@@ -850,6 +900,10 @@ if modal is not None:
     @app.function(**_opts("memorisation_audit"))
     def memorisation_audit():
         return run_check("memorisation_audit", check_memorisation_audit)
+
+    @app.function(**_opts("w1_beside_a3"))
+    def w1_beside_a3():
+        return run_check("w1_beside_a3", check_w1_beside_a3)
 
     @app.function(**_opts("token_cap"))
     def token_cap():

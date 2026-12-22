@@ -253,12 +253,13 @@ def test_exemplars_are_refused_when_the_bank_holds_a_held_out_item(tmp_path):
 def test_build_arm_hides_elicited_records_from_the_arms_that_must_not_read_them(tmp_path):
     inputs = ea.load_arm_inputs(args_for(tmp_path), "E3", "owner-1")
     el = inputs.elicited
+    w1 = {"w1_elicited_records_sha256": el.sha256}  # what `check_w1_adapter` returns (test_voice_w1.py)
     for arm in ("E0", "W1"):
-        ctx = ea.build_arm(arm, FakeBase(), elicited=el)
+        ctx = ea.build_arm(arm, FakeBase(), elicited=el, w1=w1)
         assert isinstance(ctx.service.frozen, ea.ArmFrozen) and ctx.service.frozen.blocks(next(iter(el.ids))) and ctx.service.frozen.blocks("aa" * 32)
         assert ctx.service.guidance is None and ctx.facts["elicited_visible"] is False
     for arm in ("E1", "E2", "E3", "W2"):
-        ctx = ea.build_arm(arm, FakeBase(), elicited=el, profile=inputs.profile, exemplars=inputs.exemplars)
+        ctx = ea.build_arm(arm, FakeBase(), elicited=el, profile=inputs.profile, exemplars=inputs.exemplars, w1=w1)
         assert not isinstance(ctx.service.frozen, ea.ArmFrozen) and ctx.facts["elicited_visible"] is True
     e1, e2, e3 = (ea.build_arm(a, FakeBase(), elicited=el, profile=inputs.profile, exemplars=inputs.exemplars) for a in ("E1", "E2", "E3"))
     assert e1.service.guidance is None

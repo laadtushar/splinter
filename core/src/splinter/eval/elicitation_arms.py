@@ -277,6 +277,34 @@ def check_b3_adapter(adapter: str | Path, a3_adapter: str | Path) -> dict:
             "b3_adapter_sha256": own, "a3_adapter_sha256": a3, "b3_run_sha256": file_sha256(path)}
 
 
+def check_w1_adapter(adapter: str | Path, a3_adapter: str | Path) -> dict:
+    """W1's and W2's provenance, or ArmError. The adapter must not be A3's, and the `run.json` `voice.train w1` wrote beside it must say it
+    is a completed `w1` run that produced these weights beside this A3 adapter, not an audit model. Returns the hashes every row records."""
+    try:
+        own, a3 = adapter_sha256(adapter), adapter_sha256(a3_adapter)
+    except (ValueError, OSError) as e:
+        raise ArmError(f"arm W1: an adapter cannot be read ({e})") from None
+    if own == a3:
+        raise ArmError("arm W1: --adapter is A3's own adapter: that run would be E0 under W1's name")
+    here = Path(adapter) if Path(adapter).is_dir() else Path(adapter).parent
+    path = here / "run.json" if (here / "run.json").is_file() else here.parent / "run.json"
+    try:
+        run = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        raise ArmError("arm W1: no readable run.json beside --adapter (the record `voice.train w1` writes)") from None
+    want = {"stage": "w1", "status": "completed", "adapter_sha256": own, "init_adapter_sha256": a3}
+    wrong = [k for k, v in want.items() if not isinstance(run, dict) or run.get(k) != v]
+    if wrong:
+        raise ArmError(f"arm W1: the adapter's run.json does not show a w1 stage beside A3's adapter (differs in: {', '.join(wrong)})")
+    data = run.get("data")
+    if not isinstance(data, dict) or not data.get("elicited_records_sha256") or not data.get("manifest_sha256"):
+        raise ArmError("arm W1: its run.json names no elicitation export")
+    if "canary_audit" in data:
+        raise ArmError("arm W1: that is the memorisation audit's model (it was trained on canaries), not W1's adapter")
+    return {"w1_adapter_sha256": own, "a3_adapter_sha256": a3, "w1_data_manifest_sha256": data["manifest_sha256"],
+            "w1_elicited_records_sha256": data["elicited_records_sha256"], "w1_run_sha256": file_sha256(path)}
+
+
 # --- hiding and filling ----------------------------------------------------------------------------------------------------
 
 class ArmFrozen:
@@ -391,7 +419,7 @@ class ArmContext:
 
 def build_arm(arm: str, base, *, elicited: ElicitedRecords | None = None, profile: tuple[LearnedProfile, str] | None = None,
               exemplars: ExemplarSet | None = None, passive: Sequence[tuple[Line, str]] | None = None, clen_seed: int = CLEN_SEED,
-              b2_candidates: str | None = None, b3: dict | None = None, bio: Bio | None = None) -> ArmContext:
+              b2_candidates: str | None = None, b3: dict | None = None, bio: Bio | None = None, w1: dict | None = None) -> ArmContext:
     """`base`: an AskService built as replay builds A3's (its generator is the arm's: A3's adapter, W1's for W1 and W2, B3's for B3). Returns the
     arm's service (`AskService.derived`) and the facts its rows record. ArmError when an input the arm reads is missing."""
     if arm not in SPECS:
@@ -434,6 +462,12 @@ def build_arm(arm: str, base, *, elicited: ElicitedRecords | None = None, profil
         if b3 is None:
             raise ArmError("arm B3 needs --a3-adapter, to check that --adapter is a DPO stage on A3's")
         facts |= b3
+    if spec.generator == "W1":
+        if w1 is None:
+            raise ArmError(f"arm {arm} needs --a3-adapter, to check that --adapter was trained beside A3's")
+        if w1.get("w1_elicited_records_sha256") != elicited.sha256:
+            raise ArmError(f"arm {arm}: the adapter was trained on another elicited export than this run reads")
+        facts |= w1
     if spec.exemplars:
         if exemplars is None:
             raise ArmError(f"arm {arm} needs the exemplar decision pairs (--exemplar-bank and --exemplar-answers)")
@@ -554,7 +588,7 @@ def add_arm_arguments(ap: argparse.ArgumentParser) -> None:
     g.add_argument("--clen-seed", type=int, default=CLEN_SEED, help="Clen's draw seed (recorded in every row)")
     g.add_argument("--b2-candidates", choices=B2_CANDIDATES, help="B2 (required, no default): `samples` picks between A3's reply and its five "
                    "samples; `options` always ranks both options")
-    g.add_argument("--a3-adapter", help="B3 (required): A3's adapter, which --adapter must be a DPO stage on and must not equal")
+    g.add_argument("--a3-adapter", help="B3, W1, W2 (required): A3's adapter, which --adapter must be a DPO stage on (B3) or was trained beside (W1, W2) and must not equal")
 
 
 @dataclass
@@ -567,6 +601,7 @@ class ArmInputs:
     b2_candidates: str | None = None
     b3: dict | None = None
     bio: Bio | None = None
+    w1: dict | None = None
 
 
 def _need(args, flag: str, arm: str):
@@ -614,6 +649,8 @@ def load_arm_inputs(args, arm: str, owner_id: str) -> ArmInputs:
         out.profile = load_exemplar_profile(_need(args, "profile", arm), _need(args, "expect_profile_sha256", arm), out.exemplars, owner_id)
     if spec.filler:
         out.passive = load_passive(_need(args, "passive_records", arm), out.elicited)
+    if spec.generator == "W1":
+        out.w1 = check_w1_adapter(_need(args, "adapter", arm), _need(args, "a3_adapter", arm))
     return out
 
 

@@ -124,7 +124,7 @@ def test_h5b_takes_the_larger_p_of_the_two_comparisons_on_stable_items():
     assert t["vs_majority"]["letter"] == "A" and (t["vs_majority"]["better_only"], t["vs_majority"]["other_only"]) == (30, 0)
     assert t["p_one_sided"] == t["vs_majority"]["p_one_sided"] == pytest.approx(0.5 ** 30)
     assert t["p_one_sided"] > t["vs_A0"]["p_one_sided"]
-    assert r["secondary_family_input"] == {"H5b": t["p_one_sided"]} and "h6_tests" not in r
+    assert r["secondary_family_input"] == {"H5b": t["p_one_sided"], "H6a": 1.0, "H6b": 1.0} and "h6_tests" not in r
 
 
 def test_h5b_fails_when_e0_beats_a0_but_not_the_majority():
@@ -147,7 +147,7 @@ def test_h5b_without_e0_or_a0_is_unscored_at_p_one(arms, missing):
     bank.replies = {a: _right(bank, 100) for a in arms}
     r = d.score(bank)
     assert r["h5b_test"]["scored"] is False and r["h5b_test"]["reason"] == f"no reply file for {missing}"
-    assert r["secondary_family_input"] == {"H5b": 1.0}
+    assert r["secondary_family_input"] == {"H5b": 1.0, "H6a": 1.0, "H6b": 1.0}
 
 
 def test_the_cli_seals_a0_like_any_arm_and_prints_h5b(tmp_path, capsys):

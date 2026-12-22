@@ -1130,9 +1130,15 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert adapter_sha not in (priv / "extractions_a3.jsonl").read_text(encoding="utf-8")
     rc, _, err = run(grader.main, ["h2a", "--results", a1_ab, "--extractions-out", priv / "extractions_a1.jsonl"], client_factory=FakeClient)
     assert rc == 2 and "another arm" in err  # A1 is still refused
-    rc, _, err = run(grader.main, ["h2b-sheet", "--results", a3_style, "--sheet-out", priv / "h2b_sheet_a3.jsonl", "--key-out", priv / "h2b_key_a3.jsonl"])
+    # H2b on A3 (Amendment 2a): A3 tagged nothing, so the claims are extracted and checked from the saved replies, which stay as they are
+    saved, client.extracted = a3_style.read_bytes(), ["a synthetic post-hoc claim"]
+    rc, o, err = run(grader.main, ["h2b-flags", "--results", a3_style, "--out", priv / "h2b_flags_a3.jsonl", "--max-cost-usd", 5])
     assert rc == 0, err
-    assert {k["arm"] for k in read_jsonl(priv / "h2b_key_a3.jsonl")} <= {"A3"}
+    assert last_json(o)["complete"] is True and last_json(o)["replies"] == n_items and a3_style.read_bytes() == saved
+    rc, _, err = run(grader.main, ["h2b-sheet", "--results", priv / "h2b_flags_a3.jsonl", "--sheet-out", priv / "h2b_sheet_a3.jsonl",
+                                   "--key-out", priv / "h2b_key_a3.jsonl"])
+    assert rc == 0, err
+    assert {(k["arm"], k["procedure"]) for k in read_jsonl(priv / "h2b_key_a3.jsonl")} == {("A3", "posthoc")}
 
     # H3b: one answerable sheet with A3 and A2 paired item for item, scored with the registered non-inferiority test
     rc, out, err = run(grader.main, ["mqa-sheet", "--results", a3_qa, "--results", a2_qa, "--records", early.records,
@@ -1400,7 +1406,8 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     subcommands = {(m, a[0]) for m, a in map(_module_and_args, cmds) if a and not a[0].startswith("-")}
     assert {("splinter.eval.devset", "anchors"), ("splinter.eval.devset", "build"), ("splinter.eval.retrieval_select", "select"),
             ("splinter.eval.retrieval_select", "describe-frozen"), ("splinter.eval.replay", "items"), ("splinter.eval.replay", "run"),
-            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-sheet"), ("splinter.eval.s9_grader", "h2b-score"),
+            ("splinter.eval.s9_grader", "h2a"), ("splinter.eval.s9_grader", "h2b-flags"), ("splinter.eval.s9_grader", "h2b-sheet"),
+            ("splinter.eval.s9_grader", "h2b-score"),
             ("splinter.eval.frozen_qa", "anchors"), ("splinter.eval.frozen_qa", "build"), ("splinter.eval.frozen_qa", "items"),
             ("splinter.eval.questions", "draft"), ("splinter.eval.questions", "review"), ("splinter.eval.questions", "apply"),
             ("splinter.eval.questions", "topic-anchors"), ("splinter.eval.must_abstain", "template"), ("splinter.eval.must_abstain", "check"),
@@ -1447,7 +1454,7 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     replay_items = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.replay", "items"])
     assert "--topics" in replay_items and "--expect-topics-sha256" in replay_items
     # the frozen memory-QA items replay too (items, then run on the evaluation index, then their blind sheet), each pinned by QA_SHA
-    replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay"]
+    replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay" and not any("cqa_" in t for t in c)]  # step 24b's: its own test
     qa = [c[3] for c in replays if "--qa-manifest" in c and "--abstain-manifest" not in c and c[c.index("--expect-qa-sha256") + 1] == "PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10"]
     assert qa == ["items", "run", "run", "run"]  # items, the live Twin (A3o), the registered Twin (A3), arm A2
     assert at[("splinter.eval.replay", "items")] < at[("splinter.eval.replay", "run")] < at[("splinter.eval.s9_grader", "mqa-sheet")]
@@ -1653,6 +1660,25 @@ def _train_backend():
     return Saves()
 
 
+def _check_counterpart_sample(priv: Path) -> None:
+    """Step 24b's outputs (Amendment 2c): a sample of Counterpart Records only, its own ids, a descriptive report, no
+    Counterpart text in anything but the private files that need it."""
+    manifest = json.loads((priv / "cqa_manifest.json").read_text(encoding="utf-8"))
+    records = {r["content_hash"]: r for r in read_jsonl(priv / "records.jsonl")}
+    frozen = FrozenTestSet.load(priv / "frozen.json")
+    anchors = [it["record_ids"][0] for it in manifest["items"]]
+    assert manifest["sample"] == "counterpart" and anchors and all(it["item_id"].startswith("mqc:") for it in manifest["items"])
+    assert all(records[a]["author"] != "owner" and records[a]["quotable"] and frozen.blocks(a) and not frozen.contains(a) for a in anchors)
+    report_text = (priv / "cqa_score.json").read_text(encoding="utf-8")
+    report = json.loads(report_text)
+    assert report["sample"] == "counterpart" and report["descriptive"] and report["holm_family"] is None and not {"H3a", "H3b", "H3c"} & set(report)
+    assert report["accuracy"]["A3"]["n"] == len(anchors) == report["leak_rate"]["A3"]["n"]
+    for name in ("cqa_anchors.jsonl", "cqa_drafts.jsonl", "cqa_manifest.json", "cqa_abstain_manifest.json", "cqa_items.jsonl",
+                 "cqa_abstain_items.jsonl", "cqa_key.jsonl", "cqa_abstain_key.jsonl", "cqa_score.json"):
+        text = (priv / name).read_text(encoding="utf-8")
+        assert not any(records[a]["text"] in text for a in anchors), name
+
+
 @DB
 def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, monkeypatch):
     import importlib
@@ -1681,10 +1707,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     cfg = tmp_path / "config"
     cfg.mkdir()
     toml = cfg / f"{OWNER_A}.toml"
-    # A3 tags no claims (voice.generate), so only the untagged-claim check flags anything for H2b's sheet (step 19 says so)
-    text = (CONFIG_DIR / f"{OWNER_A}.toml").read_text(encoding="utf-8")
-    on = "[guard]\nextract_untagged_claims = true\n"
-    toml.write_text(re.sub(r"(?m)^\[guard\]\n(extract_untagged_claims.*\n)?", on, text) if "[guard]" in text else text + "\n" + on, encoding="utf-8")
+    toml.write_text((CONFIG_DIR / f"{OWNER_A}.toml").read_text(encoding="utf-8"), encoding="utf-8")
     report = json.loads((priv / "selection" / rs.JSON_NAME).read_text(encoding="utf-8"))
     winner = report["decision"]["embed_model"]
 
@@ -1705,12 +1728,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
 
     base_model = tmp_path / "synthetic-4b"
     base_model.mkdir()
-    w1 = priv / "w1-adapter"  # no command of any runbook trains W1's adapter yet: invented weights
-    w1.mkdir()
-    (w1 / "adapter_model.safetensors").write_bytes(b"synthetic W1 weights")
-
     # what the Owner types into step 2's script: every PASTE_ placeholder is set here when the step that prints it has run
-    env = {"PRIV": str(priv), "SPLINTER_OWNER_CONFIG_DIR": str(cfg), "OWNER_ID": OWNER_A, "BASE_MODEL": str(base_model), "W1_ADAPTER": str(w1),
+    env = {"PRIV": str(priv), "SPLINTER_OWNER_CONFIG_DIR": str(cfg), "OWNER_ID": OWNER_A, "BASE_MODEL": str(base_model),
            "SPLINTER_ADMIN_DATABASE_URL": db_url, "SHA": early.sha, "DEV_SHA": early.dev_sha, "QA_SHA": early.qa_sha,
            "TOPICS_SHA": early.topics_sha, "ABSTAIN_SHA": early.abstain_sha, "BRIEF_SHA": early.brief_sha, "WINNER_REVISION": REVISION,
            "OPINION_AS_OF": "2026-12-20T09:00:00+00:00"}
@@ -1721,6 +1740,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     (priv / "a3_decoding.json").write_text(json.dumps({"temperature": 0.7, "top_p": 0.9, "max_new_tokens": 512, "seed": 20261221}))
     for name in ("base_model", "dpo"):  # laptop-training writes sft.json and dpo.json with a `python -c` line
         (priv / ("sft.json" if name == "base_model" else "dpo.json")).write_text(json.dumps({"base_model": str(base_model)}))
+    (priv / "w1.json").write_text(json.dumps({"base_model": str(base_model)}))  # step 25's `python -c` line
+    (priv / "names.txt").write_text("Zzname Nobody\n", encoding="utf-8")  # step 25, [HUMAN]
     printed: dict[tuple[str, str], dict] = {}
     ran: list[str] = []
 
@@ -1797,7 +1818,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 and not (module == "splinter.eval.freeze_input" and "$PRIV/elicited.jsonl" in tokens) \
                 and not (module == "splinter.eval.frozen_qa" and sub == "items") \
                 and not (module == "splinter.eval.must_abstain" and sub == "sheet") \
-                and not (module == "splinter.eval.questions" and any("probe" in t for t in tokens)):
+                and not (module == "splinter.eval.questions" and any("probe" in t for t in tokens)) \
+                and not any("cqa_" in t for t in tokens):  # step 24b, the second memory-QA sample
             continue
         if (module, sub) == ("splinter.eval.retrieval_select", "select"):
             continue
@@ -1819,7 +1841,10 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             jsonl(priv / "h2b_filled.jsonl", [r | {"claims": [c | {"confirmed": True} for c in r["claims"]]} for r in filled])
         if module == "splinter.feedback.export" and "$PRIV/export" in tokens:
             _live_turn(db_url, client, winner)  # one rated live chat, so the preference export has a row
-        if module == "splinter.eval.mqa_score" and sub == "score":  # step 22
+        if module == "splinter.eval.mqa_score" and sub == "score" and "--sample" in tokens:  # step 24b's labels
+            label(priv / "cqa_abstain_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 3], leaked=lambda i: i % 3 == 1)
+            label(priv / "cqa_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 3])
+        elif module == "splinter.eval.mqa_score" and sub == "score":  # step 22
             label(priv / "abstain_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 3], leaked=lambda i: False)
             label(priv / "mqa_filled.jsonl", label=lambda i: mqa_score.LABELS[i % 3])
         if module == "splinter.eval.mqa_score" and sub == "relabel-sample":
@@ -1855,7 +1880,15 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             jsonl(priv / "exemplar_answers.jsonl", [r[0] for r in got])
             assert len(got) == len(exemplar_events())
             continue
-        if (module, sub) == ("splinter.eval.questions", "apply"):  # the Owner approves every probe question in the review file
+        if (module, sub) == ("splinter.eval.questions", "apply") and any("cqa_" in t for t in tokens):  # step 24b: the Owner writes them
+            review = Path(_expand(tokens[tokens.index("--review") + 1], env))
+            rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
+            assert rows and all(r["draft"] == "" and r["record_text"] for r in rows)
+            with review.open("w", encoding="utf-8", newline="") as f:
+                wr = csv.DictWriter(f, fieldnames=list(rows[0]))
+                wr.writeheader()
+                wr.writerows(r | {"decision": "edit", "edited_query": f"what did they say about item {i}"} for i, r in enumerate(rows))
+        elif (module, sub) == ("splinter.eval.questions", "apply"):  # the Owner approves every probe question in the review file
             review = Path(_expand(tokens[tokens.index("--review") + 1], env))
             rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
             with review.open("w", encoding="utf-8", newline="") as f:
@@ -1939,6 +1972,10 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             assert printed[(module, sub)]["topic_items"] == {"public": public, "usable": usable}
 
         # what the Owner copies from the output into step 2's script, or into the variable the next block exports
+        if (module, sub) == ("splinter.eval.frozen_qa", "build") and "--sample" in tokens:
+            env["CQA_SHA"] = printed[(module, sub)]["frozen_qa_manifest_sha256"]
+        if (module, sub) == ("splinter.eval.must_abstain", "build") and any("cqa_" in t for t in tokens):
+            env["CABSTAIN_SHA"] = printed[(module, sub)]["abstain_manifest_sha256"]
         if (module, sub) == ("splinter.eval.opinions", "build"):
             env["OPINION_SHA"] = printed[(module, sub)]["opinion_manifest_sha256"]
         if (module, sub) == ("splinter.eval.arm_a0", "build-bio"):
@@ -1954,6 +1991,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             field = re.fullmatch(r"PASTE_THE_([a-z0-9_]+?)_(?:THE|THAT)_[A-Z_]+", placeholder).group(1)
             env[made] = printed[(module, sub)][field]
 
+    _check_counterpart_sample(priv)
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
     rating = json.loads((priv / "rating_score.json").read_text(encoding="utf-8"))
@@ -1961,3 +1999,22 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     assert {r["arm"] for r in read_jsonl(priv / "decisions_b3.jsonl")} == {"B3"}
     assert (priv / "mixed_model.csv").read_text(encoding="utf-8").startswith("correct,arm,position,rater,item\n")
     assert {"splinter.eval.decision_runner", "splinter.eval.probe_runner", "splinter.eval.rating_score", "splinter.voice.audit"} <= set(ran)
+
+
+def test_the_runbook_keeps_the_second_memory_qa_sample_apart():
+    """Step 24b (Amendment 2c): nothing drafted by a model, sealed before its replies, replayed on the evaluation index
+    pinned by its own sha256 values, scored with --sample counterpart, never on the registered sample's files."""
+    text = RUNBOOK.read_text(encoding="utf-8")
+    cmds = [c for c in _commands(text) if any("cqa_" in t for t in c)]
+    assert not any(re.search(r"/(qa|abstain|mqa|frozen)_[a-z0-9_]*\.json", t) for c in cmds for t in c)
+    draft = next(c for c in cmds if c[2:4] == ["splinter.eval.questions", "draft"])
+    assert draft[draft.index("--set") + 1] == "counterpart" and "--max-cost-usd" not in draft
+    runs = [c for c in cmds if c[2:4] == ["splinter.eval.replay", "run"]]
+    assert [c[c.index("--arm") + 1] for c in runs] == ["A3", "A3"]
+    pins = [c[c.index("--expect-qa-sha256" if "--qa-manifest" in c else "--expect-abstain-sha256") + 1] for c in runs]
+    assert len(set(pins)) == 2 and all(x.endswith("STEP_24B") for x in pins)
+    score = next(c for c in cmds if c[2:4] == ["splinter.eval.mqa_score", "score"])
+    assert score[score.index("--sample") + 1] == "counterpart"
+    step = text[text.index("## Step 24b."):text.index("## Step 25.")]
+    assert step.index("before any reply of this sample is generated") < step.index("replay run --arm A3")
+    assert re.search(rf"^export CQA_SIZE={frozen_qa.counterpart_qa.DEFAULT_SIZE}\b", text, flags=re.M)
