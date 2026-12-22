@@ -464,6 +464,24 @@ def test_freeze_input_derives_the_pool_from_the_channel_and_marks_own_writing():
     assert "style_pool" not in counts  # no constant any more
 
 
+def test_freeze_input_classes_the_owners_replies_by_the_other_people_of_the_thread():
+    """The importer's thread label is a Pseudonym of the thread, so it is in no class of the config."""
+    def row(n, author, thread):
+        return {"content_hash": f"{n:064x}", "event_date": "2026-03-01T10:00:00+00:00", "source_kind": "whatsapp", "author": author,
+                "thread": thread, "text": f"words {n} here", "quotable": True}
+
+    threads = {"one-friend": [FRIEND], "two-classes": [FRIEND, OTHER], "partly-unknown": [FRIEND, "Person-zzzzzzzz"],
+               "unknown": ["Person-zzzzzzzz"], "no-reply": [], "Thread-named": [FRIEND, OTHER]}
+    rows = [row(10 * t + n, a, name) for t, (name, others) in enumerate(threads.items(), start=1) for n, a in enumerate(["owner", *others])]
+    cands, _, counts = freeze_input.convert(rows, {FRIEND: "friend", OTHER: "work", "Thread-named": "group"})
+    own = {c["thread"]: c["relationship_class"] for c in cands if c["author"] == "owner"}
+    assert own == {"one-friend": "friend", "two-classes": "unclassified", "partly-unknown": "unclassified", "unknown": "unclassified",
+                   "no-reply": "unclassified", "Thread-named": "group"}
+    others = {(c["thread"], c["author"]): c["relationship_class"] for c in cands if c["author"] != "owner"}
+    assert others[("two-classes", FRIEND)] == "friend" and others[("two-classes", OTHER)] == "work"  # a person keeps their own class
+    assert counts["unclassified"] == 4 + 2
+
+
 def test_freeze_input_has_no_style_pool_flag(capsys):
     with pytest.raises(SystemExit) as e:  # the constant is gone: the pool is the channel's, by rule
         freeze_input.main(["--records", "x", "--owner-id", "y", "--candidates-out", "a", "--corpus-out", "b", "--style-pool", "own"])

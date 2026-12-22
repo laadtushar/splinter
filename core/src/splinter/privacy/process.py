@@ -122,6 +122,17 @@ def process(
             for n, v in zip(idx, verdicts):
                 judged[n] = v
 
+    used: set[bytes] = set()
+
+    def new_hash(r: RawRecord, author: str, text: str, thread: str) -> bytes:
+        """The parsers' ordinal tells apart repeats of the same raw text. Two different raw texts can become the same
+        text here (two addresses sent in one minute are both `<email>`), so the next free ordinal is taken."""
+        n = r.ordinal
+        while (h := content_hash(r.source_kind, thread, author, r.event_date, text, n)) in used:
+            n += 1
+        used.add(h)
+        return h
+
     for (r, author, quotable, trainable, text, thread), verdict in zip(kept, judged):
         found = verdict if judge is not None else classify(r.body)
         kinds = tuple(k for k in KINDS_ORDER if k in found)
@@ -130,10 +141,10 @@ def process(
             continue
         if kinds:
             vault(VaultItem(kinds, r.event_date, thread, text,
-                            content_hash(r.source_kind, thread, author, r.event_date, text, r.ordinal)))
+                            new_hash(r, author, text, thread)))
             report.vault_items += 1
             continue
         write(RecordOut(r.source_kind, r.event_date, author, thread, text, quotable, trainable,
-                        content_hash(r.source_kind, thread, author, r.event_date, text, r.ordinal)))
+                        new_hash(r, author, text, thread)))
         report.records_written += 1
     return report

@@ -71,7 +71,6 @@ PROFILE_FORMAT = "elicited_profile/1"
 EXEMPLAR_PROFILE_FORMAT = "exemplar_profile/1"  # B1's
 B2_CANDIDATES = ("samples", "options")  # what B2 picks between (`decision_runner`); registered: `samples` (Amendment 1t)
 CLEN_SEED = 20261221
-MIN_FILLER_TOKENS = 3  # a last Record is cut only to fit at least this many tokens; less is left out
 
 
 class ArmError(ValueError):
@@ -352,18 +351,12 @@ class FillerPlan:
         random.Random(f"{self.seed}|{self.item}").shuffle(eligible)
         added, picked = 0, []
         for ln, th in eligible:
-            n = approx_tokens(ln.text)
-            if added + n <= self.target:
-                picked.append((ln, th))
-                added += n
-                continue
-            room = self.target - added
-            if room >= MIN_FILLER_TOKENS:
-                cut = fit_tokens(ln.text, room)
-                if cut:
-                    picked.append((Line(ln.record_id, ln.event_date, ln.author, cut), th))
-                    added += approx_tokens(cut)
-            break
+            if self.target - added <= 1:
+                break
+            text = ln.text if added + approx_tokens(ln.text) <= self.target else fit_tokens(ln.text, self.target - added)
+            if text:  # whole when it fits, else cut to the gap; when not even its first word fits, the next Record is tried
+                picked.append((ln if text == ln.text else Line(ln.record_id, ln.event_date, ln.author, text), th))
+                added += approx_tokens(text)
         self.stats = {"target_tokens": self.target, "added_tokens": added, "records": len(picked), "short": self.target - added > 1}  # a word steps the count by 1 or 2: one token under is a fit
         extra = [RetrievedUnit(hashlib.sha256(ln.record_id).digest(), ln.event_date, th, 0.0, (ln,)) for ln, th in picked]
         return sorted([*units, *extra], key=lambda u: (u.start_date, u.unit_id))

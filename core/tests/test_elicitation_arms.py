@@ -167,6 +167,19 @@ def test_the_filler_matches_the_target_in_tokens_and_is_the_same_for_the_same_it
     assert [u.lines for u in other_item.extend([retrieved], datetime(2026, 1, 1, tzinfo=UTC))] != [u.lines for u in out]
 
 
+def test_the_filler_fills_even_a_two_token_gap():
+    """At most one token under, whatever the draw: a gap of two is filled by the first word of the next Record that has a short one."""
+    when, now = datetime(2025, 5, 1, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC)
+    text = "ok seven more plain words follow here"
+    lines = [(Line(bytes([n]) * 32, when, "owner", text), f"t{n}") for n in range(1, 9)]
+    target = 2 * approx_tokens(text) + 2
+    for item in ("h1", "h2", "h3"):
+        plan = ea.FillerPlan(lines)
+        plan.begin(item, target)
+        plan.extend([], now)
+        assert target - 1 <= plan.stats["added_tokens"] <= target and plan.stats["records"] == 3 and not plan.stats["short"], (item, plan.stats)
+
+
 def test_the_filler_never_draws_a_record_e0_retrieved_a_blocked_one_or_one_not_yet_written():
     p = pool()
     taken = [unit(ln) for ln, _ in p[:3]]

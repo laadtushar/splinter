@@ -174,7 +174,7 @@ The study is a pre-registered N=1 evaluation: one Owner, nine friend raters and 
 
 Everything is split by one cut-off date, T. Records dated before T may be used for retrieval, tuning and adapter training. Records after T form a frozen test set that no tuning step may read.
 
-T is chosen by a counts-only rule. It is the latest month boundary at which every required stratum has its item floor and at least three months of data follow. Five relationship classes are required: one-to-one friend chats, friend group chats, professional chats, work calls and the Owner's own writing. The floor is 20 items per non-empty cell, and smaller cells pool upward within a class.
+T is chosen by a counts-only rule. It is the latest month boundary at which every required stratum has its item floor and at least three months of data follow. Four relationship classes are required: one-to-one friend chats, professional chats, work calls and the Owner's own writing. Friend group chats were a fifth until a counts-only dry run on 2026-12-22 showed that they alone set T several years early; the change was made after seeing those counts and before the freeze (Amendment 2f). The floor is 20 items per non-empty cell, and smaller cells pool upward within a class.
 
 The freeze protocol runs in fixed order on the freeze day:
 
@@ -616,6 +616,7 @@ Nothing was posted when Amendments 1 to 2e were made, so they amend the draft. A
 | 2026-12-05 | Fine-tuning carries style only; Grants are enforced before retrieval, never by prompt. |
 | 2026-12-22 | Amendment 2d: four rating sittings and the H1t topic trials. |
 | 2026-12-22 | Amendment 2e: A1 runs on the Twin's own model, H3b uses the studentised bootstrap, and test prompts may carry retrieved messages to Modal. |
+| 2026-12-22 | Amendment 2f: how a reply gets its relationship class; group chats no longer required for T; work calls read with every speaker's lines. |
 
 ### D. Data and code availability
 

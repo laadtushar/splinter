@@ -81,6 +81,15 @@ def test_thread_label_pseudonymised(detector):
     assert "Rahul" not in out[0].thread
 
 
+def test_two_texts_that_become_the_same_text_keep_separate_hashes(detector):
+    """Two addresses sent in one minute are both `<email>` afterwards; the store and the freeze keep one Record per hash."""
+    recs = [_rec("owner", "Me", b) for b in ("one@example.com", "two@example.com", "hello")]
+    _, out = _run(recs, {}, detector)
+    assert [r.text for r in out] == ["<email>", "<email>", "hello"]
+    assert len({r.content_hash for r in out}) == 3
+    assert [r.content_hash for r in _run(recs, {}, detector)[1]] == [r.content_hash for r in out]  # a re-run gives the same hashes
+
+
 def test_no_contact_name_survives_on_synthetic_corpus(tmp_path):
     m = generate(tmp_path, seed=5, messages_per_chat=60)
     contacts = [Contact(p["handle"]) for p in m["counterparts"]]
