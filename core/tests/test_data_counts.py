@@ -13,7 +13,7 @@ import pytest
 from splinter.eval import data_counts, results_tables, testset
 from splinter.eval.mqa_score import wilson
 from splinter.eval.testset import FrozenTestSet
-from splinter.twin import ask
+from splinter.twin import leak
 from splinter.twin.leak import FLAG_OUTCOMES
 
 from elicitation_fixtures import ANSWERS, CLOSED, ELICIT_AT, bank_files, elicited_file
@@ -238,6 +238,6 @@ def test_grantee_flags_from_one_or_two_people_are_withheld():
 
 
 def test_the_flags_the_service_writes_are_the_ones_counted():
-    source = Path(ask.__file__).read_text(encoding="utf-8")
+    source = (Path(leak.__file__).parent / "ask.py").read_text(encoding="utf-8")
     written = re.findall(r'LeakFlag\("(\w+)",[^"]*"(\w+)"\)', source)
     assert len(written) == source.count("LeakFlag(\"") and set(written) == {(k, o) for k, v in FLAG_OUTCOMES.items() for o in v}
