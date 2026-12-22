@@ -33,6 +33,8 @@ class RaterState:
     session_started: bool  # a rating of the next item's session is already saved
     sessions: int  # the rater's number of sittings
     item: dict | None  # the next unrated item: blind fields only
+    seen_item: dict | None = None  # a saved topic trial whose recognition question is unanswered: it comes before `item`
+    closed: bool = False  # the closing question is answered
 
 
 class PostgresRatingStore:
@@ -62,6 +64,12 @@ class PostgresRatingStore:
                 "select i.item_id, i.kind, i.session, i.question, i.prompt, i.left_text, i.right_text, i.options from twin.rating_item i"
                 " where i.grant_id = %s and not exists (select 1 from twin.rating_response p where p.owner_id = i.owner_id and p.item_id = i.item_id)"
                 " order by i.seq limit 1", [caller.grant_id]).fetchone()
+            pending = self.conn.execute(
+                "select i.item_id, i.session, i.prompt, i.left_text, i.right_text from twin.rating_item i"
+                " where i.grant_id = %s and i.item_id = twin.seen_pending(i.owner_id, i.rater_id)", [caller.grant_id]).fetchone()
+            seen_item = dict(zip(("id", "session", "prompt", "left", "right"), pending)) if pending else None
+            (closed,) = self.conn.execute("select exists (select 1 from twin.rating_closing c join twin.rating_rater r using (owner_id, rater_id)"
+                                          " where r.grant_id = %s)", [caller.grant_id]).fetchone()
             item, started = None, False
             if row:
                 item_id, kind, session, question, prompt, left, right, options = row
@@ -70,7 +78,7 @@ class PostgresRatingStore:
                 (started,) = self.conn.execute(
                     "select exists (select 1 from twin.rating_item i join twin.rating_response p using (owner_id, item_id)"
                     " where i.grant_id = %s and i.session = %s)", [caller.grant_id, session]).fetchone()
-        return RaterState(rater[0], done, total, started, sessions, item)
+        return RaterState(rater[0], done, total, started, sessions, item, seen_item, closed)
 
     def notice_agreed(self, caller: Caller, version: str) -> bool | None:
         """None when the caller holds no active Grant; else whether this version of the rating notice was agreed to."""
@@ -101,6 +109,18 @@ class PostgresRatingStore:
         with as_caller(self.conn, caller):
             (code,) = self.conn.execute("select twin.record_rating(%s, %s, %s, %s)",
                                         [item_id, choice, confidence, None if ranking is None else Jsonb(ranking)]).fetchone()
+        return code
+
+    def seen(self, caller: Caller, item_id: str, seen: str) -> str:
+        self._own(caller)
+        with as_caller(self.conn, caller):
+            (code,) = self.conn.execute("select twin.record_seen(%s, %s)", [item_id, seen]).fetchone()
+        return code
+
+    def closing(self, caller: Caller, looked_up: bool) -> str:
+        self._own(caller)
+        with as_caller(self.conn, caller):
+            (code,) = self.conn.execute("select twin.record_closing(%s)", [looked_up]).fetchone()
         return code
 
     # --- the Owner -----------------------------------------------------------------------------------------------
@@ -148,11 +168,12 @@ class PostgresRatingStore:
             if released is None:
                 return None
             found = self.conn.execute(
-                "select i.rater_id, i.kind, i.item_id, p.choice, p.confidence, p.ranking from twin.rating_response p"
+                "select i.rater_id, i.kind, i.item_id, p.choice, p.confidence, p.ranking, i.question, p.seen from twin.rating_response p"
                 " join twin.rating_item i using (owner_id, item_id) where p.owner_id = %s order by i.rater_id, i.seq", [self.owner_id]).fetchall()
             answered = self.conn.execute(
-                "select rater_id, texting_frequency, ai_familiarity from twin.rating_rater where owner_id = %s and covariates_at is not null"
-                " order by rater_id", [self.owner_id]).fetchall()
-        ratings = [{"rater_id": rid, "trial_id": iid, "choice": choice, "confidence": conf} if kind == "trial"
-                   else {"rater_id": rid, "pool_id": iid, "ranking": ranking} for rid, kind, iid, choice, conf, ranking in found]
-        return released[0], ratings, [{"rater_id": r[0], "texting_frequency": r[1], "ai_familiarity": r[2]} for r in answered]
+                "select r.rater_id, r.texting_frequency, r.ai_familiarity, c.looked_up from twin.rating_rater r"
+                " left join twin.rating_closing c using (owner_id, rater_id) where r.owner_id = %s and r.covariates_at is not null order by r.rater_id", [self.owner_id]).fetchall()
+        ratings = [{"rater_id": rid, "trial_id": iid, "choice": choice, "confidence": conf} | ({"seen": seen} if question == "writing" else {})
+                   if kind == "trial" else {"rater_id": rid, "pool_id": iid, "ranking": ranking}
+                   for rid, kind, iid, choice, conf, ranking, question, seen in found]
+        return released[0], ratings, [{"rater_id": r[0], "texting_frequency": r[1], "ai_familiarity": r[2], "looked_up": r[3]} for r in answered]

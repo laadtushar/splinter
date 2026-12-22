@@ -193,6 +193,8 @@ export type RatingState =
   | { state: "not_assigned" }
   | { state: "covariates" }
   | { state: "done"; done: number; total: number }
+  | { state: "seen"; done: number; total: number; item: { id: string; session: number; prompt: string; left: string; right: string } }
+  | { state: "closing"; done: number; total: number }
   | { state: "item"; done: number; total: number; session_started: boolean; sessions: number; item: RatingItem };
 export type RatingAnswer = { id: string; choice: "left" | "right"; confidence: number } | { id: string; ranking: string[] };
 export type RatingError = ApiError | { code: "conflict"; reason: string };
@@ -216,4 +218,7 @@ export const loadRating = (token: string) => rating("next", token, {});
 export const agreeRating = (token: string, version: string) => rating("agree", token, { version });
 export const saveCovariates = (token: string, textingFrequency: number, aiFamiliarity: number) =>
   rating("covariates", token, { texting_frequency: textingFrequency, ai_familiarity: aiFamiliarity });
+export type Seen = "yes" | "no" | "unsure";
+export const saveSeen = (token: string, id: string, seen: Seen) => rating("seen", token, { id, seen });
+export const saveClosing = (token: string, lookedUp: boolean) => rating("closing", token, { looked_up: lookedUp });
 export const saveRating = (token: string, answer: RatingAnswer) => rating("answer", token, answer);
