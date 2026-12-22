@@ -1437,3 +1437,10 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - OPEN [Certain]: the retest sample (Amendment 1g, item 6(d)) stays unwritten: no command writes or reads retest answers.
 - BUILT [Certain: test on synthetic data]: preregistration section 3 (5) names a CI test in which a planted canary item is in no retrieval trace and no export; no test did this end to end. `test_freeze_rehearsal.py` now takes every frozen message whose text occurs once as a canary after running the runbook's own commands and finds none of them in what was retrieved or exported; given the messages outside the frozen set, the same check finds some and fails.
 - OPEN [Certain]: no step plants a canary in the real data, so the canary half of the check is not run there (`--canary`) and the table says "not checked". The check on frozen ids does run there.
+
+## 2026-12-22: the retest agreement of the elicited answers has a command (#176)
+
+- CORRECTION [Certain: read]: the entry above says no command writes or reads the retest answers. The private answer form already saved the second answers to 42 of the 51 sampled items; what was missing was the export and the agreement.
+- FOUND [Certain: read]: the other 9 items are exemplar vignettes, and the private plan had them answered again in the review queue. The database keeps one decision per vignette and ignores a second one without an error, so those 9 answers would have been lost. They are now asked again in the private form with the other 42, and the first answer in the review queue stays the only one an arm reads.
+- BUILT [Certain: tests on synthetic data]: `data_counts --retest` reads both answers to each item and writes counts per instrument; a second answer less than 14 days after the first, an answer off its scale and a repeated item are refused.
+- DECISION [Likely], made before any elicited answer exists: Amendment 1g item 6(d) registers "a descriptive retest agreement" without a formula. It is the share of items given the same answer twice and, for scales of more than two points, also the share at most one point apart. No test and no hypothesis uses it.

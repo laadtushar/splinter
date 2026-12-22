@@ -1730,6 +1730,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     (priv / "coverage" / "sources.json").write_text(json.dumps({"source_kinds": {
         k: {"parsed": n, "written": n, "vault": 0, "dropped_by_consent": 0, "dropped_by_rule": 0, "months": {"2026-01": n}}
         for k, n in per_kind.items()}}), encoding="utf-8")
+    jsonl(priv / "retest.jsonl", [{"id": "pvqrr-01", "instrument": "pvq-rr", "points": 6, "first": 2, "second": 3,
+                                   "first_at": "2027-01-10T10:00:00+00:00", "second_at": "2027-01-25T10:00:00+00:00"}])
     cfg = tmp_path / "config"
     cfg.mkdir()
     toml = cfg / f"{OWNER_A}.toml"
@@ -2052,6 +2054,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     caught = freeze_guard(frozen, [priv], exports, free)
     assert caught["canaries"]["found"] and not caught["passed"] and not caught["trace_rows_with_manifest_id"]
     assert counts["elicitation"]["interview_answers"] == TRAIT_ANSWERS and counts["exemplar_answers"] and counts["sources"]
+    assert counts["retest"]["pvq-rr"]["ratings_within_one"] == 1
     assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()

@@ -168,7 +168,29 @@ def test_the_elicitation_and_exemplar_counts(tmp_path, capsys):
     assert report["exemplar_answers"] > 0
     text = tables(tmp_path, capsys)
     assert f"| Exemplar answers | {report['exemplar_answers']} |" in text and f"E {e['closed']}" in text
-    assert "| Retest sample | not written: no command writes or reads the retest answers" in text
+
+
+def pair(i, instrument="pvq-rr", points=6, first=3, second=3, days=14):
+    return {"id": i, "instrument": instrument, "points": points, "first": first, "second": second, "first_at": "2027-01-10T10:00:00+00:00",
+            "second_at": f"2027-01-{10 + days:02d}T10:00:00+00:00"}
+
+
+def test_the_retest_agreement_counts_exact_and_near_answers_per_instrument(tmp_path, capsys):
+    path = jsonl(tmp_path / "retest.jsonl", [pair("p1"), pair("p2", second=4), pair("p3", second=5), pair("w1", "exemplar", 2, 1, 2), pair("w2", "exemplar", 2, 2, 2)])
+    rc, report, out = run(tmp_path, world(tmp_path) + ["--retest", str(path)], capsys)
+    assert rc == 0, out.err
+    assert report["retest"] == {"pvq-rr": {"items": 3, "same": 1, "ratings": 3, "ratings_within_one": 2},
+                                "exemplar": {"items": 2, "same": 1, "ratings": 0, "ratings_within_one": 0}}  # a choice has no near answer
+    text = tables(tmp_path, capsys)
+    assert "all: 2 of 5 the same, 2 of 3 ratings within one point; pvq-rr: 1 of 3 the same, 2 of 3 ratings within one point; exemplar: 1 of 2 the same |" in text
+
+
+@pytest.mark.parametrize("row", [pair("p1", days=13), pair("p1", second=7), pair("p1", first=0), pair("p1", SECRET), pair("p1", second=True),
+                                 pair("p1") | {"first_at": "2027-01-01T10:00:00", "second_at": "2027-02-01T10:00:00"}, {"id": "p1"}, pair("ok")])
+def test_a_bad_retest_line_is_refused(tmp_path, capsys, row):
+    path = jsonl(tmp_path / "retest.jsonl", [pair("ok"), row])  # the last case repeats an item
+    rc, report, out = run(tmp_path, world(tmp_path) + ["--retest", str(path)], capsys)
+    assert rc == 2 and report is None and "--retest: line 2" in out.err and SECRET not in out.err
 
 
 def test_withdrawal_totals_are_withheld_when_they_would_be_about_one_or_two_people(tmp_path):
