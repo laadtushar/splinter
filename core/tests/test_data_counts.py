@@ -88,6 +88,13 @@ def test_a_planted_canary_fails_the_guard(tmp_path, capsys, where, row):
     assert "1 of 2 planted found" in text and SECRET not in text + json.dumps(report) + out.out
 
 
+def test_a_canary_in_the_test_prompt_itself_is_not_a_retrieval(tmp_path, capsys):
+    (tmp_path / "canaries.txt").write_text(f"{SECRET}\n", encoding="utf-8")
+    row = {"evidence_ids": [FREE], "evidence_lines": ["friend: hello"], "prompt_message": f"about {SECRET}"}
+    rc, report, _ = run(tmp_path, world(tmp_path, traces=[row]) + guard_args(tmp_path) + ["--canary", str(tmp_path / "canaries.txt")], capsys)
+    assert rc == 0 and report["freeze_guard"]["canaries"] == {"planted": 1, "found": 0}
+
+
 @pytest.mark.parametrize("where,row", [("traces", {"item_id": "x"}), ("exports", {"prompt": "no ids here"})])
 def test_a_guard_that_would_check_nothing_is_refused(tmp_path, capsys, where, row):
     rc, report, out = run(tmp_path, world(tmp_path, **{where: [row]}) + guard_args(tmp_path), capsys)

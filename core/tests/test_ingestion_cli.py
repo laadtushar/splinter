@@ -211,6 +211,22 @@ def test_coverage_report_shape_mode_and_no_text(tmp_path, capsys):
     assert "coverage instagram" in blob
 
 
+def test_the_paper_counts_read_a_real_coverage_report(tmp_path):
+    from splinter.eval.data_counts import CountsError, source_counts
+
+    cov = tmp_path.parent / f"{tmp_path.name}-counts.json"
+    _, rows = _run(tmp_path, "--source", "instagram", "--input", str(_ig_export(tmp_path)), "--owner-handle", "Test Owner",
+                   "--tz", TZ, "--exclude", _excl(tmp_path, []), "--coverage", str(cov))
+    want = json.loads(cov.read_text())["source_kinds"]["instagram"]
+    got = source_counts([cov], tmp_path / "records.jsonl", "9999-01")["instagram"]
+    assert got["written"] == len(rows) > 0
+    assert {k: got[k] for k in got if k in want} == {k: want[k] for k in got if k in want}
+    assert (got["months_before_t"], got["months_from_t"]) == (len(want["months"]), 0)
+    (tmp_path / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows[1:]), encoding="utf-8")
+    with pytest.raises(CountsError):  # a Record is missing from the file
+        source_counts([cov], tmp_path / "records.jsonl", "9999-01")
+
+
 def test_coverage_reason_text_never_reaches_the_report(tmp_path):
     cov = tmp_path.parent / f"{tmp_path.name}-reason.json"
     _run(tmp_path, "--source", "instagram", "--input", str(_ig_export(tmp_path)), "--owner-handle", "Test Owner", "--tz", TZ,

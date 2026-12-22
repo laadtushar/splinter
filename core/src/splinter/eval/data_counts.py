@@ -19,7 +19,8 @@
 * **freeze_guard** (preregistration §3, "Storage and guard"): no id the frozen manifest blocks (a test item or its exchange) is in
   the `evidence_ids` of any row of any `*.jsonl` under `--traces`, nor anywhere in a `*.jsonl` of `--export`. Rows of memory-QA and
   must-abstain items replayed on the evaluation index are not checked: that index holds the frozen set by design. With `--canary`
-  (one planted string per line: a Record id or a marker text) no checked row may hold one. A check with no trace row, or no Record
+  (one planted string per line: a Record id or a marker text) none may be in what a checked trace row retrieved (`evidence_ids`, `evidence_lines`) nor anywhere in
+  an export row: a test item's own prompt is in its row by design. A check with no trace row, or no Record
   id in any export, has tested nothing and is refused.
 
 Exit 0: written. Exit 1: written, and the freeze guard FAILED. Exit 2: refused, nothing written. The report holds counts, months,
@@ -205,7 +206,7 @@ def freeze_guard(frozen, traces: Sequence[Path], exports: Sequence[Path], canari
             if any(frozen.blocks(i.lower()) for i in ids):
                 trace_hits += 1
                 failing.add(path)
-            spot(row, path)
+            spot([ids, row.get("evidence_lines")], path)  # what was retrieved: the prompt of a frozen item is in its own row by design
     for path in _files(exports, "*.jsonl", "--export"):
         for row in _jsonl(path, "--export"):
             export_rows += 1
