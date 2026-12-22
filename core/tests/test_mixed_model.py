@@ -16,7 +16,6 @@ import pytest
 
 from splinter.eval import mixed_model as mm
 from splinter.eval import rating_score as rs
-from splinter.eval import rating_trials as rt
 from test_rating_trials import ACC, build, make_world, roster, simulate
 
 SCRIPT = Path(mm.__file__).with_name("mixed_model.R")
