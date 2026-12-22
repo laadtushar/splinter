@@ -1384,3 +1384,28 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - DECISION [Certain] (Owner, 2026-12-22): assembled test prompts may go to Modal with the pseudonymised Counterpart messages retrieval put in them, those after T included; development questions go on being drafted from Counterparts' pre-T messages.
 - FOUND [Certain]: H2a's power at 540 effective claims is .92 (true rate 2%) and .45 (3%), not .94 and .64. Recomputed with the exact test. At a true 3% the test is more likely to fail than pass at Holm's first step.
 - FOUND [Certain]: the plan named two rankings for one family member, gave two times for recording the vignette banks' sha256, and never said how Vault Records are found. All three are stated in Amendment 2e.
+
+## 2026-12-22: EXP-001 prepared, not run (laadtushar/splinter#174; no GPU, no paid call)
+
+- BUILT [Certain: tests on the CPU]: `scripts/modal_exp001.py` (one command: missing cells, then the decision) and `splinter.eval.exp001` (CMI, word-list tagger, paired bootstrap, registered rule; refuses a missing arm, seed or condition). Protocol, open choices, model checks, cost and draft log entries: `docs/experiments/EXP-001-run-sheet.md`. The data is the registered split; no new text was made.
+- FOUND [Certain: the transformers wheels and Hub configs]: Qwen3.5-4B-Base and Gemma-4-E4B, the arms `training-protocol.md` adds, do not load in the pinned transformers 4.57.6. No version was changed. The Deviation that adds them is drafted, not logged.
+- FOUND [Certain: the texts]: the registration fixes no seeds, no deciding condition (as-is or LoRA) and no generation settings; "three arms" plus "two new arms" does not match its two candidates; the protocol's "CIs overlap" is not the registered test on the difference. Proposals are in the run sheet, open to the Owner.
+- CHECKED [Certain, for this run]: the cell code trained and generated on the CPU with tiny random Qwen3 and Gemma 3 models (real Qwen tokenizer, 16 training rows, 4-bit switched off), and the LoRA pattern hit every language-model linear layer and nothing in the vision tower.
+- ESTIMATE [Guessing: seconds per cell]: about USD 3.15 for the two registered arms with 5 seeds, USD 1.08 with 1.
+
+## 2026-12-22: Deviation: EXP-001 gains two arms and a newer library set; runner rebuilt for them, not run (laadtushar/splinter#174; no GPU, no Modal, no paid call)
+
+- DECIDED, before any model output: arms `qwen3`, `gemma3`, `qwen35` (Qwen3.5-4B-Base) and `gemma4` (gemma-4-E4B); transformers 5.18.0 with peft 0.22.0, bitsandbytes 0.51.0, accelerate 1.16.0 for all; an arm is excluded only if it does not train within a 12 GiB cap; LoRA decides, 5 seeds; several winners go to the lowest mean; no multiplicity correction. Full text: EXP-001's Deviations. This replaces the two-arm plan and draft entries of the entry above. The `core[train]` pin is unchanged. Gemma 3 waits for a token; no mirror.
+- BUILT [Certain: tests on the CPU]: `modal run --detach` entrypoints `fetch`, `smoke` and `run` (the loop runs on Modal; cells go to the volume `splinter-exp001`), and the analysis for four planned arms.
+- FOUND [Certain: tiny random models on transformers 5.18.0]: Gemma 3's and Gemma 4's text-only classes load the multimodal checkpoints with random weights and only a warning, so the multimodal classes are used. PEFT's `prepare_model_for_kbit_training` widens 16-bit embedding tables to 32-bit; the runner casts them back.
+- CHECKED [Certain, for this run]: the cell and smoke code ran for all four arms on the CPU with tiny random configs, real 4-bit (bitsandbytes' CPU backend) and the real Qwen3, Qwen3.5 and Gemma 4 tokenizers (Gemma 4's stood in for Gemma 3's, which is gated). In 32-bit, left-padded batches gave the same logits and greedy tokens as single prompts for all four, with prompts longer than the Gemma sliding window.
+- CHANGED, before any model output: five words were removed from the tagger's lists because the leak guard refused them. None occurs in the 1,000 reference replies, so no reference score moves [Certain: computed].
+- NOT CHECKED: anything on a GPU or on Modal, including a Restricted Function mounting a volume, the image build, memory and speed.
+- ESTIMATE [Guessing]: smoke about USD 0.40, three arms about USD 7.40, Gemma 3 about USD 1.80.
+
+## 2026-12-22: EXP-001 smoke test on Modal; Gemma 4 excluded by the rule logged before it (laadtushar/splinter#174)
+
+- RAN: `scripts/modal_exp001.py::smoke` on a Modal A10 capped at 12 GiB, on training prompts only: three optimizer steps on the longest training examples, an adapter save and reload, eight replies. No test prompt was used and no reply was read.
+- EXCLUDED [Certain: measured]: `google/gemma-4-E4B` ran out of GPU memory while loading or training (peak 11.21 GiB allocated), so it leaves the comparison under Deviation 3. This says it does not fit this recipe on a 12 GiB card, not that it is a worse model.
+- PASSED [Certain: measured]: Qwen3-4B-Base peaked at 7.32 GiB allocated and Qwen3.5-4B-Base at 9.95 GiB. For both, the loss was finite, the adapter changed the output, and the reloaded adapter's weights and logits equalled the trained one's. A batch reply equalled the single reply for 2 of 2 prompts on Qwen3 and 1 of 2 on Qwen3.5.
+- ESTIMATE, from the smoke speeds: about 590 s per cell for both, so about USD 2.80 for their 12 cells. Gemma 3 is not run; there is no decision until it is.
