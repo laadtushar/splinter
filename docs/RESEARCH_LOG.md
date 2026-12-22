@@ -1477,6 +1477,15 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHOICE [Likely, drafter's]: the first is a word list, like the one that sorts the Vault, and favours recall. Its precision on real replies is not measured. "He" alone does not count as a third person, because many people write "hai" that way.
 - LIMITATION [Certain]: a third person called by a plain first name, with no pronoun or relation word near, is not seen. Evidence holds Pseudonyms, which are seen; a name can come only from what the friend typed.
 
+## 2026-12-22: the held-out leak audit is a command (Amendment 1g item 11)
+
+- FOUND [Certain: code]: the sensitivity run read a file of flagged held-out ids that no command wrote. The count against the exemplar bank on 2026-12-20 came from the private bank builder.
+- BUILT [Certain: tests on invented text]: `python -m splinter.eval.leak_audit` compares every held-out scenario with every exemplar vignette, interview answer and questionnaire answer using the question tool's overlap flag, and writes the flagged ids and a report of counts and sha256 values. A source with nothing in it is refused. `decisions score --drop-flagged` now says why it refuses an empty file.
+- CHOICE [Likely, drafter's]: the exemplar side is the vignette's scenario without its options, since the 2026-12-20 run compared scenarios; the held-out scenario is the question side of the flag; an elicited answer is its whole Record, the question with it; the reasons the Owner gave on exemplar vignettes are not compared.
+- CHECKED [Certain: run on the real banks, counts only]: against the 60 exemplars it flags 26 of the 200 held-out items, the number of 2026-12-20. That run flagged a pair in either direction; this one takes the held-out scenario as the question side only. Both rules give the same 26 here.
+- LIMITATION [Certain]: the interview and questionnaire answers do not exist yet, so that side has run on invented text only. A reworded situation that shares neither half the words nor four in a row is not caught.
+- MEASURED [Certain: one run, invented text]: 200 items against 60 exemplars, 100 interview and 1,000 questionnaire answers took about 1 second on a 4-core cloud machine.
+
 ## 2026-12-22: the Owner's answers to the points left open for the filing (Amendment 2g)
 
 - DECISION (Owner) [Certain]: the ten answers are in Amendment 2g of the pre-registration. Two needed building: a "seen before?" question after each topic trial, and a closing question on looking the study up. The three Vault labellers are built separately.
@@ -1494,11 +1503,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
 - LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
 
-## 2026-12-22: the held-out leak audit is a command (Amendment 1g item 11)
+## 2026-12-22: the runbooks' commands checked against the code
 
-- FOUND [Certain: code]: the sensitivity run read a file of flagged held-out ids that no command wrote. The count against the exemplar bank on 2026-12-20 came from the private bank builder.
-- BUILT [Certain: tests on invented text]: `python -m splinter.eval.leak_audit` compares every held-out scenario with every exemplar vignette, interview answer and questionnaire answer using the question tool's overlap flag, and writes the flagged ids and a report of counts and sha256 values. A source with nothing in it is refused. `decisions score --drop-flagged` now says why it refuses an empty file.
-- CHOICE [Likely, drafter's]: the exemplar side is the vignette's scenario without its options, since the 2026-12-20 run compared scenarios; the held-out scenario is the question side of the flag; an elicited answer is its whole Record, the question with it; the reasons the Owner gave on exemplar vignettes are not compared.
-- CHECKED [Certain: run on the real banks, counts only]: against the 60 exemplars it flags 26 of the 200 held-out items, the number of 2026-12-20. That run flagged a pair in either direction; this one takes the held-out scenario as the question side only. Both rules give the same 26 here.
-- LIMITATION [Certain]: the interview and questionnaire answers do not exist yet, so that side has run on invented text only. A reworded situation that shares neither half the words nor four in a row is not caught.
-- MEASURED [Certain: one run, invented text]: 200 items against 60 exemplars, 100 interview and 1,000 questionnaire answers took about 1 second on a 4-core cloud machine.
+- CHECKED [Certain: read against each command's parser]: 175 `python -m splinter` and `scripts/*.py` mentions in the runbooks and READMEs. Every module, flag and choice exists. Six faults were in the text around them.
+- FOUND [Certain: code], the serious one: after a restore, `restore.md` had the Owner run the embedding job without the frozen manifest, and gave "0 units without a vector" as done. After the freeze the held-out units have no vector on purpose, so that would have put the test set back in the index. It never ran: nothing is frozen or deployed yet.
+- FIXED: `python -m splinter.store.embedding` now refuses to start unless it is given `--frozen` or told `--before-freeze`. `restore.md` separates the two cases, and `deploy/README.md` step 12 uses the command instead of a pasted script. A test reads every embedding command in the runbooks for one of the flags.
+- FIXED, the rest: the restore steps now enable the two database extensions that the skipped migrations used to make; `grants revoke` carries the two settings it refuses to run without; the laptop runbook uses the freeze runbook's private folder and says where A2's other replies come from; the embedding revision is copied from step 13, where it is chosen, not step 12.
