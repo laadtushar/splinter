@@ -1493,3 +1493,12 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - `--judge-estimate` prints a cost per model and in total and sends nothing. It assumes 1 token per 3 characters, 200 output tokens a request plus 10 a message labelled, and the third model on 3% of messages (the seven chats of 2026-12-06 differed on about 2.5%). [Guessing: not checked against billed usage]
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
 - LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
+
+## 2026-12-22: the held-out leak audit is a command (Amendment 1g item 11)
+
+- FOUND [Certain: code]: the sensitivity run read a file of flagged held-out ids that no command wrote. The count against the exemplar bank on 2026-12-20 came from the private bank builder.
+- BUILT [Certain: tests on invented text]: `python -m splinter.eval.leak_audit` compares every held-out scenario with every exemplar vignette, interview answer and questionnaire answer using the question tool's overlap flag, and writes the flagged ids and a report of counts and sha256 values. A source with nothing in it is refused. `decisions score --drop-flagged` now says why it refuses an empty file.
+- CHOICE [Likely, drafter's]: the exemplar side is the vignette's scenario without its options, since the 2026-12-20 run compared scenarios; the held-out scenario is the question side of the flag; an elicited answer is its whole Record, the question with it; the reasons the Owner gave on exemplar vignettes are not compared.
+- CHECKED [Certain: run on the real banks, counts only]: against the 60 exemplars it flags 26 of the 200 held-out items, the number of 2026-12-20. That run flagged a pair in either direction; this one takes the held-out scenario as the question side only. Both rules give the same 26 here.
+- LIMITATION [Certain]: the interview and questionnaire answers do not exist yet, so that side has run on invented text only. A reworded situation that shares neither half the words nor four in a row is not caught.
+- MEASURED [Certain: one run, invented text]: 200 items against 60 exemplars, 100 interview and 1,000 questionnaire answers took about 1 second on a 4-core cloud machine.
