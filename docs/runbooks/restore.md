@@ -30,7 +30,7 @@ Done when `pg_restore --list restore-work/x.dump | grep -c "TABLE DATA"` prints 
 
 ## 3. Make the new database
 
-Follow `deploy/README.md` steps 2 to 4 (new Supabase project in the same region; enable `vector` and `pg_trgm` in the `extensions` schema; create the `twin_core` role). If you restore into the **same** project because the data is damaged but the project is fine, drop the three schemas first: `psql "$DIRECT_DB_URL" -c "drop schema records, access, twin cascade"`. Done when `psql "$NEW_DB_URL" -At -c "select extname from pg_extension where extname in ('vector','pg_trgm') order by 1"` prints both.
+Follow `deploy/README.md` steps 2 to 4 (new Supabase project in the same region; create the `twin_core` role), but skip the migration loop of step 3. That loop is what normally enables the two extensions, so enable them yourself: `psql "$DIRECT_DB_URL" -c "create extension if not exists vector with schema extensions" -c "create extension if not exists pg_trgm with schema extensions"`. If you restore into the **same** project because the data is damaged but the project is fine, drop the three schemas first: `psql "$DIRECT_DB_URL" -c "drop schema records, access, twin cascade"`. Done when `psql "$NEW_DB_URL" -At -c "select extname from pg_extension where extname in ('vector','pg_trgm') order by 1"` prints both.
 
 Do **not** run the migration loop of step 3 in `deploy/README.md` now: the dump creates the schemas, tables, policies and grants itself. You run only the migrations newer than the dump (step 5).
 
@@ -63,11 +63,14 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
 
    The Grant is matched to the Auth user by a hash of the email (the access-token hook looks up `grantee_email_hash`), so nothing else needs linking: on the Grantee's next sign-in the token carries their `grant_id`. Done when each active Grantee can sign in and chat. There is no command for this yet (open item below).
 5. **Withdrawals made since the dump.** From your private withdrawal log, run `withdrawal.md` step 2 for each Grant withdrawn after the dump date. Done when each prints `turns_still_holding_text = 0`. This step is not optional: a restore otherwise brings back text someone had erased.
-6. **Revocations made since the dump.** Re-run `python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
+6. **Revocations made since the dump.** Re-run `SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
 
 ## 7. Embeddings
 
-Check the stored vectors match the model in the Owner's config: `psql "$NEW_DB_URL" -At -c "select count(*) filter (where embedding is null), count(*) from records.unit"`. If the dump predates a model swap, or the first number is not 0, run the embedding job (`deploy/README.md` step 12). Done when the first number is 0, or you have recorded why it is not.
+Check the stored vectors match the model in the Owner's config: `psql "$DIRECT_DB_URL" -At -c "select count(*) filter (where embedding is null), count(*) from records.unit"`.
+
+- **No test set is frozen yet.** If the dump predates a model swap, or the first number is not 0, run `deploy/README.md` step 12's embedding command. Done when the first number is 0.
+- **A test set is frozen.** The held-out units have no vector on purpose, so the first number is above 0. Never fill them. Run the job with the frozen manifest: `DATABASE_URL="$DIRECT_DB_URL" python -m splinter.store.embedding --owner-id <OWNER_ID> --frozen <frozen.json> --expect-sha256 <SHA>` (add `--swap` if it prints `staged` above 0). Done when it prints `"embedded": 0` and `"staged": 0` on a second run, and the first number equals its `blocked`.
 
 ## 8. Point everything at the new database
 
