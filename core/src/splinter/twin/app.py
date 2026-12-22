@@ -93,6 +93,8 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
   POST /v1/rating/next        {}
       200 {"state": "notice", "notice": {"version", "language", "text"}} (a rater who has not agreed to it) |
       {"state": "not_assigned"} | {"state": "covariates"} | {"state": "done", "done", "total"} |
+      {"state": "seen", "done", "total", "item": {"id", "session", "prompt", "left", "right"}} (a saved topic trial whose
+       recognition question is unanswered) | {"state": "closing", "done", "total"} (every item saved, the last question left) |
       {"state": "item", "done", "total", "session_started", "sessions", "item": {"id", "kind": "trial"|"pool", "session": 1..4,
        "prompt", then "question": "real"|"style"|"writing", "left", "right" for a trial, "options": [{"option_id", "text"}] for a
        pool}}
@@ -104,7 +106,10 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
   POST /v1/rating/answer      {"id", "choice": "left"|"right", "confidence": 1..5} or, for a pool, {"id", "ranking": [option ids,
       the most likely real answer first]}; 200 as `next`. A saved rating cannot be changed: 409 `already_rated`; also 409
       `covariates_first`, `notice_first` (a rater who has not agreed), `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
-      (no such item of this rater, so another rater's too); 422 `invalid` or `invalid_request`.
+      (no such item of this rater, so another rater's too); 422 `invalid` or `invalid_request`; and 409 `seen_first` while the last
+      topic trial's recognition question is unanswered.
+  POST /v1/rating/seen        {"id", "seen": "yes"|"no"|"unsure"}   once per saved topic trial (Amendment 2g); 200 as `next`.
+  POST /v1/rating/closing     {"looked_up": true|false}   once, after every item; 200 as `next`; 409 `out_of_order` before that.
 
 A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is
 read, or as it streams in when no length is given; it never reaches a route.
@@ -138,7 +143,7 @@ from .cors import middleware_options
 from .errors import (ConversationNotFound, FriendChatClosed, GrantAdminConflict, GrantAdminInvalid, GrantInactive, GrantNotFound, OwnerOnly,
                      RatingRefused, ReviewClosed, ReviewConflict, ReviewInvalid, TurnNotFound, TurnNotRatable, UpstreamError, VignettesUnavailable)
 from .grantadmin import GrantAdminService, parse_grant_id
-from .rating import RatingService, parse_agreement, parse_answer, parse_covariates
+from .rating import RatingService, parse_agreement, parse_answer, parse_closing, parse_covariates, parse_seen
 from .ratelimit import IpRateLimiter
 from .review import DEFAULT_LIMIT, ReviewService
 from .telemetry import log_event
@@ -316,6 +321,14 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
         answer = parse_answer(body)
         return lambda: rating.answer(caller, *answer)
 
+    def rating_seen_call(caller, body):
+        item_id, seen = parse_seen(body)
+        return lambda: rating.seen(caller, item_id, seen)
+
+    def rating_closing_call(caller, body):
+        looked_up = parse_closing(body)
+        return lambda: rating.closing(caller, looked_up)
+
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
 
@@ -427,7 +440,8 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
                    (("list", grants_list_call), ("revoke", grants_revoke_call), ("facets", grants_facets_call))]
     if rating is not None:
         routes += [Route(f"/v1/rating/{name}", rating_route(call), methods=["POST"]) for name, call in
-                   (("next", rating_next_call), ("agree", rating_agree_call), ("covariates", rating_covariates_call), ("answer", rating_answer_call))]
+                   (("next", rating_next_call), ("agree", rating_agree_call), ("covariates", rating_covariates_call), ("answer", rating_answer_call),
+                    ("seen", rating_seen_call), ("closing", rating_closing_call))]
     app = Starlette(routes=routes)
     app.add_middleware(BodyLimitMiddleware)  # innermost: it counts what the routes would read, and a 413 still passes the limiter and CORS
 

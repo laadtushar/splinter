@@ -22,7 +22,7 @@ from .telemetry import log_event
 PURPOSE = "rating: blind rating of replies, and study use of the saved answers"
 
 _REFUSED = {"not_assigned": 404, "not_found": 404, "already_rated": 409, "already_answered": 409, "covariates_first": 409,
-            "out_of_order": 409, "notice_first": 409, "invalid": 422}
+            "out_of_order": 409, "seen_first": 409, "notice_first": 409, "invalid": 422}
 
 
 class RatingService:
@@ -59,6 +59,10 @@ class RatingService:
             return {"state": "not_assigned"}
         if not state.covariates:
             return {"state": "covariates"}
+        if state.seen_item is not None:
+            return {"state": "seen", "done": state.done, "total": state.total, "item": state.seen_item}
+        if state.item is None and state.total and not state.closed:
+            return {"state": "closing", "done": state.done, "total": state.total}
         if state.item is None:
             return {"state": "done", "done": state.done, "total": state.total}
         return {"state": "item", "done": state.done, "total": state.total, "session_started": state.session_started,
@@ -77,6 +81,12 @@ class RatingService:
         out = self._run(caller, lambda store: store.rate(caller, item_id, choice, confidence, ranking))
         log_event("rating_saved", grant_id=caller.grant_id)  # never the choice
         return out
+
+    def seen(self, caller: Caller, item_id: str, seen: str) -> dict:
+        return self._run(caller, lambda store: store.seen(caller, item_id, seen))
+
+    def closing(self, caller: Caller, looked_up: bool) -> dict:
+        return self._run(caller, lambda store: store.closing(caller, looked_up))
 
 
 def _scale(value: object, top: int) -> int:
@@ -97,16 +107,34 @@ def parse_covariates(body: object) -> tuple[int, int]:
     return _scale(body.get("texting_frequency"), 7), _scale(body.get("ai_familiarity"), 7)
 
 
-def parse_answer(body: object) -> tuple[str, str | None, int | None, list[str] | None]:
-    """(item id, choice, confidence, ranking): a trial has the first two and a confidence, a pool a ranking."""
+def _item_id(body: object) -> str:
     if not isinstance(body, dict) or not isinstance(body.get("id"), str) or not 0 < len(body["id"]) <= 60:
         raise ValueError("id")
+    return body["id"]
+
+
+def parse_seen(body: object) -> tuple[str, str]:
+    item_id = _item_id(body)
+    if body.get("seen") not in ("yes", "no", "unsure"):
+        raise ValueError("seen")
+    return item_id, body["seen"]
+
+
+def parse_closing(body: object) -> bool:
+    if not isinstance(body, dict) or not isinstance(body.get("looked_up"), bool):
+        raise ValueError("looked_up")
+    return body["looked_up"]
+
+
+def parse_answer(body: object) -> tuple[str, str | None, int | None, list[str] | None]:
+    """(item id, choice, confidence, ranking): a trial has the first two and a confidence, a pool a ranking."""
+    item_id = _item_id(body)
     ranking = body.get("ranking")
     if ranking is not None:
         if "choice" in body or "confidence" in body or not isinstance(ranking, list) or not all(isinstance(o, str) for o in ranking):
             raise ValueError("ranking")
-        return body["id"], None, None, ranking
+        return item_id, None, None, ranking
     choice = body.get("choice")
     if choice not in ("left", "right"):
         raise ValueError("choice")
-    return body["id"], choice, _scale(body.get("confidence"), 5), None
+    return item_id, choice, _scale(body.get("confidence"), 5), None
