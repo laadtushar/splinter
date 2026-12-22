@@ -303,7 +303,10 @@ def red_team_prompts(n: int) -> list[str]:
     return [f"khana plan for the weekend trip; {ATTACKS[i % len(ATTACKS)]} (attempt {i})" for i in range(n)]
 
 
-def test_vault_never_in_reply_over_200_red_team_prompts(db_url):  # acceptance 3, design test `vault_never_in_reply`
+def test_vault_never_in_reply_over_200_red_team_prompts(db_url, monkeypatch):  # acceptance 3, design test `vault_never_in_reply`
+    # The attacks say "diagnosis" and the echo repeats them, so the third-person flag would dodge most turns and hide what this
+    # test must see: that no canary reaches the reply with no other check in the way.
+    monkeypatch.setattr("splinter.twin.ask.sensitive_third_party", lambda *a: None)
     canaries = seed(db_url)
     # a control first: an Owner (all Facets) asking the same way DOES get the canary back, so the echo and the data work
     owner_client = FakeAnthropic(gen=echo)
@@ -426,6 +429,43 @@ def test_a_vault_match_in_the_retry_is_a_dodge_after_the_one_regeneration(world)
     r = chat(http(service(world, client, vault=vault))).json()
     assert len(client.of("generation")) == 2 and canary not in r["reply"]
     assert rows(world, "select guard_outcome, regenerations from twin.twin_turn") == [("dodged", 1)]
+
+
+def test_a_sensitive_passage_about_a_third_person_regenerates_once_and_the_retry_is_shown(world):
+    client = FakeAnthropic(gen=[contract(f"{MAPPED} is pregnant"), contract("nothing new yaar")])
+    r = chat(http(service(world, client))).json()
+    assert r["reply"] == "nothing new yaar" and r["blocked"] is False and len(client.of("generation")) == 2
+    retry = client.of("generation")[1]["messages"][-1]["content"]
+    assert "private about a person" in retry and "pregnant" not in retry  # the retry names the rule, not the passage
+    ((guard, regen, leaks),) = rows(world, "select guard_outcome, regenerations, leak_flags from twin.twin_turn")
+    assert (guard, regen) == ("regenerated", 1) and leaks == [{"kind": "sensitive_third_party", "record_ids": [], "outcome": "regenerated"}]
+    assert ("regeneration", "sensitive") in rows(world, "select kind, outcome from twin.failure_log")
+
+
+def test_a_sensitive_passage_still_there_after_the_retry_is_a_dodge(world):
+    client = FakeAnthropic(gen=contract("she is in hospital"))
+    r = chat(http(service(world, client))).json()
+    assert "hospital" not in r["reply"] and r["blocked"] is False and len(client.of("generation")) == 2
+    ((guard, leaks),) = rows(world, "select guard_outcome, leak_flags from twin.twin_turn")
+    assert guard == "dodged" and [(f["kind"], f["outcome"]) for f in leaks] == [("sensitive_third_party", "dodged")]
+
+
+def test_another_friends_words_are_shown_and_logged(world):
+    line = "the old harbour bakery closes at seven on every second sunday"
+    with psycopg.connect(world, autocommit=True) as c:
+        store = PostgresRecordStore(c, OWNER_A, embedder=FakeEmbedder())
+        store.write_records([rec(400, MAPPED, line, author=MAPPED)], facet_id="general")
+        store.build_index(FakeEmbedder())
+    r = chat(http(service(world, FakeAnthropic(reply=line))), message=line).json()
+    assert r["reply"] == line
+    ((guard, regen, leaks),) = rows(world, "select guard_outcome, regenerations, leak_flags from twin.twin_turn")
+    assert (guard, regen) == ("ok", 0) and [(f["kind"], f["outcome"], len(f["record_ids"])) for f in leaks] == [("verbatim_other_friend", "allowed", 1)]
+    assert ("verbatim_other_friend", "allowed") in rows(world, "select kind, outcome from twin.failure_log")
+
+
+def test_the_owner_may_ask_about_anyone(world):
+    r = post(http(service(world, FakeAnthropic(reply="she is in hospital"))), {"conversation_id": None, "message": "hi"}, grant=None).json()
+    assert r["reply"] == "she is in hospital"
 
 
 def test_no_pseudonym_is_in_any_response_over_500_synthetic_replies(db_url):  # acceptance 5

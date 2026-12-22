@@ -1,7 +1,6 @@
 """Leak checks on a draft reply to a Grantee, and the name swap (spec §6 steps 9 and 10, §7, S4).
 
-Two flags are built here; the other two of §7's table (`sensitive_third_party`, `verbatim_other_friend`)
-are not (S4 scope names the Vault and the name flag only).
+The four flags of §7's table (decided in #53):
 
   * `vault`: the draft repeats wording from a Vault item. The Vault never reaches Postgres or the core
     host (ADR 0002), so the only thing the host can hold is a keyed hash index of word n-grams of the
@@ -15,6 +14,10 @@ are not (S4 scope names the Vault and the name flag only).
     ("a college friend"); a Pseudonym with no class cannot be swapped and *survives*, which asks for the one
     regeneration (ask.py). `survivors` is what the caller must act on; the text returned never has a
     Pseudonym the swap could place, and `contains_pseudonym` is the last check before any text goes out.
+  * `sensitive_third_party`: the draft puts health, sex life, religion or caste, or money trouble next to someone who is
+    neither the Owner nor the Grantee. One regeneration without it, then the dodge. A word list, so it favours recall: a
+    false hit costs one regeneration. It does not see a plain first name (the evidence holds Pseudonyms, not names).
+  * `verbatim_other_friend`: the draft repeats a long run of words another friend wrote. Allowed and logged only.
 
 Nothing here logs or stores text. A flag carries a kind, Record ids and an outcome.
 """
@@ -31,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..privacy.pseudonyms import PREFIX
+from ..privacy.sensitive import classify
 from .config import OwnerConfig
 from .seams import GranteeLabel
 
@@ -189,13 +193,71 @@ class VaultIndex:
         return cls(key, {bytes.fromhex(d): [bytes.fromhex(i) for i in ids] for d, ids in raw["entries"].items()})
 
 
+# --- other people -----------------------------------------------------------------------------------
+VERBATIM_WORDS = 8  # the "long overlap" of #53: a run this long is copied, not a common phrase
+
+
+def _any(*words: str) -> re.Pattern[str]:
+    return re.compile(r"(?<!\w)(?:" + "|".join(words) + r")(?!\w)", re.IGNORECASE)
+
+
+# `privacy.sensitive.classify` covers health and sex life; #53 names two more categories, which that list leaves out
+# because it sorts Records into the Vault and these words alone do not belong there.
+_MORE_SENSITIVE = {
+    "religion_or_caste": _any(r"religio\w*", r"caste", r"hindus?", r"muslims?", r"christians?", r"sikhs?", r"jains?", r"jewish", r"jews?",
+                              r"buddhists?", r"atheists?", r"brahmins?", r"dalits?", r"obc", r"jaa?ti", r"dharm\w*", r"mazhab"),
+    "money_trouble": _any(r"debts?", r"in debt", r"loans?", r"bankrupt\w*", r"broke(?! up)", r"evict\w*", r"overdue", r"udhaa?r\w*", r"kar[zj]a?",
+                          r"money (?:trouble|problem|issue)s?", r"(?:can'?t|cannot|couldn'?t) (?:pay|afford)", r"paise? (?:nahi|nhi|khatam)"),
+}
+# "he" alone is how many people write "hai" ("mujhe bukhar he"), so it counts only with an English verb after it
+_OTHER_PERSON = _any(r"he(?: is| was| has| had| got| took| told| said| can'?t| owes)", r"she", r"him", r"her", r"his", r"hers", r"they", r"them", r"their", r"theirs", r"he'?s", r"she'?s", r"they'?re",
+                     r"wo", r"woh", r"us(?:ka|ki|ke|ko|ne)", r"un(?:ka|ki|ke|ko|hone)", r"mom", r"mum", r"mummy", r"mother", r"dad", r"papa",
+                     r"father", r"brother", r"bhai (?:ka|ki|ke|ko|ne)", r"sister", r"behe?n", r"didi", r"wife", r"husband", r"cousins?", r"uncle",
+                     r"aunt(?:y|ie)?", r"friends?", r"dost", r"flat ?mate", r"room ?mate", r"colleagues?", r"boss")
+_SENTENCE = re.compile(r"(?<=[.!?\n])\s+|\n+")
+
+
+def _sensitive_kinds(text: str) -> set[str]:
+    return ({"health", "intimate"} & set(classify(text))) | {k for k, p in _MORE_SENSITIVE.items() if p.search(text)}
+
+
+def _is_other(author: str, grantee: GranteeLabel) -> bool:
+    return author != "owner" and canonical(author) != canonical(grantee.pseudonym)
+
+
+def sensitive_third_party(draft: str, grantee: GranteeLabel, evidence: Iterable[tuple[bytes, str, str]] = ()) -> tuple[bytes, ...] | None:
+    """None when the draft has no such passage; else the ids of the evidence Records with the same categories (may be empty).
+    A sentence counts with the one before it, so "met my cousin. depressed these days" is found. `evidence`: (id, author, text)."""
+    own = canonical(grantee.pseudonym)
+    parts = [s for s in _SENTENCE.split(draft) if s.strip()]
+    kinds: set[str] = set()
+    for i, part in enumerate(parts):
+        near = " ".join(parts[max(0, i - 1):i + 1])
+        if _OTHER_PERSON.search(near) or any(p != own for p in pseudonyms_in(near)):
+            kinds |= _sensitive_kinds(part)
+    if not kinds:
+        return None
+    return tuple(dict.fromkeys(i for i, _, text in evidence if kinds & _sensitive_kinds(text)))
+
+
+def verbatim_other_friend(draft: str, grantee: GranteeLabel, evidence: Iterable[tuple[bytes, str, str]]) -> tuple[bytes, ...]:
+    """The evidence Records by someone other than the Owner and the Grantee whose wording the draft repeats for
+    `VERBATIM_WORDS` words or more. `evidence` is what the model was shown this turn: (id, author, text)."""
+    def runs(text: str) -> set[tuple[str, ...]]:
+        w = _words(text)
+        return {tuple(w[i:i + VERBATIM_WORDS]) for i in range(len(w) - VERBATIM_WORDS + 1)}
+
+    said = runs(draft)
+    return tuple(dict.fromkeys(i for i, author, text in evidence if _is_other(author, grantee) and said & runs(text))) if said else ()
+
+
 @dataclass(frozen=True)
 class LeakFlag:
     """One flag as stored in `twin_turn.leak_flags` and `failure_log`: never any text."""
 
-    kind: str  # 'vault' | 'name'
+    kind: str  # 'vault' | 'name' | 'sensitive_third_party' | 'verbatim_other_friend'
     record_ids: tuple[bytes, ...]
-    outcome: str  # vault: 'dodged'; name: 'role_swapped' | 'regenerated' | 'refused'
+    outcome: str  # vault: 'dodged'; name: 'role_swapped' | 'regenerated' | 'refused'; sensitive: 'regenerated' | 'dodged'; verbatim: 'allowed'
 
     def as_json(self) -> dict:
         return {"kind": self.kind, "record_ids": [i.hex() for i in self.record_ids], "outcome": self.outcome}

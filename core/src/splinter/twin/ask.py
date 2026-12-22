@@ -3,15 +3,16 @@ generate, claim and leak checks, name swap, write one twin_turn.
 
 Budget (S5, `budget.py`): the month's spend picks the generation model (step-down) and pauses Grantees at the
 ceiling; a conversation past its own ceiling is paused for any caller. The settings are read on every turn.
-Not built yet and marked where they go: the two other leak flags (`sensitive_third_party`, `verbatim_other_friend`; §7). Callers: the Owner, or a Grantee whose Grant row
+Callers: the Owner, or a Grantee whose Grant row
 is read, as the Grantee, before anything in `records.*` (`GrantInactive` otherwise) and who needs a
 frozen test set to be loaded (`FriendChatClosed` otherwise).
 
-One regeneration in total per turn (spec §12 item 11), shared by the claim check and the name check:
-  * a failed claim, or a Pseudonym that cannot be swapped for a role -> regenerate once, naming what
+One regeneration in total per turn (spec §12 item 11), shared by the claim check and the leak checks (Grantees only, `leak.py`):
+  * a failed claim, a Pseudonym that cannot be swapped for a role, or something sensitive about a third person -> regenerate once, naming what
     failed; the retry is checked the same way and nothing else gets a second chance;
   * a Vault flag -> the dodge line at once, no regeneration (`guard_outcome` 'dodged');
-  * claims still failing after the retry -> the dodge line ('dodged');
+  * claims still failing, or the sensitive passage still there, after the retry -> the dodge line ('dodged');
+  * another friend's words repeated -> shown as they are, logged only (#53);
   * a Pseudonym still unswappable after the retry -> the refusal line, `blocked` true ('refused');
   * a Commitment in the reply that would be shown -> the deferral line ('deferred'), no regeneration spent;
   * otherwise the reply as generated, after the name swap: 'ok', or 'regenerated' if the retry produced it.
@@ -38,7 +39,9 @@ from .generate import Generation, Generator
 from .guidance import GuidanceInput, with_guidance_params
 from .guard import CallRecord, Evaluation, evaluate
 from .mail import Mailer
-from .leak import LeakFlag, SwapResult, VaultIndex, contains_pseudonym, swap_names
+from .leak import (
+    LeakFlag, SwapResult, VaultIndex, contains_pseudonym, sensitive_third_party, swap_names, verbatim_other_friend,
+)
 from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
 from .brief import SelfModelBrief, brief_for, with_brief_params
@@ -76,6 +79,7 @@ class _Draft:
     ev: Evaluation | None  # None when the Vault flag ended the draft before the claim check
     swap: SwapResult
     vault: tuple[bytes, ...] = ()
+    sensitive: tuple[bytes, ...] | None = None  # `leak.sensitive_third_party`: None when nothing was found
 
 
 def _usage_dict(usage: Usage, cost: float) -> dict:
@@ -268,6 +272,7 @@ class AskService:
             model = bs.step_down_model if state.step_down else bs.generation_model  # the whole turn, retry included
 
             checks: list[dict] = []
+            shown = [(ln.record_id, ln.author, ln.text) for u in units for ln in u.lines]
 
             def attempt(msgs) -> _Draft:
                 draft = sum(1 for c in calls if c.purpose == "generation")
@@ -281,14 +286,16 @@ class AskService:
                 calls.extend(ev.calls)
                 checks.extend({"draft": draft, "text": c.text, "record_ids": [bytes(i).hex() for i in c.record_ids],
                                "passed": c.passed, "reason": c.reason, "source": c.source} for c in ev.claims)
-                return _Draft(gen, ev, swap_names(gen.reply, label, cfg))
+                return _Draft(gen, ev, swap_names(gen.reply, label, cfg),
+                              sensitive=sensitive_third_party(gen.reply, label, shown) if grantee else None)
 
             d = attempt(messages)
             failures: list[FailureRow] = []
             leaks: list[LeakFlag] = []
             regenerations = 0
             name_flagged = False
-            if d.ev is not None and (d.ev.failed or d.swap.survivors):  # the one regeneration of the turn
+            sensitive_flagged: tuple[bytes, ...] | None = None
+            if d.ev is not None and (d.ev.failed or d.swap.survivors or d.sensitive is not None):  # the one regeneration of the turn
                 notes, why = [], []
                 if d.ev.failed:
                     why.append("claims")
@@ -301,6 +308,11 @@ class AskService:
                     name_flagged = True
                     failures.append(FailureRow("name", "regenerated"))
                     notes.append(self._line("retry_names"))
+                if d.sensitive is not None:
+                    why.append("sensitive")
+                    sensitive_flagged = d.sensitive
+                    failures.append(FailureRow("sensitive_third_party", "regenerated", d.sensitive))
+                    notes.append(self._line("retry_sensitive"))
                 failures.append(FailureRow("regeneration", "+".join(why)))
                 retry_messages = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + "\n\n" + "\n\n".join(notes)}]
                 d = attempt(retry_messages)
@@ -314,6 +326,10 @@ class AskService:
             elif d.ev.failed:
                 failures += _claim_rows(d.ev) + [FailureRow("dodge", "claims")]
                 reply, guard = self._line("dodge"), "dodged"
+            elif d.sensitive is not None:
+                reply, guard = self._line("dodge"), "dodged"
+                failures += [FailureRow("sensitive_third_party", "dodged", d.sensitive), FailureRow("dodge", "sensitive_third_party")]
+                leaks.append(LeakFlag("sensitive_third_party", d.sensitive, "dodged"))
             elif d.swap.survivors:
                 failures.append(FailureRow("name", "refused"))
                 reply, guard, blocked = self._line("refusal"), "refused", True
@@ -327,6 +343,11 @@ class AskService:
                     leaks.append(LeakFlag("name", (), "regenerated"))
                 elif d.swap.roles:
                     leaks.append(LeakFlag("name", (), "role_swapped"))
+                if copied := verbatim_other_friend(d.gen.reply, label, shown) if grantee else ():
+                    failures.append(FailureRow("verbatim_other_friend", "allowed", copied))
+                    leaks.append(LeakFlag("verbatim_other_friend", copied, "allowed"))
+            if sensitive_flagged is not None and d.sensitive is None:
+                leaks.append(LeakFlag("sensitive_third_party", sensitive_flagged, "regenerated"))
             if contains_pseudonym(reply):  # the last check before any text leaves: nothing can pass it
                 failures.append(FailureRow("name", "refused"))
                 reply, guard, blocked = self._line("refusal"), "refused", True

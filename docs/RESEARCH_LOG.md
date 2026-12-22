@@ -1470,3 +1470,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 
 - FOUND [Certain: test on invented text]: the import command (`python -m splinter.ingestion`) knew by name only the people of the conversations it read. Someone who is only talked about stayed in the text unless the context judge dropped the whole message. The private imports of December were made by a script that did use the ticked lists, so the Records already imported are not affected.
 - FIXED: `--names REVIEW` (repeatable) adds the people the Owner ticked. A ticked first name that can mean only one speaker joins that speaker, so nobody gets two Pseudonyms. A list with nothing ticked is refused.
+
+## 2026-12-22: the two remaining leak flags on replies to friends (#189)
+
+- BUILT [Certain: tests on invented text]: `sensitive_third_party` (health, sex life, religion or caste, money trouble next to someone who is neither the Owner nor the Grantee: one regeneration without it, then the dodge) and `verbatim_other_friend` (8 or more words in a row from a Record another friend wrote: allowed, logged for the Owner's review), with the outcomes decided in #53. Both run for Grantees only. The registered replays run as the Owner, so no arm changes.
+- CHOICE [Likely, drafter's]: the first is a word list, like the one that sorts the Vault, and favours recall. Its precision on real replies is not measured. "He" alone does not count as a third person, because many people write "hai" that way.
+- LIMITATION [Certain]: a third person called by a plain first name, with no pronoun or relation word near, is not seen. Evidence holds Pseudonyms, which are seen; a name can come only from what the friend typed.
