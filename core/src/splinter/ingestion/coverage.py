@@ -23,7 +23,7 @@ class Coverage:
         self.records_excluded = 0
         self._months: dict[str, Counter[str]] = defaultdict(Counter)
         self._outcome: dict[str, Counter[str]] = defaultdict(Counter)
-        # The sensitive-topic judge of the run, as counts only: "none" (the word list routes) or "claude".
+        # The sensitive-topic judge of the run, as counts only: "none" (the word list routes), "claude" or "panel".
         self.judge: dict = {"mode": "none"}
 
     def judged(self, kind: str, *, flagged: bool) -> None:
@@ -59,8 +59,12 @@ class Coverage:
                f"records excluded {d['records_excluded']}"]
         j = d["judge"]
         if j["mode"] != "none":
-            out.append(f"  judge {j['mode']} ({j['model']}): {j['messages_judged']} messages in {j['threads_judged']} threads, "
-                       f"{j['messages_flagged']} flagged; {j['calls']} requests, ${j['spent_usd']:.4f} of ${j['max_cost_usd']:.2f}")
+            panel = j["mode"] == "panel"
+            models = ", ".join(j["models"]) if panel else j["model"]
+            out.append(f"  judge {j['mode']} ({models}): {j['messages_judged']} messages in {j['threads_judged']} threads, "
+                       f"{j['messages_flagged']} flagged; {j['calls']} requests, ${j['spent_usd']:.4f} of ${j['max_cost_usd']:.2f}"
+                       + (f"; {j['disputed']} disputed, {j['undecided']} undecided; prompt sha256 {j['prompt_sha256']}"
+                          if panel else ""))
         for kind, k in d["source_kinds"].items():
             out.append(f"  {kind}: parsed {k['parsed']} from {k['first_month']} to {k['last_month']} over {len(k['months'])} months; "
                        f"written {k['written']}, vault {k['vault']}, dropped {k['dropped_by_consent'] + k['dropped_by_rule']}"
