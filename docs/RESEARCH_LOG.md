@@ -1493,3 +1493,12 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - `--judge-estimate` prints a cost per model and in total and sends nothing. It assumes 1 token per 3 characters, 200 output tokens a request plus 10 a message labelled, and the third model on 3% of messages (the seven chats of 2026-12-06 differed on about 2.5%). [Guessing: not checked against billed usage]
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
 - LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
+
+## 2026-12-22: quantities the plan reports that the results tables never printed
+
+A check of the pre-registration against `results_tables`, before the freeze. No hypothesis, test, threshold or family changes, and no real data was read.
+
+- COMPUTED BUT NOT PRINTED [Certain: code]: H1t's sensitivity on the texts not seen before, with its answers by arm, and the number of raters who said they looked the study up (Amendment 2g items 3 and 4); each decision arm's share of replies that repeat a sentence (Amendment 1g item 10).
+- NOT COMPUTED OUTSIDE ONE SCRIPT OR ONE OUTPUT [Certain: code]: H2a's achieved power (Amendment 1c item 6) was only in `preregistration/power_h2a.py`; the opinion prompt count only in `opinions build`'s printed line; raters were counted in total, not by group.
+- BUILT [Certain: tests on invented data]: the tables print all of these. The H2a report now holds the power for true rates of 2% and 3% at alpha .05 and .0125, at the achieved effective n rounded down, never at the observed rate; the port reproduces all 36 cells of `power_h2a-output.txt`. The rating report holds raters by group. `opinions build --counts-out` writes the count and the manifest's sha256, and the runbook passes it to `results_tables`.
+- FIXED [Certain: tests]: when topic trials were rated and none was answered "no", the sensitivity's reason said that no topic trial was rated. It now says none was answered no.
