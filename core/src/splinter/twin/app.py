@@ -93,10 +93,11 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
   POST /v1/rating/next        {}
       200 {"state": "notice", "notice": {"version", "language", "text"}} (a rater who has not agreed to it) |
       {"state": "not_assigned"} | {"state": "covariates"} | {"state": "done", "done", "total"} |
-      {"state": "item", "done", "total", "session_started", "item": {"id", "kind": "trial"|"pool", "session": 1|2, "prompt",
-       then "question": "real"|"style", "left", "right" for a trial, "options": [{"option_id", "text"}] for a pool}}
+      {"state": "item", "done", "total", "session_started", "sessions", "item": {"id", "kind": "trial"|"pool", "session": 1..4,
+       "prompt", then "question": "real"|"style"|"writing", "left", "right" for a trial, "options": [{"option_id", "text"}] for a
+       pool}}
       The item is the next unrated one in the file's order, every ranking pool first. `session_started` is true once a rating
-      of that item's session is saved.
+      of that item's session is saved; `sessions` is the number of sittings of this rater's trials.
   POST /v1/rating/agree       {"version"}   a rater's "I agree": writes the consent record; 200 as `next`. Another version
       than the current notice's records nothing and returns the notice.
   POST /v1/rating/covariates  {"texting_frequency": 1..7, "ai_familiarity": 1..7}   once, before the first item; 200 as `next`.

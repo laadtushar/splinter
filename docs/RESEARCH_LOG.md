@@ -1340,6 +1340,37 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - COST: 616 s, about USD 0.26 at the A10 rate (estimate was 0.35).
 - So the setting in Amendment 1z fits a 12 GB card with about 2.5 GiB to spare. Not tested: the Owner's laptop, real elicitation answers, or whether W1 learns anything useful.
 
+## 2026-12-22: four rating sittings, and H1t rated by Grantees and strangers (Amendment 2d)
+
+- DECISION [Certain] (Owner, 2026-12-21, before any rating): the same ratings are split over four sittings instead of two, and H1t is rated by Grantees and strangers.
+- BUILT [Certain, synthetic data only]: a `session` label from the builder through the database (migration `20261221000200`), the API and the page; the topic trials in the builder, loader, page and scorer; `rating_trials topic-candidates` and `build --public-allowlist`.
+- DECISION [Certain that nothing in a Record shows publicness]: only pieces the Owner lists by content hash are ever shown. No list means no topic trial.
+- COUNTS [Certain]: a Grantee 390 rows over four sittings, a stranger 150 over two. TIME [Guessing]: about 33 and 25 minutes a sitting at 20 seconds a row.
+- DECISION [Likely]: drafter's choices, listed in Amendment 2d as open to the Owner: the arm split, the minimum of 5 trials per arm for H1t, two sittings for strangers, the question wording.
+- RISK [Likely]: public writing can be found by a web search or remembered by a friend, which would raise accuracy on both arms; a rating notice sentence asks raters not to search. Not measured.
+- FOUND [Certain]: the runbook's A3 top-up replay named an unset `$ADAPTER`, and the rehearsal ran a command for an items file that was not written; both fixed, and the rehearsal passes.
+- NOT DONE [Certain]: the page is not deployed, no migration is applied to a live database, and no real rating exists.
+
+## 2026-12-22: the rating page checked for accessibility (#104; synthetic data only)
+
+- MEASURED [Certain, for this browser]: every state of `/rate` in Chromium with a faked API at 360x640, 390x844 and 1280x800, light and dark, at 200% text and by keyboard only. axe-core reports nothing after the fixes; targets are at least 44 px; no sideways scroll.
+- FIXED [Certain]: focus lost after a failed save, an ended session and the code step; a repeated error not announced; rank buttons read without "Rank"; the first-load error screen had no heading; the withdraw warning not tied to its dialog.
+- UNCHANGED, open to the Owner before rating starts: a long reply beside a short one makes two tall, narrow columns on a phone (stacking would change how replies are compared), and Enter saves a trial once both answers are given.
+- NOT DONE [Certain]: no real phone, Safari or screen reader has been tried.
+
+## 2026-12-22: the paper's results tables, built before any result exists (#176)
+
+- BUILT [Certain, synthetic data only]: `python -m splinter.eval.results_tables` writes the tables of the paper's section 6 from the scorers' reports, in its order, with each input's sha256. It computes no statistic; the primary and secondary Holm steps are `rating_score.holm_family` on the reports' own inputs. Runbook step 28.
+- DECISION [Likely]: a hypothesis is "held" only if its registered condition holds and its Holm-adjusted p rejects. Where the registered rule names an interval (H1b, H2b, H3b, H4 pooled) a bound met with an adjusted p not rejected therefore reads "not held (adjusted p not rejected)"; the interval is printed beside it.
+- DECISION [Certain]: without the rating report no secondary p is adjusted, because only it names H4's strata, which set the family's size.
+- GAP [Certain]: no scorer writes the data counts of section 6.1 (T and strata, records by source, Vault and dropped counts, months, frozen items by kind, vignette waves, elicitation counts, withdrawals), the per-rater position shares and count of raters under the trial minimum, the freeze-guard check, or intervals for the H3a, H5b, H6 and H9 to H10a differences and each H4 stratum. The tables say so.
+
+## 2026-12-22: the gaps in the results tables, filled by the scorers (#176)
+
+- [Certain] A 95% interval now stands beside H5b (both comparisons), H6a, H6b, H9, H9a, H10 and H10a (`difference_ci95`: the existing bootstrap over items, 10,000 resamples, the fixed seed) and beside each H4 stratum's share (`ci95_two_sided`: the Wilson interval, which treats the trials as independent and so ignores clustering by rater). They decide nothing. `tests/test_added_intervals.py` compares digests of the reports taken before the change: no earlier key, p-value or verdict moved on the synthetic data.
+- [Certain] The rating report gains `rater_checks` (per group, task and arm: raters below the trial minimum; minimum, median and maximum left-choice share), `holm_family` gains each member's `level`, the three freeze builders take `--counts-out` (aggregates only) and `h2a validate` takes `--report-out`. The runbook rescoring H2a at its Holm level, and the named files step 28 reads, are in `freeze-day.md`.
+- [Certain] Still printed as written by no scorer in section 6.1: withdrawals (no file holds them), Records per stratum before the sample, Records by source and the written, Vault and dropped counts, months covered, exemplar answers, the elicitation counts and E. The freeze-guard check is likewise not written.
+
 ## 2026-12-22: EXP-001 prepared, not run (laadtushar/splinter#174; no GPU, no paid call)
 
 - BUILT [Certain: tests on the CPU]: `scripts/modal_exp001.py` (one command: missing cells, then the decision) and `splinter.eval.exp001` (CMI, word-list tagger, paired bootstrap, registered rule; refuses a missing arm, seed or condition). Protocol, open choices, model checks, cost and draft log entries: `docs/experiments/EXP-001-run-sheet.md`. The data is the registered split; no new text was made.
@@ -1354,5 +1385,6 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - BUILT [Certain: tests on the CPU]: `modal run --detach` entrypoints `fetch`, `smoke` and `run` (the loop runs on Modal; cells go to the volume `splinter-exp001`), and the analysis for four planned arms.
 - FOUND [Certain: tiny random models on transformers 5.18.0]: Gemma 3's and Gemma 4's text-only classes load the multimodal checkpoints with random weights and only a warning, so the multimodal classes are used. PEFT's `prepare_model_for_kbit_training` widens 16-bit embedding tables to 32-bit; the runner casts them back.
 - CHECKED [Certain, for this run]: the cell and smoke code ran for all four arms on the CPU with tiny random configs, real 4-bit (bitsandbytes' CPU backend) and the real Qwen3, Qwen3.5 and Gemma 4 tokenizers (Gemma 4's stood in for Gemma 3's, which is gated). In 32-bit, left-padded batches gave the same logits and greedy tokens as single prompts for all four, with prompts longer than the Gemma sliding window.
+- CHANGED, before any model output: five words were removed from the tagger's lists because the leak guard refused them. None occurs in the 1,000 reference replies, so no reference score moves [Certain: computed].
 - NOT CHECKED: anything on a GPU or on Modal, including a Restricted Function mounting a volume, the image build, memory and speed.
 - ESTIMATE [Guessing]: smoke about USD 0.40, three arms about USD 7.40, Gemma 3 about USD 1.80.

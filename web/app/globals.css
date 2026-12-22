@@ -52,6 +52,7 @@ input[type="radio"] { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
 .notice, .text { unicode-bidi: plaintext; text-align: start; }
 .confidence { display: flex; gap: 0.5rem; }
 .confidence .pick { flex: 1; justify-content: center; border: 1px solid var(--line); border-radius: 6px; gap: 0.3rem; }
-.option { display: flex; gap: 0.75rem; width: 100%; min-height: 44px; text-align: left; align-items: flex-start; }
+.option { position: relative; display: flex; gap: 0.75rem; width: 100%; min-height: 44px; text-align: left; align-items: flex-start; }
 .rank { font-weight: 700; min-width: 1.2rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 button, input:not([type="radio"]) { min-height: 44px; }

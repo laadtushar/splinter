@@ -44,6 +44,7 @@ import re
 import shlex
 import shutil
 import stat
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -241,7 +242,7 @@ def early(tmp_path_factory):
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2, "--require", OWN,
-                      "--roster", str(w.roster)])
+                      "--roster", str(w.roster), "--counts-out", str(priv / "freeze_counts.json")])
     w.sha = re.search(r"manifest sha256 = ([0-9a-f]{64})", buf.getvalue()).group(1)
     # 2: both anchor sets, no text
     w.anchors, w.frozen_anchors = priv / "dev_anchors.jsonl", priv / "frozen_anchors.jsonl"
@@ -267,13 +268,14 @@ def early(tmp_path_factory):
     # 4
     w.dev = priv / "dev_manifest.json"
     rc, out, err = run(devset.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", SEED,
-                                     "--size", 40, "--queries", w.queries, "--out", w.dev])
+                                     "--size", 40, "--queries", w.queries, "--out", w.dev, "--counts-out", priv / "dev_counts.json"])
     assert rc == 0, err
     w.step4 = last_json(out)
     w.dev_sha = w.step4["dev_manifest_sha256"]
     w.qa = priv / "frozen_qa_manifest.json"
     rc, out, err = run(frozen_qa.main, ["build", "--records", w.records, "--manifest", w.manifest, "--expect-sha256", w.sha, "--seed", MQA_SEED,
-                                        "--size", 40, "--queries", w.qfiles["frozen"].queries, "--out", w.qa])
+                                        "--size", 40, "--queries", w.qfiles["frozen"].queries, "--out", w.qa,
+                                        "--counts-out", priv / "qa_counts.json"])
     assert rc == 0, err
     w.step4f = last_json(out)
     w.qa_sha = w.step4f["frozen_qa_manifest_sha256"]
@@ -1631,6 +1633,7 @@ LAPTOP = REPO / "docs" / "runbooks" / "laptop-training.md"
 DONE_BY_EARLY = {"splinter.eval.freeze_input": 1, "splinter.eval.testset": 0, "splinter.eval.devset": 0, "splinter.eval.must_abstain": 0,
                  "splinter.eval.self_model_brief": 0, "splinter.eval.questions": 0, "splinter.eval.frozen_qa": 0}
 EARLY_FILES = ("ingested.jsonl", "records.jsonl", "corpus.jsonl", "frozen.json", "dev_manifest.json", "frozen_qa_manifest.json", "topics.jsonl",
+               "freeze_counts.json", "dev_counts.json", "qa_counts.json",
                "abstain_authored.json", "abstain_manifest.json", "self_model_brief.txt", "self_model_brief.txt.meta.json", "selection")
 TRAIT_ANSWERS = 12  # elicited answers: half anchor presence probes, half absence probes
 
@@ -1913,6 +1916,20 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             roster = [{"rater_id": "g1", "group": "grantee", "threads": [PERSON_1]}, {"rater_id": "g2", "group": "grantee", "threads": [PERSON_2]},
                       {"rater_id": "s1", "group": "stranger", "threads": []}]
             jsonl(priv / "roster.jsonl", roster)
+        if (module, sub) == ("splinter.eval.rating_trials", "build"):
+            # the Owner's hand edit of `topic-candidates`' list: every piece but the first is marked as already public
+            listed = priv / "public_topics.txt"
+            lines = listed.read_text(encoding="utf-8").splitlines()
+            hashes = [i for i, x in enumerate(lines) if re.fullmatch(r"#\S+", x)]
+            assert len(hashes) >= 2 and rating_trials.read_allowlist(listed.read_bytes(), json.loads((priv / "frozen.json").read_bytes())) == {}
+            for i in hashes[1:]:
+                lines[i] = lines[i][1:]
+            listed.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            public = len(hashes) - 1
+            # a listed piece whose topic the Owner rejected at step 9 was never replayed
+            replayed = {r["record_ids"][0] for r in read_jsonl(priv / "replay_items.jsonl") if r.get("kind") == "style_topic"}
+            usable = len(replayed & {lines[i] for i in hashes[1:]})
+            assert 0 < usable <= public
         if (module, sub) == ("splinter.eval.rating_site", "load"):
             # the runbook's prose: a rating-only Grant for each stranger, through its own command; the Grantees' exist already
             prose = RUNBOOK.read_text(encoding="utf-8")
@@ -1939,15 +1956,35 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 state = call(rater, "next")
                 if state["state"] == "notice":
                     call(rater, "agree", {"version": state["notice"]["version"]})
-                state, n = call(rater, "covariates", {"texting_frequency": 4, "ai_familiarity": 3}), 0
+                state, n, seen = call(rater, "covariates", {"texting_frequency": 4, "ai_familiarity": 3}), 0, []
                 while state["state"] == "item":
+                    seen.append((state["sessions"], state["item"]["session"], state["item"].get("question")))
                     state, n = call(rater, "answer", answer_for(state["item"], n)), n + 1
                 assert state["state"] == "done" and state["done"] == state["total"] == n > 0, (rater, state)
+                sittings = 2 if rater == "s1" else 4
+                sizes = Counter(x[1] for x in seen)
+                assert {x[0] for x in seen} == {sittings} and set(sizes) == set(range(1, sittings + 1)) and max(sizes.values()) - min(sizes.values()) <= 1
+                # the topic trials are last, and only the pieces the Owner listed are shown
+                asked = [x[2] for x in seen if x[2]]
+                topic = asked[-printed_topics[rater]:]
+                assert printed_topics[rater] == min(usable, 30) and set(topic) <= {"writing", "style"} and "writing" not in asked[:-len(topic)]
         if (module, sub) in (("splinter.eval.rating_score", "score"), ("splinter.eval.mixed_model", "export")):
             shutil.copy(priv / "rating_key" / "rating_key.jsonl", priv / "rating_key_returned.jsonl")  # the trusted person returns it
             tokens = tokens[:4] + ["--trials", "$PRIV/rating_trials/trials_s1.jsonl"] + tokens[4:]
 
+        # the runbook's prose: skip a command whose items file `assign` did not write, and the `--results` of a file not made
+        if "--items" in tokens and tokens[tokens.index("--items") + 1].startswith("$PRIV/assignment/") \
+                and not Path(_expand(tokens[tokens.index("--items") + 1], env)).exists():
+            continue
+        if (module, sub) == ("splinter.eval.rating_trials", "build"):
+            for n in [n for n, t in enumerate(tokens) if t == "--results" and "_topup" in tokens[n + 1]][::-1]:
+                if not Path(_expand(tokens[n + 1].partition("=")[2], env)).exists():
+                    del tokens[n:n + 2]
+
         command(tokens)
+        if (module, sub) == ("splinter.eval.rating_trials", "build"):
+            printed_topics = printed[(module, sub)]["topic_trials_per_rater"]
+            assert printed[(module, sub)]["topic_items"] == {"public": public, "usable": usable}
 
         # what the Owner copies from the output into step 2's script, or into the variable the next block exports
         if (module, sub) == ("splinter.eval.frozen_qa", "build") and "--sample" in tokens:
@@ -1972,7 +2009,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     _check_counterpart_sample(priv)
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
-    assert {"H1", "H4", "H8", "primary_family_input"} <= set(json.loads((priv / "rating_score.json").read_text(encoding="utf-8")))
+    rating = json.loads((priv / "rating_score.json").read_text(encoding="utf-8"))
+    assert {"H1", "H4", "H8", "H1t", "H4_own_writing", "primary_family_input"} <= set(rating)
     assert {r["arm"] for r in read_jsonl(priv / "decisions_b3.jsonl")} == {"B3"}
     assert (priv / "mixed_model.csv").read_text(encoding="utf-8").startswith("correct,arm,position,rater,item\n")
     assert {"splinter.eval.decision_runner", "splinter.eval.probe_runner", "splinter.eval.rating_score", "splinter.voice.audit"} <= set(ran)

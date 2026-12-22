@@ -61,7 +61,8 @@ class RatingService:
             return {"state": "covariates"}
         if state.item is None:
             return {"state": "done", "done": state.done, "total": state.total}
-        return {"state": "item", "done": state.done, "total": state.total, "session_started": state.session_started, "item": state.item}
+        return {"state": "item", "done": state.done, "total": state.total, "session_started": state.session_started,
+                "sessions": state.sessions, "item": state.item}
 
     def next(self, caller: Caller) -> dict:
         return self._run(caller)

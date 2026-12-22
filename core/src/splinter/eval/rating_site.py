@@ -29,7 +29,9 @@ from .rating_trials import RatingTrialError, _ID, _jsonl
 
 HEADER = {"type", "rater_id", "group", "key_sha256", "trials", "pools"}
 TRIAL = {"type", "trial_id", "session", "position", "question", "prompt", "left", "right"}
-POOL = {"type", "pool_id", "prompt", "options"}
+POOL = {"type", "pool_id", "session", "prompt", "options"}
+SESSIONS = 4  # the most sittings a rater's file may name (`rating_trials.SITTINGS`)
+QUESTIONS = ("real", "style", "writing")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
@@ -54,7 +56,7 @@ def read_trial_file(data: bytes, name: str) -> tuple[dict, list[dict]]:
         kind = r.get("type")
         if kind == "trial" and set(r) == TRIAL:
             iid, text = r["trial_id"], (r["prompt"], r["left"], r["right"])
-            ok = r["session"] in (1, 2) and r["question"] in ("real", "style") and type(r["position"]) is int
+            ok = r["question"] in QUESTIONS and type(r["position"]) is int
             trials.append(r)
         elif kind == "pool" and set(r) == POOL and isinstance(r["options"], list) and len(r["options"]) > 1:
             iid, opts = r["pool_id"], r["options"]
@@ -64,16 +66,21 @@ def read_trial_file(data: bytes, name: str) -> tuple[dict, list[dict]]:
             pools.append(r)
         else:
             raise RatingSiteError(f"{name} line {no}: not a blind trial or pool row (the key file must never be loaded)")
+        ok = ok and type(r["session"]) is int and 1 <= r["session"] <= SESSIONS
         if not ok or not isinstance(iid, str) or not _ID.match(iid) or iid in seen or not all(isinstance(t, str) for t in text):
             raise RatingSiteError(f"{name} line {no}: a field is missing, repeated or of the wrong kind")
         seen.add(iid)
     if (len(trials), len(pools)) != (head["trials"], head["pools"]):
         raise RatingSiteError(f"{name}: the header counts {head['trials']} trials and {head['pools']} pools, the file holds others")
     rid = head["rater_id"]
-    items = [{"item_id": p["pool_id"], "kind": "pool", "session": 1, "prompt": p["prompt"], "options": p["options"]} for p in pools]
+    items = [{"item_id": p["pool_id"], "kind": "pool", "session": p["session"], "prompt": p["prompt"], "options": p["options"]} for p in pools]
     items += [{"item_id": t["trial_id"], "kind": "trial", "session": t["session"], "prompt": t["prompt"], "question": t["question"],
                "left": t["left"], "right": t["right"]} for t in sorted(trials, key=lambda t: t["position"])]
+    before = 0
     for seq, i in enumerate(items, start=1):
+        if i["session"] - before not in ((1,) if seq == 1 else (0, 1)):
+            raise RatingSiteError(f"{name}: the sessions do not run 1, 2, 3 in the order the rows are shown")
+        before = i["session"]
         i |= {"rater_id": rid, "seq": seq}
     return {"rater_id": rid, "group": head["group"], "key_sha256": head["key_sha256"]}, items
 

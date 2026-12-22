@@ -17,7 +17,7 @@ const STRANGER = tokenSession({ grant_id: "s", grant_kind: "stranger" });
 const fetchMock = vi.fn();
 const TRIAL = { id: "g0-t001", kind: "trial", session: 1, question: "real", prompt: "dinner?", left: "haan chalo", right: "maybe later" };
 const POOL = { id: "g0-p001", kind: "pool", session: 1, prompt: "best season?", options: [{ option_id: "o1", text: "rain" }, { option_id: "o2", text: "winter" }] };
-const at = (item: unknown, extra: object = {}) => ({ state: "item", done: 0, total: 3, session_started: false, item, ...extra });
+const at = (item: unknown, extra: object = {}) => ({ state: "item", done: 0, total: 3, session_started: false, sessions: 4, item, ...extra });
 
 function answer(...replies: Response[]) {
   replies.forEach((r) => fetchMock.mockResolvedValueOnce(r));
@@ -75,11 +75,25 @@ describe("the rating page", () => {
     expect(sent(1)).toEqual(["rating/answer", { id: "g0-p001", ranking: ["o2", "o1"] }]);
   });
 
-  it("asks the style question and pauses before the second session", async () => {
-    answer(json(at({ ...TRIAL, session: 2, question: "style" })));
+  it("asks the style question and pauses before each later session", async () => {
+    answer(json(at({ ...TRIAL, session: 2, question: "style" })), json(at({ ...TRIAL, id: "g0-t002", session: 3 })));
     render(<RateApp />);
-    await userEvent.click(await screen.findByRole("button", { name: "Start the second session" }));
+    expect(await screen.findByText(/Session 1 of 4 is done/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start session 2 of 4" }));
     expect(screen.getByRole("group", { name: "Which sounds more like the Owner?" })).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 · session 2 of 4")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: /Left/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "1" }));
+    await userEvent.click(save());
+    expect(await screen.findByText(/Session 2 of 4 is done/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start session 3 of 4" })).toBeInTheDocument();
+  });
+
+  it("does not pause a session already started, and asks who wrote a topic text", async () => {
+    answer(json(at({ ...TRIAL, session: 4, question: "writing" }, { session_started: true })));
+    render(<RateApp />);
+    expect(await screen.findByRole("group", { name: "Which one did the Owner write?" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start session/ })).not.toBeInTheDocument();
   });
 
   it("keeps the choice when the save does not get through, and reloads after a conflict", async () => {
@@ -184,7 +198,7 @@ describe("the rating page", () => {
     await userEvent.click(screen.getByRole("radio", { name: /Left/ }));
     await userEvent.click(screen.getByRole("radio", { name: "1" }));
     await userEvent.click(save());
-    await waitFor(() => expect(screen.getByText(/first session is done/)).toHaveFocus());
+    await waitFor(() => expect(screen.getByText(/Session 1 of 4 is done/)).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -193,5 +207,61 @@ describe("the rating page", () => {
 
   it("lays out each line of a message or reply in its own direction", () => {
     expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.notice, \.text \{[^}]*unicode-bidi: plaintext/);
+  });
+});
+
+describe("the rating page with a keyboard or a screen reader", () => {
+  it("describes the message with the progress, and says each reply's rank", async () => {
+    answer(json(at(POOL)));
+    render(<RateApp />);
+    const message = await screen.findByRole("group", { name: "Message" });
+    expect(message).toHaveAccessibleDescription("1 of 3 · session 1 of 4 best season?");
+    await userEvent.click(screen.getByRole("button", { name: /Not ranked:\s*winter/ }));
+    expect(screen.getByRole("button", { name: /Rank 1:\s*winter/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("gives the pressed button its focus back and announces the same failure again", async () => {
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("radio", { name: /Left/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "1" }));
+    for (let i = 0; i < 2; i++) {
+      let fail!: () => void;
+      fetchMock.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error("offline")); }));
+      await userEvent.click(save());
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+      save().blur(); // as a browser does to a button that becomes disabled; jsdom does not
+      await act(async () => fail());
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the server");
+      expect(save()).toHaveFocus();
+    }
+  });
+
+  it("keeps the page heading when the first load fails", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    render(<RateApp />);
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rating" })).toBeInTheDocument();
+  });
+
+  it("describes the withdraw warning and closes it on Escape", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/your answers are erased/);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toHaveFocus();
+  });
+
+  it("moves focus to the sign-in heading when the session ends, then to the code field", async () => {
+    answer(json({}, 401));
+    render(<RateApp />);
+    const heading = await screen.findByRole("heading", { name: "Sign in" });
+    expect(heading).toHaveFocus();
+    await userEvent.type(screen.getByLabelText("Email address"), "rater@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Send me a code" }));
+    expect(await screen.findByLabelText("6-digit code")).toHaveFocus();
   });
 });

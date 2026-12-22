@@ -16,7 +16,7 @@ const FAMILIARITY = {
   answers: ["Never used or heard of them", "Have heard of them, seen how people use them", "Have tried it once or twice", "Use them occasionally",
     "Use them somewhat frequently", "Use them frequently in my workflow", "Use them frequently in my workflow and know how they work"],
 };
-const QUESTION = { real: "Which is the real reply?", style: "Which sounds more like the Owner?" };
+const QUESTION = { real: "Which is the real reply?", style: "Which sounds more like the Owner?", writing: "Which one did the Owner write?" };
 
 async function freshToken(fallback: string): Promise<string> {
   const { data } = await getSupabase().auth.getSession();
@@ -47,12 +47,18 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   const [state, setState] = useState<RatingState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [secondStarted, setSecondStarted] = useState(false);
+  const [startedSession, setStartedSession] = useState(1);
   const [confirming, setConfirming] = useState(false);
 
   const withdrawButton = useRef<HTMLButtonElement>(null);
+  // The browser drops focus to the page when the pressed button is disabled: give it back when the request fails.
+  const pressed = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!busy && error && document.activeElement === document.body) pressed.current?.focus();
+  }, [busy, error]);
 
   async function call(run: (token: string) => Promise<RatingResult>) {
+    pressed.current = document.activeElement as HTMLElement;
     setBusy(true);
     const out = await run(await freshToken(session.access_token));
     setBusy(false);
@@ -68,7 +74,10 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   // Once. A refreshed token must not load again: that reload can answer after a save and bring the answered item back.
   useEffect(() => { void call(loadRating); }, []);
 
+  const cancelWithdraw = () => { setConfirming(false); withdrawButton.current?.focus(); };
+
   async function doWithdraw() {
+    pressed.current = document.activeElement as HTMLElement;
     setBusy(true);
     const out = await withdraw(await freshToken(session.access_token));
     setBusy(false);
@@ -77,17 +86,23 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
     setError(say(out.error));
   }
 
-  const alert = <div role="alert" aria-live="assertive">{error && <p className="error">{error}</p>}</div>;
+  const alert = <div role="alert" aria-live="assertive">{error && !busy && <p className="error">{error}</p>}</div>;
   if (!state) {
     if (!error) return <p role="status">Loading…</p>;
-    return <>{alert}<button type="button" disabled={busy} onClick={() => void call(loadRating)}>Try again</button></>;
+    return (
+      <>
+        <h1>Rating</h1>
+        {alert}
+        <div className="row"><button type="button" disabled={busy} onClick={() => void call(loadRating)}>Try again</button></div>
+      </>
+    );
   }
   let body;
   if (state.state === "notice") {
     const { version, text } = state.notice;
     body = (
       <section aria-label="Before you start">
-        <div className="notice" tabIndex={0} aria-label="Notice text">{text}</div>
+        <div className="notice" tabIndex={0} role="group" aria-label="Notice text">{text}</div>
         <div className="row">
           <button type="button" className="primary" disabled={busy} onClick={() => void call((tok) => agreeRating(tok, version))}>I agree</button>
         </div>
@@ -96,17 +111,18 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   } else if (state.state === "not_assigned") body = <p tabIndex={-1} ref={focusScreen}>There is nothing for you to rate yet.</p>;
   else if (state.state === "done") body = <p tabIndex={-1} ref={focusScreen}>All done. Your {state.total} answers are saved. Thank you.</p>;
   else if (state.state === "covariates") body = <Covariates busy={busy} save={(t, f) => void call((tok) => saveCovariates(tok, t, f))} />;
-  else if (state.item.session === 2 && !state.session_started && !secondStarted) {
+  else if (state.item.session > startedSession && !state.session_started) {
+    const { item: { session: next }, sessions } = state;
     body = (
       <>
-        <p tabIndex={-1} ref={focusScreen}>The first session is done and your answers are saved. Take a break; you can close this page and come back.</p>
-        <button type="button" className="primary" onClick={() => setSecondStarted(true)}>Start the second session</button>
+        <p tabIndex={-1} ref={focusScreen}>Session {next - 1} of {sessions} is done and your answers are saved. Take a break; you can close this page and come back.</p>
+        <button type="button" className="primary" onClick={() => setStartedSession(next)}>Start session {next} of {sessions}</button>
       </>
     );
   } else {
     body = (
       <>
-        <p className="muted">{state.done + 1} of {state.total} · session {state.item.session} of 2</p>
+        <p id="progress" className="muted">{state.done + 1} of {state.total} · session {state.item.session} of {state.sessions}</p>
         <Item key={state.item.id} item={state.item} busy={busy} save={(answer) => void call((tok) => saveRating(tok, answer))} />
       </>
     );
@@ -121,11 +137,12 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
       {body}
       {alert}
       {confirming && (
-        <section className="confirm" role="alertdialog" aria-label="Withdraw from the study?">
-          <p>If you withdraw, your access ends now and your answers are erased. It cannot be undone.</p>
+        <section className="confirm" role="alertdialog" aria-label="Withdraw from the study?" aria-describedby="withdraw-warning"
+          onKeyDown={(e) => { if (e.key === "Escape" && !busy) cancelWithdraw(); }}>
+          <p id="withdraw-warning">If you withdraw, your access ends now and your answers are erased. It cannot be undone.</p>
           <div className="row">
             <button type="button" className="danger" disabled={busy} onClick={() => void doWithdraw()}>Yes, withdraw and erase my answers</button>
-            <button type="button" autoFocus disabled={busy} onClick={() => { setConfirming(false); withdrawButton.current?.focus(); }}>Cancel</button>
+            <button type="button" autoFocus disabled={busy} onClick={cancelWithdraw}>Cancel</button>
           </div>
         </section>
       )}
@@ -184,7 +201,9 @@ function Item({ item, busy, save }: { item: RatingItem; busy: boolean; save: (an
   }
   return (
     <form onSubmit={submit}>
-      <div className="notice" ref={focusScreen} tabIndex={-1} role="group" aria-label="Message">{item.prompt}</div>
+      <div className="notice" ref={focusScreen} tabIndex={-1} role="group" aria-label="Message" aria-describedby="progress prompt">
+        <span id="prompt">{item.prompt}</span>
+      </div>
       {item.kind === "trial" ? (
         <>
           <fieldset>
@@ -223,7 +242,8 @@ function Item({ item, busy, save }: { item: RatingItem; busy: boolean; save: (an
                 <li key={o.option_id}>
                   <button type="button" className="option" aria-pressed={rank > 0}
                     onClick={() => setRanking((r) => (r.includes(o.option_id) ? r.filter((x) => x !== o.option_id) : [...r, o.option_id]))}>
-                    <span className="rank">{rank || "–"}</span>
+                    <span className="rank" aria-hidden="true">{rank || "–"}</span>
+                    <span className="sr-only">{rank ? `Rank ${rank}:` : "Not ranked:"}</span>
                     <span className="text">{o.text}</span>
                   </button>
                 </li>

@@ -31,6 +31,7 @@ class RaterState:
     done: int
     total: int
     session_started: bool  # a rating of the next item's session is already saved
+    sessions: int  # the rater's number of sittings
     item: dict | None  # the next unrated item: blind fields only
 
 
@@ -54,8 +55,8 @@ class PostgresRatingStore:
             rater = self.conn.execute("select covariates_at is not null from twin.rating_rater where grant_id = %s", [caller.grant_id]).fetchone()
             if rater is None:
                 return "not_assigned"
-            (done, total) = self.conn.execute(
-                "select count(p.item_id), count(*) from twin.rating_item i left join twin.rating_response p using (owner_id, item_id)"
+            (done, total, sessions) = self.conn.execute(
+                "select count(p.item_id), count(*), coalesce(max(i.session), 0) from twin.rating_item i left join twin.rating_response p using (owner_id, item_id)"
                 " where i.grant_id = %s", [caller.grant_id]).fetchone()
             row = self.conn.execute(
                 "select i.item_id, i.kind, i.session, i.question, i.prompt, i.left_text, i.right_text, i.options from twin.rating_item i"
@@ -69,7 +70,7 @@ class PostgresRatingStore:
                 (started,) = self.conn.execute(
                     "select exists (select 1 from twin.rating_item i join twin.rating_response p using (owner_id, item_id)"
                     " where i.grant_id = %s and i.session = %s)", [caller.grant_id, session]).fetchone()
-        return RaterState(rater[0], done, total, started, item)
+        return RaterState(rater[0], done, total, started, sessions, item)
 
     def notice_agreed(self, caller: Caller, version: str) -> bool | None:
         """None when the caller holds no active Grant; else whether this version of the rating notice was agreed to."""
