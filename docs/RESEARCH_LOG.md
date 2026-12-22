@@ -1458,6 +1458,13 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHECKED [Certain: listing of file names]: the Instagram exports that arrive in Drive each day up to 2026-12-21 are short recent-activity exports. None created since 14 December has a second message file for any conversation; January's full export does. The full-history Instagram export and the Google Takeout are still missing (#48).
 - DECISION (Owner, after seeing these counts) [Certain]: group chats are no longer a required class (Amendment 2f item 3). The five work calls are to be imported with every speaker's lines instead of the Owner's alone, all of them having consented (item 4), so `work` stays required and stops being empty. The import is a separate change.
 
+## 2026-12-22: the leak-flag rates of the chats have a command (#189)
+
+- FOUND [Certain: read]: the pre-registration lists leak-flag rates among the exploratory results and no command counted them. The paper draft also still said the verbatim flag was not built; all four flags are.
+- BUILT [Certain: tests on invented text]: `data_counts`, with the same two flags that count withdrawals, now writes `leak_flags`: friends' chats and the Owner's apart; the turns, and turns and flags per kind and outcome, with Wilson 95% intervals. No text, id or per-friend figure. The friends' block is withheld when it would come from one or two people.
+- DECISION [Likely, drafter's]: the denominator is the chat turns a model wrote a reply for. Paused turns and eval replays are out, and so are a withdrawn friend's turns, although the database keeps their rows and flags: the registration says the analysis proceeds on the rest.
+- LIMITATION [Certain: code]: `leak_flags` records what happened to the reply that was shown. A draft flagged and then dodged for another reason leaves a row in `failure_log` only. `name` with `role_swapped` is the ordinary swap of a name for a role, not a leak, so no any-flag rate is written: it would read as a leak rate. Turns of one person are not independent and the intervals treat them as if they were.
+
 ## 2026-12-22: work calls can be imported with every speaker's lines (Amendment 2f item 4)
 
 - BUILT [Certain: tests on invented calls]: `--source calls` reads a Google Meet transcript export. Each spoken line is a Record of the new kind `call`: it is not own writing, enters no chat style pool, and gives the Owner's replies a prompt, so they can be test items of the class `work`. The meeting tool's written summary is not read. A line without a speaker is counted as failed.
@@ -1525,6 +1532,16 @@ The plan says work-call results "are reported by class" (Amendment 2f item 4) an
 
 - BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
 - UNCHANGED: a run still writes no Record until every thread is judged. A request a model refuses every time still stops the import. [Certain: code]
+
+## 2026-12-22: the missing chain for the H2a instrument's validation (Amendment 1c, item 3)
+
+- FOUND [Certain: code]: the plan's validation sample (100 replies to pre-T development items, 50 from A3 and 50 from A3o) could not be made. The only pre-T development set held memory questions, `replay` took frozen-set items only, and no command wrote the items file the annotation sheets read. The failed-gate route (the two people score H2a on the frozen set) had no sheets and no scorer either.
+- BUILT [Certain: tests on invented text, fake generators; no API call]: `devset style-build` (a sealed pre-T style dev manifest), `replay` with `--style-dev-manifest` (each item replayed by its own arm only; rows are marked and every reader of frozen-set results refuses them), `h2a validation-items`, `h2a fallback-sheets` and `h2a fallback-score`. Step 17c of the freeze-day runbook.
+- CHOICE [Likely, drafter's]: the sample is `style_pairwise` only, since approved topics exist for the frozen set only. The draw is exactly 100 in proportion to the pooled strata, not filled to a floor per stratum. 100 different items, arms assigned by the seed and balanced within stratum.
+- CHOICE [Likely, drafter's]: the second grader may see a reply only if the message answered and every evidence line are the Owner's. In the fallback the 20% subsample is 20% of those replies, rounded up, and the alpha is over the claims both people gave a verdict on.
+- LIMITATION [Certain: the rule and the item kind]: the message of a `style_pairwise` item is another person's, so none of the 100 validation replies can be double-coded. The people's own agreement is not measured there, and the count (0, under 20) is reported. In the fallback only `style_topic` replies whose evidence is all the Owner's can be double-coded.
+- LIMITATION [Likely: not checked against a training export]: the pre-T replies can be among A3's training targets, so A3 may repeat one. The validation replies are then less like the frozen-set replies than the design intends.
+- LIMITATION [Certain: code]: the check reads the speaker label of each evidence line. A line of the Owner's that names or quotes another person is not detected.
 
 ## 2026-12-22: the December exports are labelled by two models and a third, as the earlier sources were
 

@@ -41,12 +41,26 @@ Guessing on q, which no run has measured.] `testset.sample` lifts every group to
 anchors again (same seed, same Records) and writes the canonical dev manifest, which records the frozen manifest's
 sha256, T, the seed and the sizes, and prints its own sha256, which goes into the freeze addendum. Every output goes
 outside the public repo (`refuse_public_repo`), mode 600, and is never overwritten. Standard library only.
+
+**The style dev set** (Amendment 1c, item 3: the sample that validates the H2a instrument) is a second manifest with a `kind` of
+its own, for the items H2a grades: Owner replies to a message, not questions.
+
+  python -m splinter.eval.devset style-build --records records.jsonl --manifest m.json --expect-sha256 <sha> --seed N \
+      --out <private dir>/sdev_manifest.json
+
+It draws 100 different replies from the freeze builder's own frame (`testset.style_frame`), `style_pairwise` only (a
+`style_topic` item needs an Owner-approved topic, and the topic tool drafts them for the frozen set only), under the same
+guards as above and with the prompt Record clear of the frozen set too. The sampler pools cells by the manifest's floor but
+takes exactly `--size` in proportion (`sample(exact=True)`): a floor of 20 per group would overshoot 100. Half of the items are
+assigned to arm A3 and half to A3o, seeded and balanced within each group, so no message is annotated twice. Fewer eligible
+Records than `--size`: all of them, still balanced, and the shortfall is recorded and printed.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import random
 import re
 import sys
 from collections import Counter
@@ -60,6 +74,7 @@ from .testset import (
     manifest_counts,
     write_counts,
     ANSWERABLE_AS_OF_RULE,
+    KIND,
     MEMORY_QA_KIND,
     Candidate,
     Cell,
@@ -71,10 +86,13 @@ from .testset import (
     load_candidates,
     manifest_hash,
     answerable_as_of,
+    manifest_item,
     memory_qa_item,
     month_of,
+    nearest_prompt,
     newest_visible,
     sample,
+    style_frame,
 )
 
 DEV_KIND = "dev_set"
@@ -83,6 +101,11 @@ DEFAULT_SIZE = 320
 PURPOSE = ("pre-T development set: chooses the live embedding model (preregistration §6 item 11, option (a), "
            "Owner decision 2026-12-19); never scored as a result")
 EXCLUSIONS = ("ineligible_or_duplicate", "at_or_after_t", "blocked", "exchange_blocked", "exchange_at_or_after_t")
+STYLE_DEV_KIND = "style_dev_set"
+STYLE_DEV_VERSION = 1
+STYLE_DEV_SIZE = 100  # Amendment 1c, item 3
+STYLE_DEV_ARMS = ("A3", "A3o")  # Amendment 1c, item 3: 50 replies each
+STYLE_DEV_PURPOSE = "pre-T style items: validate the H2a instrument against people (preregistration Amendment 1c, item 3); never scored as a result"
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
@@ -224,6 +247,75 @@ def build_dev_manifest(s: DevSample, queries: Mapping[str, str]) -> Frozen:
     return Frozen(manifest, manifest_hash(manifest))
 
 
+# --- the style dev set, for the H2a instrument's validation ----------------------------------------------------
+
+def build_style_dev(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, seed: int, size: int = STYLE_DEV_SIZE) -> Frozen:
+    """The sealed style dev manifest (module docstring): `size` pre-T `style_pairwise` items, each assigned to one arm."""
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("the style dev set needs an integer seed")
+    if size < 2:
+        raise ValueError("the style dev set needs at least two items")
+    m = freeze.manifest
+    t = frozen_t(m)
+    floor, min_tokens = int(m.get("floor", 20)), int(m.get("min_tokens", 3))
+    candidates = list(candidates)
+    frame = style_frame(candidates, min_tokens=min_tokens)
+    p = dev_pool(candidates, freeze.frozen, t, min_tokens=min_tokens)
+    threads: dict[str, list[Candidate]] = {}
+    for c in candidates:
+        if c.thread:
+            threads.setdefault(c.thread, []).append(c)
+    excluded = p.excluded | {"not_style_pairwise": 0, "prompt_blocked": 0}
+    pool = []
+    for c in p.pool:
+        if frame.kinds.get(c.content_hash) != KIND:
+            excluded["not_style_pairwise"] += 1
+        elif freeze.frozen.blocks(nearest_prompt(c.order, threads[c.thread]).content_hash):
+            excluded["prompt_blocked"] += 1
+        else:
+            pool.append(c)
+    if len(pool) < 2:
+        raise ValueError("fewer than two Records qualify for the style dev set (before T, style_pairwise, and clear of the frozen set)")
+    s = sample(pool, total=size, floor=floor, seed=seed, exact=True)
+    by_id = {c.content_hash: c for c in pool}
+    rng = random.Random(seed)
+    offset = rng.randrange(2)
+    picked = []
+    for key, ids in sorted(s.picked.items()):
+        ids = list(ids)
+        rng.shuffle(ids)
+        picked += [(key, rid) for rid in ids]  # alternating over this order balances every group to within one
+    items = [manifest_item(KIND, key, [rid], p.context.get(rid, []), item_id=f"sdev:{n + 1:04d}", arm=STYLE_DEV_ARMS[(n + offset) % 2],
+                           as_of=by_id[rid].event_date.isoformat()) for n, (key, rid) in enumerate(picked)]
+    manifest = {
+        "version": STYLE_DEV_VERSION,
+        "kind": STYLE_DEV_KIND,
+        "purpose": STYLE_DEV_PURPOSE,
+        "t": t,
+        "frozen_manifest_sha256": freeze.sha256,
+        "seed": seed,
+        "size": size,
+        "shortfall": size - len(items),
+        "floor": floor,
+        "min_tokens": min_tokens,
+        "pool": len(pool),
+        "excluded": excluded,
+        "pooled": s.pooled,
+        "items": items,
+    }
+    return Frozen(manifest, manifest_hash(manifest))
+
+
+def style_dev_counts(manifest: Mapping) -> dict:
+    """Items by arm, and by stratum and arm. Counts only."""
+    by_stratum: dict[str, dict[str, int]] = {}
+    for it in manifest["items"]:
+        st = it["strata"]
+        row = by_stratum.setdefault("|".join((st["relationship_class"], st["channel"], st["style_pool"])), dict.fromkeys(STYLE_DEV_ARMS, 0))
+        row[it["arm"]] += 1
+    return {"by_arm": {a: sum(it["arm"] == a for it in manifest["items"]) for a in STYLE_DEV_ARMS}, "by_stratum": dict(sorted(by_stratum.items()))}
+
+
 # --- verification, for the run that selects on it -------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -253,28 +345,67 @@ def check_disjoint(manifest: Mapping, freeze: VerifiedFreeze) -> None:
             raise FreezeError(f"dev item {name}: dated at or after T ({t}): refusing to run")
 
 
+def check_style_disjoint(manifest: Mapping, freeze: VerifiedFreeze) -> None:
+    """Fail closed unless every item is a style item dated before T, assigned to A3 or A3o, whose Record and neighbours the
+    frozen set does not block. Errors name the item id only."""
+    t = frozen_t(freeze.manifest)
+    seen_ids: set[str] = set()
+    seen_records: set[str] = set()
+    for n, it in enumerate(manifest["items"]):
+        name = it.get("item_id", f"#{n}") if isinstance(it, dict) else f"#{n}"
+        ok = (isinstance(it, dict) and it.get("kind") == KIND and isinstance(it.get("item_id"), str) and it.get("arm") in STYLE_DEV_ARMS
+              and isinstance(it.get("record_ids"), list) and len(it["record_ids"]) == 1 and isinstance(it.get("context_ids"), list)
+              and all(isinstance(x, str) for x in it["record_ids"] + it["context_ids"]))
+        if not ok:
+            raise FreezeError(f"style dev item {name}: not a style item with an arm, one record id and context_ids")
+        if it["item_id"] in seen_ids or it["record_ids"][0] in seen_records:
+            raise FreezeError(f"style dev item {name}: a second item with the same id or Record")
+        seen_ids.add(it["item_id"])
+        seen_records.add(it["record_ids"][0])
+        if any(freeze.frozen.blocks(x) for x in it["record_ids"] + it["context_ids"]):
+            raise FreezeError(f"style dev item {name}: its Record or an exchange neighbour is blocked by the frozen manifest: refusing to run")
+        try:
+            as_of = datetime.fromisoformat(it["as_of"])
+        except (KeyError, TypeError, ValueError):
+            raise FreezeError(f"style dev item {name}: no ISO 8601 as_of") from None
+        if _month(as_of) >= t:
+            raise FreezeError(f"style dev item {name}: dated at or after T ({t}): refusing to run")
+
+
+def _load_dev(path, expected_sha256, freeze: VerifiedFreeze, *, kind: str, check, what: str, printed_by: str) -> VerifiedDev:
+    if not is_sha256(expected_sha256):
+        raise FreezeError(f"the {what} sha256 (64 lower-case hex characters, printed by `{printed_by}`) is required")
+    try:
+        manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise FreezeError(f"the {what} cannot be read ({type(e).__name__})") from None
+    if not isinstance(manifest, dict) or manifest.get("kind") != kind or not isinstance(manifest.get("items"), list) or not manifest["items"]:
+        raise FreezeError(f"not a {what} with items")
+    got = manifest_hash(manifest)
+    if got != expected_sha256:
+        raise FreezeError(f"the {what} hashes to {got[:12]}..., not the given {expected_sha256[:12]}...: refusing to run")
+    if manifest.get("frozen_manifest_sha256") != freeze.sha256:
+        raise FreezeError(f"the {what} was drawn beside another frozen manifest: refusing to run")
+    if manifest.get("t") != frozen_t(freeze.manifest):
+        raise FreezeError(f"the {what}'s T differs from the frozen manifest's: refusing to run")
+    check(manifest, freeze)
+    return VerifiedDev(manifest, got)
+
+
 def load_verified_dev(path: str | Path | None, expected_sha256: str | None, freeze: VerifiedFreeze) -> VerifiedDev:
     """The dev manifest at `path`, checked against `expected_sha256` (the value `build` printed), against the verified
     frozen manifest it was drawn beside (same sha256, same T), and item by item (`check_disjoint`)."""
     if path is None:
         raise FreezeError("no dev manifest given: the embedding model is chosen on the pre-T development set only")
-    if not is_sha256(expected_sha256):
-        raise FreezeError("the dev manifest sha256 (64 lower-case hex characters, printed by `devset build`) is required")
-    try:
-        manifest = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise FreezeError(f"the dev manifest cannot be read ({type(e).__name__})") from None
-    if not isinstance(manifest, dict) or manifest.get("kind") != DEV_KIND or not isinstance(manifest.get("items"), list) or not manifest["items"]:
-        raise FreezeError("not a dev manifest with items")
-    got = manifest_hash(manifest)
-    if got != expected_sha256:
-        raise FreezeError(f"the dev manifest hashes to {got[:12]}..., not the given {expected_sha256[:12]}...: refusing to run")
-    if manifest.get("frozen_manifest_sha256") != freeze.sha256:
-        raise FreezeError("the dev manifest was drawn beside another frozen manifest: refusing to run")
-    if manifest.get("t") != frozen_t(freeze.manifest):
-        raise FreezeError("the dev manifest's T differs from the frozen manifest's: refusing to run")
-    check_disjoint(manifest, freeze)
-    return VerifiedDev(manifest, got)
+    return _load_dev(path, expected_sha256, freeze, kind=DEV_KIND, check=check_disjoint, what="dev manifest", printed_by="devset build")
+
+
+def load_verified_style_dev(path: str | Path | None, expected_sha256: str | None, freeze: VerifiedFreeze) -> VerifiedDev:
+    """The style dev manifest at `path`, checked as `load_verified_dev` checks the memory-QA one (`check_style_disjoint`)."""
+    if path is None:
+        raise FreezeError("no style dev manifest given")
+    return _load_dev(path, expected_sha256, freeze, kind=STYLE_DEV_KIND, check=check_style_disjoint, what="style dev manifest",
+                     printed_by="devset style-build")
 
 
 # --- files and CLI -------------------------------------------------------------------------------------------
@@ -329,12 +460,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     b = sub.add_parser("build", parents=[common], help="write the dev manifest and print its sha256")
     b.add_argument("--queries", type=Path, required=True, help="JSON Lines {record_id, query}, one Owner-verified question per anchor")
     b.add_argument("--counts-out", type=Path, help="also write the manifest's aggregate counts (no ids) as JSON")
+    y = sub.add_parser("style-build", help="write the pre-T style dev manifest (H2a instrument validation) and print its sha256")
+    y.add_argument("--records", type=Path, required=True, help="JSON Lines of Records, the freeze builder's input (private)")
+    y.add_argument("--manifest", type=Path, required=True, help="the frozen test-set manifest (private)")
+    y.add_argument("--expect-sha256", required=True, help="the frozen manifest sha256 published in the freeze addendum")
+    y.add_argument("--seed", type=int, required=True)
+    y.add_argument("--size", type=int, default=STYLE_DEV_SIZE, help=f"items, half per arm (default {STYLE_DEV_SIZE})")
+    y.add_argument("--out", type=Path, required=True, help="output file, outside the public repo; never overwritten")
     args = ap.parse_args(argv)
     try:
         from ..feedback.export import refuse_public_repo
 
         refuse_public_repo(args.out.parent)
         freeze = load_verified(args.manifest, args.expect_sha256)
+        if args.cmd == "style-build":
+            style = build_style_dev(load_candidates(args.records), freeze, seed=args.seed, size=args.size)
+            write_manifest(style, args.out)
+            m = style.manifest
+            print(json.dumps({"items": len(m["items"]), "shortfall": m["shortfall"], "pool": m["pool"], "excluded": m["excluded"], "t": m["t"],
+                              "seed": m["seed"], "frozen_manifest_sha256": m["frozen_manifest_sha256"],
+                              "style_dev_manifest_sha256": style.sha256, "out": str(args.out)} | style_dev_counts(m), sort_keys=True))
+            return 0
         s = sample_anchors(load_candidates(args.records), freeze, seed=args.seed, size=args.size)
         if args.cmd == "anchors":
             write_anchors(s, args.out)

@@ -59,6 +59,12 @@ prompt with Claude generating: descriptive only, replayed on the memory-QA and m
 `--abstain-manifest`). Every row carries `arm`; a row without one was written before arms were
 recorded and is A3o. A results file holds one arm: resuming it with the other arm is refused.
 
+Style dev items (Amendment 1c, item 3: the H2a instrument's validation) replay from their own verified manifest
+(`devset style-build`), on the live index, each As-of the reply's own date: `items --style-dev-manifest --expect-style-dev-sha256
+--arm A3|A3o --records` writes that arm's items, and `run` takes the same two flags. An item is replayed only by the arm it is
+assigned to. Rows add `style_dev_manifest_sha256`; `load_results` refuses such a row unless its caller asks for it, so no scorer
+of frozen-set results reads one (`h2a_sample validation-items` does).
+
 `run --arm A3 --generator local --base-model PATH [--adapter PATH] [--decoding JSON] [--load-in-4bit] [--merge-adapter] [--batch-size N]` replays the same
 items through the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`; offline, preregistration
 Amendment 1 item 4 and 1l): the same service, retrieval, As-of filter, brief, style pool and claim check, only the generator
@@ -115,7 +121,7 @@ from typing import Any, Protocol, TextIO
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
 from .counterpart_qa import guarded, on_modal, sample_of
 from .frozen import FreezeError, is_sha256, load_verified
-from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, nearest_prompt
+from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, FrozenTestSet, nearest_prompt
 
 TWIN_ARM = "A3o"  # the live path, `s9_grader.LIVE_ARM`; a results row without `arm` is this one
 ARM_A3 = "A3"  # the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`), the registered arm
@@ -171,8 +177,9 @@ def _jsonl(lines: Iterable[str], what: str):
                 raise ReplayInputError(f"{what} line {no}: not JSON") from None
 
 
-def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
-    """Items checked against the frozen set: each names only test items of the manifest (`FrozenTestSet.contains`)."""
+def load_items(lines: Iterable[str], frozen, *, what: str = "the frozen manifest") -> list[ReplayItem]:
+    """Items checked against the frozen set: each names only test items of the manifest (`FrozenTestSet.contains`). A style
+    dev run passes its own manifest's Records as that set, and `what` names it."""
     items, seen = [], set()
     for no, r in _jsonl(lines, "items"):
         ok = (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("prompt_message"), str)
@@ -191,7 +198,7 @@ def load_items(lines: Iterable[str], frozen) -> list[ReplayItem]:
             raise ReplayInputError(f"items line {no}: as_of needs a time zone")
         label = sample_of(r["item_id"]) if r.get("kind") in EVALUATION_KINDS else None
         if not all(guarded(frozen, x, label) for x in r["record_ids"]):
-            raise FreezeError(f"items line {no}: names a Record that is not a test item of the frozen manifest")
+            raise FreezeError(f"items line {no}: names a Record that is not a test item of {what}")
         if r["item_id"] in seen:
             raise ReplayInputError(f"items line {no}: duplicate item_id")
         seen.add(r["item_id"])
@@ -386,13 +393,18 @@ class ReplaySummary:
     stopped: str | None  # "step_down" or "max_cost" when the run stopped early
 
 
-def load_results(lines: Iterable[str]) -> list[dict]:
+def load_results(lines: Iterable[str], *, style_dev: bool = False) -> list[dict]:
+    """A results file's rows. A style dev row is refused unless `style_dev`: it is a pre-T reply for validating the
+    instrument, never a result."""
     rows, seen = [], set()
     for no, r in _jsonl(lines, "results"):
         if not (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("manifest_sha256"), str)
                 and isinstance(r.get("reply_text"), str) and isinstance(r.get("evidence_lines"), list)
                 and isinstance(r.get("claim_checks"), list)):
             raise ReplayInputError(f"results line {no}: not a replay result")
+        if not style_dev and "style_dev_manifest_sha256" in r:
+            raise ReplayInputError(f"results line {no}: a replay of the pre-T style dev set (H2a instrument validation) is not a result; "
+                                   "only `h2a validation-items` reads it")
         if r["item_id"] in seen:
             raise ReplayInputError(f"results line {no}: duplicate item_id")
         seen.add(r["item_id"])
@@ -429,7 +441,8 @@ def _replay_chunk(backend, items: Sequence[ReplayItem]) -> list[dict[str, Any] |
 def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBackend, manifest_sha256: str,
                run_id: str | None = None, code_version: str | None = None, max_cost_usd: float | None = None,
                stop_on_step_down: bool = True, log: TextIO | None = None, qa_manifest_sha256: str | None = None,
-               abstain_manifest_sha256: str | None = None, opinion_manifest_sha256: str | None = None) -> ReplaySummary:
+               abstain_manifest_sha256: str | None = None, opinion_manifest_sha256: str | None = None,
+               style_dev_manifest_sha256: str | None = None) -> ReplaySummary:
     """Replay every item not yet in `out_path`, appending one line per item as it finishes (fsync'd). A memory-QA run
     passes its memory-QA manifest's sha256, a must-abstain or opinion run its own manifest's; every row then carries it, and
     a results file of another one is refused. Every row carries the backend's arm; a results file of another arm is
@@ -439,7 +452,9 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     arm = getattr(backend, "arm", TWIN_ARM)
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}")
-    existing = load_results(out_path.read_text(encoding="utf-8").splitlines()) if out_path.exists() else []
+    existing = load_results(out_path.read_text(encoding="utf-8").splitlines(), style_dev=True) if out_path.exists() else []
+    if any(r.get("style_dev_manifest_sha256") != style_dev_manifest_sha256 for r in existing):
+        raise ReplayMismatch("the results file holds replays of another style dev manifest (or of other items); use a new --out file")
     if any(r["manifest_sha256"] != manifest_sha256 for r in existing):
         raise ReplayMismatch("the results file holds replays of another frozen manifest; use a new --out file")
     if any(r.get("qa_manifest_sha256") != qa_manifest_sha256 for r in existing):
@@ -492,6 +507,8 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                     row["abstain_manifest_sha256"] = abstain_manifest_sha256
                 if opinion_manifest_sha256 is not None:
                     row["opinion_manifest_sha256"] = opinion_manifest_sha256
+                if style_dev_manifest_sha256 is not None:
+                    row["style_dev_manifest_sha256"] = style_dev_manifest_sha256
                 f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
                 f.flush()
                 os.fsync(f.fileno())
@@ -532,6 +549,20 @@ def check_qa_items(items: Sequence[ReplayItem], qa_manifest: Mapping) -> None:
         if (m is None or item.kind != MEMORY_QA_KIND or list(item.record_ids) != list(m["record_ids"])
                 or item.prompt_message != m["query"].strip() or item.as_of != datetime.fromisoformat(m["as_of"])):
             raise FreezeError(f"item {item.item_id}: not an item of the verified memory-QA manifest")
+
+
+# --- style dev items -----------------------------------------------------------------------------------------------
+
+def check_style_dev_items(items: Sequence[ReplayItem], manifest: Mapping, arm: str) -> None:
+    """Every item is an item of the verified style dev manifest, unchanged, and assigned to `arm`."""
+    by_id = {it["item_id"]: it for it in manifest["items"]}
+    for item in items:
+        m = by_id.get(item.item_id)
+        if (m is None or item.kind != m["kind"] or list(item.record_ids) != list(m["record_ids"])
+                or item.as_of != datetime.fromisoformat(m["as_of"])):
+            raise FreezeError(f"item {item.item_id}: not an item of the verified style dev manifest")
+        if m["arm"] != arm:
+            raise FreezeError(f"item {item.item_id}: assigned to arm {m['arm']}, not {arm}: a style dev item is replayed by its own arm only")
 
 
 # --- CLI ---------------------------------------------------------------------------------------------------------
@@ -600,10 +631,14 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         p.add_argument("--opinion-manifest", type=Path, help="the opinion manifest (`opinions build`): replay its prompts, on the live "
                                                              "index, arms A0, A2 and A3")
         p.add_argument("--expect-opinion-sha256", help="the opinion manifest sha256 published in the freeze addendum")
+        p.add_argument("--style-dev-manifest", type=Path, help="the pre-T style dev manifest (`devset style-build`): replay its items for "
+                                                               "the H2a instrument's validation")
+        p.add_argument("--expect-style-dev-sha256", help="the style dev manifest sha256 `devset style-build` printed")
     sub.choices["items"].add_argument("--records", help="private Records, JSON Lines (style items; not with --qa-manifest)")
     sub.choices["items"].add_argument("--topics", type=Path, help="the approved topics of the style_topic items (`questions apply`, topic kind)")
     sub.choices["items"].add_argument("--expect-topics-sha256", help="the topics file's sha256 published in the freeze addendum")
     sub.choices["items"].add_argument("--authored", type=Path, help="the Owner's must-abstain authoring file (with --abstain-manifest)")
+    sub.choices["items"].add_argument("--arm", choices=(ARM_A3, TWIN_ARM), help="with --style-dev-manifest: write this arm's items")
     run = sub.choices["run"]
     run.add_argument("--items", required=True)
     run.add_argument("--owner-id", required=True)
@@ -632,7 +667,14 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     try:
         refuse_public_repo(args.out)
         v = load_verified(args.manifest, args.expect_sha256)
-        qa = ab = op = None
+        qa = ab = op = sdev = None
+        if args.style_dev_manifest is not None or args.expect_style_dev_sha256 is not None:
+            from .devset import load_verified_style_dev  # standard library only, like this module
+
+            if any(x is not None for x in (args.qa_manifest, args.expect_qa_sha256, args.abstain_manifest, args.expect_abstain_sha256,
+                                           args.opinion_manifest, args.expect_opinion_sha256)):
+                raise ReplayInputError("--style-dev-manifest goes alone: no memory-QA, must-abstain or opinion manifest")
+            sdev = load_verified_style_dev(args.style_dev_manifest, args.expect_style_dev_sha256, v)
         if args.qa_manifest is not None or args.expect_qa_sha256 is not None:
             from .frozen_qa import load_verified_frozen_qa  # standard library only, like this module
 
@@ -670,7 +712,20 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             print(json.dumps({"items": len(items), "by_kind": {MUST_ABSTAIN_KIND: len(items)}, "by_abstain_kind": by_abstain_kind,
                               "abstain_manifest_sha256": ab.sha256}, sort_keys=True))
             return 0
+        if args.cmd == "items" and sdev is not None:
+            if args.arm is None or args.records is None or args.topics is not None or args.authored is not None:
+                raise ReplayInputError("--style-dev-manifest needs --records and --arm, and takes no --topics or --authored")
+            from .questions import write_private
+
+            rows = [json.loads(line) for line in Path(args.records).read_text(encoding="utf-8").splitlines() if line.strip()]
+            assigned = [it for it in sdev.manifest["items"] if it["arm"] == args.arm]
+            items, skipped = build_items({"items": assigned}, rows)
+            write_private(args.out, "".join(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n" for it in items).encode("utf-8"))
+            print(json.dumps({"items": len(items), "skipped": skipped, "arm": args.arm, "style_dev_manifest_sha256": sdev.sha256}, sort_keys=True))
+            return 0
         if args.cmd == "items":
+            if args.arm is not None:
+                raise ReplayInputError("--arm on `items` goes with --style-dev-manifest only")
             if args.authored is not None:
                 raise ReplayInputError("--authored goes with --abstain-manifest only")
             if qa is not None:
@@ -697,7 +752,12 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
                 report["qa_manifest_sha256"] = qa.sha256
             print(json.dumps(report, sort_keys=True))
             return 0
-        items = load_items(Path(args.items).read_text(encoding="utf-8").splitlines(), v.frozen)
+        lines = Path(args.items).read_text(encoding="utf-8").splitlines()
+        if sdev is None:
+            items = load_items(lines, v.frozen)
+        else:
+            drawn = FrozenTestSet(i for it in sdev.manifest["items"] for i in it["record_ids"])
+            items = load_items(lines, drawn, what="the style dev manifest")
         if on_modal() and any(sample_of(i.item_id) for i in items):
             raise ReplayInputError("the counterpart memory-QA sample is not replayed on Modal (Amendment 1l allows no post-T "
                                    "Counterpart text there): run it on the Owner's machine")
@@ -738,6 +798,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             raise ReplayInputError("--base-model, --adapter, --decoding, --load-in-4bit, --merge-adapter and --batch-size go with --generator local")
         if (args.bio is not None or args.expect_bio_sha256 is not None) != (args.arm in (ARM_A0, ARM_A0O)):
             raise ReplayInputError("--bio and --expect-bio-sha256 go with arms A0 and A0o, and those arms need both")
+        if sdev is not None:
+            check_style_dev_items(items, sdev.manifest, args.arm)
         generator = None
         if local:
             from ..voice.generate import LocalGenerator
@@ -771,7 +833,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         summary = replay_all(items, args.out, backend=backend, manifest_sha256=v.sha256, max_cost_usd=args.max_cost_usd,
                              qa_manifest_sha256=qa.sha256 if qa is not None else None,
                              abstain_manifest_sha256=ab.sha256 if ab is not None else None,
-                             opinion_manifest_sha256=op.sha256 if op is not None else None)
+                             opinion_manifest_sha256=op.sha256 if op is not None else None,
+                             style_dev_manifest_sha256=sdev.sha256 if sdev is not None else None)
     except (FreezeError, ReplayInputError, ReplayMismatch, IndexNotReady, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

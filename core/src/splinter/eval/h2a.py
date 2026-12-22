@@ -15,6 +15,8 @@
 counts and bounds only. Exit status 0 when the hypothesis passes (H2a: the 95% upper bound is at most
 5%; H2b: the 95% lower bound is at least .90), 1 when it fails, 2 on bad input.
 
+`validation-items`, `fallback-sheets` and `fallback-score` (the validation sample and the failed-gate route) are in `h2a_sample`.
+
 `self-tagged` is S2's count of the generator's own claim tags: an engineering metric, labelled
 `engineering_metric_self_tagged` in its output, and not H2a (Amendment 1c, item 1).
 """
@@ -148,11 +150,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     sh.add_argument("--human-out", required=True)
     sh.add_argument("--adjudication-out", required=True)
     sub.add_parser("self-tagged", help="S2's self-tagged count (engineering metric, not H2a); takes groundedness's arguments", add_help=False)
+    from . import h2a_sample  # here, not at the top: it imports the grader, which imports this module
+
+    h2a_sample.add_parsers(sub)
     args, rest = ap.parse_known_args(argv)
     if args.cmd == "self-tagged":
         return groundedness.main(rest)
     if rest:
         ap.error("unrecognised arguments")
+    if args.cmd in h2a_sample.COMMANDS:
+        return h2a_sample.run(args)
     if args.cmd == "extract":
         return h2a_runner.cli_extract(args.items, args.out)
     if args.cmd == "annotation-sheets":
