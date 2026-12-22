@@ -1,13 +1,13 @@
-"""The per-chat consent gate for chat sources (whatsapp, instagram, linkedin).
+"""The per-chat consent gate for chat sources (whatsapp, instagram, linkedin, calls).
 
 `--exclude` for these sources is a JSON file naming the chats the Owner leaves out. It is required: a chat source
 run without it is refused, and an empty file (no bytes, or `[]`) means "no exclusions". Format, one object per chat:
 
     [{"source": "instagram", "thread": "janedoe_123", "reason": "not consented", "timestamp_ms": 1766200000000}]
 
-  source        one of whatsapp, instagram, linkedin (entries for other sources in the same file are ignored)
+  source        one of whatsapp, instagram, linkedin, calls (entries for other sources in the same file are ignored)
   thread        the chat's name as the export gives it: the Instagram thread folder (or the last part of its
-                `thread_path`), the WhatsApp file name without its extension, the LinkedIn CONVERSATION ID.
+                `thread_path`), the WhatsApp or call file name without its extension, the LinkedIn CONVERSATION ID.
                 Compared in NFC, case-insensitively.
   reason        why it is left out (required, so the file records a decision, not just a list). Never copied to any
                 output: only counts leave this module.
@@ -24,7 +24,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CHAT_SOURCES = ("whatsapp", "instagram", "linkedin")
+CHAT_SOURCES = ("whatsapp", "instagram", "linkedin", "calls")
 
 
 class ExclusionError(ValueError):

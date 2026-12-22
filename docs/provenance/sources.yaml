@@ -26,9 +26,9 @@
   status: processed 2026-12-06 (first full privacy run)
 - id: recorded-work-calls
   origin: five recorded work calls
-  third_parties: yes; everyone else's lines dropped before ingestion, unread
-  transforms: only the Owner's own lines kept
-  status: processed 2026-12-06 (first full privacy run)
+  third_parties: yes; every speaker consented (Owner, 2026-12-22)
+  transforms: every speaker's lines, names replaced; the meeting tool's summary is not read
+  status: processed 2026-12-06 with the Owner's lines only; imported again with every speaker's lines from 2026-12-22
 - id: adaption-synthetic-hinglish-chat-v1
   origin: Adaption dataset generation (synthetic; invented people)
   export_date: 2026-12-05

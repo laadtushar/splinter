@@ -1457,3 +1457,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHECKED [Certain]: `store.load` took 32,511 Records in 8 seconds (55 MB, 4,250 exchange units) and a second load added none.
 - CHECKED [Certain: listing of file names]: the Instagram exports that arrive in Drive each day up to 2026-12-21 are short recent-activity exports. None created since 14 December has a second message file for any conversation; January's full export does. The full-history Instagram export and the Google Takeout are still missing (#48).
 - DECISION (Owner, after seeing these counts) [Certain]: group chats are no longer a required class (Amendment 2f item 3). The five work calls are to be imported with every speaker's lines instead of the Owner's alone, all of them having consented (item 4), so `work` stays required and stops being empty. The import is a separate change.
+
+## 2026-12-22: work calls can be imported with every speaker's lines (Amendment 2f item 4)
+
+- BUILT [Certain: tests on invented calls]: `--source calls` reads a Google Meet transcript export. Each spoken line is a Record of the new kind `call`: it is not own writing, enters no chat style pool, and gives the Owner's replies a prompt, so they can be test items of the class `work`. The meeting tool's written summary is not read. A line without a speaker is counted as failed.
+- LIMITATION [Certain]: the export gives one time per block of about a minute. Lines are spread evenly inside a block, so their order is right and their seconds are estimates.
+- DECISION [Likely, drafter's]: calls are loaded under their own Facet (`store.load --facet work`), which no friend's Grant holds. What colleagues said then cannot reach a friend through the Twin, and the Voice export, which takes only Facets every Grant holds, leaves calls out of training.

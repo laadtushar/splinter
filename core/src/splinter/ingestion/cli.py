@@ -33,19 +33,19 @@ or `--exclude` and its Records carry no `counterparts`.
     python -m splinter.ingestion --source elicitation --input answers/ --out records.jsonl \\
         --key-file pseudonym.key --judge none [--vault-out vault.jsonl]
 
-Chat and document sources (issue #48). `--source whatsapp|instagram|linkedin|documents` each pass the parser what it
+Chat and document sources (issue #48). `--source whatsapp|instagram|linkedin|calls|documents` each pass the parser what it
 needs: `--owner-handle` (repeatable; the Owner's own name as the export writes it, required except for documents, where
-it only labels the author), and `--tz` (an IANA zone, required for whatsapp and instagram, whose times are zone-bound;
+it only labels the author), and `--tz` (an IANA zone, required for whatsapp, instagram and calls, whose times are zone-bound;
 LinkedIn and document dates carry their own zone, so `--tz` is refused for them).
 
     python -m splinter.ingestion --source instagram --input inbox/ --owner-handle "Owner A" --tz Europe/London \\
         --exclude chat-exclusions.json --counterpart-consent context-only --out records.jsonl --key-file pseudonym.key \\
         --judge claude --judge-max-cost-usd 10 --vault-out vault.jsonl --coverage coverage.json
 
-`--input` is one chat (a WhatsApp .txt or .zip, an Instagram thread folder) or a folder of them; the LinkedIn export
+`--input` is one chat (a WhatsApp .txt or .zip, an Instagram thread folder, a Google Meet transcript) or a folder of them; the LinkedIn export
 folder and the documents folder (with `documents.json`) are one input each. Consent gate: the chat sources require
 `--exclude`, a JSON file naming the chats left out (`chat_exclusions.py` for the format; an empty file means none, and a
-missing flag is refused). An excluded WhatsApp or Instagram chat is never opened; an excluded LinkedIn conversation is
+missing flag is refused). An excluded WhatsApp chat, Instagram chat or call is never opened; an excluded LinkedIn conversation is
 dropped before Privacy sees it; both are only counted. An entry that matches no chat is an error, so a misspelt name
 cannot import the chat it was meant to leave out. `documents` takes no `--exclude` (the Owner's own writing).
 Counterparts in the chats that stay are kept as `--counterpart-consent` says, which a chat source must give (`none`,
@@ -85,12 +85,14 @@ from .parsers.documents import DocumentsParser
 from .parsers.elicitation import ElicitationParser
 from .parsers.gmail import GmailMboxParser, load_exclusions, recipient_contacts
 from .parsers.instagram import InstagramParser
+from .parsers.calls import CallTranscriptParser
 from .parsers.linkedin import LinkedInParser
 from .parsers.whatsapp import WhatsAppParser
 
-SOURCES = ("gmail", "elicitation", "whatsapp", "instagram", "linkedin", "documents")
-ZONE_SOURCES = ("whatsapp", "instagram")
-HANDLE_SOURCES = ("whatsapp", "instagram", "linkedin", "documents")
+SOURCES = ("gmail", "elicitation", "whatsapp", "instagram", "linkedin", "calls", "documents")
+ZONE_SOURCES = ("whatsapp", "instagram", "calls")
+FILE_SOURCES = ("whatsapp", "calls")  # one file is one conversation, named by the file
+HANDLE_SOURCES = ("whatsapp", "instagram", "linkedin", "calls", "documents")
 
 
 def _row(x: RecordOut | VaultItem, extra: dict) -> str:
@@ -103,10 +105,10 @@ def _row(x: RecordOut | VaultItem, extra: dict) -> str:
 def _units(source: str, parser, path: Path) -> list[tuple[str | None, Path]]:
     """The chats in `--input`: itself when the parser recognises it, else its children that it recognises."""
     if source == "linkedin" or parser.detect(path):
-        name = path.parent.name if path.is_file() and source == "instagram" else path.stem if source == "whatsapp" else path.name
+        name = path.parent.name if path.is_file() and source == "instagram" else path.stem if source in FILE_SOURCES else path.name
         return [(name, path)]
     if path.is_dir() and source in ZONE_SOURCES:
-        return [(c.stem if source == "whatsapp" else c.name, c) for c in sorted(path.iterdir()) if parser.detect(c)]
+        return [(c.stem if source in FILE_SOURCES else c.name, c) for c in sorted(path.iterdir()) if parser.detect(c)]
     return []
 
 
@@ -175,10 +177,10 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     ap.add_argument("--owner-address", action="append", default=[], dest="owners", metavar="ADDRESS",
                     help="the Owner's own address (required for gmail)")
     ap.add_argument("--owner-handle", action="append", default=[], dest="handles", metavar="NAME",
-                    help="the Owner's own name as the export writes it (whatsapp, instagram, linkedin; optional for documents)")
-    ap.add_argument("--tz", help="IANA zone of the export's times (whatsapp, instagram)")
+                    help="the Owner's own name as the export writes it (whatsapp, instagram, linkedin, calls; optional for documents)")
+    ap.add_argument("--tz", help="IANA zone of the export's times (whatsapp, instagram, calls)")
     ap.add_argument("--exclude", type=Path, help="gmail: file of domains and addresses never imported; whatsapp, instagram, "
-                    "linkedin: JSON file of chats left out (required; an empty file means none)")
+                    "linkedin, calls: JSON file of chats left out (required; an empty file means none)")
     ap.add_argument("--counterpart-consent", choices=("none", "context-only", "full"), default=None,
                     help="what the chats that stay allow of the other people's messages (required for chat sources: consent is stated, never assumed)")
     ap.add_argument("--out", required=True, type=Path)
@@ -200,11 +202,11 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     if not gmail and args.owners:
         ap.error(f"--owner-address applies only to --source gmail, not {source}")
     if source not in HANDLE_SOURCES and args.handles:
-        ap.error(f"--owner-handle applies only to whatsapp, instagram, linkedin and documents, not {source}")
+        ap.error(f"--owner-handle applies only to whatsapp, instagram, linkedin, calls and documents, not {source}")
     if chat and not args.handles:
         ap.error(f"--owner-handle is required for --source {source}")
     if source not in ZONE_SOURCES and args.tz is not None:
-        ap.error(f"--tz applies only to whatsapp and instagram, not {source}")
+        ap.error(f"--tz applies only to whatsapp, instagram and calls, not {source}")
     if source in ZONE_SOURCES and args.tz is None:
         ap.error(f"--tz is required for --source {source}")
     if gmail and args.exclude is None:
@@ -212,11 +214,11 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     if chat and args.exclude is None:
         ap.error(f"--exclude is required for --source {source} (a JSON file of the chats left out; an empty file means none)")
     if not (gmail or chat) and args.exclude is not None:
-        ap.error(f"--exclude applies only to gmail, whatsapp, instagram and linkedin, not {source}")
+        ap.error(f"--exclude applies only to gmail, whatsapp, instagram, linkedin and calls, not {source}")
     if chat and args.counterpart_consent is None:
         ap.error(f"--counterpart-consent is required for --source {source} (none, context-only or full: what the Counterparts agreed to)")
     if not chat and args.counterpart_consent is not None:
-        ap.error(f"--counterpart-consent applies only to whatsapp, instagram and linkedin, not {source}")
+        ap.error(f"--counterpart-consent applies only to whatsapp, instagram, linkedin and calls, not {source}")
     if args.key_file is None:
         ap.error("--key-file (or SPLINTER_PSEUDONYM_KEY_FILE) is required")
     if args.judge == "claude":
@@ -257,11 +259,11 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     owners = frozenset(a.strip().lower() for a in args.owners) if gmail else frozenset(h.strip() for h in args.handles)
     parser = {"gmail": lambda: GmailMboxParser(exclusions=load_exclusions(args.exclude) if gmail else None),
               "elicitation": ElicitationParser, "whatsapp": WhatsAppParser, "instagram": InstagramParser,
-              "linkedin": LinkedInParser, "documents": DocumentsParser}[source]()
+              "linkedin": LinkedInParser, "calls": CallTranscriptParser, "documents": DocumentsParser}[source]()
     cov = Coverage(parser.source_kind)
 
     def is_excluded(r: RawRecord) -> bool:
-        if chat_exclusions is None or source == "whatsapp":
+        if chat_exclusions is None or source in FILE_SOURCES:
             return False
         if source == "linkedin" and r.source_kind != "linkedin_message":
             return False
