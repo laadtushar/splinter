@@ -1751,6 +1751,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     (priv / "coverage" / "sources.json").write_text(json.dumps({"source_kinds": {
         k: {"parsed": n, "written": n, "vault": 0, "dropped_by_consent": 0, "dropped_by_rule": 0, "months": {"2026-01": n}}
         for k, n in per_kind.items()}}), encoding="utf-8")
+    (priv / "diary").mkdir()
+    (priv / "diary" / "2027-02-01.md").write_text("invented entry\n", encoding="utf-8")
     jsonl(priv / "retest.jsonl", [{"id": "pvqrr-01", "instrument": "pvq-rr", "points": 6, "first": 2, "second": 3,
                                    "first_at": "2027-01-10T10:00:00+00:00", "second_at": "2027-01-25T10:00:00+00:00"}])
     cfg = tmp_path / "config"
@@ -1900,12 +1902,14 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 command(c, lenv)
             audit = json.loads((priv / "audit" / "seed0" / "report.json").read_text(encoding="utf-8"))
             assert audit["passed"] is True and audit["failed_rules"] == []
-        if (module, sub) == ("splinter.eval.h2a", "validate"):  # step 17c [HUMAN]: the adjudicator agrees with the instrument
-            jsonl(priv / "h2a_annotations.jsonl", [r | {"human_claims": [{"supported": c["supported"]} for c in r["instrument_claims"]],
+        if (module, sub) == ("splinter.eval.h2a", "validate"):  # step 17c [HUMAN]: the Owner agrees with the instrument, and with themselves
+            again = {r["reply_id"] for r in read_jsonl(priv / "h2a_validation_recheck.jsonl")} if "--recheck-sheet" in tokens else set()
+            jsonl(priv / "h2a_annotations.jsonl", [r | {"human_claims": [{"supported": c["supported"]} | ({"second": c["supported"]} if r["reply_id"] in again else {})
+                                                                         for c in r["instrument_claims"]],
                                                         "instrument_claims": [c | {"matches": i} for i, c in enumerate(r["instrument_claims"])]}
                                                    for r in read_jsonl(priv / "h2a_annotations.jsonl")])
         if (module, sub) == ("splinter.eval.h2a", "fallback-score"):  # step 17c [HUMAN]: one claim per reply
-            label(priv / "h2a_fallback_adjudication.jsonl", human_claims=lambda i: [{"supported": True, "owner": True}])
+            label(priv / "h2a_fallback_verdicts.jsonl", human_claims=lambda i: [{"supported": True}])
         if module == "splinter.eval.s9_grader" and sub == "h2b-score":
             filled = read_jsonl(priv / "h2b_sheet.jsonl")
             jsonl(priv / "h2b_filled.jsonl", [r | {"claims": [c | {"confirmed": True} for c in r["claims"]]} for r in filled])
@@ -1972,8 +1976,9 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                   [{"id": f"d{n}", "decided_at": f"2027-01-{day}T09:00:00+00:00", "logged_at": "2027-02-01T09:00:00+00:00",
                     "scenario": f"synthetic logged decision number {n}", "options": ["go", "stay"], "chosen": 0} for n, day in enumerate((11, 13, 14))])
         if (module, sub) == ("splinter.eval.habit_probe", "build"):  # the situations, before any answer exists
-            jsonl(priv / "habit_items.jsonl", [{"id": f"h{n}", "domain": "synthetic", "scenario": f"synthetic habit situation number {n}",
-                                                "options": {"A": "go", "B": "stay"}} for n in range(3)])
+            src = jsonl(priv / "habit_items.jsonl", [{"id": f"h{n}", "domain": "synthetic", "scenario": f"synthetic habit situation number {n}",
+                                                      "options": {"A": "go", "B": "stay"}} for n in range(3)])
+            env["HABIT_SOURCE_SHA"] = hashlib.sha256(Path(src).read_bytes()).hexdigest()
         if (module, sub) == ("splinter.eval.habit_probe", "score"):  # the Owner's answers: one departure, one as usual, one with no habit
             jsonl(priv / "habit_answers.jsonl", [{"item": f"h{n}", "choice": "A", "usual": u, "at": "2027-02-01T09:00:00+00:00"}
                                                  for n, u in enumerate(("B", "A", "none"))])
@@ -2112,7 +2117,11 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     assert counts["retest"]["pvq-rr"]["ratings_within_one"] == 1
     flags = counts["leak_flags"]  # step 28 counts the one seeded live chat, not the chain's replays
     assert (flags["grantee"]["turns"], flags["owner"]["turns"]) == (0, 1) and set(flags["grantee"]["kinds"]) == set(FLAG_OUTCOMES)
-    assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
+    tables = (priv / "results_tables.md").read_text(encoding="utf-8")
+    assert "**Freeze guard**" in tables and "| Diary | 1 entries on 1 days |" in tables and "situations answered" in tables
+    assert "Total variation distance between the two mixes" in tables
+    for flag in ("leak-audit", "real-decisions", "habit-probe"):  # step 28 names the file its step wrote
+        assert f"(--{flag})" not in tables
     leak = json.loads((priv / "leak_audit.json").read_text(encoding="utf-8"))
     assert leak["source_texts"] == {"exemplar": 2, "interview": TRAIT_ANSWERS, "questionnaire": 1} and leak["heldout_items"] == len(HELDOUT_ROWS)
     assert len((priv / "flagged_items.txt").read_text(encoding="utf-8").splitlines()) == leak["flagged_items"]

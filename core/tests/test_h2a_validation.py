@@ -15,22 +15,19 @@ def reply(rid, human, inst):
     return {"reply_id": rid, "human_claims": human, "instrument_claims": inst}
 
 
-def hc(supported, owner=None, second=None):
-    d = {"supported": supported}
-    if owner is not None:
-        d.update(owner=owner, second=second)
-    return d
+def hc(supported, second=None):
+    return {"supported": supported} | ({} if second is None else {"second": second})
 
 
 def ic(matches, supported):
     return {"matches": matches, "supported": supported}
 
 
-# A sample built by hand: 10 adjudicated claims (8 matched), 11 extractor claims (9 matched).
+# A sample built by hand: 9 human claims (7 matched), 11 extractor claims (8 matched).
 SAMPLE = [
-    reply("a", [hc(True, True, True), hc(False, False, True), hc(True)], [ic(0, True), ic(1, False), ic(2, True)]),
-    reply("b", [hc(True, True, True), hc(True, True, True)], [ic(0, True), ic(1, True), ic(None, False)]),
-    reply("c", [hc(False, False, False), hc(True), hc(True)], [ic(0, False), ic(2, True), ic(2, True), ic(None, True)]),
+    reply("a", [hc(True, True), hc(False, True), hc(True)], [ic(0, True), ic(1, False), ic(2, True)]),
+    reply("b", [hc(True, True), hc(True, True)], [ic(0, True), ic(1, True), ic(None, False)]),
+    reply("c", [hc(False, False), hc(True), hc(True)], [ic(0, False), ic(2, True), ic(2, True), ic(None, True)]),
     reply("d", [hc(True)], [ic(None, True)]),
     reply("e", [], []),
 ]
@@ -38,18 +35,29 @@ SAMPLE = [
 
 def test_recall_precision_and_alphas_on_a_hand_computed_sample():
     r = hv.validation_report(SAMPLE)
-    # adjudicated claims: 3 + 2 + 3 + 1 = 9; matched human claims: a {0,1,2}=3, b {0,1}=2, c {0,2}=2, d none = 7
-    assert (r["replies"], r["adjudicated_claims"], r["adjudicated_claims_matched"]) == (5, 9, 7)
+    # human claims: 3 + 2 + 3 + 1 = 9; matched human claims: a {0,1,2}=3, b {0,1}=2, c {0,2}=2, d none = 7
+    assert (r["replies"], r["human_claims"], r["human_claims_matched"]) == (5, 9, 7)
     assert r["recall"] == pytest.approx(7 / 9)
     # extractor claims: 3 + 3 + 4 + 1 = 11; matched: 3 + 2 + 3 + 0 = 8 (c's two claims on human claim 2 both count)
     assert (r["extracted_claims"], r["extracted_claims_matched"]) == (11, 8) and r["precision"] == pytest.approx(8 / 11)
-    # judge pairs (judge, adjudicated): a: (T,T) (F,F) (T,T); b: (T,T) (T,T); c: (F,F) (T,T) (T,T); disagreement-free
+    # judge pairs (judge, first pass): a: (T,T) (F,F) (T,T); b: (T,T) (T,T); c: (F,F) (T,T) (T,T); disagreement-free
     assert r["judge_pairs"] == 8 and r["judge_alpha"] == 1.0
-    # human pairs (owner, second): a1 (T,T), a2 (F,T), b1 (T,T), b2 (T,T), c1 (F,F)
-    assert r["double_coded_claims"] == 5
-    # n = 10 values (7 true, 3 false), observed off-diagonal 2, expected 2 * 7 * 3 = 42: alpha = 1 - 9 * 2 / 42
-    assert r["human_alpha"] == pytest.approx(4 / 7, abs=1e-12)
-    assert r["gate"]["recall_ok"] is False and r["gate"]["passed"] is False and r["h2a_scoring_route"] == "human_graders"
+    assert r["recheck"] is None
+    assert r["gate"]["recall_ok"] is False and r["gate"]["passed"] is False and r["h2a_scoring_route"] == "owner"
+
+
+def test_the_second_pass_is_compared_on_its_own_replies_and_changes_no_gate():
+    rows = [SAMPLE[0], SAMPLE[1], SAMPLE[2] | {"second_only": 2}, *SAMPLE[3:]]
+    r = hv.validation_report(rows, ["a", "b", "c", "e"])
+    # pairs (first, second): a1 (T,T), a2 (F,T), b1 (T,T), b2 (T,T), c1 (F,F). n = 10 values (7 true, 3 false), observed
+    # off-diagonal 2, expected 2 * 7 * 3 = 42: alpha = 1 - 9 * 2 / 42
+    assert r["recheck"] == {"replies": 4, "claims_in_both": 5, "claims_first_only": 3, "claims_second_only": 2, "alpha": pytest.approx(4 / 7, abs=1e-12)}
+    assert {k: v for k, v in r.items() if k != "recheck"} == {k: v for k, v in hv.validation_report(SAMPLE).items() if k != "recheck"}
+    for ids, match in ((["a", "b"], "not on the recheck sheet"), (["a", "b", "c", "zz"], "not among"), ):
+        with pytest.raises(hv.AnnotationError, match=match):
+            hv.validation_report(rows, ids)
+    with pytest.raises(hv.AnnotationError, match="enter the second pass"):
+        hv.validation_report([SAMPLE[3]], ["d"])
 
 
 def many(n_matched, n_missed, judge_flips=0):
@@ -67,14 +75,14 @@ def test_gate_thresholds_are_recall_80_and_alpha_667_and_pass_selects_the_instru
     ok = hv.validation_report(many(80, 20))  # recall exactly .80, judge agrees everywhere
     assert ok["recall"] == 0.80 and ok["judge_alpha"] == 1.0 and ok["gate"]["passed"] and ok["h2a_scoring_route"] == "instrument"
     low_recall = hv.validation_report(many(79, 21))
-    assert low_recall["gate"]["recall_ok"] is False and low_recall["h2a_scoring_route"] == "human_graders"
+    assert low_recall["gate"]["recall_ok"] is False and low_recall["h2a_scoring_route"] == "owner"
     # 80 matched claims, 40 adjudicated supported. Flipping the judge's verdict on k = 10 (5 each way): n = 160 values,
     # n_T = n_F = 80, observed off-diagonal 2k = 20, expected 2 * 80 * 80 = 12800: alpha = 1 - 159 * 20 / 12800 = 0.7516
     ten, sixteen = hv.validation_report(many(80, 20, 10)), hv.validation_report(many(80, 20, 16))
     assert ten["judge_alpha"] == pytest.approx(1 - 159 * 20 / 12800, abs=1e-12) and ten["gate"]["passed"]
     # k = 16: alpha = 1 - 159 * 32 / 12800 = 0.6025 < .667
     assert sixteen["judge_alpha"] == pytest.approx(1 - 159 * 32 / 12800, abs=1e-12)
-    assert sixteen["gate"]["recall_ok"] and not sixteen["gate"]["judge_alpha_ok"] and sixteen["h2a_scoring_route"] == "human_graders"
+    assert sixteen["gate"]["recall_ok"] and not sixteen["gate"]["judge_alpha_ok"] and sixteen["h2a_scoring_route"] == "owner"
 
 
 def test_undefined_alpha_and_empty_samples_fail_the_gate():
@@ -94,7 +102,9 @@ def test_load_annotations_validates_without_echoing_content():
         (json.dumps(reply("a", [hc(True)], [ic(1, True)])), "matches"),  # index out of range
         (json.dumps(reply("a", [hc(True)], [ic(True, True)])), "matches"),
         (json.dumps(reply("a", [hc(True)], [{"supported": True}])), "matches"),
-        (json.dumps(reply("a", [{"supported": True, "owner": 1}], [])), "owner"),
+        (json.dumps(reply("a", [{"supported": True, "second": 1}], [])), "second"),
+        (json.dumps(reply("a", [hc(True)], []) | {"second_only": -1}), "second_only"),
+        (json.dumps(reply("a", [hc(True)], []) | {"second_only": True}), "second_only"),
     ]
     for line, where in bad:
         with pytest.raises(hv.AnnotationError, match=where) as e:
@@ -174,7 +184,7 @@ def test_validate_cli_prints_the_gate_and_the_route(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["gate"]["passed"] and out["h2a_scoring_route"] == "instrument"
     assert h2a.main(["validate", "--jsonl", write(tmp_path, "w.jsonl", many(50, 50))]) == 1
-    assert json.loads(capsys.readouterr().out)["h2a_scoring_route"] == "human_graders"
+    assert json.loads(capsys.readouterr().out)["h2a_scoring_route"] == "owner"
 
 
 def test_self_tagged_keeps_the_s2_count_and_labels_it_an_engineering_metric(tmp_path, capsys):

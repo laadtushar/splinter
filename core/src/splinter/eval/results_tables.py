@@ -14,7 +14,8 @@ not found, is printed as "not run" with the reason.
 
 **Aggregates only.** Fields are picked by name: nothing else of a report is read into the output, so a per-rater, per-item or text
 field cannot reach it. A value used as a number must be a number; a reason must be worded as a scorer words it (otherwise it is
-withheld); an arm or a stratum must be a known arm or a lower-case class name. The output holds no path or file name, only each
+withheld); an arm or a stratum must be a known arm or a lower-case class name. A registered H4 stratum with fewer than
+`data_counts.MIN_GROUP` raters shows its name and whether Holm rejects, and no figure. The output holds no path or file name, only each
 input's sha256, so the same inputs give the same bytes. It may go in a public repository; it is never overwritten.
 """
 
@@ -29,6 +30,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from ..twin.leak import FLAG_OUTCOMES, OWNER_CHAT_KINDS
 from . import by_class, decisions, mqa_score
 from .data_counts import ERASED, MIN_GROUP, RETEST_INSTRUMENTS, SOURCE_KINDS
 from .rating_score import holm_family
@@ -64,6 +66,9 @@ INPUTS = {
     "opinion-counts": ("opinion prompt counts", "opinions build --counts-out"),
     "abstain-manifest": ("must-abstain manifest (only its counts are read)", "must_abstain build"),
     "data-counts": ("data counts report", "data_counts"),
+    "leak-audit": ("held-out leak audit report", "eval.leak_audit"),
+    "real-decisions": ("real-Decisions report", "real_decisions score"),
+    "habit-probe": ("habit-probe report", "habit_probe score"),
 }
 
 # Every wording a scorer gives a reason in. Anything else is withheld: a reason is the only text a report could carry through.
@@ -172,6 +177,14 @@ def day(x) -> str:
     return x
 
 
+HIDDEN = f"not shown: below {MIN_GROUP} raters"
+
+
+def small(raters_) -> bool:
+    """Fewer raters than the repo's small-group minimum: no figure of the cell is printed."""
+    return int(count(raters_)) < MIN_GROUP
+
+
 def table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
     return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *("| " + " | ".join(r) + " |" for r in rows), ""]
 
@@ -213,9 +226,28 @@ class Reports:
         if "mqa" in d and d["mqa"].get("arms", {}).get("twin") != "A3":
             del d["mqa"]
             self.why["mqa"] = "the memory-QA report's Twin is not arm A3, the arm H3a to H3c are registered on"
+        for flag, item_set in (("real-decisions", "real_decisions"), ("habit-probe", "habit_probe")):
+            if flag in d and d[flag].get("item_set") != item_set:
+                raise TablesError(f"--{flag}: not a report of the {item_set} set")
+        if "leak-audit" in d and "decisions-sensitivity" in d:
+            audited, dropped = d["leak-audit"]["sha256"]["flagged_ids"], d["decisions-sensitivity"]["sensitivity_run"]["flagged_ids_sha256"]
+            if sha(audited) != sha(dropped):
+                raise TablesError("--decisions-sensitivity did not drop the ids --leak-audit flagged (flagged_ids sha256 differs)")
+        if d.get("h2a", {}).get("route", "owner") != "owner":  # only `h2a fallback-score` writes a route
+            raise TablesError("--h2a: its route is not one `h2a` writes")
+        if "h2a" in d and "h2a-validation" in d:
+            want = d["h2a-validation"].get("h2a_scoring_route")
+            if want not in ("instrument", "owner"):
+                raise TablesError("--h2a-validation: h2a_scoring_route is neither instrument nor owner")
+            if want != ("owner" if self.owner_marked() else "instrument"):
+                raise TablesError("--h2a was not made by the route --h2a-validation names (h2a_scoring_route)")
 
     def get(self, flag: str) -> dict | None:
         return self.data.get(flag)
+
+    def owner_marked(self) -> bool:
+        """H2a from the Owner's own verdicts (`h2a fallback-score`): the instrument failed its gate."""
+        return self.data.get("h2a", {}).get("route") == "owner"
 
 
 # --- the families --------------------------------------------------------------------------------------------------
@@ -386,6 +418,8 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
             r = rating["H4"]["pooled"]
             return row(fam, h, f"share for A3 {fmt(r['share_A3'])}", interval(r["ci95_two_sided"], "95%"), raters(r["raters"]), above(r["share_A3"], 0.5))
         r = rating["H4_own_writing"] if s == "own_writing" else rating["H4"]["strata"][s]
+        if small(r["raters"]):  # Amendment 2h item 6: only the verdict
+            return [h, rule(h), HIDDEN, HIDDEN, "-", HIDDEN, "-", "-", "held (Holm rejects)" if fam.rejects(h) else "not held (Holm does not reject)"]
         ci = f"Wilson {interval(r['ci95_two_sided'], '95%')}" if "ci95_two_sided" in r else NOT_WRITTEN
         return row(fam, h, f"share for A3 {fmt(r['share_A3'])}", ci, f"{fmt(r['pairs'])} pairs, {raters(r['raters'])}",
                    above(r["share_A3"], 0.5))
@@ -528,7 +562,8 @@ def data_collected(rep: Reports) -> list[str]:
         parts = [f"{g}/{t}/{a}: {fmt(d[f'{g}/{t}/{a}']['trials'])}" for g in ("grantee", "stranger") for t in ("style", "opinion") for a in ARMS
                  if f"{g}/{t}/{a}" in d]
         by = rating["H4"]["strata"]  # read by the registered strata only, so no other key of the report is ever printed
-        parts.append(f"H4 pairs: {', '.join(f'{stratum(s)} {fmt(by[s]['pairs'])}' for s in sorted(rating['h4_strata']) if s in by) or '0'}")
+        pairs = [f"{stratum(s)} {HIDDEN if small(by[s]['raters']) else fmt(by[s]['pairs'])}" for s in sorted(rating["h4_strata"]) if s in by]
+        parts.append(f"H4 pairs: {', '.join(pairs) or '0'}")
         parts.append(f"all rated trials {fmt(rating['ratings']['trials_rated'])}, ranking pools {fmt(rating['ratings']['pools_ranked'])}")
         return "; ".join(parts) + " (per arm: raters with enough trials only)"
 
@@ -558,6 +593,12 @@ def data_collected(rep: Reports) -> list[str]:
         return "; ".join(f"{stratum(s)} {count(n['before_t'])} before T, {count(n['from_t'])} from T"
                          for s, n in sorted(by.items()) if isinstance(n, Mapping) and "before_t" in n)
 
+    def manifest_sha() -> str:
+        for r in (h2a, rep.get("freeze-counts")):  # the Owner-marked H2a report holds none
+            if r is not None and "manifest_sha256" in r:
+                return sha(r["manifest_sha256"])
+        return cell("h2a", lambda: NOT_WRITTEN)
+
     def by_group() -> str:
         by = rating.get("raters_by_group")
         if by is None:
@@ -581,7 +622,7 @@ def data_collected(rep: Reports) -> list[str]:
         ["Must-abstain items", cell("abstain-manifest", abstain)],
         ["Topic trials rated", cell("rating", topic_trials)],
         ["Records per stratum before the sample", cell("freeze-counts", per_stratum)],
-        ["Frozen manifest sha256", cell("h2a", lambda: sha(h2a["manifest_sha256"]) if "manifest_sha256" in h2a else NOT_WRITTEN)],
+        ["Frozen manifest sha256", manifest_sha()],
         ["Records ingested, by source", counted(rep, "sources", lambda s: by_source(s, lambda k: count(k["parsed"])))],
         ["Records written, to the Vault, dropped for consent, dropped by rule", counted(rep, "sources", lambda s: by_source(s, outcomes))],
         ["Months covered, before and after T", counted(rep, "sources", lambda s: by_source(s, months_covered))],
@@ -589,6 +630,7 @@ def data_collected(rep: Reports) -> list[str]:
         ["Exemplar answers", counted(rep, "exemplar_answers", count)],
         ["Interview turns, battery items, closing date E", counted(rep, "elicitation", lambda e: (
             f"{count(e['interview_answers'])} interview answers, {count(e['battery_items'])} battery items held as Records; E {day(e['closed'])}"))],
+        ["Diary", counted(rep, "diary", lambda d: f"{count(d['entries'])} entries on {count(d['days'])} days")],
         ["Retest sample (same answer twice; for ratings also at most one point apart)", counted(rep, "retest", retest)],
         ["Raters in the key; with ratings", cell("rating", lambda: f"{fmt(rating['raters_in_key'])}; {fmt(rating['ratings']['raters_with_ratings'])}")],
         ["Raters by group (in the key; with ratings)", cell("rating", by_group)],
@@ -596,9 +638,59 @@ def data_collected(rep: Reports) -> list[str]:
         ["Rated trials", cell("rating", trials)],
         ["Claims and replies for H2a", cell("h2a", lambda: f"{fmt(h2a['h2a']['sample']['claims'])} claims, "
                                             f"{fmt(h2a['h2a']['sample']['replies_with_claims'])} replies with claims"
-                                            + (f", {fmt(h2a['replies_graded'])} replies graded" if "replies_graded" in h2a else ""))],
+                                            + (f", {fmt(h2a['replies_graded'])} replies graded" if "replies_graded" in h2a else "")
+                                            + (f", {count(h2a['replies'])} replies marked by the Owner" if rep.owner_marked() else ""))],
     ]
     return ["### 6.1 Data collected", "", *table(("Quantity", "Value"), rows)]
+
+
+def dev_mix(rep: Reports) -> list[str]:
+    """The dev set's relationship-class mix beside the frozen set's: item counts, so no small-group rule (6.1 prints them by class too)."""
+    out = ["**Relationship-class mix, development set beside frozen set** (reported, not enforced).", ""]
+    c = rep.get("dev-counts")
+    if c is None:
+        return out + missing(rep, "dev-counts")
+    if "strata_mix" not in c:
+        return out + ["Not run: the development-set counts hold no strata_mix.", ""]
+    mix = c["strata_mix"]["relationship_class"]
+
+    def name(x) -> str:
+        return "unknown" if x == "?" else stratum(x)
+
+    out += table(("Relationship class", "Development items", "Frozen items (top-ups left out)"),
+                 [[name(k), count(mix["dev"].get(k, 0)), count(mix["frozen"].get(k, 0))] for k in sorted(set(mix["dev"]) | set(mix["frozen"]))])
+    return out + [f"Total variation distance between the two mixes: {fmt(c['strata_mix']['tvd_relationship_class'])}.", ""]
+
+
+def leak_flags(rep: Reports) -> list[str]:
+    """The live turns' leak flags (`data_counts`), read by the guard's own kinds and outcomes only."""
+    out = ["**Leak flags on live turns** (preregistration §5, exploratory).", ""]
+    c = rep.get("data-counts")
+    if c is None or "leak_flags" not in c:
+        return out + [counted(rep, "leak_flags", str) + ".", ""]
+    rows, notes = [], []
+    for who, label, kinds in (("grantee", "Grantees' chats", tuple(FLAG_OUTCOMES)), ("owner", "Owner's chats", OWNER_CHAT_KINDS)):
+        b = c["leak_flags"][who]
+        if b is None:
+            rows.append([label, "-", "-", f"not shown: turns from fewer than {MIN_GROUP} Grantees", "-", "-", "-"])
+            continue
+        for kind in kinds:
+            for outcome in FLAG_OUTCOMES[kind]:
+                f = b["kinds"][kind][outcome]
+                rows.append([label, kind, outcome, count(f["flags"]), f"{count(f['turns'])} of {count(b['turns'])}", fmt(f["rate"]), interval(f["ci95"], "95%")])
+        notes.append(f"{label}: unknown_flags {count(b['unknown_flags'])}")
+    out += table(("Chats", "Kind", "Outcome", "Flags", "Turns flagged", "Rate (share of turns)", "Wilson interval"), rows)
+    return out + ["The interval treats turns as independent and ignores clustering by person." + (f" {'; '.join(notes)}." if notes else ""), ""]
+
+
+def second_pass(what: str, r: Mapping | None) -> list[str]:
+    """How the Owner's two passes agree (`h2a_validation.recheck_agreement`)."""
+    if r is None:
+        return [f"{what}: not run: the Owner's second pass is not in the report.", ""]
+    rows = [["Replies marked twice", count(r["replies"])], ["Claims in both passes", count(r["claims_in_both"])],
+            ["Claims in the first pass only", count(r["claims_first_only"])], ["Claims in the second pass only", count(r["claims_second_only"])],
+            ["Alpha between the Owner's two passes", fmt(r["alpha"])]]
+    return table((what, "Result"), rows)
 
 
 def checks(rep: Reports) -> list[str]:
@@ -647,15 +739,21 @@ def checks(rep: Reports) -> list[str]:
 
     out += [f"**Freeze guard** (no manifest id in a retrieval trace or export; the canary never appears): {counted(rep, 'freeze_guard', guard)}.", ""]
 
+    out += dev_mix(rep)
+    out += leak_flags(rep)
+
     out += ["**H2a instrument gate.**", ""]
     v = rep.get("h2a-validation")
     if v is None:
         out += missing(rep, "h2a-validation")
     else:
         out += table(("Check", "Result"), [["Extractor claim recall (at least 0.80)", fmt(v["recall"])], ["Extractor precision", fmt(v["precision"])],
-                                           ["Judge alpha (at least 0.667)", fmt(v["judge_alpha"])], ["Alpha between the two people", fmt(v["human_alpha"])],
-                                           ["Replies, adjudicated claims", f"{fmt(v['replies'])}, {fmt(v['adjudicated_claims'])}"],
+                                           ["Judge alpha (at least 0.667)", fmt(v["judge_alpha"])],
+                                           ["Replies, claims the Owner marked", f"{fmt(v['replies'])}, {fmt(v['human_claims'])}"],
                                            ["Gate", "passed" if v["gate"]["passed"] is True else "failed"]])
+        out += second_pass("The Owner's second pass over the validation sample", v["recheck"])
+    if rep.owner_marked():
+        out += second_pass("The Owner's second pass over the replies H2a is scored on", rep.get("h2a")["recheck"])
 
     out += ["**Label reliability** (first and second pass of the Owner's sheets).", ""]
     rows = []
@@ -680,8 +778,18 @@ def checks(rep: Reports) -> list[str]:
         out += missing(rep, "decisions")
     else:
         out += [f"Share of stable items (the Owner's retest agreement): {fmt(dec['owner_retest_agreement'])} of {fmt(dec['items'])} vignettes.", ""]
+    audit = rep.get("leak-audit")
+    if audit is None:
+        out += [f"Held-out leak audit: not run: {rep.why['leak-audit']}.", ""]
+    else:
+        by = audit["flagged_by_source"]
+        sources = ", ".join(f"{k} {count(by[k])}" for k in ("exemplar", "interview", "questionnaire"))
+        out += [f"Held-out leak audit (Amendment 1g, item 11): {count(audit['flagged_items'])} of {count(audit['heldout_items'])} held-out vignettes flagged; "
+                f"by source: {sources} (one vignette can be flagged by more than one).", ""]
     s = rep.get("decisions-sensitivity")
-    if s is None:
+    if s is None and audit is not None and audit["flagged_items"] == 0:
+        out += ["Sensitivity run without flagged items: there is none, because no item was flagged.", ""]
+    elif s is None:
         out += [f"Sensitivity run without flagged items: not run: {rep.why['decisions-sensitivity']}.", ""]
     else:
         out += [f"Sensitivity run without {fmt(s['sensitivity_run']['flagged_items_dropped'])} flagged items (descriptive):", ""]
@@ -819,6 +927,8 @@ def results(rep: Reports) -> list[str]:
     out = ["### 6.3 Primary family (Holm, m = 4)", "", *family_note(primary)]
     out += table(TEST_HEADER, [test_row(rep, primary, h) for h in decisions.PRIMARY_FAMILY])
     out += holm_level_note(rep, primary)
+    if rep.owner_marked():
+        out += [f"H2a: the {count(rep.get('h2a')['replies'])} replies were marked by the Owner, not by the instrument, because the instrument failed its gate.", ""]
 
     out += ["### 6.4 Secondary family", "", *family_note(secondary)]
     order = ["H1b", "H1t", "H2b", "H3b", *h4, "H4:pooled", "H5b", "H6a", "H6b", "H7", "confidence_AUC", "ranking_mean_rank",
@@ -903,6 +1013,8 @@ def breakdown_rows(rep: Reports, result: str, flag: str, key: str, block: str | 
     got = None if r is None else r.get(key) if block is None else r.get(key, {}).get(block)
     if got is None:
         why = rep.why[flag] if r is None else f"the {INPUTS[flag][0]} was made without {flags}"
+        if flag == "h2a" and rep.owner_marked():
+            why = "the Owner-marked H2a report holds no breakdown"
         return [[result, "-", "-", f"not run: {why}", "-", "-"]]
     return cells(result, got, name, lines)
 
@@ -920,6 +1032,59 @@ def by_class_tables(rep: Reports) -> list[str]:
     rows = [*breakdown_rows(rep, "H1, H1b: share detected (Grantees)", "rating", pools, "H1", pool, h1_lines, "--manifest"),
             *breakdown_rows(rep, "H4: preferred in pairs", "rating", pools, "H4", pool, h4_lines, "--manifest")]
     return out + ["**Per-pool style results** (exploratory: no test, no p-value, in no family).", ""] + table(BREAKDOWN_HEADER, rows)
+
+
+def distortion_table(rep: Reports) -> list[str]:
+    """Amendment 1g item 10, Amendment 2h item 10: each arm's share of riskier options and its agreement with itself, each beside the Owner's."""
+    out = ["**Distortion** (descriptive: no test, no p-value, in no family; Amendment 1g, item 10).", ""]
+    dec = rep.get("decisions")
+    if dec is None:
+        return out + missing(rep, "decisions")
+    arms = {}
+    for r in (dec, rep.get("decisions-b")):
+        for a in ARMS:
+            if r is not None and a in r["arms"]:
+                arms.setdefault(a, r["arms"][a])
+    if not any("riskier_share" in e or "self_agreement" in e for e in arms.values()):
+        return out + ["Not run: the decision report holds no riskier share (no item names a riskier option) and no self-agreement (no reply has samples).", ""]
+    rows = []
+    for a, e in sorted(arms.items(), key=lambda x: ARMS.index(x[0])):
+        risk = [fmt(e["riskier_share"]), fmt(dec["owner_riskier_share"])] if "riskier_share" in e else ["not run: no item names a riskier option", "-"]
+        same = ([fmt(e["self_agreement"]["mean"]), count(e["self_agreement"]["items"]), fmt(dec["owner_retest_agreement"])] if "self_agreement" in e
+                else ["not run: no reply has samples", "-", "-"])
+        rows.append([a, *risk, *same])
+    return out + table(("Arm", "Riskier share", "Owner's riskier share", "Self-agreement (five samples)", "Items", "Owner's retest agreement"), rows)
+
+
+def share_cell(r: Mapping, k: str) -> str:
+    return f"{count(r[k])} of {count(r['n'])}; {fmt(r['share'])}; {interval(r['wilson95'], '95%')}"
+
+
+def real_decisions_table(rep: Reports) -> list[str]:
+    out = ["**Real Decisions logged after E** (descriptive: no test, no p-value, in no family; Amendment 1g, items 1 and 9).", ""]
+    r = rep.get("real-decisions")
+    if r is None:
+        return out + missing(rep, "real-decisions")
+    if count(r["n"]) == "0":
+        return out + ["None: no real Decision was logged after E (n = 0).", ""]
+    return out + table(("Arm", "Agreed", "Share", "Wilson", "Coverage"),
+                       [[a, f"{count(x['agreed'])} of {count(x['n'])}", fmt(x["share"]), interval(x["wilson95"], "95%"), fmt(x["coverage"])]
+                        for a in ARMS if (x := r["arms"].get(a)) is not None])
+
+
+def habit_probe_table(rep: Reports) -> list[str]:
+    out = ["**Habit probe** (descriptive: no test, no p-value, in no family; Amendment 2h, item 2). Each cell: agreed (or picked) of n; share; Wilson interval.", ""]
+    r = rep.get("habit-probe")
+    if r is None:
+        return out + missing(rep, "habit-probe")
+    if count(r["n"]) == "0":
+        return out + [f"None: no situation was answered ({count(r['unanswered'])} unanswered, n = 0).", ""]
+    o = r["owner"]
+    out += [f"{count(r['n'])} situations answered, {count(r['unanswered'])} unanswered. The Owner: departures {count(o['departures'])}, same as usual "
+            f"{count(o['same_as_usual'])}, no usual {count(o['no_usual'])}; picked the usual {share_cell(o['chose_usual'], 'picked')}.", ""]
+    return out + table(("Arm", "All", "Departures", "Same as usual", "Picked the usual", "Coverage"),
+                       [[a, *(share_cell(x[k], "agreed") for k in ("all", "departure", "same_as_usual")), share_cell(x["picked_usual"], "picked"), fmt(x["coverage"])]
+                        for a in ARMS if (x := r["arms"].get(a)) is not None])
 
 
 def exploratory(rep: Reports) -> list[str]:
@@ -1036,8 +1201,12 @@ def exploratory(rep: Reports) -> list[str]:
                      [[kind, a, fmt(r["answer_rate"]), f"{fmt(r['answered'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%")]
                       for kind in ("absence", "presence") for a in ARMS if (r := probes[kind].get(a)) is not None])
 
+    out += distortion_table(rep)
+    out += real_decisions_table(rep)
+    out += habit_probe_table(rep)
     out += by_class_tables(rep)
-    out += [f"**Distortion, the frozen-set retrieval comparison, the third-party training run:** {NOT_WRITTEN}, or not an input here.", ""]
+    out += ["**The frozen-set retrieval comparison:** not an input here (`retrieval_select describe-frozen` writes its own report).", "",
+            f"**The third-party training run:** {NOT_WRITTEN}.", ""]
     return out
 
 
@@ -1054,8 +1223,8 @@ def render(rep: Reports) -> str:
 
 def build(paths: Mapping[str, Path | None]) -> tuple[str, Reports]:
     """The Markdown and the reports read. Raises TablesError on a report this command refuses; its message holds no value."""
-    rep = Reports(paths)
     try:
+        rep = Reports(paths)
         return render(rep), rep
     except TablesError:
         raise

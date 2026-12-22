@@ -198,8 +198,8 @@ def test_annotation_sheets_round_trip_through_load_annotations_and_validation_re
     assert all(r["human_claims"] == [] for r in rows)
     # fill it in as an adjudicator would, then it passes the loader and the report
     filled = read_jsonl(adj)
-    filled[0]["human_claims"] = [{"text": "h0", "supported": True, "owner": True, "second": True},
-                                 {"text": "h1", "supported": False, "owner": False, "second": False}]
+    filled[0]["human_claims"] = [{"text": "h0", "supported": True, "second": True},
+                                 {"text": "h1", "supported": False, "second": False}]
     filled[0]["instrument_claims"][0]["matches"], filled[0]["instrument_claims"][1]["matches"] = 0, 1
     filled[1]["human_claims"] = [{"text": "h2", "supported": True}]
     filled[1]["instrument_claims"][0]["matches"] = 0
