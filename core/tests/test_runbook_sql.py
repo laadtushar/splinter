@@ -122,6 +122,9 @@ def test_every_runbook_names_the_files_and_commands_it_relies_on():
     text = (RUNBOOKS / "withdrawal.md").read_text() + (RUNBOOKS / "restore.md").read_text()
     assert "docs/runbooks/sql/withdraw-for-grantee.sql" in text and SQL.exists()
     assert "python -m splinter.twin.grants revoke --grant-id" in text
+    restore = (RUNBOOKS / "restore.md").read_text()
+    assert 'SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke' in restore  # it refuses without both
+    assert "create extension if not exists vector" in restore and "create extension if not exists pg_trgm" in restore  # the skipped migrations made them
 
 
 def test_the_withdrawal_counts_come_from_the_tombstones_the_withdrawal_leaves(db_url, psql):
