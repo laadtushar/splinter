@@ -1,7 +1,7 @@
 """Scoring the rating trials: H1 (primary), H1b, H4, H7, H8 (secondary), the confidence ROC and the ranking subtask.
 
   python -m splinter.eval.rating_score score --trials trials_a.jsonl [--trials ...] --key rating_key.jsonl --ratings ratings.jsonl \
-      [--covariates covariates.jsonl] --report-out report.json [--reps 2000] [--seed N]
+      [--covariates covariates.jsonl] [--manifest frozen.json --expect-sha256 SHA] --report-out report.json [--reps 2000] [--seed N]
   python -m splinter.eval.rating_score holm --family primary|secondary --p NAME=VALUE [--p ...]
 
 The inputs are the blind trial files `rating_trials build` wrote, the key file (a separate argument, held by the trusted person until the analysis
@@ -29,6 +29,8 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
   prompts (resampling both), the mean rank per option kind, and the A0 minus A3 mean-rank contrast (paired by rater, two-sided).
 * Covariates (exploratory, Amendment 1 item 3; `--covariates`, the file `rating_site export --covariates-out` writes): Spearman
   correlation of texting frequency and of AI familiarity with per-rater accuracy, with a CI and no p-value.
+* By relationship class (Amendment 2f item 4) and, with `--manifest`, by style pool (§6, exploratory): H1's accuracies, and H4's share by pool, as
+  descriptive blocks beside the tests (`by_class`, which holds the small-cell rule). No p-value, no family input.
 * Signal detection (descriptive): d' = sqrt(2) z(accuracy) per rater with the 1/(2n) correction, and the share of "left" choices.
 * A0o (Claude with the bio, Amendment 1q) is descriptive only: its detection rate with an interval and its difference to A3 with an interval, no test and
   no p-value; it is in no hypothesis and no family. Neither is any arm other than those named above.
@@ -66,7 +68,9 @@ from pathlib import Path
 from statistics import NormalDist, correlation, median
 
 from ..feedback.export import PublicRepoError, code_version_now
+from .by_class import breakdown, items_of
 from .decisions import FAMILY, PRIMARY_FAMILY, SECONDARY_FAMILY, holm, mcnemar_one_sided
+from .frozen import FreezeError
 from .intervals import betainc
 from .mqa_score import wilson
 from .rating_trials import sha256_bytes
@@ -555,6 +559,48 @@ def rater_checks(trials: Sequence[Mapping], assigned: Sequence[Sequence[str]], *
     return out
 
 
+def h1_cells(trials: Sequence[Mapping], name, *, min_trials: int = TOPIC_MIN_TRIALS) -> dict:
+    """Descriptive: H1's per-rater accuracies (Grantees, style trials; A0, A3 and their difference, t intervals) in each cell `name(trial)`, over
+    raters with at least `min_trials` completed trials per arm there (H1's 20 would empty every cell)."""
+    def arms(rows):
+        return paired_arms(rows, "grantee", "style", "A0", "A3", min_trials=min_trials)
+
+    def people(rows):
+        return sorted(set(rater_acc(rows, group="grantee", task="style", arm="A0", min_trials=min_trials))
+                      & set(rater_acc(rows, group="grantee", task="style", arm="A3", min_trials=min_trials)))
+
+    def figures(rows):
+        a0, a3 = arms(rows)
+        out = {"raters": len(a0)}
+        for key, xs in (("A0", a0), ("A3", a3), ("A0_minus_A3", [x - y for x, y in zip(a0, a3, strict=True)])):
+            r = one_sample_t(xs)
+            out[key] = {"estimate": r["mean"], "ci95": r["ci"]}
+        return out
+
+    mine = [t for t in trials if t["group"] == "grantee" and t["task"] == "style" and t["arm"] in ("A0", "A3")]
+    return breakdown(mine, name, people, figures, unit="raters") | {"min_trials": min_trials}
+
+
+def h4_cells(trials: Sequence[Mapping], name) -> dict:
+    """Descriptive: H4's share of pairs won by A3 (Wilson, as per stratum) in each cell `name(trial)`."""
+    def figures(rows):
+        k, n = sum(t["pref_a3"] for t in rows), len(rows)
+        return {"pairs": n, "raters": len({t["rater"] for t in rows}), "share_A3": k / n, "ci95": list(wilson(k, n))}
+
+    return breakdown([t for t in trials if t["task"] == "h4"], name, lambda rows: {t["rater"] for t in rows}, figures, unit="raters")
+
+
+def by_pool(joined: Mapping, manifest: Path, sha256: str) -> dict:
+    """The style-pool blocks: the key's style and H4 items joined by item id to the frozen manifest the key was built from."""
+    items, sha = items_of(manifest, sha256)
+    if joined["header"].get("provenance", {}).get("inputs_sha256", {}).get("manifest") != sha:
+        raise RatingScoreError("the key was not built from this manifest")
+    if any(t["item"] not in items for t in joined["trials"] if t["task"] in ("style", "h4")):
+        raise RatingScoreError("a rated item of the key is not an item of the manifest")
+    pool = lambda t: items[t["item"]].pool  # noqa: E731
+    return {"H1": h1_cells(joined["trials"], pool), "H4": h4_cells(joined["trials"], pool)}
+
+
 def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, min_trials: int = MIN_TRIALS) -> dict:
     trials = joined["trials"]
     pools = [p | {"rater": p["rater_id"]} for p in joined["pools"]]
@@ -579,6 +625,7 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
             "rater_checks": rater_checks(trials, joined.get("assigned", ()), min_trials=min_trials),
             "h4_strata": strata,
+            "by_relationship_class_descriptive": {"H1": h1_cells(trials, lambda t: t["stratum"] or "unknown")},
             "primary_family_input": {"H1": res1["p_one_sided"]} if res1["p_one_sided"] is not None else {},
             "primary_family_not_run": {"H1": res1["reason"]} if res1["p_one_sided"] is None else {},
             "primary_family_note": "apply `holm --family primary` with H1 and the p-values of H2a, H3a and H5; a member not given counts as p = 1, not run",
@@ -613,6 +660,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--key", type=Path, required=True)
     s.add_argument("--ratings", type=Path, required=True)
     s.add_argument("--covariates", type=Path, help="covariates.jsonl of `rating_site export`: adds the exploratory correlations")
+    s.add_argument("--manifest", type=Path, help="the frozen manifest the key was built from: adds the descriptive per-style-pool blocks")
+    s.add_argument("--expect-sha256", help="its published sha256")
     s.add_argument("--report-out", type=Path, required=True)
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
@@ -643,13 +692,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             files = [p.read_bytes() for p in args.trials]
             joined = join(files, key, ratings)
             report = analyse(joined, reps=args.reps, seed=args.seed)
+            if (args.manifest is None) != (args.expect_sha256 is None):
+                raise RatingScoreError("--manifest and --expect-sha256 go together")
+            if args.manifest is not None:
+                report["by_style_pool_descriptive"] = by_pool(joined, args.manifest, args.expect_sha256)
             if args.covariates:
                 data = args.covariates.read_bytes()
                 report |= {"covariate_correlations_exploratory": covariate_correlations(joined["trials"], read_covariates(data), reps=args.reps, seed=args.seed),
                            "rater_lookups": read_lookups(data), "covariates_sha256": sha256_bytes(data)}
             report |= {"ratings_sha256": sha256_bytes(ratings), "trial_files_sha256": sorted(sha256_bytes(f) for f in files), "code_version": code_version_now()}
             write_private(args.report_out, (json.dumps(report, indent=1, sort_keys=True) + "\n").encode("utf-8"))
-    except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError) as e:
+    except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError, FreezeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps(report, sort_keys=True))

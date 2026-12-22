@@ -404,6 +404,29 @@ def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: 
             "unsure": {"answerable": unsure_counts(ans), "must_abstain": unsure_counts(ab)}}
 
 
+def by_class(rows: Sequence[Mapping], items: Mapping, who: Mapping, *, abstain: bool, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED) -> dict:
+    """Descriptive (Amendment 2f item 4): per relationship class and arm, answerable accuracy (or, on the must-abstain sheet, success), with the
+    Wilson and cluster-bootstrap intervals. The class is the manifest's, joined by item id. No p-value, no family input."""
+    from .by_class import breakdown, people_of
+    from .strata import OWN_WRITING
+
+    for r in rows:
+        it = items.get(r["item_id"])
+        if it is None or exchange_id(it.record_ids) != r["cluster"]:
+            raise ScoreError("a row's item is not an item of the manifest given: give the sheet's own manifest")
+    good = (lambda r: success(r["kind"], r["label"], r["leaked"])) if abstain else (lambda r: r["label"] == "CORRECT")
+
+    def figures(cell):
+        arms = {}
+        for arm in sorted({r["arm"] for r in cell}):
+            m = [r for r in cell if r["arm"] == arm]
+            arms[arm] = _prop(sum(good(r) for r in m), len(m), _clustered([(r["cluster"], float(good(r)), 1.0) for r in m]), reps=reps, seed=seed)
+        return {"items": len({r["item_id"] for r in cell}), "arms": arms}
+
+    return breakdown(rows, lambda r: items[r["item_id"]].relationship, lambda cell: people_of([items[r["item_id"]] for r in cell], who), figures,
+                     unit="Counterparts", exempt=(OWN_WRITING,))
+
+
 def counterpart_score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, reps: int = BOOTSTRAP_REPS,
                       seed: int = BOOTSTRAP_SEED) -> dict:
     """The counterpart sample's report (Amendment 2c): per arm, answerable accuracy and abstention, must-abstain success
@@ -524,6 +547,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
     s.add_argument("--report-out", type=Path, required=True)
+    s.add_argument("--qa-manifest", type=Path, help="the answerable sheet's frozen memory-QA manifest: adds accuracy by relationship class")
+    s.add_argument("--expect-qa-sha256")
+    s.add_argument("--abstain-manifest", type=Path, help="the must-abstain sheet's manifest: adds success by relationship class")
+    s.add_argument("--expect-abstain-sha256")
+    s.add_argument("--records", type=Path, help="the freeze builder's Records file, needed with either manifest (small-cell rule)")
     s.add_argument("--sample", choices=(SAMPLE,), help="score the counterpart sample's sheets: descriptive, its own report")
     k = sub.add_parser("kappa", help="Cohen's kappa between the first pass and the relabel pass of one sheet")
     k.add_argument("--first-sheet", type=Path, required=True)
@@ -532,6 +560,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     k.add_argument("--report-out", type=Path, required=True)
     args = ap.parse_args(argv)
     try:
+        from .frozen import FreezeError
         from .questions import write_private
 
         if args.cmd == "relabel-sample":
@@ -546,6 +575,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.cmd == "score":
             if {args.twin_arm, args.a2_arm} & {ARM_A1, ARM_A1O}:
                 raise ScoreError(f"arms {ARM_A1} and {ARM_A1O} are comparators of H3a only: not --twin-arm or --a2-arm")
+            sides_ = (("answerable", args.qa_manifest, args.expect_qa_sha256, args.answerable_sheet),
+                      ("must_abstain", args.abstain_manifest, args.expect_abstain_sha256, args.abstain_sheet))
+            if any((m is None) != (sha is None) or (m is not None and sheet is None) for _, m, sha, sheet in sides_):
+                raise ScoreError("a manifest goes with its sha256 and its own sheet")
+            asked = any(m is not None for _, m, _, _ in sides_)
+            if asked != (args.records is not None):
+                raise ScoreError("--records goes with --qa-manifest or --abstain-manifest, and they with it")
+            if asked and args.sample:
+                raise ScoreError("the counterpart sample has no breakdown by class")
             ans, ans_sha = _side(args.answerable_sheet, args.answerable_key, args.answerable_results, abstain=False, what="answerable",
                                  sample_label=args.sample)
             ab, ab_sha = _side(args.abstain_sheet, args.abstain_key, args.abstain_results, abstain=True, what="must-abstain",
@@ -555,6 +593,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 report = score(ans, ab, twin=args.twin_arm, a2=args.a2_arm, reps=args.reps, seed=args.seed)
             report["labels_sha256"] = {"answerable": ans_sha, "must_abstain": ab_sha}
+            if asked:  # after every label was read and joined
+                from .by_class import counterparts, items_of
+
+                who, blocks = counterparts(args.records), {}
+                for (name, manifest, sha, _), rows in zip(sides_, (ans, ab), strict=True):
+                    if manifest is not None:
+                        blocks[name] = by_class(rows, items_of(manifest, sha)[0], who, abstain=name == "must_abstain", reps=args.reps, seed=args.seed)
+                report["by_relationship_class_descriptive"] = blocks
             write_private(args.report_out, _jsonl_bytes([report]))
         else:
             first, first_sha = _read(args.first_sheet)
@@ -564,7 +610,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                   read_jsonl(Path(args.relabel_key).read_bytes(), "relabel key"))
             report["labels_sha256"] = {"first_pass": first_sha, "second_pass": second_sha}
             write_private(args.report_out, _jsonl_bytes([report]))
-    except (ScoreError, PublicRepoError, FileExistsError, OSError, ValueError) as e:
+    except (ScoreError, PublicRepoError, FileExistsError, OSError, ValueError, FreezeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps(report, sort_keys=True))
