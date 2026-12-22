@@ -49,7 +49,7 @@ from ..feedback.export import PublicRepoError, refuse_public_repo
 from .frozen import FreezeError, load_verified
 
 # every `source_kind` a parser writes
-SOURCE_KINDS = ("gmail_message", "whatsapp", "instagram", "linkedin_message", "linkedin_post", "linkedin_comment", "document", "elicitation")
+SOURCE_KINDS = ("gmail_message", "whatsapp", "instagram", "linkedin_message", "linkedin_post", "linkedin_comment", "call", "document", "elicitation")
 RETEST_INSTRUMENTS = ("ipip-neo-120", "pvq-rr", "mfq-2", "everyday-attitudes-v1", "exemplar")
 RETEST_DAYS = 14
 OUTCOMES = ("parsed", "written", "vault", "dropped_by_consent", "dropped_by_rule")

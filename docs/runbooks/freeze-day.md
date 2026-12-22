@@ -108,6 +108,7 @@ export SPLINTER_OWNER_CONFIG_DIR=~/splinter-data/config/owners
 export OWNER_ID=00000000-0000-4000-8000-000000000000
 export CLASS_1=first_registered_class
 export CLASS_2=second_registered_class
+export CLASS_3=third_registered_class
 export SEED=20261219
 export DEV_SEED=20261220
 export MQA_SEED=20261221
@@ -138,7 +139,7 @@ mkdir -p "$PRIV"
 #   export ANTHROPIC_API_KEY=...            (read by question and topic drafting in step 7, the Self-model brief in step 11, the replay and the H2a grader)
 ```
 
-Replace `OWNER_ID` with the Owner's id, `CLASS_1` and `CLASS_2` with relationship classes of the Owner's config (step 4) and pick your own seeds (the three above are examples; write the ones you use in the addendum). Use three different seeds: `SEED` for the freeze, `DEV_SEED` for the dev anchors and `MQA_SEED` for the frozen memory-QA anchors.
+Replace `OWNER_ID` with the Owner's id, `CLASS_1` to `CLASS_3` with the required relationship classes of the Owner's config (step 4: friends one to one, professional, work) and pick your own seeds (the three above are examples; write the ones you use in the addendum). Use three different seeds: `SEED` for the freeze, `DEV_SEED` for the dev anchors and `MQA_SEED` for the frozen memory-QA anchors.
 
 Then write the Owner's verified JWT claims (the same JSON the Owner's other private tools take) to `$PRIV/owner_claims.json`: `{"role": "authenticated", "sub": "<Owner's user id>", "app_metadata": {"owner_id": "<OWNER_ID>"}}`. The replay, the export, the arm runners and the rating page read it.
 
@@ -146,7 +147,7 @@ Then write the Owner's verified JWT claims (the same JSON the Owner's other priv
 
 ## Step 3. Make the candidates and corpus files
 
-The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output (if there are several files, concatenate them first into `$PRIV/ingested.jsonl`; a repeated `content_hash` is refused). Each ingestion run that made one of those files passes `--coverage "$PRIV/coverage/<a name of its own>.json"`: step 28 counts the sources from these reports and checks them against `ingested.jsonl`.
+The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output (if there are several files, concatenate them first into `$PRIV/ingested.jsonl`; a repeated `content_hash` is refused). Work calls (`--source calls`) go into this file like every other source, but are loaded into the store from their own records file under their own Facet (`python -m splinter.store.load --facet work`): no friend's Grant holds it, so what colleagues said reaches no friend and no training set. Each ingestion run that made one of those files passes `--coverage "$PRIV/coverage/<a name of its own>.json"`: step 28 counts the sources from these reports and checks them against `ingested.jsonl`.
 
 ```bash
 python -m splinter.eval.freeze_input --records "$PRIV/ingested.jsonl" --owner-id "$OWNER_ID" --candidates-out "$PRIV/records.jsonl" --corpus-out "$PRIV/corpus.jsonl"
@@ -161,7 +162,7 @@ Read the printed counts. `own_writing` is the number of the Owner's documents, L
 T is chosen by the counts-only rule D7 (`preregistration-draft.md` §3): the latest month boundary at which every stratum reaches the floor, with at least three full months after it. The counts are of the Records that can become style items (Amendment 1f): the Owner's own replies that have a prompt, and the Owner's own writing; a Counterpart's message is not counted. This prints counts and T, no text, and writes nothing. Give one `--require` for each registered relationship class (four since Amendment 2f: friends one to one, professional, work, the Owner's own writing; not the friend group chats): the conversation classes spelled as in the config, and the Owner's own writing as `own_writing`; drop `--last-month-complete` if the newest month in the data is partial.
 
 ```bash
-python -m splinter.eval.testset --records "$PRIV/records.jsonl" --counts-only --floor 20 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "own_writing" --total 800 --roster "$PRIV/roster.jsonl"
+python -m splinter.eval.testset --records "$PRIV/records.jsonl" --counts-only --floor 20 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "$CLASS_3" --require "own_writing" --total 800 --roster "$PRIV/roster.jsonl"
 ```
 
 Before running it, write the roster, `$PRIV/roster.jsonl`: one line per rater, `{"rater_id": "g1", "group": "grantee", "threads": ["Person-…"]}`, the `threads` being the `thread` values of that Grantee's own conversation with the Owner in `records.jsonl`, and `{"rater_id": "s1", "group": "stranger"}` for a stranger. `rater_id` is a code, never a name: the counts print it. Step 27 reads the same file. After the frame line the command prints, for every T the rule considers (the chosen one is marked `(D7)`) and every Grantee: `eligible` (their prompts after T that the rating trials could use, at most), `distinct_prompts` (the different messages those reply to) and `expected_in_sample` (how many of them a sample of `--total` takes on average). The rating trials use 240 per Grantee. The freeze (step 5) tops each Grantee up to 240 from their own conversation, outside the sample, so `distinct_prompts` is what counts: a Grantee with fewer is allocated fewer trials, not dropped (Amendment 1y). Copy the table into the private note and the counts, under the rater codes, into `docs/RESEARCH_LOG.md`. T comes from the rule, not from this table.
@@ -175,7 +176,7 @@ Add one `--require` per registered conversation class beyond the two shown, and 
 Same flags as step 4, plus the seed and `--out`. It draws the stratified sample of `--total`, then **adds rating top-ups** (Amendment 1y): from each Grantee's own conversation, `style_pairwise` items with prompts the sample does not hold, drawn from the seed, until that Grantee has 240 distinct prompts in the manifest or all they have. A top-up is marked `top_up` and follows the 800, which are the same items with or without it. To everything that hides the frozen set (retrieval, style pools, exports, training, tuning) a top-up is a test item like any other, with its exchange; to everything defined on the sample (the memory-QA and dev anchors, must-abstain sources, H2a, H2b, the replay items of step 16) it is not there. It prints, per Grantee code, `eligible`, `distinct_prompts`, `sampled`, `top_up`, `rated` and the trials allocated to each arm; copy them into the private note and the addendum. It exits 2 and writes nothing only when a Grantee's threads hold no Record (a wrong `thread` value in the roster). This writes the manifest and prints its sha256. It is the one number the preregistration publishes. The command can overwrite an earlier manifest at the same path: run it **once**.
 
 ```bash
-python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/frozen.json" --seed "$SEED" --floor 20 --total 800 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "own_writing" --roster "$PRIV/roster.jsonl" --counts-out "$PRIV/freeze_counts.json"
+python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/frozen.json" --seed "$SEED" --floor 20 --total 800 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "$CLASS_3" --require "own_writing" --roster "$PRIV/roster.jsonl" --counts-out "$PRIV/freeze_counts.json"
 chmod a-w "$PRIV/frozen.json"
 ```
 
