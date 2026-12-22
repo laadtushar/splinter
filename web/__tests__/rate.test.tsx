@@ -209,3 +209,59 @@ describe("the rating page", () => {
     expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.notice, \.text \{[^}]*unicode-bidi: plaintext/);
   });
 });
+
+describe("the rating page with a keyboard or a screen reader", () => {
+  it("describes the message with the progress, and says each reply's rank", async () => {
+    answer(json(at(POOL)));
+    render(<RateApp />);
+    const message = await screen.findByRole("group", { name: "Message" });
+    expect(message).toHaveAccessibleDescription("1 of 3 · session 1 of 4 best season?");
+    await userEvent.click(screen.getByRole("button", { name: /Not ranked:\s*winter/ }));
+    expect(screen.getByRole("button", { name: /Rank 1:\s*winter/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("gives the pressed button its focus back and announces the same failure again", async () => {
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("radio", { name: /Left/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "1" }));
+    for (let i = 0; i < 2; i++) {
+      let fail!: () => void;
+      fetchMock.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error("offline")); }));
+      await userEvent.click(save());
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+      save().blur(); // as a browser does to a button that becomes disabled; jsdom does not
+      await act(async () => fail());
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the server");
+      expect(save()).toHaveFocus();
+    }
+  });
+
+  it("keeps the page heading when the first load fails", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    render(<RateApp />);
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rating" })).toBeInTheDocument();
+  });
+
+  it("describes the withdraw warning and closes it on Escape", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/your answers are erased/);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toHaveFocus();
+  });
+
+  it("moves focus to the sign-in heading when the session ends, then to the code field", async () => {
+    answer(json({}, 401));
+    render(<RateApp />);
+    const heading = await screen.findByRole("heading", { name: "Sign in" });
+    expect(heading).toHaveFocus();
+    await userEvent.type(screen.getByLabelText("Email address"), "rater@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Send me a code" }));
+    expect(await screen.findByLabelText("6-digit code")).toHaveFocus();
+  });
+});
