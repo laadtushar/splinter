@@ -1725,6 +1725,11 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     for name in EARLY_FILES:  # steps 3 to 13's outputs, under the names the runbook gives them
         src = early.priv / name
         shutil.copytree(src, priv / name) if src.is_dir() else shutil.copy2(src, priv / name)
+    (priv / "coverage").mkdir()  # the reports of the ingestion runs that made `ingested.jsonl` (step 3)
+    per_kind = Counter(r["source_kind"] for r in read_jsonl(priv / "ingested.jsonl"))
+    (priv / "coverage" / "sources.json").write_text(json.dumps({"source_kinds": {
+        k: {"parsed": n, "written": n, "vault": 0, "dropped_by_consent": 0, "dropped_by_rule": 0, "months": {"2026-01": n}}
+        for k, n in per_kind.items()}}), encoding="utf-8")
     cfg = tmp_path / "config"
     cfg.mkdir()
     toml = cfg / f"{OWNER_A}.toml"
@@ -2026,6 +2031,28 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             env[made] = printed[(module, sub)][field]
 
     _check_counterpart_sample(priv)
+    counts = json.loads((priv / "data_counts.json").read_text(encoding="utf-8"))
+    guard = counts["freeze_guard"]
+    assert guard["passed"] and guard["trace_rows"] and guard["evaluation_rows_not_checked"] and guard["export_rows"]
+    # Preregistration section 3 (5): a planted canary item is in no retrieval trace and no export. The canaries are the frozen
+    # messages whose text occurs once in the corpus; a message outside the frozen set that was retrieved shows the check can find one.
+    from splinter.eval.data_counts import freeze_guard
+    from splinter.eval.frozen import load_verified
+
+    frozen = load_verified(priv / "frozen.json", counts["manifest_sha256"]).frozen
+    ingested = read_jsonl(priv / "ingested.jsonl")
+    times = Counter(r["text"] for r in ingested)
+    text_of = {r["content_hash"]: r["text"] for r in ingested if times[r["text"]] == 1}
+    assert all(r["content_hash"] in text_of for r in ingested if r["text"] != "ok sure")  # the one repeated text
+    canaries = [t for h, t in text_of.items() if frozen.blocks(h)]
+    exports = [priv / "voice_export", priv / "export"]
+    planted = freeze_guard(frozen, [priv], exports, canaries)
+    assert canaries and planted["passed"] and planted["canaries"] == {"planted": len(canaries), "found": 0}
+    free = [t for h, t in text_of.items() if not frozen.blocks(h)]
+    caught = freeze_guard(frozen, [priv], exports, free)
+    assert caught["canaries"]["found"] and not caught["passed"] and not caught["trace_rows_with_manifest_id"]
+    assert counts["elicitation"]["interview_answers"] == TRAIT_ANSWERS and counts["exemplar_answers"] and counts["sources"]
+    assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
     rating = json.loads((priv / "rating_score.json").read_text(encoding="utf-8"))

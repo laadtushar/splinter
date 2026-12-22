@@ -14,7 +14,7 @@ import pytest
 
 pytest.importorskip("psycopg", reason="the scorers' fixtures need the `db` extra: pip install -e '.[db]'")
 
-from splinter.eval import decisions as dec  # noqa: E402
+from splinter.eval import data_counts, decisions as dec  # noqa: E402
 from splinter.eval import h2a, mqa_score, probes, rating_score, results_tables, s9_grader, testset  # noqa: E402
 
 import test_eval_decisions as td  # noqa: E402
@@ -59,6 +59,17 @@ def _data_counts(d):
     manifest = json.loads((d / "frozen.json").read_text())
     for name in ("dev", "qa"):
         testset.write_counts(d / f"{name}_counts.json", testset.manifest_counts(manifest, "0" * 64))
+    # the data counts through their own CLI: the sources and the freeze guard over this manifest
+    months = {"first_month": "2026-01", "last_month": "2026-03", "months": {"2026-01": 1, "2026-03": 1}}
+    (d / "coverage.json").write_text(json.dumps({"source_kinds": {"whatsapp": {"parsed": 3, "written": 2, "vault": 1, "dropped_by_consent": 0,
+                                                                              "dropped_by_rule": 0} | months}}))
+    (d / "ingested.jsonl").write_text('{"source_kind": "whatsapp"}\n' * 2)
+    for name, row in (("traces", {"evidence_ids": ["a" * 64]}), ("export", {"id": "b" * 64})):
+        (d / name).mkdir()
+        (d / name / "rows.jsonl").write_text(json.dumps(row) + "\n")
+    sha = hashlib.sha256((d / "frozen.json").read_bytes()).hexdigest()
+    assert quiet(data_counts.main, ["--frozen", d / "frozen.json", "--expect-sha256", sha, "--coverage", d / "coverage.json", "--ingested",
+                                    d / "ingested.jsonl", "--traces", d / "traces", "--export", d / "export", "--out", d / "data_counts.json"])[0] == 0
     (d / "abstain_manifest.json").write_text(json.dumps({"counts": {"total": 7, "by_kind": {"future_leak": 5, "pre_knowledge": 2}}}))
 
 
@@ -140,7 +151,7 @@ def reports(tmp_path_factory):
             "probes": probe_report, "audit": audit, "w1-audit": audit, "h2a-validation": d / "validation.json", "mqa-kappa": d / "mqa_kappa.json",
             "abstain-kappa": d / "abstain_kappa.json", "counterpart": d / "cqa.json", "mixed-model": d / "mixed.json",
             "freeze-counts": d / "freeze_counts.json", "dev-counts": d / "dev_counts.json", "qa-counts": d / "qa_counts.json",
-            "abstain-manifest": d / "abstain_manifest.json"}
+            "abstain-manifest": d / "abstain_manifest.json", "data-counts": d / "data_counts.json"}
 
 
 def make(tmp_path, paths, name="results.md"):

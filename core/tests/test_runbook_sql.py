@@ -122,3 +122,20 @@ def test_every_runbook_names_the_files_and_commands_it_relies_on():
     text = (RUNBOOKS / "withdrawal.md").read_text() + (RUNBOOKS / "restore.md").read_text()
     assert "docs/runbooks/sql/withdraw-for-grantee.sql" in text and SQL.exists()
     assert "python -m splinter.twin.grants revoke --grant-id" in text
+
+
+def test_the_withdrawal_counts_come_from_the_tombstones_the_withdrawal_leaves(db_url, psql):
+    """`eval.data_counts` reads them as the Owner; no Grant id comes out."""
+    from pg_harness import claims
+    from splinter.eval.data_counts import withdrawal_counts
+    from splinter.store.database import Database
+    from splinter.twin.caller import OwnerCaller
+
+    svc = http(service(db_url, FakeAnthropic(reply="private reply text")))
+    seed(db_url)
+    talk(db_url, GRANT, svc)
+    assert run_withdraw_sql(psql, db_url, GRANT).returncode == 0
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        got = Database.withdrawals(conn, OWNER_A, OwnerCaller(OWNER_A, claims(OWNER_A)))
+    assert [(r[0], r[1]) for r in got] == [("grantee", 1)] and got[0][2] == 2
+    assert withdrawal_counts(got) == {"grantees": 1, "strangers": 0, "erased": None}

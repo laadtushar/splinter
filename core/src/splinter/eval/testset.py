@@ -427,7 +427,16 @@ def build_manifest(
     return Frozen(manifest, manifest_hash(manifest))
 
 
-def manifest_counts(manifest: Mapping, sha256: str, per_grantee_top_ups: Sequence[int] | None = None) -> dict:
+def frame_by_stratum(frame: StyleFrame, t: str) -> dict[str, dict[str, int]]:
+    """relationship class -> Records of the frame before and from T, the counts the sample is drawn from. Counts only."""
+    out: dict[str, dict[str, int]] = defaultdict(lambda: {"before_t": 0, "from_t": 0})
+    for c in frame.items:
+        out[c.relationship_class]["from_t" if month_of(c) >= t else "before_t"] += 1
+    return dict(sorted(out.items()))
+
+
+def manifest_counts(manifest: Mapping, sha256: str, per_grantee_top_ups: Sequence[int] | None = None,
+                    frame_strata: Mapping[str, Mapping[str, int]] | None = None) -> dict:
     """A manifest as aggregates, for the paper's data table: T, items and rating top-ups by kind and relationship class, and the
     spread of the top-ups over Grantees. No Record id, text or rater id."""
     items = manifest["items"]
@@ -436,6 +445,8 @@ def manifest_counts(manifest: Mapping, sha256: str, per_grantee_top_ups: Sequenc
            "by_kind": dict(sorted(Counter(i["kind"] for i in items).items())),
            "by_kind_and_stratum": {k: dict(sorted(Counter(i["strata"]["relationship_class"] for i in items if i["kind"] == k).items()))
                                    for k in sorted({i["kind"] for i in items})}}
+    if frame_strata is not None:
+        out["frame_by_stratum"] = dict(frame_strata)
     if per_grantee_top_ups:
         out["top_ups_per_grantee"] = {"grantees": len(per_grantee_top_ups), "min": min(per_grantee_top_ups),
                                       "median": median(per_grantee_top_ups), "max": max(per_grantee_top_ups)}
@@ -697,7 +708,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(f"allocation {r['rater_id']}: " + " ".join(f"{a} {n}" for a, n in allocation(r["rated"]).items()))
     args.out.write_bytes(canonical_bytes(frozen.manifest))
     if args.counts_out is not None:
-        write_counts(args.counts_out, manifest_counts(frozen.manifest, frozen.sha256, [r["top_up"] for r in rows]))
+        write_counts(args.counts_out, manifest_counts(frozen.manifest, frozen.sha256, [r["top_up"] for r in rows],
+                                                      frame_by_stratum(frame, frozen.manifest["t"])))
     by_kind = {k: sum(it["kind"] == k for it in frozen.manifest["items"]) for k in STYLE_KINDS}
     print(f"T = {frozen.manifest['t']}  items = {len(items)}  "
           f"({', '.join(f'{k} {n}' for k, n in by_kind.items())}; rating top-ups {frozen.manifest['rating_top_up']['items']})  "

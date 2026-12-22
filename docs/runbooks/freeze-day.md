@@ -62,6 +62,8 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
 | `ratings.jsonl`, `covariates.jsonl`, `rating_score.json` | step 27 | the exported choices, confidences and rankings; the two covariate answers per rater; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
 | `mixed_model.csv`, `mixed_model.json` | step 27 | one row per Grantee style trial (correct, arm, side, rater code, item); the estimation model's coefficients and random-effect SDs | the paper |
+| `coverage/*.json` | the ingestion runs before step 3 | per source: counts and months, no text | step 28 |
+| `data_counts.json` | step 28 | aggregates only: counts by source, the elicitation, withdrawals, the freeze-guard check | step 28 |
 | `results_tables.md` | step 28 | the tables of the paper's section 6 (aggregates only, with each input report's sha256) | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 2 | the Owner's verified JWT claims | steps 17, 20, 25 to 27 |
@@ -143,7 +145,7 @@ Then write the Owner's verified JWT claims (the same JSON the Owner's other priv
 
 ## Step 3. Make the candidates and corpus files
 
-The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output (if there are several files, concatenate them first into `$PRIV/ingested.jsonl`; a repeated `content_hash` is refused).
+The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output (if there are several files, concatenate them first into `$PRIV/ingested.jsonl`; a repeated `content_hash` is refused). Each ingestion run that made one of those files passes `--coverage "$PRIV/coverage/<a name of its own>.json"`: step 28 counts the sources from these reports and checks them against `ingested.jsonl`.
 
 ```bash
 python -m splinter.eval.freeze_input --records "$PRIV/ingested.jsonl" --owner-id "$OWNER_ID" --candidates-out "$PRIV/records.jsonl" --corpus-out "$PRIV/corpus.jsonl"
@@ -867,11 +869,19 @@ Rscript core/src/splinter/eval/mixed_model.R "$PRIV/mixed_model.csv" "$PRIV/mixe
 
 One Markdown file with the tables of the paper's section 6, from the reports of the steps above. **It computes no statistic**: every number is a scorer's, and the primary and secondary Holm steps are the family code's (`rating_score.holm_family`) on the reports' `*_family_input`, so the `holm` commands of step 27 are not needed for it. It reads the fields it prints by name and nothing else, so no rater, item or text reaches the file. Name every report: one that was never made is printed as "not run" with the reason. The A3 audit's report is step 5a of `laptop-training.md`.
 
+First the counts that no scorer holds, and the freeze-guard check (`splinter.eval.data_counts`; aggregates only). `--traces "$PRIV"` reads every results file there whose rows hold `evidence_ids`; each `--export` is a training or preference export folder. Leave out the flags of a step that never ran (the elicitation, the exemplar bank, B3's `export_b3`, W1's `w1_export`). It reads the withdrawals from the database `DATABASE_URL` names. No step plants a canary in the real data, so `--canary` is left out and the table says "not checked" for it.
+
 ```bash
-python -m splinter.eval.results_tables --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
+python -m splinter.eval.data_counts --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --coverage "$PRIV/coverage" --ingested "$PRIV/ingested.jsonl" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --traces "$PRIV" --export "$PRIV/voice_export" --export "$PRIV/export" --export "$PRIV/export_b3" --export "$PRIV/w1_export" --out "$PRIV/data_counts.json"
 ```
 
-The last three reports are optional (A3o's H2a and the instrument's validation in step 18, the sensitivity run in step 26): a path with no file is printed as "not run". So is `--counterpart`, step 24b's report of the second sample, which is left off the line above so that no command there names both samples' files; add it if you made it. Withdrawals are in no file: write them into the paper's data table by hand.
+**Done when:** it exits 0 and prints `"freeze_guard_passed": true`. Exit 1 means the report was written and the freeze guard failed: stop (it names the files with a hit), and record a deviation before any table is published. Exit 2 wrote nothing and says which input it refused.
+
+```bash
+python -m splinter.eval.results_tables --data-counts "$PRIV/data_counts.json" --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
+```
+
+The last three reports are optional (A3o's H2a and the instrument's validation in step 18, the sensitivity run in step 26): a path with no file is printed as "not run". So is `--counterpart`, step 24b's report of the second sample, which is left off the line above so that no command there names both samples' files; add it if you made it. The retest sample is written by no command: put it into the paper's data table by hand.
 
 It refuses a sensitivity run given as a main decision report, a report whose numeric field holds text, and an existing `--out`. The file holds aggregates and each input's sha256, so it may be copied to the public repository; read it first.
 
