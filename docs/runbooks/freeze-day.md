@@ -76,6 +76,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `data_counts.json` | step 28 | aggregates only: counts by source, the elicitation, withdrawals, leak flags, the freeze-guard check | step 28 |
 | `results_tables.md` | step 28 | the tables of the paper's section 6 (aggregates only, with each input report's sha256) | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
+| `environment.txt` | step 2 | the version of every installed package | the paper |
 | `owner_claims.json` | step 2 | the Owner's verified JWT claims | steps 17, 20, 25 to 27 |
 
 ## Step 1. Set up the laptop
@@ -156,7 +157,15 @@ Replace `OWNER_ID` with the Owner's id, `CLASS_1` to `CLASS_3` with the required
 
 Then write the Owner's verified JWT claims (the same JSON the Owner's other private tools take) to `$PRIV/owner_claims.json`: `{"role": "authenticated", "sub": "<Owner's user id>", "app_metadata": {"owner_id": "<OWNER_ID>"}}`. The replay, the export, the arm runners and the rating page read it.
 
-**Done when:** `echo "$PRIV"` prints a path that is not inside any clone of this repo (`git -C "$PRIV" rev-parse --show-toplevel` either fails or names the private data repo), and `python -c "from splinter.twin.config import OwnerConfig as C; c = C.load('$OWNER_ID'); print(c.embed_model)"` prints a model id and no `OwnerConfigError`.
+Record the exact version of every installed package: `pyproject.toml` gives ranges, and a library update can change a seeded result (numpy 2.5.0 did, RESEARCH_LOG 2026-12-22).
+
+```bash
+python -m pip freeze > "$PRIV/environment.txt"
+```
+
+Do not upgrade a package between here and the last scoring step. If one must change, write a new `environment-<date>.txt` and say in the private note which steps ran on which.
+
+**Done when:** `environment.txt` lists `numpy==` and `anthropic==`, `echo "$PRIV"` prints a path that is not inside any clone of this repo (`git -C "$PRIV" rev-parse --show-toplevel` either fails or names the private data repo), and `python -c "from splinter.twin.config import OwnerConfig as C; c = C.load('$OWNER_ID'); print(c.embed_model)"` prints a model id and no `OwnerConfigError`.
 
 ## Step 3. Make the candidates and corpus files
 

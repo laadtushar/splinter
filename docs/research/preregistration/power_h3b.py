@@ -16,6 +16,9 @@ Both tests are computed on the same data sets and the same resamples of exchange
 A data set in which every exchange has the same mean difference has no spread: neither test passes it here (for the studentised one
 that is the scorer's rule; the percentile one passed such a set whenever its difference was above -.05, counted in the last column).
 Before the grid, the script checks its studentised p against the scorer's own function (`splinter.eval.intervals`).
+The saved output is from numpy 2.4.6. numpy 2.5.0 corrected its binomial sampler, so the same seed draws other resamples there: 6 of the
+69 lines change, an error rate by at most .0033 and a power by at most .0087, and no figure quoted in the pre-registration changes. The
+scorer itself does not use numpy's sampler.
 """
 
 import sys

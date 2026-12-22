@@ -1592,3 +1592,10 @@ The laptop runbook's reference run (`scripts/modal_verify_voice.py --where lapto
 - WHY it is this slow [Likely, not tested]: the recipe computes in bfloat16, which the T4 has no units for. PyTorch says "supported" because it counts [emulation](https://docs.pytorch.org/docs/stable/generated/torch.cuda.is_bf16_supported.html) by default. fp16 should be faster, but it changes the registered recipe's numbers, so it is not switched on.
 - MEANS (arithmetic): a 3-epoch run on 1.8M tokens per epoch would take about 20 hours on one T4, more than one 12-hour session and two thirds of a week's 30 GPU hours. Kaggle is for short checks on invented text, not for the sweep. Real text never goes there.
 - NOT MEASURED: DPO, the second T4, fp16.
+
+## 2026-12-22: the filing's calculations, run again before filing
+
+- CHECKED [Certain: run]: the seven scripts attached to the pre-registration, against their saved outputs. Six match byte for byte, three on numpy 2.4.6 and three on 2.5.5.
+- FOUND [Certain: run and release notes]: `power_h3b.py` matches byte for byte on numpy 2.4.6, the project's version; on 2.5.5, 6 of its 69 lines differ. numpy 2.5.0 [corrected its binomial sampler](https://numpy.org/doc/stable/release/2.5.0-notes.html): "may now return different samples for the same seed". The largest change is .0033 in an error rate and .0087 in a power, and every figure the plan quotes stays the same after rounding. The plan is unchanged.
+- MEANS: no scorer draws with numpy (`core/src` holds no numpy sampler; the intervals use Python's `random`), so no result of the study depends on it.
+- FIXED: the script names the version of its saved output, and freeze day now records every package version in step 2, which nothing did.
