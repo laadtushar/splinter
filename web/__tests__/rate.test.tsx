@@ -260,7 +260,7 @@ describe("the rating page with a keyboard or a screen reader", () => {
     render(<RateApp />);
     const heading = await screen.findByRole("heading", { name: "Sign in" });
     expect(heading).toHaveFocus();
-    await userEvent.type(screen.getByLabelText("Email address"), "rater@example.test");
+    await userEvent.type(screen.getByLabelText("Email address"), "rater@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Send me a code" }));
     expect(await screen.findByLabelText("6-digit code")).toHaveFocus();
   });
