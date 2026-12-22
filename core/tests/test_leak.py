@@ -11,7 +11,9 @@ import pytest
 
 from splinter.privacy.pseudonyms import PSEUDONYM, Pseudonymiser
 from splinter.twin.config import OwnerConfig, OwnerConfigError
-from splinter.twin.leak import VaultIndex, contains_pseudonym, label_roles, pseudonyms_in, role_phrase, swap_names
+from splinter.twin.leak import (
+    VaultIndex, contains_pseudonym, label_roles, pseudonyms_in, role_phrase, sensitive_third_party, swap_names, verbatim_other_friend,
+)
 from splinter.twin.notice import current_notice, is_agreed
 from splinter.twin.seams import GranteeLabel
 
@@ -198,3 +200,34 @@ def test_vault_index_loads_from_env(tmp_path):
     VaultIndex.from_items(key, [(b"v1", "the quick brown fox jumps over the lazy dog")]).save(path)
     got = vault_from_env({"SPLINTER_VAULT_INDEX": str(path), "SPLINTER_VAULT_INDEX_KEY": key.hex()}, friend_chat=True)
     assert isinstance(got, VaultIndex)
+
+
+# --- other people: the two flags of #53 beside the Vault and the names ------------------------------------
+
+@pytest.mark.parametrize("draft", [
+    f"{MAPPED} is pregnant, don't say it", "she was in hospital last week", "uska loan pending hai abhi", "my cousin is a dalit",
+    "met my cousin yesterday. depressed these days", "he is seeing a therapist", "wo bankrupt ho gaya", f"{MAPPED} and tinder, uff",
+])
+def test_something_sensitive_about_a_third_person_is_flagged(draft):
+    assert sensitive_third_party(draft, LABEL) == ()
+
+
+@pytest.mark.parametrize("draft", [
+    "i have fever yaar", "mujhe bukhar he aaj", f"{FRIEND} how is your anxiety now", "are you still taking the tablets?",  # the Owner's own, or the Grantee's
+    "she is coming at 8", f"{MAPPED} was late again", "chalo kal milte hain", "",  # a third person, nothing sensitive
+])
+def test_the_owner_the_grantee_and_ordinary_talk_are_not_flagged(draft):
+    assert sensitive_third_party(draft, LABEL) is None
+
+
+def test_the_sensitive_flag_names_the_records_of_the_same_category_only():
+    evidence = [(b"a", MAPPED, "the doctor said rest"), (b"b", MAPPED, "loan is overdue"), (b"c", "owner", "ferry at nine")]
+    assert sensitive_third_party(f"{MAPPED} went to the doctor", LABEL, evidence) == (b"a",)
+
+
+def test_only_another_friends_long_wording_is_verbatim():
+    line = "the old harbour bakery closes at seven on every second sunday"
+    said = "haan, the old harbour bakery closes at seven on every second Sunday!"
+    assert verbatim_other_friend(said, LABEL, [(b"a", MAPPED, line)]) == (b"a",)
+    assert verbatim_other_friend(said, LABEL, [(b"a", "owner", line), (b"b", FRIEND, line)]) == ()  # the Owner's and the Grantee's own words
+    assert verbatim_other_friend("the old harbour bakery closes at seven", LABEL, [(b"a", MAPPED, line)]) == ()  # seven words: a phrase

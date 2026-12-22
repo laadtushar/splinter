@@ -1465,3 +1465,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - DECISION [Likely, drafter's]: calls are loaded under their own Facet (`store.load --facet work`), which no friend's Grant holds. What colleagues said then cannot reach a friend through the Twin, and the Voice export, which takes only Facets every Grant holds, leaves calls out of training.
 - RESULT [Certain: counts on the private Records]: the five calls gave 2,403 spoken lines with no unreadable line; 2,372 became Records, 16 went to the Vault and 15 were dropped by rule. 593 of the Owner's replies in them can be test items, all in March 2026. **With the four required classes of Amendment 2f a T now qualifies: 2026-02** (before the import, none did). T is not chosen: the rule runs again on freeze day, on the full exports.
 - FIXED: the freeze-day commands named two conversation classes and own writing, three of the four required; they now name all four.
+
+## 2026-12-22: the two remaining leak flags on replies to friends (#189)
+
+- BUILT [Certain: tests on invented text]: `sensitive_third_party` (health, sex life, religion or caste, money trouble next to someone who is neither the Owner nor the Grantee: one regeneration without it, then the dodge) and `verbatim_other_friend` (8 or more words in a row from a Record another friend wrote: allowed, logged for the Owner's review), with the outcomes decided in #53. Both run for Grantees only. The registered replays run as the Owner, so no arm changes.
+- CHOICE [Likely, drafter's]: the first is a word list, like the one that sorts the Vault, and favours recall. Its precision on real replies is not measured. "He" alone does not count as a third person, because many people write "hai" that way.
+- LIMITATION [Certain]: a third person called by a plain first name, with no pronoun or relation word near, is not seen. Evidence holds Pseudonyms, which are seen; a name can come only from what the friend typed.
