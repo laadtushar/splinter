@@ -3,7 +3,7 @@
   python -m splinter.eval.data_counts --frozen m.json --expect-sha256 SHA [--coverage DIR --ingested ingested.jsonl] \\
       [--elicited-records elicited.jsonl --expect-elicited-sha256 SHA --elicitation-closed E] \\
       [--exemplar-bank bank.json --exemplar-answers answers.jsonl --heldout-manifest heldout.json] \\
-      [--owner-id ID --claims-json claims.json] [--traces DIR --export DIR [--canary canaries.txt]] --out data_counts.json
+      [--retest retest.jsonl] [--owner-id ID --claims-json claims.json] [--traces DIR --export DIR [--canary canaries.txt]] --out data_counts.json
 
 `results_tables --data-counts` reads the report. A block whose flags are not given is left out, and its rows say so.
 
@@ -13,7 +13,11 @@
   reads) per `source_kind`, so a report that is missing or given twice is refused.
 * **exemplar_answers**: the Owner's `decision` events on the exemplar bank (`twin.guidance.ExemplarSet`).
 * **elicitation**: the elicited Records (`elicitation_arms.load_elicited`: published sha256, none after E), interview answers and
-  battery items (ratings and choices). An answer ingestion sent to the Vault is not among them. The retest answers are in no file.
+  battery items (ratings and choices). An answer ingestion sent to the Vault is not among them.
+* **retest**: the seeded 15% sample answered twice (Amendment 1g, item 6(d)), one line per item: `{id, instrument, points, first,
+  second, first_at, second_at}`, an answer being the point chosen (1 to `points`; a two-way choice has 2 points). Per instrument:
+  items, the same answer both times, and for scales of more than two points the answers at most one point apart. Descriptive: no
+  test, no hypothesis. A second answer less than 14 days after the first is refused.
 * **withdrawals**: the erasure tombstones (`access.erasure_tombstone`), read as the Owner: raters who withdrew, by Grant kind, and
   the erased totals only when at least `MIN_GROUP` Grantees withdrew, since a total over one or two is a figure about a person.
 * **freeze_guard** (preregistration §3, "Storage and guard"): no id the frozen manifest blocks (a test item or its exchange) is in
@@ -38,6 +42,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Iterator, Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
@@ -45,6 +50,8 @@ from .frozen import FreezeError, load_verified
 
 # every `source_kind` a parser writes
 SOURCE_KINDS = ("gmail_message", "whatsapp", "instagram", "linkedin_message", "linkedin_post", "linkedin_comment", "document", "elicitation")
+RETEST_INSTRUMENTS = ("ipip-neo-120", "pvq-rr", "mfq-2", "everyday-attitudes-v1", "exemplar")
+RETEST_DAYS = 14
 OUTCOMES = ("parsed", "written", "vault", "dropped_by_consent", "dropped_by_rule")
 ERASED = ("conversations", "turns", "feedback")
 MIN_GROUP = 3  # fewer Grantees than this and an erased total is not printed
@@ -138,6 +145,33 @@ def elicitation_counts(path: Path, expect_sha256: str, closed: str) -> dict:
         kinds[parsed[0]] += 1
     return {"interview_answers": kinds["interview"], "battery_items": kinds["rating"] + kinds["choice"],
             "closed": elicited.closed.date().isoformat()}
+
+
+def retest_counts(path: Path) -> dict:
+    out: dict[str, Counter] = {}
+    seen = set()
+    for n, r in enumerate(_jsonl(path, "--retest"), start=1):
+        try:
+            key, instrument, points, first, second = (r[k] for k in ("id", "instrument", "points", "first", "second"))
+            gap = datetime.fromisoformat(r["second_at"]) - datetime.fromisoformat(r["first_at"])  # TypeError when only one has a zone
+            zoned = datetime.fromisoformat(r["first_at"]).tzinfo is not None
+        except (KeyError, TypeError, ValueError):
+            raise CountsError(f"--retest: line {n} is malformed") from None
+        if instrument not in RETEST_INSTRUMENTS or not isinstance(key, str) or not zoned:
+            raise CountsError(f"--retest: line {n} has an unknown instrument, no id or a time without a zone")
+        if any(type(x) is not int for x in (points, first, second)) or points < 2 or not (1 <= first <= points and 1 <= second <= points):
+            raise CountsError(f"--retest: line {n} has an answer off its scale")
+        if (instrument, key) in seen:
+            raise CountsError(f"--retest: line {n} repeats an item")
+        seen.add((instrument, key))
+        if gap < timedelta(days=RETEST_DAYS):
+            raise CountsError(f"--retest: line {n} was answered again less than {RETEST_DAYS} days after the first answer")
+        rating = points > 2
+        out.setdefault(instrument, Counter()).update(items=1, same=int(first == second), ratings=int(rating),
+                                                     ratings_within_one=int(rating and abs(first - second) <= 1))
+    if not out:
+        raise CountsError("--retest: the file holds no answer")
+    return {k: {f: out[k][f] for f in ("items", "same", "ratings", "ratings_within_one")} for k in RETEST_INSTRUMENTS if k in out}
 
 
 # --- withdrawals -------------------------------------------------------------------------------------------------------
@@ -241,6 +275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--elicited-records", type=Path)
     ap.add_argument("--expect-elicited-sha256")
     ap.add_argument("--elicitation-closed", help="E, ISO 8601 with a zone")
+    ap.add_argument("--retest", type=Path, help="the items answered twice, both answers (private)")
     ap.add_argument("--exemplar-bank", type=Path)
     ap.add_argument("--exemplar-answers", type=Path)
     ap.add_argument("--heldout-manifest", type=Path)
@@ -270,6 +305,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report["sources"] = source_counts(a.coverage, a.ingested, t)
         if a.elicited_records:
             report["elicitation"] = elicitation_counts(a.elicited_records, a.expect_elicited_sha256, a.elicitation_closed)
+        if a.retest:
+            report["retest"] = retest_counts(a.retest)
         if a.exemplar_bank:
             report["exemplar_answers"] = exemplar_answers(a.exemplar_bank, a.exemplar_answers, a.heldout_manifest)
         if a.owner_id:

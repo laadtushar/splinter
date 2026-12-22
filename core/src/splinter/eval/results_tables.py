@@ -30,12 +30,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from . import decisions, mqa_score
-from .data_counts import ERASED, MIN_GROUP, SOURCE_KINDS
+from .data_counts import ERASED, MIN_GROUP, RETEST_INSTRUMENTS, SOURCE_KINDS
 from .rating_score import holm_family
 
 ARMS = tuple(sorted(set(decisions.ARMS) | {"A0o", "A1", "A1o", "A2", "A3", "A3o"}))
 NOT_WRITTEN = "not written by any scorer"
-RETEST_NOT_WRITTEN = "not written: no command writes or reads the retest answers, and no file format is defined for them"
 STYLE_AND_QA_KINDS = ("style_pairwise", "style_topic", "memory_qa")  # a manifest's item kinds; only these are printed
 ABSTAIN_KINDS = ("future_leak", "historical_state", "pre_knowledge")
 
@@ -487,6 +486,18 @@ def withdrawals(w: Mapping) -> str:
     return out + "erased from Grantees: " + ", ".join(f"{name} {count(erased[name])}" for name in ERASED)
 
 
+def retest(r: Mapping) -> str:
+    """Per instrument and over all of them; read by the package's instrument names only."""
+    got = [(k, r[k]) for k in RETEST_INSTRUMENTS if k in r]
+    total = {f: sum(int(count(c[f])) for _, c in got) for f in ("items", "same", "ratings", "ratings_within_one")}
+
+    def one(c: Mapping) -> str:
+        near = f", {count(c['ratings_within_one'])} of {count(c['ratings'])} ratings within one point" if c["ratings"] else ""
+        return f"{count(c['same'])} of {count(c['items'])} the same{near}"
+
+    return f"all: {one(total)}; " + "; ".join(f"{k}: {one(c)}" for k, c in got)
+
+
 def guard(g: Mapping) -> str:
     out = "passed" if g["passed"] is True else "FAILED"
     out += (f". Manifest ids: in {count(g['trace_rows_with_manifest_id'])} of {count(g['trace_rows'])} retrieval trace rows and "
@@ -567,7 +578,7 @@ def data_collected(rep: Reports) -> list[str]:
         ["Exemplar answers", counted(rep, "exemplar_answers", count)],
         ["Interview turns, battery items, closing date E", counted(rep, "elicitation", lambda e: (
             f"{count(e['interview_answers'])} interview answers, {count(e['battery_items'])} battery items held as Records; E {day(e['closed'])}"))],
-        ["Retest sample", RETEST_NOT_WRITTEN],
+        ["Retest sample (same answer twice; for ratings also at most one point apart)", counted(rep, "retest", retest)],
         ["Raters in the key; with ratings", cell("rating", lambda: f"{fmt(rating['raters_in_key'])}; {fmt(rating['ratings']['raters_with_ratings'])}")],
         ["Withdrawals", counted(rep, "withdrawals", withdrawals)],
         ["Rated trials", cell("rating", trials)],
