@@ -5,11 +5,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from pathlib import Path
 
 import pytest
 
 from splinter.eval import data_counts, results_tables, testset
+from splinter.eval.mqa_score import wilson
 from splinter.eval.testset import FrozenTestSet
+from splinter.twin import ask
+from splinter.twin.leak import FLAG_OUTCOMES
 
 from elicitation_fixtures import ANSWERS, CLOSED, ELICIT_AT, bank_files, elicited_file
 
@@ -206,3 +211,33 @@ def test_a_block_that_was_not_asked_for_is_said_not_run(tmp_path, capsys):
     assert run(tmp_path, world(tmp_path), capsys)[0] == 0
     text = tables(tmp_path, capsys)
     assert "| Withdrawals | not run: the data counts report was made without the withdrawals inputs |" in text
+
+
+# --- the leak flags ------------------------------------------------------------------------------------------------------
+
+def test_leak_flag_counts_print_every_kind_apart_for_owner_and_grantee_chats():
+    rows = [("g1", [("name", "role_swapped"), ("name", "refused")]), ("g2", [("verbatim_other_friend", "allowed")]),
+            ("g3", [(SECRET, "allowed"), ("vault", SECRET)]), ("g3", []), (None, [("name", "regenerated")]), (None, [])]
+    out = data_counts.leak_flag_counts(rows)
+    g, o = out["grantee"], out["owner"]
+    assert (g["turns"], g["unknown_flags"]) == (4, 2) and "rate" not in g  # no any-flag share: the ordinary role swap would read as a leak
+    assert list(g["kinds"]) == list(FLAG_OUTCOMES) and g["kinds"]["vault"] == {"dodged": {"turns": 0, "flags": 0, "rate": 0.0, "ci95": list(wilson(0, 4))}}
+    name = g["kinds"]["name"]
+    assert sum(v["flags"] for v in name.values()) == 2 and max(v["turns"] for v in name.values()) == 1 and name["regenerated"]["flags"] == 0
+    hit = next(v for v in name.values() if v["turns"])
+    assert (hit["rate"], hit["ci95"]) == (.25, list(wilson(1, 4)))
+    assert (o["turns"], list(o["kinds"])) == (2, ["name"])
+    assert SECRET not in json.dumps(out) and "g1" not in json.dumps(out)
+
+
+def test_grantee_flags_from_one_or_two_people_are_withheld():
+    two = data_counts.leak_flag_counts([("g1", [("vault", "dodged")]), ("g2", []), (None, [])])
+    assert two["grantee"] is None and two["owner"]["turns"] == 1
+    none = data_counts.leak_flag_counts([])["grantee"]
+    assert none["turns"] == 0 and none["kinds"]["vault"]["dodged"] == {"turns": 0, "flags": 0, "rate": None, "ci95": None} and set(none["kinds"]) == set(FLAG_OUTCOMES)
+
+
+def test_the_flags_the_service_writes_are_the_ones_counted():
+    source = Path(ask.__file__).read_text(encoding="utf-8")
+    written = re.findall(r'LeakFlag\("(\w+)",[^"]*"(\w+)"\)', source)
+    assert len(written) == source.count("LeakFlag(\"") and set(written) == {(k, o) for k, v in FLAG_OUTCOMES.items() for o in v}

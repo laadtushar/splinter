@@ -71,7 +71,7 @@ Because passive messages may not reveal decisions, we also test elicited answers
 |---|---|
 | Acquaintance tests use one volunteer with few raters, or many raters in 3-minute chats | Planned: nine disclosed Grantees over weeks, plus at least six strangers, with rater-level inference |
 | Few pre-registered per-person claims with a human test-retest ceiling | Four primary hypotheses, normalised to the Owner's own retest, frozen post-cutoff test set |
-| Scoped memory is shown only on benchmarks | Grants enforced before retrieval, to be tested with real friends; leak flags reported by kind (two flags built) |
+| Scoped memory is shown only on benchmarks | Grants enforced before retrieval, to be tested with real friends; leak flags reported by kind (four flags built) |
 | Consent for third parties is argued, not built | Separate, revocable consents for Grantees and for Counterparts' messages |
 | No controlled test of weight-level adapters against retrieval on one person's decisions | H6a and H6b, with elicited-answer arms H9 to H10a |
 | No published study of one person's Hinglish style (to our search; absence is not proof) | Hinglish chat with relationship-class strata |
@@ -368,7 +368,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 |---|---|
 | Re-identification of Counterparts | Pseudonyms, no quotation, aggregate reporting, a mandatory guard around the frozen set |
 | Memorisation of Counterpart text in adapters | Training only on records every grantee may see, Vault excluded; a canary audit with synthetic secrets must pass before any reply is rated, and a membership-inference test is reported beside it (Amendment 1s; built and checked on invented text, not yet run on real text); outputs rated by a Grantee come from that Grantee's own prompts or the Owner-written opinion prompts |
-| One friend's words reaching another | Replies name only the Grantee and use roles for others. The design logs every verbatim case without text and reports leak-flag rates; that flag is not built, only the Vault and name flags are. This is an accepted risk |
+| One friend's words reaching another | Replies name only the Grantee and use roles for others. Every verbatim case is logged without text and leak-flag rates are reported by kind (exploratory). The four flags are built and checked on invented text only; the sensitive-third-party check is a word list whose precision is not measured. This is an accepted risk |
 | Deception or impersonation | AI disclosure on every conversation; forced-choice trials against a real reply are shown as "one real, one AI-written" (the H4 pairs hold no real reply) |
 | Social pressure on friend raters | Stranger arm, no per-trial feedback, coded ratings (the Owner holds the code list), a named third party for consent questions |
 | Data collected before review | Accepted risk, stated as a limitation |
