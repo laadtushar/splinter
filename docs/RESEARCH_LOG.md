@@ -1526,6 +1526,15 @@ A check of the pre-registration against `results_tables`, before the freeze. No 
 - BUILT [Certain: tests on synthetic trials]: both questions are saved by database functions that refuse them out of order, twice, or for another rater. The recognition question comes only after the choice is locked. The Owner reads neither answer before the analysis commit is recorded, so the closing answer has a table of its own: the Owner can always read the table that holds the covariate answers.
 - CHECKED [Certain: arithmetic]: H3b's rule for arms that never differ passes from 59 exchanges (.95^59 = .0485; .95^58 = .0510).
 
+## 2026-12-22: the breakdowns by relationship class and by style pool that the plan promises
+
+The plan says work-call results "are reported by class" (Amendment 2f item 4) and lists "per-pool style results" as exploratory (§6). Nothing computed either. No hypothesis, test, threshold or family changes, and no real data was read.
+
+- BUILT [Certain: tests on invented data]: descriptive blocks, with no p-value and no family input. H1's A0 and A3 accuracies (H1b's is A3's) by class, from the rating key's stratum; with the frozen manifest, H1 and H4 by style pool; H2a's ungrounded-fact rate by class; answerable accuracy (H3b, H3c) and must-abstain success (H3a, H3c) by class and arm. Each is joined by item id to a manifest checked against its published sha256, after the labels are read; no rater or grader sheet changed. The results tables print them.
+- CHOSEN, NOT IN THE PLAN [Certain: code]: a cell is shown only when it concerns at least 3 people (the raters in the estimate; for item-level results the distinct Counterparts of the items' conversations; own writing has none and is exempt). If the withheld cells together concern fewer than 3, the next smallest is withheld too. A rater enters a class cell with at least 5 trials per arm (H1's 20 would empty every cell). A pooled cell that holds more than one style pool is `mixed`.
+- LIMITATION [Certain: code]: the registered H4 strata and the freeze counts still print each class with its own number of raters or items, however small. The small-cell rule covers only the new breakdowns.
+- LIMITATION [Likely]: Counterparts are counted as Pseudonyms, so one person under two Pseudonyms counts twice.
+
 ## 2026-12-22: a stopped judge run can go on without paying twice
 
 - BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
