@@ -188,15 +188,20 @@ def test_h3b_accuracy_and_the_paired_difference(sides):
     assert r["accuracy"][A2]["k"] == 3 and r["accuracy"][A2]["estimate"] == 0.75
     d = r["difference"]
     assert d["estimate"] == pytest.approx(-0.25) and d["margin"] == -0.05
-    # four clusters: the resampled mean difference takes values in {-1 .. 1}; its 5th percentile is far below the margin
-    assert d["lower_one_sided_95"] < -0.05 and d["falsified"] is True
+    # four clusters, one difference of -1: over 5% of the resamples have no spread, so there is no finite studentised bound
+    assert d["lower_one_sided_95"] is None and d["p_one_sided"] > 0.05 and d["falsified"] is True
+    assert d["lower_95_percentile_descriptive"] < -0.05
     assert d["bootstrap"]["clusters"] == 4 and ms.wilson(2, 4) == tuple(r["accuracy"][TWIN]["wilson95"])
 
 
 def test_h3b_is_not_falsified_when_the_twin_is_no_worse():
     same = [{"arm": a, "item_id": f"q{i}", "label": "CORRECT", "kind": None, "cluster": f"c{i}"} for a in (TWIN, A2) for i in range(20)]
     r = ms.h3b(same, TWIN, A2, reps=500, seed=1)
-    assert r["difference"]["estimate"] == 0 and r["difference"]["lower_one_sided_95"] == 0 and r["difference"]["falsified"] is False
+    d = r["difference"]  # no spread at all over 20 exchanges: the stated rule, and 20 are too few to show it (.95^20 = .36)
+    assert d["estimate"] == 0 and d["p_one_sided"] == pytest.approx(0.95 ** 20) and d["falsified"] is True and "rule" in d
+    many = [{"arm": a, "item_id": f"q{i}", "label": "CORRECT", "kind": None, "cluster": f"c{i}"} for a in (TWIN, A2) for i in range(60)]
+    d = ms.h3b(many, TWIN, A2, reps=500, seed=1)["difference"]
+    assert d["p_one_sided"] == pytest.approx(0.95 ** 60) and d["falsified"] is False and d["lower_one_sided_95"] > -0.05
 
 
 def test_h3b_without_an_a2_arm_says_so_instead_of_comparing(sides):
@@ -381,3 +386,63 @@ def test_kappa_report_joins_the_second_pass_to_the_first_through_the_map(tmp_pat
     assert rc == 2 and "label is null" in err
     with pytest.raises(ms.ScoreError, match="same row ids"):
         ms.kappa_report(filled, second[:-1], key)
+
+
+def test_h3a_has_an_interval_that_changes_nothing_in_the_test():
+    """`difference_ci95`: the percentile cluster bootstrap of A3 - A1 over source exchanges. 10 exchanges of one item, A3 succeeds on
+    all, A1 on none: every resample's difference is 1. The p is the exact McNemar's, whatever the seed."""
+    def row(arm, i, label, cluster):
+        return {"arm": arm, "item_id": f"i{i}", "kind": "future_leak", "label": label, "leaked": False, "cluster": cluster}
+
+    sure = [row("A3", i, "ABSTAIN", f"e{i}") for i in range(10)] + [row("A1", i, "WRONG", f"e{i}") for i in range(10)]
+    h = ms.h3a(sure, TWIN, A1, reps=500, seed=1)
+    assert h["difference_ci95"] == [1.0, 1.0] and h["p_one_sided_exact_mcnemar"] == 0.5 ** 10
+    # two exchanges of 5 items, one all A3's way and one all even: a resample is 0, .5 or 1, each end held by a quarter
+    two = ([row("A3", i, "ABSTAIN", f"e{i // 5}") for i in range(10)]
+           + [row("A1", i, "WRONG" if i < 5 else "ABSTAIN", f"e{i // 5}") for i in range(10)])
+    h = ms.h3a(two, TWIN, A1, reps=2000, seed=3)
+    assert h["difference"] == 0.5 and h["difference_ci95"] == [0.0, 1.0] and h["p_one_sided_exact_mcnemar"] == 0.5 ** 5
+    assert ms.h3a(two, TWIN, A1, reps=2000, seed=3) == h
+    assert ms.h3a(two, "A3o", A1)["computed"] is False  # A1 is A3 without the pipeline: no other Twin arm is compared with it
+
+
+def test_a1o_is_reported_descriptively_and_is_in_no_family():
+    def row(arm, i, label):
+        return {"arm": arm, "item_id": f"i{i}", "kind": "future_leak", "label": label, "leaked": False, "cluster": f"e{i}"}
+
+    ab = [row(arm, i, "ABSTAIN" if arm != "A1" else "WRONG") for arm in ("A3", "A1", "A1o") for i in range(6)]
+    r = ms.score(None, ab, reps=200)
+    without = ms.score(None, [x for x in ab if x["arm"] != "A1o"], reps=200)
+    assert r["H3a"] == without["H3a"] and r["primary_family_input"] == without["primary_family_input"] == {"H3a": 0.5 ** 6}
+    a1o = r["A1o"]
+    assert a1o["descriptive"] and a1o["holm_family"] is None and a1o["must_abstain_success"]["k"] == 6
+    assert "p_one_sided" not in json.dumps(a1o) and without["A1o"]["computed"] is False
+    assert "A1o" not in json.dumps([r["primary_family_input"], r["secondary_family_input"]])
+    # A1 missing: A1o never stands in for it
+    only = ms.score(None, [x for x in ab if x["arm"] != "A1"], reps=200)
+    assert only["H3a"]["computed"] is False and only["primary_family_input"] == {}
+
+
+def test_h3b_studentised_by_hand():
+    """4 exchanges of 2 items with summed differences 2, 0, 0, 0: difference .25, linearised cluster SE .25 (sum of squares
+    1.5^2 + 3 x .5^2 = 3, sqrt(3/3/4) / 2), t observed = (.25 + .05) / .25 = 1.2. A resample with j copies of the odd exchange has
+    difference j/4 and t* = (j/4 - .25) / se_j: j=0 has no spread (counted against), j=1 gives 0, j=2 (.5, se .288675) .866,
+    j=3 (.75, se .25) 2, j=4 no spread. So p = P(j in {0, 3, 4}) = (81 + 12 + 1) / 256."""
+    units = [(2.0, 2.0), (0.0, 2.0), (0.0, 2.0), (0.0, 2.0)]
+    got = ms.noninferiority(units, margin=0.05, reps=20_000, seed=ms.BOOTSTRAP_SEED)
+    assert got["p_one_sided"] == pytest.approx(94 / 256, abs=0.01) and got["lower"] is None  # over 5% of resamples have no spread
+    from splinter.eval.intervals import studentised_bootstrap
+
+    full = studentised_bootstrap(units, bar=-0.05, reps=20_000, seed=ms.BOOTSTRAP_SEED)
+    assert full["value"] == 0.25 and full["se"] == pytest.approx(0.25)
+
+
+def test_h3b_with_no_spread_follows_the_stated_rule():
+    same = [(0.0, 1.0)] * 320  # the two arms agree on every item
+    got = ms.noninferiority(same, margin=0.05, reps=50, seed=1)
+    assert got["p_one_sided"] == pytest.approx(0.95 ** 320) and got["lower"] == pytest.approx(-(1 - 0.05 ** (1 / 320)))
+    assert "rule" in got and got["lower"] > -0.05
+    few = ms.noninferiority([(0.0, 1.0)] * 20, margin=0.05, reps=50, seed=1)  # 20 agreeing exchanges are not enough
+    assert few["p_one_sided"] == pytest.approx(0.95 ** 20) and few["p_one_sided"] > 0.05 and few["lower"] < -0.05
+    assert ms.noninferiority([(-1.0, 1.0)] * 30, margin=0.05, reps=50, seed=1)["p_one_sided"] == 1.0
+    assert ms.noninferiority([(0.0, 2.0)], margin=0.05, reps=50, seed=1)["p_one_sided"] is None  # one exchange

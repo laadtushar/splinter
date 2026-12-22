@@ -178,7 +178,7 @@ def test_the_cli_refuses_a0_without_local_a0_with_an_adapter_a0o_with_local_and_
                        (["--arm", "A0", "--generator", "local", "--base-model", "x", "--adapter", str(adapter), *given], "--adapter is refused"),
                        (["--arm", "A0o", "--generator", "local", "--base-model", "x", *given], "need --generator local"),
                        (["--arm", "A0o"], "need both"), (["--arm", "A0", "--generator", "local", "--base-model", "x"], "need both"),
-                       (["--arm", "A1", *given], "go with arms A0 and A0o"), (["--arm", "A3o", *given], "go with arms A0 and A0o"),
+                       (["--arm", "A1", "--generator", "local", "--base-model", "x", "--adapter", str(adapter), *given], "go with arms A0 and A0o"), (["--arm", "A3o", *given], "go with arms A0 and A0o"),
                        (["--arm", "A0o", "--bio", str(path), "--expect-bio-sha256", "2" * 64], "does not hash")):
         assert cli(tmp_path, *extra, factory=factory) == 2, extra
         assert why in capsys.readouterr().err, extra

@@ -13,7 +13,9 @@
 **Two steps (Amendment 1y).** `assign` runs after the freeze and **before the replays**: it gives each Grantee's prompts to arms
 and writes `assignment.jsonl` and one `items_<arm>.jsonl` per arm for `replay run`, so Claude arms answer only what is rated.
 A0o and A1 get every prompt assigned to them; A0, A2, A3 and A3o (`SAMPLE_ARMS`) have answered the whole stratified sample, so
-their files hold only the assigned rating top-ups. The draw uses the manifest's seed, so it cannot be redrawn. `build` runs once
+their files hold only the assigned rating top-ups. A1 (the persona prompt on A3's model and adapter, Amendment 2e) is replayed
+locally; `build` refuses its rows unless their `generator` is A3's (`arm_a1.check_same_model`). Arm A1o gets no trials and no
+`--results`. The draw uses the manifest's seed, so it cannot be redrawn. `build` runs once
 the replies exist.
 
 **Inputs.** The verified frozen manifest (`frozen.load_verified`); the freeze builder's Records file; each arm's replay results
@@ -98,6 +100,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, code_version_now
+from .arm_a1 import check_same_model
 from .frozen import FreezeError, load_verified
 from .replay import OPINION_ARMS as RANKING_ARMS
 from .replay import OPINION_KIND, ReplayInputError, arm_of, build_items, load_results
@@ -635,6 +638,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             arm, sep, path = spec.partition("=")
             if not sep or not arm or not path:
                 raise RatingTrialError(f"--results takes ARM=PATH, got {spec!r}")
+            if arm not in STYLE_ARMS:
+                raise RatingTrialError(f"--results: arm {arm} has no rating trials ({', '.join(STYLE_ARMS)})")
             data = Path(path).read_bytes()
             n = 1 + sum(k == f"results_{arm}" or k.startswith(f"results_{arm}_") for k in inputs)
             inputs[f"results_{arm}" + (f"_{n}" if n > 1 else "")] = sha256_bytes(data)
@@ -645,6 +650,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if held.keys() & rows.keys():
                 raise RatingTrialError(f"{arm} results: two files hold the same item")
             held.update(rows)
+        if arms.get("A1"):  # raters' A1 is A3's model and adapter without the pipeline (Amendment 2e)
+            check_same_model(list(arms.get("A3", {}).values()), list(arms["A1"].values()))
         inputs |= {"records": source["records_sha256"], "roster": source["roster_sha256"],
                    "opinion_answers": sha256_bytes(args.opinion_answers.read_bytes())}
         texts = {}

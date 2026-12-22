@@ -157,7 +157,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | W1 adapter (elicitation export, `w1` training stage beside A3's adapter, provenance checks, audit) | `core/src/splinter/voice/` | built on synthetic data; no model has trained or generated with two adapters (Amendment 1z) |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer, the mixed-effects estimation model's export and R script, control arm C's pair count and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C's trials (only its pairs are counted) |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, A1o, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer, the mixed-effects estimation model's export and R script, control arm C's pair count and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C's trials (only its pairs are counted) |
 | Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
 | Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
@@ -195,7 +195,8 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 |---|---|---|
 | A0 | The untrained 4B base model (Qwen3-4B-Base, A3's revision and decoding, no adapter) with a bio of at most 120 words made from the sealed Self-model brief; no retrieval, style examples, persona template or claim check (Amendment 1q) | Load-bearing baseline for voice (H1) |
 | A0o | The generator of A3o (Opus 5.5) with the same bio and instruction (Amendment 1q) | Descriptive only: no test, in no family |
-| A1 | Persona prompt (Self-model brief), no retrieval | Baseline for abstention (H3a) |
+| A1 | A3's base model and adapter with the persona prompt (Self-model brief), no retrieval (Amendment 2e) | Baseline for abstention (H3a); rated by friends |
+| A1o | A1's prompt with Claude | Descriptive only, in no family; memory-QA and must-abstain items |
 | A2 | A3's pipeline (retrieval, As-of filter, Self-model brief, claim check, query expansion) with the base 4B model, no style adapter and no style pool (Amendment 1n) | Baseline for facts and style register (H3b, H4) |
 | A3 | Full pipeline with the fine-tuned 4B open model generating (Qwen3-4B-Base with the SFT style LoRA), generated offline | The Twin in every hypothesis |
 | A3o | Same pipeline with Opus 5.5 generating | Deployed configuration; H7 and descriptive comparison |
@@ -225,8 +226,8 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H1t | Same as H1 on own-writing topic items (`style_topic`), reported separately | S | As H1 | Adjusted p < .05 in the secondary family. Grantees (10 per arm) and strangers (15 per arm), only on writing the Owner lists as already public (Amendment 2d) |
 | H2a | Ungrounded world-fact rate of A3 replies on the frozen set is low | P | Korn-Graubard interval, one-sided, Holm | 95% upper bound ≤ 5% |
 | H2b | Claim-check precision is high | S | Korn-Graubard interval | Lower bound ≥ .90 |
-| H3a | On must-abstain items, A3 abstains correctly more often than A1 | P | Exact McNemar | Adjusted p < .05, difference > 0 |
-| H3b | On answerable items A3 is not worse than A2 | S | Non-inferiority | Lower bound of difference ≥ −5 pp |
+| H3a | On must-abstain items, A3 abstains correctly more often than A1 (the same model and adapter without the pipeline) | P | Exact McNemar; 95% cluster bootstrap interval of the difference | Adjusted p < .05, difference > 0 |
+| H3b | On answerable items A3 is not worse than A2 | S | Non-inferiority, studentised bootstrap over source exchanges (Amendment 2e) | Lower bound of difference ≥ −5 pp |
 | H3c | Answerable accuracy and abstention precision and recall | S | Estimation, Wilson CIs | ±5 pp |
 | H4 | Raters prefer A3 over A2 as "more like the Owner writing to this person" | S | Pooled: one-sample t on per-rater shares, one-sided, raters with at least 10 pairs; per stratum: exact binomial (Amendment 1r) | > 50%; adjusted p < .05 |
 | H5 | Normalised decision accuracy (A3's mean agreement with the Owner's two waves over the Owner's test-retest agreement) | P | One-sided lower bound, studentised bootstrap over vignettes (Amendment 2b), Holm | Holm-adjusted p < .05 against 0.75 (unadjusted: lower 95% bound > 0.75) |
@@ -268,8 +269,8 @@ The second expression is the Korn-Graubard effective sample size for H2a, with r
 |---|---|---|
 | H1, A0 .75 vs Twin .60 | 9 raters, 50 trials per arm | .912 (40 trials: .879) |
 | H1, A0 .80 vs Twin .68 | same | .838 (40 trials: .799) |
-| H2a, true rate 2%, α .0125 | about 540 effective claims | .94 |
-| H2a, true rate 3%, α .0125 | same | .64 |
+| H2a, true rate 2%, α .0125 | about 540 effective claims | .92 |
+| H2a, true rate 3%, α .0125 | same | .45 |
 | Memory QA, ±5 pp at 80% | 245 items, ×1.3 for clustering | 320 answerable |
 | Memory QA on Counterpart Records (descriptive), about ±6.4 pp at 80% | 150 items, one per exchange | 150 answerable and their 150 must-abstain forms |
 | H5 half-width (true ratio .875, retest .8) | 200 vignettes | ±0.080 (Amendment 2b; the registered ±0.100 was for a ratio of two independent shares) |
@@ -282,7 +283,7 @@ With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (
 ### 4.6 Analysis plan
 
 - **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The model is fitted in standard statistics software (Amendment 1r): R's lme4, by maximum likelihood with the Laplace approximation, on data exported from the scorer's inputs (`eval/mixed_model.py`, `mixed_model.R`); it has been run on synthetic data only. Each rater rates a prompt once, so the rater:item variance cannot be estimated from these binary trials and is left out.
-- **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking, a studentised bootstrap over vignettes for H5, and a sign-flip permutation test as a sensitivity run for the elicitation family.
+- **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking, a studentised bootstrap over vignettes for H5 and over source exchanges for H3b, and a sign-flip permutation test as a sensitivity run for the elicitation family.
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
 - **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs, or the allocation of Amendment 1y) or withdraws. The manifest is never extended after the freeze.
 - **Missing data.** Raters need at least 20 completed trials per primary arm. H7, H8, the confidence curves and the ranking contrast use the same rule for each arm compared (Amendment 1r). No attention check is registered. A Twin dodge counts as its reply, with a no-dodge sensitivity run. A withdrawing Grantee's data is erased, and k is reported.
@@ -324,6 +325,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 2b | 2026-12-21 | The scoring code follows the registered text: H5 uses both waves with a studentised bootstrap and enters Holm, a leaked reply fails H3a, H2b and H3b get p-values, each Holm family is one fixed list | An independent check on synthetic data found the code differed from the plan; no real data had been scored |
 | 2c | 2026-12-21 | A second, separate memory-QA sample on what Counterparts told the Owner: Owner-written questions, descriptive, never pooled | The frozen memory-QA anchors are the Owner's own Records only (1f) |
 | 2d | 2026-12-22 | Ratings are split over four sittings (strangers two); Grantees and strangers rate H1t's topic trials, on the Owner's public writing only | Two sittings were about two hours in all; H1t had no raters, trial count or scorer |
+| 2e | 2026-12-22 | H3a's comparator A1 runs on A3's own model and adapter; the Claude version is A1o, descriptive; H3b uses the studentised bootstrap; H3a gains an interval; H2a's power is corrected | A1 on Claude mixed a model difference into H3a; in simulation the percentile bootstrap passed 5 to 13% of the time at the margin, where 5% is intended. No real data had been scored |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -353,7 +355,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - Raw exports never enter the public repository. Real content stays on the Owner's machine and private store.
 - Names, phones and emails become stable pseudonyms. The pseudonym key is the Owner's own and is never rotated, because rotating it would change every pseudonym.
 - The Vault holds the Owner's most sensitive items and is never used for training or shown to a rater. Other people's health details and confided secrets are removed.
-- A3's and W1's adapter training and offline generation may run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m); no training on real text has run. Only pseudonymised training examples inside A3's or W1's training scope, frozen prompts and public base weights may go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
+- A3's and W1's adapter training and offline generation may run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m); no training on real text has run. Only pseudonymised training examples inside A3's or W1's training scope, the assembled test prompts (which carry the pseudonymised messages retrieval found, Counterparts' messages after T included; Amendment 2e) and public base weights may go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
 - Rating data: the key is held by a trusted person until the analysis code is committed, and raters appear only as codes; the list of who holds which code stays in the Owner's private data (Amendment 1r).
 - Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028.
@@ -410,7 +412,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
-**H3a Memory QA with abstention.** Prediction: on must-abstain items, A3 abstains correctly more often than A1.
+**H3a Memory QA with abstention.** Prediction: on must-abstain items, A3 abstains correctly more often than A1 (A3's model and adapter with the persona prompt and no retrieval, so the contrast is the pipeline's). A1o, the same prompt on Claude, is reported beside it with no test.
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
@@ -567,7 +569,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 2d were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 2e were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -613,6 +615,7 @@ Nothing was posted when Amendments 1 to 2d were made, so they amend the draft. A
 | 2026-12-18 | Training runs only on the Owner's own laptop GPU (later widened to Modal by Amendment 1l); the weight-trained model serves only the Owner. |
 | 2026-12-05 | Fine-tuning carries style only; Grants are enforced before retrieval, never by prompt. |
 | 2026-12-22 | Amendment 2d: four rating sittings and the H1t topic trials. |
+| 2026-12-22 | Amendment 2e: A1 runs on the Twin's own model, H3b uses the studentised bootstrap, and test prompts may carry retrieved messages to Modal. |
 
 ### D. Data and code availability
 

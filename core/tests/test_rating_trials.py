@@ -45,7 +45,7 @@ def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None 
                 continue
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "style_pairwise", "record_ids": [rec], "relationship": rel,
                              "prompt_message": f"prompt {item}", "reply_text": f"{a} reply {item}", "evidence_lines": [], "claim_checks": [],
-                             "guard_outcome": "dodged" if (a == "A3" and item.endswith("7")) else "ok"}
+                             "guard_outcome": "dodged" if (a == "A3" and item.endswith("7")) else "ok"} | generator(a)
     om, om_sha = opinion_manifest(opinion)
     answers = {}
     for k in range(opinion):
@@ -54,8 +54,13 @@ def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None 
         for a in ("A0", "A2", "A3"):
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "opinion", "record_ids": [], "relationship": None,
                              "prompt_message": f"opinion prompt {k}", "reply_text": f"{a} opinion {k}", "evidence_lines": [], "claim_checks": [],
-                             "as_of": AS_OF, "opinion_manifest_sha256": om_sha}
+                             "as_of": AS_OF, "opinion_manifest_sha256": om_sha} | generator(a)
     return arms, texts, thread_of, answers, manifest, msha
+
+
+def generator(arm: str) -> dict:
+    """A3 and A1 are one local model and adapter (Amendment 2e): `build` refuses their rows otherwise."""
+    return {"generator": {"model_id": "local:synthetic+lora", "adapter_sha256": "ad" * 32, "seed": 7}} if arm in ("A3", "A1") else {}
 
 
 def opinion_manifest(n: int = 60):
@@ -292,6 +297,11 @@ def test_cli_assign_then_build_never_overwrites_and_keeps_the_key_apart(tmp_path
 
     refused(lambda a: a.extend(["--results", f"A0={d / 'r_opinion_A0.jsonl'}"]), "two files hold the same item", "twice")
     refused(lambda a: a.extend(["--results", "A0"]), "takes ARM=PATH", "spec")
+    refused(lambda a: a.extend(["--results", f"A1o={d / 'r_A1.jsonl'}"]), "arm A1o has no rating trials", "a1o")
+    a1 = (d / "r_A1.jsonl").read_text()
+    (d / "r_A1.jsonl").write_text(a1.replace("ad" * 32, "be" * 32))
+    refused(lambda a: None, "generated differently", "adapter")
+    (d / "r_A1.jsonl").write_text(a1)
     (d / "roster2.jsonl").write_text((d / "roster.jsonl").read_text() + "\n")
     refused(lambda a: a.__setitem__(a.index("--roster") + 1, str(d / "roster2.jsonl")), "assignment is of another", "roster")
     (d / "ans2.jsonl").write_text((d / "ans.jsonl").read_text().replace("real opinion 7", "real opinion edited"))

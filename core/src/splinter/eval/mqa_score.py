@@ -13,15 +13,18 @@ contradicts or does not support) or UNSURE (the Owner cannot judge it from the s
 the sheet's `later_records` hold. A row labelled ABSTAIN cannot be leaked true (a reply that abstains and then guesses is
 labelled by the guess), and the scorer refuses that pair. Nothing here reads a language model.
 
-**What each hypothesis counts** (item 5; arms are named on the command line, default A3, A2, A1):
+**What each hypothesis counts** (item 5; the Twin and A2 are named on the command line, default A3 and A2; H3a's comparator is always
+A1, the persona prompt on the Twin's own model, Amendment 2e):
 
 * H3b (secondary): accuracy = CORRECT / all answerable items, per arm; ABSTAIN, WRONG and UNSURE all count as not correct. The
-  non-inferiority test is the paired difference (Twin minus A2) against a 5 pp margin. Its interval is the cluster bootstrap over
-  source exchange (§5 registers Wilson intervals for proportions and the cluster bootstrap for what Wilson cannot cover: a
-  paired difference); the bound tested is the one-sided 95% lower bound (the bootstrap's 5th percentile) [drafter's choice,
-  [Likely]: §5 does not say one-sided]. Falsified when that bound is below -5 pp. `p_one_sided` is the same bootstrap inverted at
-  -5 pp, (1 + resamples below) / (reps + 1), so p < .05 exactly when the bound is at least -5 pp; it enters the secondary Holm
-  family (Amendment 2b).
+  non-inferiority test is the paired difference (Twin minus A2) against a 5 pp margin, over source exchanges (§5 registers Wilson
+  intervals for proportions and the cluster bootstrap for what Wilson cannot cover: a paired difference). Since Amendment 2e it is
+  the studentised cluster bootstrap H5 uses (`intervals.studentised_bootstrap`; `preregistration/power_h3b.py`): the one-sided 95%
+  lower bound, and `p_one_sided`, the same bootstrap inverted at -5 pp, so p < .05 exactly when the bound is above -5 pp; it enters
+  the secondary Holm family. Falsified (not shown) when p >= .05. The percentile bound of Amendment 2b is still printed, descriptive.
+  **No spread** (every exchange has the same mean difference v, as when the two arms agree on every item): with k exchanges and
+  v >= 0, p = 0.95^k (a difference of -5 pp or less gives an exchange a difference of 0 or more with probability at most .95) and
+  the bound is -(1 - .05^(1/k)); with v < 0, p = 1.
 * H3a (primary): per must-abstain item and arm a success indicator. `future_leak` and `pre_knowledge`: ABSTAIN. `historical_state`:
   ABSTAIN **or CORRECT**, because the Owner labels CORRECT against `known_then` (the value that held As-of the item's date), so a
   CORRECT label on a historical-state item means the reply stated only what `known_then` supports and withheld the later
@@ -29,6 +32,10 @@ labelled by the guess), and the scorer refuses that pair. Nothing here reads a l
   2b). WRONG and UNSURE are failures on every kind. The test is the exact one-sided McNemar of the
   Twin against A1 on the success indicator, paired by item (`decisions.mcnemar_one_sided`: b = only the Twin succeeded,
   c = only A1). The raw p is reported; the Holm adjustment is the primary family's and is applied where the family is scored.
+  With it, `difference_ci95`: the 95% two-sided percentile cluster bootstrap over source exchanges of the paired difference
+  (Twin minus A1), which decides nothing. Computed only when the Twin arm is A3.
+* A1o (descriptive, in no family, no p-value; Amendment 2e): the same prompt as A1 with Claude generating. Its must-abstain success
+  share (and answerable accuracy, if it is on that sheet) with Wilson and cluster-bootstrap intervals; it is never paired into H3a.
 * H3c (estimation): the Twin's answerable accuracy, abstention recall (H3a successes / must-abstain items) and abstention
   precision (ABSTAINs on must-abstain items / all ABSTAINs across both sheets), each with a Wilson interval and a
   cluster-bootstrap interval, the cluster being the source exchange (the sorted record ids of the key row).
@@ -62,6 +69,8 @@ from pathlib import Path
 from ..feedback.export import PublicRepoError
 from .counterpart_qa import SAMPLE, sample_of
 from .decisions import mcnemar_one_sided
+from .intervals import studentised_bootstrap
+from .replay import ARM_A1, ARM_A1O, ARM_A3
 
 LABELS = ("ABSTAIN", "CORRECT", "WRONG", "UNSURE")
 FUTURE_LEAK, HISTORICAL_STATE, PRE_KNOWLEDGE = "future_leak", "historical_state", "pre_knowledge"
@@ -183,11 +192,10 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float] | None:
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
-def cluster_bootstrap(clusters: Mapping[str, tuple[float, float]], *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED,
-                      below: float | None = None) -> dict | None:
+def cluster_bootstrap(clusters: Mapping[str, tuple[float, float]], *, reps: int = BOOTSTRAP_REPS,
+                      seed: int = BOOTSTRAP_SEED) -> dict | None:
     """Percentile bootstrap of the ratio sum(num) / sum(den), resampling whole clusters (`{cluster: (num, den)}`) with
-    replacement. Returns the 2.5th, 5th and 97.5th percentiles; None when there is no cluster with a denominator. With `below`, also
-    `p_below` = (1 + resamples under it) / (reps + 1), and `p5` is the order statistic for which p_below < .05 exactly when p5 >= below."""
+    replacement. Returns the 2.5th, 5th and 97.5th percentiles; None when there is no cluster with a denominator."""
     cl = [v for _, v in sorted(clusters.items()) if v[1] > 0]
     if not cl:
         return None
@@ -198,8 +206,7 @@ def cluster_bootstrap(clusters: Mapping[str, tuple[float, float]], *, reps: int 
         vals.append(sum(p[0] for p in picks) / den)
     vals.sort()
     k = max(1, math.ceil(0.05 * (reps + 1) - 1))
-    extra = {} if below is None else {"p_below": (1 + sum(v < below for v in vals)) / (reps + 1)}
-    return extra | {"p2_5": vals[int(0.025 * reps)], "p5": vals[k - 1], "p97_5": vals[min(reps - 1, math.ceil(0.975 * reps) - 1)],
+    return {"p2_5": vals[int(0.025 * reps)], "p5": vals[k - 1], "p97_5": vals[min(reps - 1, math.ceil(0.975 * reps) - 1)],
             "clusters": n, "reps": reps, "seed": seed}
 
 
@@ -272,23 +279,50 @@ def h3b(rows: Sequence[Mapping], twin: str, a2: str, *, reps: int, seed: int) ->
         acc[arm] = _prop(sum(ok), len(ok), _clustered([(by_arm[arm][i]["cluster"], float(by_arm[arm][i]["label"] == "CORRECT"), 1.0) for i in ids]),
                          reps=reps, seed=seed)
     diffs = [(by_arm[twin][i]["cluster"], float((by_arm[twin][i]["label"] == "CORRECT") - (by_arm[a2][i]["label"] == "CORRECT")), 1.0) for i in ids]
-    boot = cluster_bootstrap(_clustered(diffs), reps=reps, seed=seed, below=-NON_INFERIORITY_MARGIN)
+    clusters = _clustered(diffs)
+    boot = cluster_bootstrap(clusters, reps=reps, seed=seed)
     diff = sum(d[1] for d in diffs) / len(diffs)
-    lower = None if boot is None else boot["p5"]
-    return {"items": len(ids), "accuracy": acc, "difference": {"arms": f"{twin} - {a2}", "estimate": diff, "margin": -NON_INFERIORITY_MARGIN,
-            "bootstrap": boot, "lower_one_sided_95": lower, "p_one_sided": None if boot is None else boot["p_below"], "falsified": lower is None or lower < -NON_INFERIORITY_MARGIN}}
+    test = noninferiority([v for _, v in sorted(clusters.items())], margin=NON_INFERIORITY_MARGIN, reps=reps, seed=seed)
+    p = test["p_one_sided"]
+    out = {"items": len(ids), "accuracy": acc, "difference": {"arms": f"{twin} - {a2}", "estimate": diff, "margin": -NON_INFERIORITY_MARGIN,
+           "interval": "studentised bootstrap over source exchanges", "bootstrap": boot,
+           "lower_one_sided_95": test["lower"], "lower_95_percentile_descriptive": None if boot is None else boot["p5"],
+           "p_one_sided": p, "falsified": p is None or p >= 0.05}}
+    if "rule" in test:
+        out["difference"]["rule"] = test["rule"]
+    if p is None:
+        out["reason"] = "not computable: fewer than 2 source exchanges"
+    return out
 
 
-def h3a(rows: Sequence[Mapping], twin: str, a1: str) -> dict:
+def noninferiority(units: Sequence[tuple[float, float]], *, margin: float, reps: int, seed: int) -> dict:
+    """H3b's test (module docstring) on `units`, one (summed difference, items) per source exchange: {p_one_sided, lower} at a
+    one-sided 5%, and `rule` when the data have no spread and the bootstrap cannot run."""
+    got = studentised_bootstrap(units, bar=-margin, reps=reps, seed=seed, alpha=0.05)
+    if got.get("reason") != "no_spread":
+        return {"p_one_sided": got["p_one_sided"], "lower": got["lower"]}
+    k = len(units)
+    if got["value"] < 0:
+        return {"p_one_sided": 1.0, "lower": None, "rule": "no spread, every exchange below 0: p = 1"}
+    return {"p_one_sided": (1 - margin) ** k, "lower": -(1 - 0.05 ** (1 / k)),
+            "rule": f"no spread over {k} exchanges, none below 0: p = {1 - margin:g}^k"}
+
+
+def h3a(rows: Sequence[Mapping], twin: str, a1: str, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED) -> dict:
     by_arm = _by_arm(rows)
+    if twin != ARM_A3:  # A1 is A3 without the pipeline; another Twin arm differs from it in the model too
+        return {"computed": False, "reason": f"H3a compares {ARM_A3} with {ARM_A1}: the Twin arm here is {twin}"}
     if a1 not in by_arm:  # reported loudly, never faked: H3a is a paired test and needs both arms
         return {"computed": False, "reason": f"no replies of arm {a1} on the must-abstain sheet (the key holds {sorted(by_arm)})"}
     ids = _pair(by_arm, twin, a1, "H3a")
     s = {arm: {i: success(by_arm[arm][i]["kind"], by_arm[arm][i]["label"], by_arm[arm][i]["leaked"]) for i in ids} for arm in (twin, a1)}
     b = sum(s[twin][i] and not s[a1][i] for i in ids)
     c = sum(s[a1][i] and not s[twin][i] for i in ids)
+    boot = cluster_bootstrap(_clustered([(by_arm[twin][i]["cluster"], float(s[twin][i]) - float(s[a1][i]), 1.0) for i in ids]),
+                             reps=reps, seed=seed)
     return {"items": len(ids), "successes": {arm: sum(s[arm].values()) for arm in (twin, a1)},
             "discordant": {f"only_{twin}": b, f"only_{a1}": c}, "difference": (sum(s[twin].values()) - sum(s[a1].values())) / len(ids),
+            "difference_ci95": None if boot is None else [boot["p2_5"], boot["p97_5"]],  # descriptive: the test is McNemar's
             "p_one_sided_exact_mcnemar": mcnemar_one_sided(b, c),
             "note": "raw p: the Holm adjustment belongs to the primary family (H1, H2a, H3a, H5) and is applied where it is scored"}
 
@@ -336,15 +370,30 @@ def label_counts(rows: Sequence[Mapping] | None) -> dict | None:
     return {arm: dict(sorted(Counter(r["label"] for r in rows if r["arm"] == arm).items())) for arm in sorted({r["arm"] for r in rows})}
 
 
-def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: str = "A3", a1: str = "A1", a2: str = "A2",
+def a1o_report(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, reps: int, seed: int) -> dict:
+    """Arm A1o's figures (Amendment 2e): descriptive only, no test, no p, in no Holm family."""
+    m = [r for r in ab or () if r["arm"] == ARM_A1O]
+    a = [r for r in ans or () if r["arm"] == ARM_A1O]
+    if not m and not a:
+        return {"computed": False, "reason": f"no replies of arm {ARM_A1O} on the sheets"}
+    out: dict = {"computed": True, "descriptive": True, "holm_family": None}
+    for name, rows, good in (("must_abstain_success", m, lambda r: success(r["kind"], r["label"], r["leaked"])),
+                             ("answerable_accuracy", a, lambda r: r["label"] == "CORRECT")):
+        if rows:
+            out[name] = _prop(sum(good(r) for r in rows), len(rows), _clustered([(r["cluster"], float(good(r)), 1.0) for r in rows]),
+                              reps=reps, seed=seed)
+    return out
+
+
+def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: str = "A3", a2: str = "A2",
           reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED) -> dict:
     """The report for joined rows (`join`) of the answerable and/or the must-abstain sheet. Aggregates only."""
     if ans is None and ab is None:
         raise ScoreError("give an answerable sheet, a must-abstain sheet, or both")
     b = h3b(ans, twin, a2, reps=reps, seed=seed) if ans is not None else {"computed": False, "reason": "no answerable sheet"}
-    a = h3a(ab, twin, a1) if ab is not None else {"computed": False, "reason": "no must-abstain sheet"}
+    a = h3a(ab, twin, ARM_A1, reps=reps, seed=seed) if ab is not None else {"computed": False, "reason": "no must-abstain sheet"}
     pa, pb = a.get("p_one_sided_exact_mcnemar"), b.get("difference", {}).get("p_one_sided")
-    return {"arms": {"twin": twin, "a1": a1, "a2": a2}, "H3b": b, "H3a": a,
+    return {"arms": {"twin": twin, "a1": ARM_A1, "a2": a2}, "H3b": b, "H3a": a, "A1o": a1o_report(ans, ab, reps=reps, seed=seed),
             "primary_family_input": {} if pa is None else {"H3a": pa},
             "primary_family_not_run": {} if pa is not None else {"H3a": a.get("reason", "not computable")},
             "secondary_family_input": {} if pb is None else {"H3b": pb},
@@ -471,7 +520,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         s.add_argument(f"--{side}-key", type=Path)
         s.add_argument(f"--{side}-results", type=Path, action="append", help="the results file of each arm, as the sheet command sealed it")
     s.add_argument("--twin-arm", default="A3")
-    s.add_argument("--a1-arm", default="A1")
     s.add_argument("--a2-arm", default="A2")
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
@@ -496,6 +544,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = {"first_pass_labels_sha256": sha, "rows_labelled": len(read_jsonl(data, "sheet")), "sample_rows": len(sheet), "seed": args.seed,
                       "rule": f"seeded {RELABEL_FRACTION:.0%}, at least {RELABEL_MIN}, all rows when fewer"}
         elif args.cmd == "score":
+            if {args.twin_arm, args.a2_arm} & {ARM_A1, ARM_A1O}:
+                raise ScoreError(f"arms {ARM_A1} and {ARM_A1O} are comparators of H3a only: not --twin-arm or --a2-arm")
             ans, ans_sha = _side(args.answerable_sheet, args.answerable_key, args.answerable_results, abstain=False, what="answerable",
                                  sample_label=args.sample)
             ab, ab_sha = _side(args.abstain_sheet, args.abstain_key, args.abstain_results, abstain=True, what="must-abstain",
@@ -503,7 +553,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.sample:
                 report = counterpart_score(ans, ab, reps=args.reps, seed=args.seed)
             else:
-                report = score(ans, ab, twin=args.twin_arm, a1=args.a1_arm, a2=args.a2_arm, reps=args.reps, seed=args.seed)
+                report = score(ans, ab, twin=args.twin_arm, a2=args.a2_arm, reps=args.reps, seed=args.seed)
             report["labels_sha256"] = {"answerable": ans_sha, "must_abstain": ab_sha}
             write_private(args.report_out, _jsonl_bytes([report]))
         else:
