@@ -1715,6 +1715,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     from splinter.store import embedding as emb
     from splinter.store.database import Database
     from splinter.twin import grants
+    from splinter.twin.leak import FLAG_OUTCOMES
     from splinter.voice import audit as au
     from test_grants_cli import FakeAuth
     from test_rating_site import answer_for, api
@@ -2073,6 +2074,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     assert caught["canaries"]["found"] and not caught["passed"] and not caught["trace_rows_with_manifest_id"]
     assert counts["elicitation"]["interview_answers"] == TRAIT_ANSWERS and counts["exemplar_answers"] and counts["sources"]
     assert counts["retest"]["pvq-rr"]["ratings_within_one"] == 1
+    flags = counts["leak_flags"]  # step 28 counts the one seeded live chat, not the chain's replays
+    assert (flags["grantee"]["turns"], flags["owner"]["turns"]) == (0, 1) and set(flags["grantee"]["kinds"]) == set(FLAG_OUTCOMES)
     assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
     leak = json.loads((priv / "leak_audit.json").read_text(encoding="utf-8"))
     assert leak["source_texts"] == {"exemplar": 2, "interview": TRAIT_ANSWERS, "questionnaire": 1} and leak["heldout_items"] == len(HELDOUT_ROWS)

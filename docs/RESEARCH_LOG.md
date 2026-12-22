@@ -1458,6 +1458,13 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHECKED [Certain: listing of file names]: the Instagram exports that arrive in Drive each day up to 2026-12-21 are short recent-activity exports. None created since 14 December has a second message file for any conversation; January's full export does. The full-history Instagram export and the Google Takeout are still missing (#48).
 - DECISION (Owner, after seeing these counts) [Certain]: group chats are no longer a required class (Amendment 2f item 3). The five work calls are to be imported with every speaker's lines instead of the Owner's alone, all of them having consented (item 4), so `work` stays required and stops being empty. The import is a separate change.
 
+## 2026-12-22: the leak-flag rates of the chats have a command (#189)
+
+- FOUND [Certain: read]: the pre-registration lists leak-flag rates among the exploratory results and no command counted them. The paper draft also still said the verbatim flag was not built; all four flags are.
+- BUILT [Certain: tests on invented text]: `data_counts`, with the same two flags that count withdrawals, now writes `leak_flags`: friends' chats and the Owner's apart; the turns, and turns and flags per kind and outcome, with Wilson 95% intervals. No text, id or per-friend figure. The friends' block is withheld when it would come from one or two people.
+- DECISION [Likely, drafter's]: the denominator is the chat turns a model wrote a reply for. Paused turns and eval replays are out, and so are a withdrawn friend's turns, although the database keeps their rows and flags: the registration says the analysis proceeds on the rest.
+- LIMITATION [Certain: code]: `leak_flags` records what happened to the reply that was shown. A draft flagged and then dodged for another reason leaves a row in `failure_log` only. `name` with `role_swapped` is the ordinary swap of a name for a role, not a leak, so no any-flag rate is written: it would read as a leak rate. Turns of one person are not independent and the intervals treat them as if they were.
+
 ## 2026-12-22: work calls can be imported with every speaker's lines (Amendment 2f item 4)
 
 - BUILT [Certain: tests on invented calls]: `--source calls` reads a Google Meet transcript export. Each spoken line is a Record of the new kind `call`: it is not own writing, enters no chat style pool, and gives the Owner's replies a prompt, so they can be test items of the class `work`. The meeting tool's written summary is not read. A line without a speaker is counted as failed.

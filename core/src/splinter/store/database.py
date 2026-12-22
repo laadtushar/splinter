@@ -16,6 +16,7 @@ import psycopg
 from .access import PostgresAccessStore
 from .budget import PostgresBudgetStore
 from .feedback_export import PostgresFeedbackExportReader
+from .leak_counts import read_leak_flags
 from .postgres import PostgresRecordStore
 from .owner_grants import PostgresOwnerGrants
 from .rating import PostgresRatingStore
@@ -78,6 +79,11 @@ class Database:
     def withdrawals(conn: Connection, owner_id: str, caller: Caller) -> list[tuple[str, int, int, int]]:
         """One (Grant kind, erased conversations, turns, feedback) per rater who withdrew (`splinter.eval.data_counts`)."""
         return read_withdrawals(conn, owner_id, caller)
+
+    @staticmethod
+    def leak_flags(conn: Connection, owner_id: str, caller: Caller) -> list[tuple[str | None, list[tuple[str, str]]]]:
+        """One (Grant id or None, flags) per counted chat turn (`splinter.eval.data_counts`)."""
+        return read_leak_flags(conn, owner_id, caller)
 
     @staticmethod
     def feedback_export_reader(conn: Connection, owner_id: str) -> PostgresFeedbackExportReader:
