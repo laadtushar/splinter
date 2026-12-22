@@ -218,7 +218,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 |---|---|---|---|
 | **1. Data foundation** | Ingestion, Privacy, Record store | The Owner's messages processed safely and stored with their dates | 🔨 parsers and Privacy built and run on real exports; the Record store is built and tested but holds no real Records yet |
 | **2. Who you are** | Self-model, Evaluation | Traits, values and decisions drawn from the data, scored on held-out messages | 🔨 Evaluation instruments built (frozen test set builder, memory-QA, must-abstain items, opinion prompts, replay, decision arms and their scorer, rating trials); Self-model not built beyond the learner seam and the sealed brief |
-| **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on the Owner's laptop GPU or on Modal | 🔨 EXP-001 data split; trainer, local generator and memorisation audit built and tested on synthetic data; no real run |
+| **3. How you sound** | Voice | A style adapter: EXP-001 on synthetic Hinglish, then a run on the Owner's own messages on the Owner's laptop GPU or on Modal | 🔨 EXP-001 runner built, not run; trainer, local generator and memorisation audit built and tested on synthetic data; no real run |
 | **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | 🔨 v0 built and tested (Owner chat, claim check, review queue); not deployed |
 | **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | 🔨 friend gate, sign-in, Grants CLI, notice and withdrawal built; not deployed; opens only once the frozen test set exists |
 | **6. It acts** | Agency | Acts for the Owner within code-enforced limits ([ADR 0005](docs/adr/0005-full-autonomy-with-code-limits.md)), red-team tested | ⏳ planned |
@@ -240,7 +240,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Privacy: names outside the contact list (model proposes, a person ticks) | ✅ merged |
 | Privacy: sensitive-topic recall (context judge, word list as fallback) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
-| EXP-001 Hinglish register retention | 🔨 data split; training next (the trainer ran on its synthetic file on a Modal A10 as a speed measurement, not as the registered experiment) |
+| EXP-001 Hinglish register retention | 🔨 data split and [runner](docs/experiments/EXP-001-run-sheet.md) built; not run (the trainer ran on its synthetic file on a Modal A10 as a speed measurement, not as the registered experiment) |
 | Record store (Postgres + pgvector, row-level security, As-of retrieval, embedding job) | ✅ built and tested on synthetic data; not deployed, no real Records loaded |
 | Twin conversation v0 (ask, claim check, leak flag, style pool, cost ceiling, feedback, Owner review queue) and web chat | ✅ built and tested; not deployed |
 | Access (Grants, friend gate, sign-in hook, Grant CLI, notice, withdrawal) | ✅ built and tested; not deployed; the Owner's Grants page (`/grants`: list, narrow or widen Facets, revoke) is built; new Grants are made with the CLI |
