@@ -20,6 +20,15 @@
   test, no hypothesis. A second answer less than 14 days after the first is refused.
 * **withdrawals**: the erasure tombstones (`access.erasure_tombstone`), read as the Owner: raters who withdrew, by Grant kind, and
   the erased totals only when at least `MIN_GROUP` Grantees withdrew, since a total over one or two is a figure about a person.
+* **leak_flags** (preregistration §5, exploratory; same flags as withdrawals): `twin.twin_turn.leak_flags` read as the Owner, `grantee`
+  and `owner` chats apart. The denominator is the turns a model generated a reply for (`guard_outcome` other than `paused`; dodged,
+  deferred and refused turns count), not an eval replay (`replay`: the registered arms' frozen-set items, run as the Owner) and not
+  erased (a withdrawn Grantee's turns: the analysis proceeds on the rest). Per block: the turns, and per kind and outcome the turns
+  and flags, the turn share with a Wilson 95% interval that ignores clustering by person. There is no "any flag" share: `name` /
+  `role_swapped` is the ordinary swap of a name for a role, so a total would read as a leak rate. A flag is what happened to the reply
+  that was shown, not every flagged draft. `owner` lists only the checks that run on an Owner chat. `grantee` is null when its turns
+  come from one or two Grantees: a count would be about a person. A kind or
+  outcome the code does not write is counted in `unknown_flags`, never printed.
 * **freeze_guard** (preregistration §3, "Storage and guard"): no id the frozen manifest blocks (a test item or its exchange) is in
   the `evidence_ids` of any row of any `*.jsonl` under `--traces`, nor anywhere in a `*.jsonl` of `--export`. Rows of memory-QA and
   must-abstain items replayed on the evaluation index are not checked: that index holds the frozen set by design. With `--canary`
@@ -46,7 +55,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..twin.leak import FLAG_OUTCOMES, OWNER_CHAT_KINDS
 from .frozen import FreezeError, load_verified
+from .mqa_score import wilson
 
 # every `source_kind` a parser writes
 SOURCE_KINDS = ("gmail_message", "whatsapp", "instagram", "linkedin_message", "linkedin_post", "linkedin_comment", "call", "document", "elicitation")
@@ -185,13 +196,37 @@ def withdrawal_counts(rows: Sequence[tuple[str, int, int, int]]) -> dict:
     return {"grantees": len(grantees), "strangers": len(rows) - len(grantees), "erased": erased}
 
 
-def _withdrawals_from_db(owner_id: str, claims_json: Path) -> dict:
+# --- leak flags --------------------------------------------------------------------------------------------------------
+
+def _share(k: int, n: int) -> dict:
+    ci = wilson(k, n)
+    return {"rate": k / n if n else None, "ci95": None if ci is None else list(ci)}
+
+
+def _flag_block(turns: Sequence[Sequence[tuple[str, str]]], kinds: Sequence[str]) -> dict:
+    """`turns`: the (kind, outcome) of each flag, one list per turn."""
+    known = {(k, o) for k in kinds for o in FLAG_OUTCOMES[k]}
+    flags = Counter(f for t in turns for f in t if f in known)
+    with_flag = Counter(f for t in turns for f in set(t) if f in known)
+    return {"turns": len(turns), "unknown_flags": sum(f not in known for t in turns for f in t),
+            "kinds": {k: {o: {"turns": with_flag[k, o], "flags": flags[k, o], **_share(with_flag[k, o], len(turns))} for o in FLAG_OUTCOMES[k]} for k in kinds}}
+
+
+def leak_flag_counts(rows: Sequence[tuple[str | None, Sequence[tuple[str, str]]]]) -> dict:
+    """`rows`: one (Grant id, or None for an Owner chat; its flags) per counted turn. No id comes out."""
+    grantees = {g for g, _ in rows if g is not None}
+    return {"grantee": None if 0 < len(grantees) < MIN_GROUP else _flag_block([f for g, f in rows if g is not None], tuple(FLAG_OUTCOMES)),
+            "owner": _flag_block([f for g, f in rows if g is None], OWNER_CHAT_KINDS)}
+
+
+def _from_db(owner_id: str, claims_json: Path) -> dict:
     from ..store.database import Database  # the store package owns every database connection
     from ..twin.caller import OwnerCaller
 
-    claims = json.loads(claims_json.read_text(encoding="utf-8"))
+    caller = OwnerCaller(owner_id, json.loads(claims_json.read_text(encoding="utf-8")))
     with Database(os.environ["DATABASE_URL"]).session() as conn:
-        return withdrawal_counts(Database.withdrawals(conn, owner_id, OwnerCaller(owner_id, claims)))
+        return {"withdrawals": withdrawal_counts(Database.withdrawals(conn, owner_id, caller)),
+                "leak_flags": leak_flag_counts(Database.leak_flags(conn, owner_id, caller))}
 
 
 # --- the freeze guard --------------------------------------------------------------------------------------------------
@@ -279,7 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--exemplar-bank", type=Path)
     ap.add_argument("--exemplar-answers", type=Path)
     ap.add_argument("--heldout-manifest", type=Path)
-    ap.add_argument("--owner-id", help="with --claims-json: count the withdrawals in the database named by DATABASE_URL")
+    ap.add_argument("--owner-id", help="with --claims-json: count the withdrawals and the leak flags in the database named by DATABASE_URL")
     ap.add_argument("--claims-json", type=Path, help="the Owner's verified JWT claims")
     ap.add_argument("--traces", type=Path, action="append", help="a folder of results files whose rows hold evidence_ids (repeatable)")
     ap.add_argument("--export", type=Path, action="append", help="a training or preference export folder (repeatable)")
@@ -310,7 +345,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if a.exemplar_bank:
             report["exemplar_answers"] = exemplar_answers(a.exemplar_bank, a.exemplar_answers, a.heldout_manifest)
         if a.owner_id:
-            report["withdrawals"] = _withdrawals_from_db(a.owner_id, a.claims_json)
+            report |= _from_db(a.owner_id, a.claims_json)
         if a.traces:
             canaries = None
             if a.canary is not None:

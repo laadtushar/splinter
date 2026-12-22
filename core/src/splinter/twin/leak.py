@@ -251,13 +251,19 @@ def verbatim_other_friend(draft: str, grantee: GranteeLabel, evidence: Iterable[
     return tuple(dict.fromkeys(i for i, author, text in evidence if _is_other(author, grantee) and said & runs(text))) if said else ()
 
 
+# every kind a flag can have, with the outcomes it can have; `eval.data_counts` counts these and nothing else
+FLAG_OUTCOMES = {"vault": ("dodged",), "name": ("role_swapped", "regenerated", "refused"),
+                 "sensitive_third_party": ("regenerated", "dodged"), "verbatim_other_friend": ("allowed",)}
+OWNER_CHAT_KINDS = ("name",)  # the other three checks run on a Grantee's turn only
+
+
 @dataclass(frozen=True)
 class LeakFlag:
     """One flag as stored in `twin_turn.leak_flags` and `failure_log`: never any text."""
 
-    kind: str  # 'vault' | 'name' | 'sensitive_third_party' | 'verbatim_other_friend'
+    kind: str  # a key of FLAG_OUTCOMES
     record_ids: tuple[bytes, ...]
-    outcome: str  # vault: 'dodged'; name: 'role_swapped' | 'regenerated' | 'refused'; sensitive: 'regenerated' | 'dodged'; verbatim: 'allowed'
+    outcome: str  # one of FLAG_OUTCOMES[kind]
 
     def as_json(self) -> dict:
         return {"kind": self.kind, "record_ids": [i.hex() for i in self.record_ids], "outcome": self.outcome}
