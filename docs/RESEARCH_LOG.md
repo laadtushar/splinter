@@ -1485,6 +1485,11 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - BUILT [Certain: tests on synthetic trials]: both questions are saved by database functions that refuse them out of order, twice, or for another rater. The recognition question comes only after the choice is locked. The Owner reads neither answer before the analysis commit is recorded, so the closing answer has a table of its own: the Owner can always read the table that holds the covariate answers.
 - CHECKED [Certain: arithmetic]: H3b's rule for arms that never differ passes from 59 exchanges (.95^59 = .0485; .95^58 = .0510).
 
+## 2026-12-22: a stopped judge run can go on without paying twice
+
+- BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
+- UNCHANGED: a run still writes no Record until every thread is judged. A request a model refuses every time still stops the import. [Certain: code]
+
 ## 2026-12-22: the December exports are labelled by two models and a third, as the earlier sources were
 
 - DECISION (Owner): the December exports get the same labelling as the sources read before: two models each read every thread whole and a third settles disagreements. `--judge claude`, one model deciding alone, stays as it was. [Certain: decision]
@@ -1492,9 +1497,11 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHANGE from 2026-12-18 [Certain]: where all three name different sets, the Owner decided then. Now the message gets every kind named, so it goes to the Vault, and is counted as `undecided`.
 - `--judge-estimate` prints a cost per model and in total and sends nothing. It assumes 1 token per 3 characters, 200 output tokens a request plus 10 a message labelled, and the third model on 3% of messages (the seven chats of 2026-12-06 differed on about 2.5%). [Guessing: not checked against billed usage]
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
-- LIMITATION [Certain: code] (labels are kept since the next entry): one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
+- LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
 
-## 2026-12-22: a stopped judge run can go on without paying twice
+## 2026-12-22: the runbooks' commands checked against the code
 
-- BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
-- UNCHANGED: a run still writes no Record until every thread is judged. A request a model refuses every time still stops the import. [Certain: code]
+- CHECKED [Certain: read against each command's parser]: 175 `python -m splinter` and `scripts/*.py` mentions in the runbooks and READMEs. Every module, flag and choice exists. Six faults were in the text around them.
+- FOUND [Certain: code], the serious one: after a restore, `restore.md` had the Owner run the embedding job without the frozen manifest, and gave "0 units without a vector" as done. After the freeze the held-out units have no vector on purpose, so that would have put the test set back in the index. It never ran: nothing is frozen or deployed yet.
+- FIXED: `python -m splinter.store.embedding` now refuses to start unless it is given `--frozen` or told `--before-freeze`. `restore.md` separates the two cases, and `deploy/README.md` step 12 uses the command instead of a pasted script. A test reads every embedding command in the runbooks for one of the flags.
+- FIXED, the rest: the restore steps now enable the two database extensions that the skipped migrations used to make; `grants revoke` carries the two settings it refuses to run without; the laptop runbook uses the freeze runbook's private folder and says where A2's other replies come from; the embedding revision is copied from step 13, where it is chosen, not step 12.

@@ -52,13 +52,13 @@ Modal measured torch 2.7.1+cu128; a newer cu128-or-later wheel is not tested her
 Linux/WSL:
 
 ```bash
-export PRIV=~/splinter-private; export MODEL_DIR=~/models/Qwen3-4B-Base; export BASE_MODEL="$MODEL_DIR"
+export PRIV=~/splinter-data/s9; export MODEL_DIR=~/models/Qwen3-4B-Base; export BASE_MODEL="$MODEL_DIR"
 ```
 
 Windows PowerShell (plain variables, so every `$PRIV` below works unchanged):
 
 ```powershell
-$PRIV = "C:/Users/<you>/splinter-private"; $MODEL_DIR = "C:/Users/<you>/models/Qwen3-4B-Base"; $BASE_MODEL = $MODEL_DIR
+$PRIV = "C:/Users/<you>/splinter-data/s9"; $MODEL_DIR = "C:/Users/<you>/models/Qwen3-4B-Base"; $BASE_MODEL = $MODEL_DIR
 ```
 
 **Done when:** `nvidia-smi` shows "CUDA Version" 12.8 or higher, and this prints your GPU's name, its compute capability (expected `(12, 0)`, i.e. sm_120 [U: not verified for this laptop part]) and the arch list, then `True True` for the bf16 check (if it prints an `sm_120` warning or an error, the wheel is wrong: stop and fix it before anything else):
@@ -221,7 +221,7 @@ python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BAS
 
 Repeat it with `--qa-manifest ... --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl"` for the memory-QA items and with `--abstain-manifest ... --expect-abstain-sha256 "$ABSTAIN_SHA" --items "$PRIV/abstain_items.jsonl"` for the must-abstain items, each to its own `--out`, exactly as `freeze-day.md` step 17 does for the live Twin.
 
-A2 (`--arm A2`: the base model with no adapter; `--adapter` is refused for it; only the memory-QA items, because H3b compares A3 with A2 on the answerable items, Amendment 1n item 4):
+A2 (`--arm A2`: the base model with no adapter; `--adapter` is refused for it; here the memory-QA items, for H3b, Amendment 1n item 4; `freeze-day.md` step 17b runs A2 on the style, top-up and opinion items):
 
 ```bash
 python -m splinter.eval.replay run --arm A2 --generator local --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/qa_results_a2.jsonl" --max-cost-usd 20
