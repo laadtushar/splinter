@@ -172,8 +172,7 @@ def grade_labelled(rows: Sequence[Mapping]) -> dict:
     if flagged:
         report["h2b"] = asdict(precision_report(len(flagged), sum(r["human_ungrounded"] is True for r in flagged)))
     else:
-        # TODO(H2b): needs claims the checker flagged, each with a human `human_ungrounded` label
-        # (the pre-registered human grading of flagged claims). None exists yet, so no precision.
+        # This file has no flagged claim with a human label. The registered H2b comes from `s9_grader` (h2b-flags, h2b-sheet, h2b-score).
         report["h2b"] = None
         report["h2b_todo"] = "no checker-flagged claim carries a human label; H2b is not computed"
     return report
