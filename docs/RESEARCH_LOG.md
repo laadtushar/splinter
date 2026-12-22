@@ -1477,6 +1477,15 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHOICE [Likely, drafter's]: the first is a word list, like the one that sorts the Vault, and favours recall. Its precision on real replies is not measured. "He" alone does not count as a third person, because many people write "hai" that way.
 - LIMITATION [Certain]: a third person called by a plain first name, with no pronoun or relation word near, is not seen. Evidence holds Pseudonyms, which are seen; a name can come only from what the friend typed.
 
+## 2026-12-22: the held-out leak audit is a command (Amendment 1g item 11)
+
+- FOUND [Certain: code]: the sensitivity run read a file of flagged held-out ids that no command wrote. The count against the exemplar bank on 2026-12-20 came from the private bank builder.
+- BUILT [Certain: tests on invented text]: `python -m splinter.eval.leak_audit` compares every held-out scenario with every exemplar vignette, interview answer and questionnaire answer using the question tool's overlap flag, and writes the flagged ids and a report of counts and sha256 values. A source with nothing in it is refused. `decisions score --drop-flagged` now says why it refuses an empty file.
+- CHOICE [Likely, drafter's]: the exemplar side is the vignette's scenario without its options, since the 2026-12-20 run compared scenarios; the held-out scenario is the question side of the flag; an elicited answer is its whole Record, the question with it; the reasons the Owner gave on exemplar vignettes are not compared.
+- CHECKED [Certain: run on the real banks, counts only]: against the 60 exemplars it flags 26 of the 200 held-out items, the number of 2026-12-20. That run flagged a pair in either direction; this one takes the held-out scenario as the question side only. Both rules give the same 26 here.
+- LIMITATION [Certain]: the interview and questionnaire answers do not exist yet, so that side has run on invented text only. A reworded situation that shares neither half the words nor four in a row is not caught.
+- MEASURED [Certain: one run, invented text]: 200 items against 60 exemplars, 100 interview and 1,000 questionnaire answers took about 1 second on a 4-core cloud machine.
+
 ## 2026-12-22: the Owner's answers to the points left open for the filing (Amendment 2g)
 
 - DECISION (Owner) [Certain]: the ten answers are in Amendment 2g of the pre-registration. Two needed building: a "seen before?" question after each topic trial, and a closing question on looking the study up. The three Vault labellers are built separately.

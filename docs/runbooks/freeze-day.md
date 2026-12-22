@@ -57,6 +57,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `exemplar_answers.jsonl`, `heldout_manifest.json` | step 25 | the Owner's `decision` events on the exemplar bank; the held-out manifest | steps 25, 26 |
 | `names.txt`, `w1.json` | step 25 **[HUMAN]** (names) | every person the Owner may have named in an answer, one per line; W1's trainer config | step 25 |
 | `w1_export/`, `w1/`, `w1_audit/` | step 25 | W1's training set, its adapter and run JSON, the audit report | steps 25, 26 |
+| `flagged_items.txt`, `leak_audit.json` | step 26b, the leak audit | the flagged held-out ids; the audit's counts and sha256 values | the sensitivity run; the paper |
 | `exemplar_profile.json`, `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json`, `decisions_b_seal.json`, `decisions_b_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
 | `public_topics.txt` | step 27 | the Owner's own list of which `style_topic` pieces are already public: a Record content hash per uncommented line, and a preview of every piece; the only writing a rater may be shown (H1t) | step 27 |
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
@@ -800,7 +801,15 @@ python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --i
 
 B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family and H5b are unscored by design (H5b is left out of `secondary_family_input`; H5 is in both reports and is the same number); step 26's report is the one for H9 to H10a, H5 and H5b.
 
-**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged: repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
+**The leak audit** (Amendment 1g item 11), before the sensitivity run: every held-out scenario is compared with every exemplar scenario, interview answer and questionnaire answer with the question tool's overlap flag (a content-word share of .5 of the held-out scenario, or a shared run of four words). It runs on the laptop, sends nothing, and writes the flagged ids and a report of counts and sha256 values only. It reads no reply and no held-out answer.
+
+```bash
+python -m splinter.eval.leak_audit --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --flagged-out "$PRIV/flagged_items.txt" --report-out "$PRIV/leak_audit.json"
+```
+
+**Done when:** it exits 0 and `$PRIV/leak_audit.json` has `heldout_items` equal to the item count and a `source_texts` count above 0 for `exemplar`, `interview` and `questionnaire`. Exit 2 is a refusal, not "nothing flagged".
+
+**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged (`flagged_items` above 0; an empty ids file is refused): repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (the audit's file, one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
 
 **Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
 
