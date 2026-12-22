@@ -161,14 +161,14 @@ def _write_new(path: Path, rows: Iterable[dict]) -> None:
 
 
 def human_sheet_rows(items: Sequence[Item]) -> list[dict]:
-    """Blind sheets: what the annotators see. No instrument claims, verdicts or model ids."""
+    """Blind sheets: what the marker (the Owner) sees. No instrument claims, verdicts or model ids."""
     return [{"reply_id": i.reply_id, "prompt_message": i.prompt_message, "reply_text": i.reply_text,
              "evidence_lines": list(i.evidence_lines), "human_claims": []} for i in items]
 
 
 def adjudication_rows(items: Sequence[Item], extractions: Sequence[dict] | None) -> list[dict]:
     """The file `h2a_validation.load_annotations` reads, instrument side prefilled, human side empty.
-    Each instrument claim carries its `text` (ignored by the loader) so the adjudicator can fill `matches`."""
+    Each instrument claim carries its `text` (ignored by the loader) so the Owner can fill `matches`."""
     by_id = {r["reply_id"]: r for r in extractions or []}
     rows = []
     for i in items:
