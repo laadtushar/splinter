@@ -1511,6 +1511,13 @@ A check of the pre-registration against `results_tables`, before the freeze. No 
 - LIMITATION [Certain]: the interview and questionnaire answers do not exist yet, so that side has run on invented text only. A reworded situation that shares neither half the words nor four in a row is not caught.
 - MEASURED [Certain: one run, invented text]: 200 items against 60 exemplars, 100 interview and 1,000 questionnaire answers took about 1 second on a 4-core cloud machine.
 
+## 2026-12-22: the habit probe, a small descriptive test of habit against this time's wish
+
+- ADDED [Certain: tests on invented text, stub and fake backends; no API call]: `eval.habit_probe` (`build`, `seal`, `score`) and `decision_runner run --item-set habit_probe`. The Owner answers 40 private A/B situations, each with a circumstance that may pull against habit, marking what they would do this time and what they usually do. E0, E3, W1 and A0 are asked; other arms are refused. The report gives each arm's agreement on all items, on departures from habit and on same-as-usual items, and how often it picks the usual option beside how often the Owner does. No hypothesis, no p-value, no family input. `--real-decisions` became `--item-set real_decisions`, so the two descriptive sets share one route.
+- SOURCE: the idea comes from VIBE-Bench (arXiv 2609.00921: "observable profile cues and query-specific preferences lie in different concept spaces"). This is a different, smaller test and is not reported as that benchmark. [Certain: the quotation was read in the paper.]
+- LIMITATION [Certain]: the 40 questions were drafted by an AI and not piloted. One person answers them once, and "what I usually do" is their own report, not observed behaviour.
+- CHOICE [Likely, drafter's, not yet in the pre-registration]: every item is asked As-of the first instant after E. An item without an answer, a choice or a usual is left out and counted; a missing or malformed reply counts as not matching and as not picking the usual.
+
 ## 2026-12-22: the Owner's answers to the points left open for the filing (Amendment 2g)
 
 - DECISION (Owner) [Certain]: the ten answers are in Amendment 2g of the pre-registration. Two needed building: a "seen before?" question after each topic trial, and a closing question on looking the study up. The three Vault labellers are built separately.
