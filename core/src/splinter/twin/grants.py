@@ -15,6 +15,8 @@ Env (flags override where one exists):
 `create` writes the Grant (status `invited`) and creates the Grantee's Auth user with
 `app_metadata.grantee_of = <owner id>` (never `owner_id`: see 20261219000800_access_token_hook.sql). The
 Grantee signs in with an email code; the access-token hook turns the Grant `active` on the first token.
+With `--rating-only` the Grant is a stranger rater's: no Facet, and the database lets it do the rating and
+nothing else (20261221000100_rating_sessions.sql).
 Output is ids and counts only, never an email address or a Pseudonym.
 """
 
@@ -108,19 +110,22 @@ def _pseudonymiser(key_file: str | None) -> Pseudonymiser:
 
 
 def create(admin: PostgresGrantAdmin, conn, auth: SupabaseAdmin, pseudonyms: Pseudonymiser, *, email: str, display_name: str,
-           handle: str | None, facets: Sequence[str] | None) -> tuple[str, int]:
+           handle: str | None, facets: Sequence[str] | None, rating_only: bool = False) -> tuple[str, int]:
     """(grant id, number of Facets). The Grant and the Auth user stand or fall together: if the Auth user cannot
     be created the Grant row is rolled back."""
     email = _valid_email(email)
     if not display_name.strip():
         raise CliError("--display-name is required")
-    facet_ids = list(dict.fromkeys(facets)) if facets else admin.default_facets()
-    if not facet_ids:
+    if rating_only and facets:
+        raise CliError("a rating-only Grant has no Facets: leave out --facets")
+    facet_ids = [] if rating_only else list(dict.fromkeys(facets)) if facets else admin.default_facets()
+    if not facet_ids and not rating_only:
         raise CliError("the Owner has no non-Vault Facet yet: load Records or pass --facets")
     pseudonym = pseudonyms.for_identity("contact:" + normalise_name(handle or display_name))
     with conn.transaction():
         try:
-            grant_id = admin.insert(email_hash=email_hash(email), pseudonym=pseudonym, display_name=display_name.strip(), facet_ids=facet_ids)
+            grant_id = admin.insert(email_hash=email_hash(email), pseudonym=pseudonym, display_name=display_name.strip(), facet_ids=facet_ids,
+                                    kind="stranger" if rating_only else "grantee")
         except GrantExists:
             raise CliError("a Grant for that email already exists") from None
         auth.create_grantee(email, admin.owner_id)
@@ -136,6 +141,8 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--display-name", required=True)
     c.add_argument("--handle", help="the name the Grantee has in the exports (default: the display name); fixes their Pseudonym")
     c.add_argument("--facets", nargs="+", help="Facet ids (default: every non-Vault Facet the Owner has)")
+    c.add_argument("--rating-only", action="store_true",
+                   help="a stranger rater (preregistration H8): the invite opens the rating page and nothing else")
     c.add_argument("--key-file")
     sub.add_parser("list", help="ids, status and Facet counts")
     r = sub.add_parser("revoke", help="revoke a Grant")
@@ -163,7 +170,8 @@ def main(argv: Sequence[str] | None = None, *, env: dict[str, str] | None = None
                 rows = admin.list()
                 for g in rows:
                     print(f"{g.id} {g.status} facets={g.facet_count} created={g.created_at:%Y-%m-%d}"
-                          + (f" revoked={g.revoked_at:%Y-%m-%d}" if g.revoked_at else ""), file=out)
+                          + (f" revoked={g.revoked_at:%Y-%m-%d}" if g.revoked_at else "")
+                          + (" rating-only" if g.kind == "stranger" else ""), file=out)
                 print(f"{len(rows)} grants", file=out)
             elif args.cmd == "revoke":
                 try:
@@ -178,7 +186,7 @@ def main(argv: Sequence[str] | None = None, *, env: dict[str, str] | None = None
                     raise CliError("set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
                 grant_id, n = create(admin, conn, SupabaseAdmin(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"], http),
                                      _pseudonymiser(args.key_file or env.get("SPLINTER_PSEUDONYM_KEY_FILE")), email=args.email, display_name=args.display_name,
-                                     handle=args.handle, facets=args.facets)
+                                     handle=args.handle, facets=args.facets, rating_only=args.rating_only)
                 print(f"created {grant_id} facets={n}", file=out)
     except CliError as e:
         print(f"error: {e}", file=sys.stderr)

@@ -38,3 +38,20 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .feedback .error { font-size: 0.85rem; }
 .item { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.75rem; }
 select { font: inherit; padding: 0.4rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; }
+/* The rating page: one fixed layout (two replies side by side at every width), 44px targets. */
+fieldset { border: 0; padding: 0; margin: 1rem 0 0; min-width: 0; }
+legend { font-weight: 600; margin-bottom: 0.5rem; padding: 0; }
+input[type="radio"] { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
+.pick { display: flex; gap: 0.6rem; align-items: center; min-height: 44px; font-weight: 400; margin: 0; cursor: pointer; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.reply { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; cursor: pointer; font-weight: 400; }
+.reply:has(input:checked), .option[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.reply .who { min-height: 44px; margin: 0; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Each line takes its own direction, so right-to-left replies and notices keep their punctuation at the right end. */
+.notice, .text { unicode-bidi: plaintext; text-align: start; }
+.confidence { display: flex; gap: 0.5rem; }
+.confidence .pick { flex: 1; justify-content: center; border: 1px solid var(--line); border-radius: 6px; gap: 0.3rem; }
+.option { display: flex; gap: 0.75rem; width: 100%; min-height: 44px; text-align: left; align-items: flex-start; }
+.rank { font-weight: 700; min-width: 1.2rem; }
+button, input:not([type="radio"]) { min-height: 44px; }

@@ -29,6 +29,7 @@ class GrantRow:
     facet_count: int
     created_at: datetime
     revoked_at: datetime | None
+    kind: str  # 'grantee' | 'stranger' (rating only)
 
 
 class PostgresGrantAdmin:
@@ -41,20 +42,20 @@ class PostgresGrantAdmin:
                                  [self.owner_id, RESERVED_VAULT_FACET]).fetchall()
         return [r[0] for r in rows]
 
-    def insert(self, *, email_hash: str, pseudonym: str, display_name: str, facet_ids: list[str]) -> str:
+    def insert(self, *, email_hash: str, pseudonym: str, display_name: str, facet_ids: list[str], kind: str = "grantee") -> str:
         """The new Grant's id (status `invited`). The caller's transaction decides whether it stays."""
         row = self.conn.execute(
-            "insert into access.grant (owner_id, grantee_email_hash, grantee_pseudonym, grantee_display_name, facet_ids) "
-            "values (%s, %s, %s, %s, %s) on conflict (owner_id, grantee_email_hash) do nothing returning id",
-            [self.owner_id, email_hash, pseudonym, display_name, facet_ids]).fetchone()
+            "insert into access.grant (owner_id, grantee_email_hash, grantee_pseudonym, grantee_display_name, facet_ids, kind) "
+            "values (%s, %s, %s, %s, %s, %s) on conflict (owner_id, grantee_email_hash) do nothing returning id",
+            [self.owner_id, email_hash, pseudonym, display_name, facet_ids, kind]).fetchone()
         if row is None:
             raise GrantExists
         return str(row[0])
 
     def list(self) -> list[GrantRow]:
-        rows = self.conn.execute("select id, status, cardinality(facet_ids), created_at, revoked_at from access.grant "
+        rows = self.conn.execute("select id, status, cardinality(facet_ids), created_at, revoked_at, kind from access.grant "
                                  "where owner_id = %s order by created_at, id", [self.owner_id]).fetchall()
-        return [GrantRow(str(r[0]), r[1], r[2], r[3], r[4]) for r in rows]
+        return [GrantRow(str(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in rows]
 
     def revoke(self, grant_id: str) -> bool:
         """False when the Owner has no such Grant or it is already revoked."""

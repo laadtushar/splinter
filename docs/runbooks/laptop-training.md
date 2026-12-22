@@ -166,7 +166,7 @@ and `python -c "import hashlib, sys; print(hashlib.sha256(open(sys.argv[1] + '/a
 
 ## Step 5. DPO on the SFT adapter
 
-DPO is B3's second stage, on A3's SFT adapter (`training-protocol.md` section 2); it starts from the adapter of step 4 and uses precomputed reference log-probabilities, so no second model is held in memory. The defaults (`DpoConfig`): learning rate 2e-5, beta 0.1, `max_seq_len` 512, batch 2 pairs × gradient accumulation 8, 2 epochs, patience 3, gradient checkpointing on. The preference data is the Owner's feedback export of `freeze-day.md` step 20 (`python -m splinter.feedback.export`, written to `$PRIV/export`); run that step first if it has not run. A pair whose prompt plus either completion does not fit in 512 tokens is skipped, and the run JSON counts them (`counts.n_skipped_too_long`); a run where every pair is skipped stops with "no preference row survives tokenisation".
+DPO is B3's second stage, on A3's SFT adapter (`training-protocol.md` section 2); it starts from the adapter of step 4 and uses precomputed reference log-probabilities, so no second model is held in memory. The defaults (`DpoConfig`): learning rate 2e-5, beta 0.1, `max_seq_len` 512, batch 2 pairs × gradient accumulation 8, 2 epochs, patience 3, gradient checkpointing on. The preference data is the Owner's feedback export of `freeze-day.md` step 20 (`python -m splinter.feedback.export`, written to `$PRIV/export`); run that step first if it has not run. For arm B3 use the export of `freeze-day.md` step 26b (`$PRIV/export_b3`), which adds the exemplar bank's decision pairs; an adapter trained without them is refused as B3. A pair whose prompt plus either completion does not fit in 512 tokens is skipped, and the run JSON counts them (`counts.n_skipped_too_long`); a run where every pair is skipped stops with "no preference row survives tokenisation".
 
 ```bash
 python -c "import json, sys; json.dump({'base_model': sys.argv[1]}, open(sys.argv[2], 'w'))" "$BASE_MODEL" "$PRIV/dpo.json"
@@ -215,8 +215,8 @@ python -c "import json, sys; json.dump({'temperature': 0.7, 'top_p': 0.9, 'max_n
 A3, with the adapter you chose (the best-validation seed's SFT adapter, or its DPO adapter if B3 is what is being generated; for A3 itself it is the SFT adapter):
 
 ```bash
-export ADAPTER="$PRIV/sft/seed0/adapter"   # PowerShell: $ADAPTER = "$PRIV/sft/seed0/adapter"
-python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
+export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # freeze-day.md step 2 sets it too; PowerShell: $A3_ADAPTER = "$PRIV/sft/seed0/adapter"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
 ```
 
 Repeat it with `--qa-manifest ... --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl"` for the memory-QA items and with `--abstain-manifest ... --expect-abstain-sha256 "$ABSTAIN_SHA" --items "$PRIV/abstain_items.jsonl"` for the must-abstain items, each to its own `--out`, exactly as `freeze-day.md` step 17 does for the live Twin.

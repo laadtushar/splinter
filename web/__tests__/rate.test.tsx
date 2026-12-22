@@ -1,0 +1,197 @@
+import { readFileSync } from "node:fs";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { json, makeAuth, NOTICE, SESSION, tokenSession, type AuthMock } from "./helpers";
+
+let auth: AuthMock;
+vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
+const redirect = vi.fn();
+vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
+
+import { App } from "../components/App";
+import { RateApp } from "../components/RateApp";
+
+const RATER = tokenSession({ grant_id: "g", grant_kind: "grantee" });
+const STRANGER = tokenSession({ grant_id: "s", grant_kind: "stranger" });
+const fetchMock = vi.fn();
+const TRIAL = { id: "g0-t001", kind: "trial", session: 1, question: "real", prompt: "dinner?", left: "haan chalo", right: "maybe later" };
+const POOL = { id: "g0-p001", kind: "pool", session: 1, prompt: "best season?", options: [{ option_id: "o1", text: "rain" }, { option_id: "o2", text: "winter" }] };
+const at = (item: unknown, extra: object = {}) => ({ state: "item", done: 0, total: 3, session_started: false, item, ...extra });
+
+function answer(...replies: Response[]) {
+  replies.forEach((r) => fetchMock.mockResolvedValueOnce(r));
+}
+const sent = (n: number) => [String(fetchMock.mock.calls[n][0]).split("/v1/")[1], JSON.parse(fetchMock.mock.calls[n][1].body)];
+const save = () => screen.getByRole("button", { name: "Save and continue" });
+
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x");
+  vi.stubEnv("NEXT_PUBLIC_TWIN_API_URL", "https://twin.example.test");
+  fetchMock.mockReset();
+  redirect.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  auth = makeAuth(true);
+  auth.getSession.mockResolvedValue({ data: { session: RATER } });
+});
+
+describe("the rating page", () => {
+  it("asks the two registered covariate questions first and needs both", async () => {
+    answer(json({ state: "covariates" }), json(at(TRIAL)));
+    render(<RateApp />);
+    expect(await screen.findByRole("group", { name: "How often do you text with the Owner?" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "How familiar are you with AI chat assistants (ChatGPT, Claude...)?" })).toBeInTheDocument();
+    const start = screen.getByRole("button", { name: "Start" });
+    await userEvent.click(screen.getByLabelText("4. Once/twice a week"));
+    expect(start).toBeDisabled();
+    await userEvent.click(screen.getByLabelText("6. Use them frequently in my workflow"));
+    await userEvent.click(start);
+    await screen.findByText("dinner?");
+    expect(sent(1)).toEqual(["rating/covariates", { texting_frequency: 4, ai_familiarity: 6 }]);
+  });
+
+  it("saves a trial only with a choice and a confidence, and says nothing about right or wrong", async () => {
+    answer(json(at(TRIAL)), json({ state: "done", done: 3, total: 3 }));
+    const { container } = render(<RateApp />);
+    expect(await screen.findByRole("group", { name: "Which is the real reply?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: /Left.*haan chalo/s }));
+    expect(save()).toBeDisabled();
+    await userEvent.click(screen.getByRole("radio", { name: "4" }));
+    await userEvent.click(save());
+    expect(await screen.findByText(/All done/)).toBeInTheDocument();
+    expect(sent(1)).toEqual(["rating/answer", { id: "g0-t001", choice: "left", confidence: 4 }]);
+    expect(container.textContent).not.toMatch(/correct|wrong|score/i);
+  });
+
+  it("ranks a pool by tapping every reply in order", async () => {
+    answer(json(at(POOL)), json({ state: "done", done: 1, total: 1 }));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("button", { name: /winter/ }));
+    expect(save()).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /rain/ }));
+    await userEvent.click(save());
+    await screen.findByText(/All done/);
+    expect(sent(1)).toEqual(["rating/answer", { id: "g0-p001", ranking: ["o2", "o1"] }]);
+  });
+
+  it("asks the style question and pauses before the second session", async () => {
+    answer(json(at({ ...TRIAL, session: 2, question: "style" })));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start the second session" }));
+    expect(screen.getByRole("group", { name: "Which sounds more like the Owner?" })).toBeInTheDocument();
+  });
+
+  it("keeps the choice when the save does not get through, and reloads after a conflict", async () => {
+    answer(json(at(TRIAL)));
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    answer(json({ error: "already_rated" }, 409), json(at({ ...TRIAL, id: "g0-t002", prompt: "next one" })));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("radio", { name: /Right/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "2" }));
+    await userEvent.click(save());
+    expect(await screen.findByText(/Could not reach the server/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Right/ })).toBeChecked();
+    await userEvent.click(save());
+    expect(await screen.findByText("next one")).toBeInTheDocument();
+    expect(screen.getByText(/already answered/)).toBeInTheDocument();
+  });
+
+  it("gives up on a request that never gets an answer, and points a Grantee to the chat page to withdraw", async () => {
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await screen.findByText("dinner?");
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    expect(screen.getByRole("link", { name: /Withdraw/ })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+  });
+
+  it("asks a signed-out visitor to sign in and calls nothing", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: null } });
+    render(<RateApp />);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("is not for the Owner", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: SESSION } });
+    render(<RateApp />);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("invited raters only"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a stranger the rating notice first and sends the agreement to that version", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json({ state: "notice", notice: NOTICE }), json(at(TRIAL)));
+    render(<RateApp />);
+    expect(await screen.findByLabelText("Notice text")).toHaveTextContent(NOTICE.text);
+    expect(screen.queryByText("dinner?")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "I agree" }));
+    await screen.findByText("dinner?");
+    expect(sent(1)).toEqual(["rating/agree", { version: "1" }]);
+  });
+
+  it("lets a stranger withdraw after a confirm step", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json(at(TRIAL)), json({ withdrawn: true }));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, withdraw and erase my answers" }));
+    expect(await screen.findByRole("heading", { name: "You have withdrawn" })).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/v1\/withdraw$/);
+    expect(auth.signOut).toHaveBeenCalled();
+  });
+
+  it("sends a rating-only user from the chat to the rating page and shows no chat", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    render(<App />);
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith("/rate"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not load again over a save when the token is refreshed", async () => {
+    answer(json(at(TRIAL)));
+    render(<RateApp />);
+    await screen.findByText("dinner?");
+    const refreshed = tokenSession({ grant_id: "g", grant_kind: "grantee", n: 2 });
+    await act(async () => auth.onAuthStateChange.mock.calls[0][0]("TOKEN_REFRESHED", refreshed));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["the first load", [json({}, 401)]], ["a save", [json(at(TRIAL)), json({}, 401)]]])(
+    "brings back the sign-in form when %s is refused as signed out", async (_name, replies) => {
+      answer(...replies);
+      render(<RateApp />);
+      if (replies.length > 1) {
+        await userEvent.click(await screen.findByRole("radio", { name: /Left/ }));
+        await userEvent.click(screen.getByRole("radio", { name: "1" }));
+        await userEvent.click(save());
+      }
+      expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+      expect(screen.getByText(/session has ended/)).toBeInTheDocument();
+      expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    });
+
+  it("moves focus to each new screen and around the withdraw step", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(json({ state: "covariates" }), json(at(TRIAL)), json(at({ ...TRIAL, id: "g0-t002", session: 2 })));
+    render(<RateApp />);
+    await waitFor(() => expect(screen.getByText("Two questions before you start.")).toHaveFocus());
+    await userEvent.click(screen.getByLabelText("1. Never"));
+    await userEvent.click(screen.getByLabelText("1. Never used or heard of them"));
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Message" })).toHaveFocus());
+    await userEvent.click(screen.getByRole("radio", { name: /Left/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "1" }));
+    await userEvent.click(save());
+    await waitFor(() => expect(screen.getByText(/first session is done/)).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Withdraw" })).toHaveFocus();
+  });
+
+  it("lays out each line of a message or reply in its own direction", () => {
+    expect(readFileSync("app/globals.css", "utf8")).toMatch(/\.notice, \.text \{[^}]*unicode-bidi: plaintext/);
+  });
+});

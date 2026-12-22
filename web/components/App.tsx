@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { redirect } from "next/navigation";
+import { isRatingOnly } from "../lib/claims";
 import { readConfig } from "../lib/config";
 import { getSupabase } from "../lib/supabase";
 import { Chat } from "./Chat";
@@ -58,12 +60,16 @@ export function App() {
       <>
         <h1>You have withdrawn</h1>
         <p role="status">
-          Your access has ended and your chats and feedback have been erased. You have been signed out. The Owner&rsquo;s own Records are
+          Your access has ended and your chats, feedback and ratings have been erased. You have been signed out. The Owner&rsquo;s own Records are
           not affected by this; that is a separate consent. You can close this page.
         </p>
       </>
     );
   }
   if (phase.name === "signed-out") return <SignIn notice={phase.notice} />;
+  if (isRatingOnly(phase.session)) {
+    redirect("/rate"); // a stranger rater has no chat (`redirect` throws; nothing below runs)
+    return null;
+  }
   return <Chat session={phase.session} onSignOut={signOut} onWithdrawn={afterWithdrawal} />;
 }

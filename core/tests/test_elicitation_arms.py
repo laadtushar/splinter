@@ -25,13 +25,14 @@ UTC = timezone.utc
 
 def test_the_arm_table_is_amendment_1g_item_7():
     s = ea.SPECS
-    assert tuple(s) == ARMS == ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2")
+    assert tuple(s) == ARMS == ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2", "B1", "B2", "B3", "A0")
     reads = {a: (x.elicited, x.profile, x.exemplars) for a, x in s.items()}
     assert reads["E0"] == (False, False, False) and reads["E1"] == (True, False, False)
     assert reads["E2"] == (True, True, False) and reads["E3"] == (True, True, True)
     assert reads["W2"] == reads["E3"] and reads["W1"] == reads["E0"]  # W2 is W1's adapter with E3's context; W1 has E0's
     assert s["Cø"].bare and s["Clen"].filler and not s["E3"].filler
-    assert {a: x.generator for a, x in s.items()} == {"E0": "A3", "E1": "A3", "E2": "A3", "E3": "A3", "Cø": "A3", "Clen": "A3", "W1": "W1", "W2": "W1"}
+    assert {a: x.generator for a, x in s.items()} == {"E0": "A3", "E1": "A3", "E2": "A3", "E3": "A3", "Cø": "A3", "Clen": "A3", "W1": "W1", "W2": "W1",
+                                                    "B1": "A3", "B2": "A3", "B3": "B3", "A0": "base"}
 
 
 # --- the elicited export ---------------------------------------------------------------------------------------------------

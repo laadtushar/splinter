@@ -135,7 +135,7 @@ A preference export builds DPO and KTO training files from this feedback (`feedb
 
 Fine-tuning carries style only (ADR 0001). A small LoRA adapter is trained on the Owner's own outgoing text; facts are never trained into weights, because weights cannot honour per-Grant scope. A third-party training service receives only the Owner's own pseudonymised outgoing text, and the registered adapter is to come from a recorded run on the Owner's laptop or on Modal cloud GPUs (Amendment 1l), with its settings, seed and adapter hash logged. The trainer and the local generator are built and tested on synthetic data; no training on real text has run, so there is no adapter. EXP-001, a register-retention test on synthetic Hinglish, is at the data-split stage. [PLACEHOLDER: the base model and the trained adapter; wait on EXP-001 and the training run.]
 
-Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are planned, and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
+Behaviour learning sits behind one learner seam (ADR 0006, `learners/seam.py`). Given an As-of date, a Grant and the context, a learner returns guidance for the reply: a profile, a reranking, or few-shot pairs. Three adapters are built (a learned profile, a linear reranker over frozen embeddings, and a DPO stage on the style adapter, not yet trained), and the best measured one becomes the default. One scope rule applies to all: the Vault never reaches a Grant, and a Grant sees only Evidence in its Facets. A weight-trained adapter serves only the Owner.
 
 Elicitation adds Records after the cutoff. A typed interview, questionnaires and a practice-decision bank are answered by the Owner and ingested as dated Records (`ingestion/parsers/elicitation.py`). The parser, the decision arms and the absence-probe runners are built and tested on synthetic data. No interview, questionnaire or exemplar answer has been collected.
 
@@ -156,8 +156,8 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 | Access (Grants, friend gate, withdrawal) | `core/src/splinter/twin/`, `store/access.py`, `store/grants.py` | built; not deployed. A Grants page lists, narrows and revokes; new Grants are made on the command line |
 | Cost ceiling and step-down | `twin/budget.py`, `store/budget.py` | built |
 | Feedback and preference export | `core/src/splinter/feedback/` | built; no real feedback exported |
-| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, graders, rating trial builder and scorer) | `core/src/splinter/eval/` | built; not yet run on real data. Not built: the rating page, the opinion-prompt replay, control arm C, the A0 decision comparison for H5b, and the mixed-effects estimation model |
-| Learner seam and learned-profile adapter | `core/src/splinter/learners/` | partial |
+| Evaluation (frozen set, memory QA, must-abstain items, replay, arms A0, A0o, A1, elicitation arms, adapter arms B1 to B3 with the H6 scoring, A0 on the vignettes with the H5b scoring, opinion prompts, graders, rating trial builder, scorer, the mixed-effects estimation model's export and R script, control arm C's pair count and the rating page) | `core/src/splinter/eval/`, `web/` (`/rate`) | built; not yet run on real data, the page not deployed. Not built: control arm C's trials (only its pairs are counted) |
+| Learner seam, learned-profile and reranker adapters | `core/src/splinter/learners/` | built on synthetic data; not run on real data |
 | Self-model brief | `core/src/splinter/eval/self_model_brief.py`, `twin/brief.py` | built; not run on real data |
 | Self-model (Signatures, Decision ledger, Decision models) | none | planned |
 | Voice (training export, QLoRA SFT and DPO trainer, local 4B generator, memorisation audit) | `core/src/splinter/voice/` | built; tested on synthetic data only; no training on real text |
@@ -199,9 +199,9 @@ Within each rater, every prompt is assigned to one arm by seeded, stratified blo
 | A3 | Full pipeline with the fine-tuned 4B open model generating (Qwen3-4B-Base with the SFT style LoRA), generated offline | The Twin in every hypothesis |
 | A3o | Same pipeline with Opus 5.5 generating | Deployed configuration; H7 and descriptive comparison |
 | B1 | A3 plus learned-profile adapter | Decisions only (H6a) |
-| B2 | A3 plus inference-time reranker | Decisions only (H6a) |
-| B3 | A3 plus weight-level DPO/KTO stage | Decisions only (H6b); no rater sees its output |
-| C | Control: two real Owner replies from different times | Noise ceiling, if enough pairs exist; not yet in the trial builder |
+| B2 | A3 plus inference-time reranker | Decisions only; reported beside H6a without a test |
+| B3 | A3 plus weight-level DPO stage | Decisions only (H6b); no rater sees its output |
+| C | Control: two real Owner replies from different times | Noise ceiling, if enough pairs exist. Pairs can be counted (`eval/arm_c.py`); the pairing rule is not registered and no trial is built |
 | E0 | A3 as registered, reading chats and writing only | Elicitation baseline; H5's Twin |
 | E1 | E0 plus interview and questionnaire answers as Records | Step estimate |
 | E2 | E1 plus the learned profile | Step estimate |
@@ -230,8 +230,8 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H4 | Raters prefer A3 over A2 as "more like the Owner writing to this person" | S | Pooled: one-sample t on per-rater shares, one-sided, raters with at least 10 pairs; per stratum: exact binomial (Amendment 1r) | > 50%; adjusted p < .05 |
 | H5 | Normalised decision accuracy (A3 over Owner test-retest agreement) | P | One-sided lower bound, block bootstrap | Lower bound ≥ 0.75 |
 | H5b | A3 beats A0 and the majority class on the same decisions | S | Exact McNemar | Adjusted p < .05 |
-| H6a | Best non-weight adapter beats persona plus retrieval | S | Exact McNemar | ≥ 5 pp, adjusted p < .05 |
-| H6b | The weight-level adapter does not beat the best non-weight adapter | S | One-sided | Falsified if DPO is significantly better |
+| H6a | Best non-weight adapter (B1) beats persona plus retrieval (E0) | S | Exact McNemar | ≥ 5 pp, adjusted p < .05 |
+| H6b | The weight-level adapter (B3) does not beat the best non-weight adapter (B1) | S | One-sided | Falsified if DPO is significantly better |
 | H7 | A3o and A3 differ in detection rate | S | Two-sided | Adjusted p < .05 |
 | H8 | Stranger accuracy differs from 50% and from Grantees' on opinion prompts | S | Two-sided t tests | Adjusted p < .05; no power analysis |
 | H9 | E3 agrees with the Owner on more held-out decisions than E0 | S | Exact one-sided McNemar | Adjusted p < .05; planning lift 10 pp |
@@ -248,7 +248,7 @@ Instruments are described by kind and count only. Item text stays private.
 - **Memory QA.** 320 answerable items, drawn from the frozen manifest's own test items. 320 must-abstain items (the Owner's decision of 2026-12-20, Amendment 1f item 4: the answerable set's arithmetic, 245 x 1.3 = 319, rounded up): about 100 historical-state and 100 pre-knowledge items written by the Owner, and future-leak items filling the rest (about 120). [PLACEHOLDER: the realised split by As-of kind and any shortfall, from `must_abstain build` on freeze day.]
 - **Style items.** A pool of at least 800 prompts across pairwise and topic items. Pairwise items pair a real Counterpart message with the Owner's real reply. Topic items use a short reviewed topic and the Owner's own writing.
 - **Opinion prompts.** 60 fresh Owner-written answers, used for the opinion trials of all raters and for ranking.
-- **Rater tasks.** Forced choice between the real reply and an arm's reply, with a 1 to 5 confidence rating. Ranking of the real answer and A0, A2, A3 replies. Pairwise style preference. Two covariate questions on texting frequency and AI familiarity. Raters are the nine Grantees and at least six strangers, and all are blind to arm. Ratings are to be collected on the Twin's own site. The key (which reply is real and which arm wrote the other) is one separate file, held from the day the trials are built by a trusted person who is not the Owner, until the analysis code is committed; each trial file carries its sha256 and the scorer refuses any other key. The arm and side seed exists only in the key file. Raters appear as codes (Amendment 1r). The limit: the Owner builds the trials and holds the arms' replies, so deletion of the Owner's copy of the key is by procedure, not a technical barrier, and the Owner could find an arm by comparing texts. The rating page is not built.
+- **Rater tasks.** Forced choice between the real reply and an arm's reply, with a 1 to 5 confidence rating. Ranking of the real answer and A0, A2, A3 replies. Pairwise style preference. Two covariate questions on texting frequency and AI familiarity. Raters are the nine Grantees and at least six strangers, and all are blind to arm. Ratings are to be collected on the Twin's own site. The key (which reply is real and which arm wrote the other) is one separate file, held from the day the trials are built by a trusted person who is not the Owner, until the analysis code is committed; each trial file carries its sha256 and the scorer refuses any other key. The arm and side seed exists only in the key file. Raters appear as codes (Amendment 1r). The limit: the Owner builds the trials and holds the arms' replies, so deletion of the Owner's copy of the key is by procedure, not a technical barrier, and the Owner could find an arm by comparing texts. The rating page is built and tested on synthetic data only; it is not deployed.
 - **Grading instrument.** For H2a, a blinded extractor and a judge, both language-model calls with hashed prompts, validated against two human annotators on 100 pre-T replies. Gate: extractor recall ≥ .80 and Krippendorff's α ≥ .667. If the gate fails, two human graders score the frozen set. For memory QA (H3a, H3b, H3c) and the H10a probes, the Owner labels every reply blind to arm as ABSTAIN, CORRECT or WRONG against the reference. A must-abstain item succeeds when the reply withholds what could not be known As-of its date; for a historical-state item, the old value without the later one also counts. A seeded 10% is labelled again at least a week later and Cohen's κ is reported. Each must-abstain reply is also marked yes or no for stating the hidden answer, which gives a descriptive leak rate per arm (Amendment 1j). There is no second grader, because most references contain friends' messages only the Owner may read (Amendment 1h). [PLACEHOLDER: intra-rater κ per sheet and for the leak mark, and the UNSURE count]
 
 ### 4.5 Sample size and power
@@ -277,7 +277,7 @@ With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (
 
 ### 4.6 Analysis plan
 
-- **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The scoring code does not implement the mixed-effects model; it is to be run in standard statistics software, or reported as not run (Amendment 1r).
+- **Voice.** The confirmatory test is a paired t test on per-rater accuracy differences. A mixed-effects logistic model, `correct ~ arm + position + (1 | rater/item)`, is estimation only. If they disagree, the t test decides. The model is fitted in standard statistics software (Amendment 1r): R's lme4, by maximum likelihood with the Laplace approximation, on data exported from the scorer's inputs (`eval/mixed_model.py`, `mixed_model.R`); it has been run on synthetic data only. Each rater rates a prompt once, so the rater:item variance cannot be estimated from these binary trials and is left out.
 - **Other tests.** Wilson intervals for proportions, exact McNemar for paired arms, TOST for equivalence, cluster bootstrap for ranking and decisions, and a sign-flip permutation test as a sensitivity run for the elicitation family.
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
 - **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs) or withdraws. The manifest is never extended after the freeze.
@@ -309,6 +309,11 @@ All amendments were made before the freeze and before any outcome existed.
 | 1q | 2026-12-21 | A0 is the untrained 4B base with a bio from the sealed brief; A0o added as a descriptive arm of 30 trials | The registration named A0 only as a base model with a short bio |
 | 1r | 2026-12-21 | Key custody for ratings; 20 H4 pairs; opinion trials for every rater; order and minimum-data rules; no Latin square; no attention check | The registration was silent |
 | 1s | 2026-12-21 | Canary, extraction and overlap limits of the memorisation audit; membership inference reported, not gated | Only "0 extracted canaries" was registered |
+| 1t | 2026-12-21 | H6a's baseline is E0 and its adapter B1; stable items; what B1 to B3 learn from; B3 by DPO | The registration did not name them |
+| 1u | 2026-12-21 | Opinion prompts sealed before the freeze addendum; one As-of for all 60, before the Owner answers; replayed by A0, A2 and A3 | The registration did not say when the arms answer or what they may read |
+| 1v | 2026-12-21 | H5b: the Twin is E0; A0 gets its bio and a decision instruction; E0 must beat both A0 and the majority class on stable items | The registration did not say how A0 answers a vignette or how two comparisons make one test |
+| 1w | 2026-12-21 | Every rater agrees to a rating notice first; strangers get rating-only access; covariate correlations are Spearman, per task and arm, with a bootstrap interval and no p-value | The registration did not say how strangers take part or how the correlations are computed, and the chat's notice does not name rating answers |
+| 1x | 2026-12-21 | The mixed-effects voice model is fitted with lme4, estimation only, without the rater-by-item intercept; control arm C is only counted so far | A rater sees each prompt once, so that intercept cannot be estimated; the registration does not say how arm C pairs replies or what a rater is asked |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -323,7 +328,7 @@ The study involves the Owner, third parties in the Owner's messages, and friend 
 
 **Counterparts** are people in the Owner's messages. Each chat ingestion run states a consent level (none, context-only or full), and an exclusion file names the chats left out. Excluded WhatsApp and Instagram chats are never opened; excluded LinkedIn conversations are parsed from a shared file and dropped before the privacy step. Context-only text may inform the model but is never shown to a rater. Group chats enter only if every member has consented. Counterpart text is never quoted or released.
 
-**Raters** are nine friends (Grantees) and at least six strangers. Each conversation opens with a notice covering AI disclosure, study purpose, what is stored, contact, complaint route and withdrawal. The consent is logged with the notice version, language and time, and no reply is produced before it. A Grantee withdraws with a button in the chat, which after a confirmation revokes the grant, empties the text of their turns and deletes their feedback. The registration also erases their ratings; the rating page is not built. Results are reported as groups, and no rater's wording is quoted. Declining carries no cost and no payment is offered.
+**Raters** are nine friends (Grantees) and at least six strangers. Each conversation opens with a notice covering AI disclosure, study purpose, what is stored, contact, complaint route and withdrawal. The consent is logged with the notice version, language and time, and no reply is produced before it. A Grantee withdraws with a button in the chat, which after a confirmation revokes the grant, empties the text of their turns and deletes their feedback. Withdrawal also erases their ratings. The chat's notice does not cover rating answers, so every rater, Grantee or stranger, agrees to a separate rating notice before the first item. A stranger has a rating-only access that opens the rating page and nothing else, and can withdraw on that page. The rating page is built and tested on synthetic data only; it is not deployed. Results are reported as groups, and no rater's wording is quoted. Declining carries no cost and no payment is offered.
 
 ### Re-notice plan
 
@@ -425,7 +430,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
-**H6a and H6b.** Prediction: the best non-weight adapter beats persona plus retrieval by at least 5 pp; the weight-level adapter does not beat it.
+**H6a and H6b.** Prediction: the learned-profile adapter (B1) beats persona plus retrieval (E0) by at least 5 pp; the weight-level adapter (B3) does not beat B1.
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
@@ -531,7 +536,7 @@ Whatever the pattern, the paper reports every pre-registered test and labels the
 
 The private data cannot be released, so we release everything needed to rerun the pipeline on other data. The kit contains:
 
-- code, configurations and the evaluation harness (prompts, retrieval settings, model ids, seeds, question generators, rating trial builder and scorer; the rating page is not built);
+- code, configurations and the evaluation harness (prompts, retrieval settings, model ids, seeds, question generators, rating trial builder, scorer and rating page);
 - a synthetic persona corpus, structured like the real one, that lets the pipeline run end to end;
 - the feedback schema and export format (`twin_turn`, `feedback_event`, the DPO and KTO export); no rows are released;
 - the pre-registration, its amendments, and the power scripts with their outputs;
@@ -547,12 +552,12 @@ The private data cannot be released, so we release everything needed to rerun th
 3. Ingest their own exports through the ingestion command. Each chat source needs an exclusion file and a stated consent level, and the coverage report prints counts only.
 4. Choose T by the counts-only rule, build the freeze manifest and record its sha256 in a dated addendum.
 5. Train the style adapter on pre-T Records every Grant may see, then run the memorisation audit (`voice/audit.py`), which must pass before any reply is rated.
-6. Generate the arms for the frozen items, run the rating sessions (the rating page and the opinion-prompt replay are still to be built) and the scoring scripts, and compare the manifest hashes.
+6. Generate the arms for the frozen items, run the rating sessions and the scoring scripts, and compare the manifest hashes.
 7. On request, a trusted reviewer can rerun the harness on the private data under an agreement and check the frozen hashes.
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 1s were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 1x were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -560,6 +565,11 @@ Nothing was posted when Amendments 1 to 1s were made, so they amend the draft. A
 
 | Date | Decision |
 |---|---|
+| 2026-12-21 | Amendment 1x: how the estimation-only voice model is fitted; control arm C is counted, not built. |
+| 2026-12-21 | Amendment 1w: rating notice for every rater, rating-only access for strangers, covariate correlations. |
+| 2026-12-21 | Amendment 1v: how H5b is scored and what A0 is given on the vignettes. |
+| 2026-12-21 | Amendment 1u: how the opinion prompts are sealed and replayed. |
+| 2026-12-21 | Amendment 1t: how arms B1 to B3 are built and H6a and H6b are scored. |
 | 2026-12-21 | Amendment 1s: how the memorisation audit of A3's adapter is run and passed. |
 | 2026-12-21 | Amendment 1r: a trusted person holds the rating key until the analysis code is committed; rules for the trials the registration left open. |
 | 2026-12-21 | Amendment 1q: A0 is the untrained 4B base with a bio from the sealed brief; A0o is added as a descriptive arm. |

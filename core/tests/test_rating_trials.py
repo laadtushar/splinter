@@ -11,11 +11,13 @@ from collections import Counter, defaultdict
 
 import pytest
 
+from splinter.eval import opinions
 from splinter.eval import rating_score as rs
 from splinter.eval import rating_trials as rt
-from splinter.eval.testset import manifest_hash
+from splinter.eval.testset import canonical_bytes, manifest_hash
 
 ARMS = ("A0", "A0o", "A1", "A2", "A3", "A3o")
+AS_OF = "2026-12-01T09:00:00+00:00"
 REL = ("friend_one_to_one", "friend_group", "professional")
 
 
@@ -44,14 +46,21 @@ def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None 
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "style_pairwise", "record_ids": [rec], "relationship": rel,
                              "prompt_message": f"prompt {item}", "reply_text": f"{a} reply {item}", "evidence_lines": [], "claim_checks": [],
                              "guard_outcome": "dodged" if (a == "A3" and item.endswith("7")) else "ok"}
+    om, om_sha = opinion_manifest(opinion)
     answers = {}
     for k in range(opinion):
-        item = f"opinion:{k}"
+        item = opinions.item_id(f"opinion prompt {k}")
         answers[item] = f"real opinion {k}"
         for a in ("A0", "A2", "A3"):
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "opinion", "record_ids": [], "relationship": None,
-                             "prompt_message": f"opinion prompt {k}", "reply_text": f"{a} opinion {k}", "evidence_lines": [], "claim_checks": []}
+                             "prompt_message": f"opinion prompt {k}", "reply_text": f"{a} opinion {k}", "evidence_lines": [], "claim_checks": [],
+                             "as_of": AS_OF, "opinion_manifest_sha256": om_sha}
     return arms, texts, thread_of, answers, manifest, msha
+
+
+def opinion_manifest(n: int = 60):
+    m, _ = opinions.build_manifest([{"prompt": f"opinion prompt {k}", "answer": f"real opinion {k}"} for k in range(n)], AS_OF, count=n)
+    return m, manifest_hash(m)
 
 
 def roster(n_grantees: int, n_strangers: int, per_thread: dict | None = None):
@@ -160,15 +169,24 @@ def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     (d / "rec.jsonl").write_text("".join(json.dumps({"content_hash": r, "text": t, "thread": thread_of[r]}) + "\n" for r, t in texts.items()))
     (d / "roster.jsonl").write_text(json.dumps(roster(1, 1)[0]) + "\n" + json.dumps(roster(1, 1)[1]) + "\n")
     (d / "ans.jsonl").write_text("".join(json.dumps({"item_id": i, "real_answer": a}) + "\n" for i, a in answers.items()))
-    args = ["build", "--manifest", d / "m.json", "--expect-sha256", msha, "--records", d / "rec.jsonl", "--roster", d / "roster.jsonl",
+    om, om_sha = opinion_manifest()
+    (d / "om.json").write_bytes(canonical_bytes(om))
+    args = ["build", "--opinion-manifest", d / "om.json", "--expect-opinion-sha256", om_sha, "--manifest", d / "m.json", "--expect-sha256", msha, "--records", d / "rec.jsonl", "--roster", d / "roster.jsonl",
             "--opinion-answers", d / "ans.jsonl", "--out-dir", tmp_path / "trials", "--key-out", tmp_path / "key" / "k.jsonl"]
-    for a in ARMS:
-        p = d / f"r_{a}.jsonl"
-        p.write_text("".join(json.dumps(r) + "\n" for r in arms[a].values()))
-        args += ["--results", f"{a}={p}"]
+    for a in ARMS:  # an arm's style and opinion replies are two files, as `replay run` writes them
+        for name, opinion in ((f"r_{a}", False), (f"r_opinion_{a}", True)):
+            rows = [r for r in arms[a].values() if (r["kind"] == "opinion") == opinion]
+            if rows:
+                p = d / f"{name}.jsonl"
+                p.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                args += ["--results", f"{a}={p}"]
     assert rt.main([str(x) for x in args]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["key_sha256"] == sha((tmp_path / "key" / "k.jsonl").read_bytes())
+    head = json.loads((tmp_path / "key" / "k.jsonl").read_text().splitlines()[0])
+    hashes = head["provenance"]["inputs_sha256"]
+    assert hashes["results_A0"] == sha((d / "r_A0.jsonl").read_bytes()) and hashes["results_A0_2"] == sha((d / "r_opinion_A0.jsonl").read_bytes())
+    assert hashes["opinion_manifest"] == om_sha and report["opinion_items_usable"] == 60
     seed = json.loads((tmp_path / "key" / "k.jsonl").read_text().splitlines()[0])["seed"]
     assert "seed" not in report and str(seed) not in json.dumps(report)  # with the seed and the replies anyone could rebuild the key
     assert not list((tmp_path / "trials").glob("k.jsonl"))
@@ -179,6 +197,28 @@ def test_cli_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     bad[bad.index("--out-dir") + 1] = str(tmp_path / "t2")
     bad[bad.index("--key-out") + 1] = str(tmp_path / "t2" / "k.jsonl")
     assert rt.main(bad) == 2 and "outside the trial directory" in capsys.readouterr().err
+    def refused(change, why, name):
+        argv = [str(x) for x in args]
+        argv[argv.index("--out-dir") + 1] = str(tmp_path / f"t-{name}")
+        argv[argv.index("--key-out") + 1] = str(tmp_path / f"k-{name}.jsonl")
+        change(argv)
+        assert rt.main(argv) == 2
+        err = capsys.readouterr().err
+        assert why in err and "real opinion" not in err and not (tmp_path / f"t-{name}").exists()
+
+    refused(lambda a: a.extend(["--results", f"A0={d / 'r_opinion_A0.jsonl'}"]), "two files hold the same item", "twice")
+    refused(lambda a: a.extend(["--results", "A0"]), "takes ARM=PATH", "spec")
+    (d / "ans2.jsonl").write_text((d / "ans.jsonl").read_text().replace("real opinion 7", "real opinion edited"))
+    refused(lambda a: a.__setitem__(a.index("--opinion-answers") + 1, str(d / "ans2.jsonl")), "not the one the manifest sealed", "edited")
+    (d / "ans3.jsonl").write_text("".join((d / "ans.jsonl").read_text().splitlines(True)[1:]))
+    refused(lambda a: a.__setitem__(a.index("--opinion-answers") + 1, str(d / "ans3.jsonl")), "not for exactly", "missing")
+    refused(lambda a: a.__setitem__(a.index("--expect-opinion-sha256") + 1, "0" * 64), "refusing to run", "sha")
+    original = (d / "r_opinion_A2.jsonl").read_text()
+    for name, change in (("manifest", (om_sha, "0" * 64)), ("asof", (AS_OF, "2026-12-02T09:00:00+00:00")),
+                         ("prompt", ("opinion prompt 3\"", "opinion prompt changed\""))):
+        (d / "r_opinion_A2.jsonl").write_text(original.replace(*change))
+        refused(lambda a: None, "not one of this opinion manifest", name)
+    (d / "r_opinion_A2.jsonl").write_text(original)
     wrong = [str(x) for x in args]
     wrong[wrong.index("--expect-sha256") + 1] = "0" * 64
     wrong[wrong.index("--out-dir") + 1] = str(tmp_path / "t3")
@@ -356,3 +396,21 @@ def test_cli_score_and_holm(built, tmp_path, capsys):
     assert rs.main(argv) == 2 and "refusing to score" in capsys.readouterr().err
     assert rs.main(["holm", "--family", "primary", "--p", "H1=0.01", "--p", "H2a=0.5", "--p", "H3a=0.5", "--p", "H5=0.5"]) == 0
     assert json.loads(capsys.readouterr().out)["adjusted"]["H1"] == pytest.approx(0.04)
+
+
+def test_the_covariate_correlations_are_spearmans_over_raters_with_no_p_value():
+    assert rs.spearman([1, 2, 3, 4], [0.1, 0.4, 0.5, 0.9]) == pytest.approx(1.0)
+    assert rs.spearman([1, 1, 2, 3], [3, 4, 2, 1]) == pytest.approx(-0.9486832980505138)  # ties take their mid-rank (scipy.stats.spearmanr)
+    assert rs.spearman([2, 2, 2], [1, 2, 3]) is None and rs.spearman([1, 2], [1, 2]) is None
+    trials = [{"rater": f"r{n}", "group": "stranger" if n > 2 else "grantee", "task": "opinion", "arm": "A0", "correct": i < 8 + n * 3}
+              for n in range(5) for i in range(20)]
+    answers = {f"r{n}": {"texting_frequency": n + 1, "ai_familiarity": 7 - n} for n in range(5)}
+    out = rs.covariate_correlations(trials, answers, reps=50)
+    assert set(out) == {"all/opinion/A0", "grantee/opinion/A0", "stranger/opinion/A0"}
+    cell = out["all/opinion/A0"]
+    assert cell["texting_frequency"]["spearman"] == pytest.approx(1.0) and cell["ai_familiarity"]["spearman"] == pytest.approx(-1.0)
+    assert cell["texting_frequency"]["raters"] == 5 and cell["texting_frequency"]["bootstrap_ci95"] == [pytest.approx(1.0)] * 2
+    assert not any(k.startswith("p_") for c in out.values() for v in c.values() for k in v)
+    assert rs.read_covariates(b'{"rater_id": "r0", "texting_frequency": 1, "ai_familiarity": 7}') == {"r0": {"texting_frequency": 1, "ai_familiarity": 7}}
+    with pytest.raises(rs.RatingScoreError):
+        rs.read_covariates(b'{"rater_id": "r0", "texting_frequency": 0, "ai_familiarity": 7}')

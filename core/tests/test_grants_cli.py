@@ -77,6 +77,16 @@ def test_create_inserts_an_invited_grant_over_every_non_vault_facet_and_creates_
     assert headers["Authorization"] == f"Bearer {SERVICE_KEY}" and headers["apikey"] == SERVICE_KEY
 
 
+def test_a_rating_only_grant_has_no_facet_and_the_same_auth_user(world, capsys):
+    code, _, http = run(world, ["create", "--email", EMAIL, "--display-name", "Sam", "--rating-only", "--facets", "work"])
+    assert code == 1 and "no Facets" in capsys.readouterr().err and http.calls == []
+    code, out, http = run(world, ["create", "--email", EMAIL, "--display-name", "Sam", "--rating-only"])
+    (row,) = grants(world[0])
+    assert code == 0 and out == f"created {row[0]} facets=0\n" and (row[5], row[6]) == ([], "invited")
+    assert http.calls[0][3]["app_metadata"] == {"grantee_of": OWNER_A}
+    assert run(world, ["list"])[1].splitlines()[0].endswith(" rating-only")
+
+
 def test_the_handle_fixes_the_pseudonym_and_explicit_facets_replace_the_default(world):
     code, out, _ = run(world, ["create", "--email", EMAIL, "--display-name", "Pat", "--handle", "Patricia  Q", "--facets", "work", "work"])
     (row,) = grants(world[0])

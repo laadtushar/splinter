@@ -1,6 +1,10 @@
-"""Context assembly for the elicitation arms E1, E2 and E3 and their controls (pre-registration Amendment 1g, items 7 and 8).
+"""Context assembly for the decision arms: E0 to E3 and their controls (pre-registration Amendment 1g, items 7 and 8), A0 (H5b) and the
+ADR 0006 adapter arms B1 to B3 (§2 arm table, H6a and H6b).
 
-Every arm answers through the same Twin pipeline, As-of the replay date, with A3's decoding; they differ only in what they may read:
+A0 (H5b) is the odd one out: the untrained base model with no adapter, no retrieval, no brief and no style pool. It reads its sealed bio
+(`eval.arm_a0`, Amendment 1q) and the As-of date, and the same decision message as every arm.
+
+Every other arm but Cø answers through the same Twin pipeline, As-of the replay date, with A3's decoding; they differ only in what they may read:
 
   | Arm  | Generator | May read (besides what every arm reads: the Owner's Records, retrieval, the sealed brief, the style pool) |
   | E0   | A3        | the Owner's Records **without** the elicited ones: the interview and battery Records are hidden from retrieval |
@@ -11,6 +15,12 @@ Every arm answers through the same Twin pipeline, As-of the replay date, with A3
   | Clen | A3        | E0 plus passive text equal in tokens to what E3 adds: a seeded draw of pre-E Records E0 did not retrieve for the item |
   | W1   | W1        | E0's context; the elicited answers are in the adapter's weights only |
   | W2   | W1        | E3's context |
+  | B1   | A3        | E0 plus the learned profile built from the exemplar decision pairs only (`build-exemplar-profile`) |
+  | B2   | A3        | E0's context; a reranker fitted on the exemplar decision pairs picks between candidates (`learners.reranker`) |
+  | B3   | B3        | E0's context; the DPO adapter trained on top of A3's (`voice.train dpo`), checked to be so and not A3's own |
+
+The B arms read no elicited Record, as E0 does ("they read no interview or battery answer", Amendment 1g item 7). B1's profile and
+B2's pairs are the exemplar bank's decision pairs; B3's DPO data must hold them too (its run.json is checked, not its rows).
 
 **Hiding is by Record id.** "E0 reads no elicited answer" is enforced where the frozen test set is: the arm's service is given an
 `ArmFrozen`, the frozen set plus the elicited Records' ids, so retrieval, the claim check's Record loading and the style pool never
@@ -43,11 +53,14 @@ from pathlib import Path
 from typing import Any
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
-from ..learners import Evidence, LearnedProfile, Scope
+from ..learners import Evidence, LearnedProfile, PreferenceReranker, Scope
 from ..learners import profile as profile_mod
 from ..store.retrieval import Line, RetrievedUnit, is_empty_media
+from ..twin.brief import BriefError
 from ..twin.guidance import ExemplarSet, GuidanceInput
 from ..twin.vignettes import HeldOutSet, VignetteBank
+from ..voice.generate import adapter_sha256
+from .arm_a0 import DECISION_INSTRUCTION_SHA256, Bio, load_bio
 from .decisions import ARMS
 from .freeze_input import RecordsError, load_ingested
 from .retrieval_bench import approx_tokens
@@ -55,6 +68,8 @@ from .testset import _hex
 
 ELICITATION = "elicitation"  # the source kind of the elicited Records (`ingestion.parsers.elicitation`)
 PROFILE_FORMAT = "elicited_profile/1"
+EXEMPLAR_PROFILE_FORMAT = "exemplar_profile/1"  # B1's
+B2_CANDIDATES = ("samples", "options")  # what B2 picks between (`decision_runner`); registered: `samples` (Amendment 1t)
 CLEN_SEED = 20261221
 MIN_FILLER_TOKENS = 3  # a last Record is cut only to fit at least this many tokens; less is left out
 
@@ -66,12 +81,15 @@ class ArmError(ValueError):
 @dataclass(frozen=True)
 class ArmSpec:
     arm: str
-    generator: str  # "A3" or "W1": whose adapter generates
+    generator: str  # "A3", "W1" or "B3": whose adapter generates; "base": none (A0)
     elicited: bool = False  # may retrieve the elicited Records (E1 and up; W2 reads E3's context)
     profile: bool = False  # the learned profile block (E2 and up)
     exemplars: bool = False  # the exemplar decision pairs (E3 and up)
     filler: bool = False  # Clen's passive text
     bare: bool = False  # Cø: the generator alone
+    exemplar_profile: bool = False  # B1: a learned profile of the exemplar decision pairs
+    reranker: bool = False  # B2
+    bio: bool = False  # A0: the sealed bio and nothing else
 
 
 SPECS: dict[str, ArmSpec] = {s.arm: s for s in (
@@ -83,6 +101,10 @@ SPECS: dict[str, ArmSpec] = {s.arm: s for s in (
     ArmSpec("Clen", "A3", filler=True),
     ArmSpec("W1", "W1"),
     ArmSpec("W2", "W1", elicited=True, profile=True, exemplars=True),
+    ArmSpec("B1", "A3", exemplar_profile=True),
+    ArmSpec("B2", "A3", reranker=True),
+    ArmSpec("B3", "B3"),
+    ArmSpec("A0", "base", bare=True, bio=True),
 )}
 assert tuple(SPECS) == ARMS, "the arm table must name exactly the arms the decision scorer scores"
 
@@ -164,39 +186,95 @@ class _ReplayLLM:
         return self._text
 
 
+def _profile_data(evidence: list[Evidence], as_of: datetime, llm, *, model: str, owner_id: str, source: dict) -> dict:
+    learner = LearnedProfile(llm)
+    learner.observe(owner_id, evidence)
+    stmts = learner.statements(owner_id, as_of, None)
+    if not stmts:
+        raise ArmError("the profile model returned no statement with a valid citation: nothing to write")
+    return source | {"sections": list(profile_mod.SECTIONS), "prompt_sha256": hashlib.sha256(profile_mod.SYSTEM.encode("utf-8")).hexdigest(),
+                     "model": model, "statements": [{"section": s.section, "text": s.text, "cites": list(s.cites)} for s in stmts]}
+
+
 def build_profile(elicited: ElicitedRecords, llm, *, model: str, owner_id: str = "owner") -> dict:
     """The profile file's content: `LearnedProfile.observe` over the elicited Records (a call of `llm` per batch of 40), then its
     statements as of E. `llm` is `learners.claude_llm(client)` or a fake; `model` only names it in the file."""
-    learner = LearnedProfile(llm)
-    learner.observe(owner_id, elicited.evidence())
-    stmts = learner.statements(owner_id, elicited.closed, None)
-    if not stmts:
-        raise ArmError("the profile model returned no statement with a valid citation: nothing to write")
-    return {"format": PROFILE_FORMAT, "elicited_records_sha256": elicited.sha256, "elicited_records": len(elicited.rows),
-            "sections": list(profile_mod.SECTIONS), "prompt_sha256": hashlib.sha256(profile_mod.SYSTEM.encode("utf-8")).hexdigest(),
-            "model": model, "statements": [{"section": s.section, "text": s.text, "cites": list(s.cites)} for s in stmts]}
+    return _profile_data(elicited.evidence(), elicited.closed, llm, model=model, owner_id=owner_id,
+                         source={"format": PROFILE_FORMAT, "elicited_records_sha256": elicited.sha256, "elicited_records": len(elicited.rows)})
 
 
-def load_profile(path: Path, expect_sha256: str, elicited: ElicitedRecords, owner_id: str) -> tuple[LearnedProfile, str]:
-    """A `LearnedProfile` holding exactly the statements of the profile file (checked against its published sha256, the elicited
-    export it was built from, and the current section list), and the file's sha256."""
+def build_exemplar_profile(exemplars: ExemplarSet, llm, *, model: str, owner_id: str = "owner") -> dict:
+    """B1's profile file: the same learner over the exemplar bank's decision pairs, and nothing elicited."""
+    if not exemplars.items:
+        raise ArmError("no exemplar decision to build a profile from")
+    return _profile_data([e.evidence() for e in exemplars.items], exemplars.items[-1].ts, llm, model=model, owner_id=owner_id,
+                         source={"format": EXEMPLAR_PROFILE_FORMAT, "exemplar_set_sha256": exemplars.sha256, "exemplar_pairs": len(exemplars.items)})
+
+
+def _replay_profile(path: Path, expect_sha256: str, fmt: str, source_key: str, source_sha: str, source: str, evidence: list[Evidence],
+                    as_of: datetime, owner_id: str) -> tuple[LearnedProfile, str]:
     sha = _need_sha(path, expect_sha256, "the profile file")
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except ValueError:
         raise ArmError("the profile file is not JSON") from None
-    if not (isinstance(data, dict) and data.get("format") == PROFILE_FORMAT and isinstance(data.get("statements"), list)):
-        raise ArmError(f"the profile file is not a {PROFILE_FORMAT} file")
-    if data.get("elicited_records_sha256") != elicited.sha256:
-        raise ArmError("the profile was built from another elicited export than this run's")
+    if not (isinstance(data, dict) and data.get("format") == fmt and isinstance(data.get("statements"), list)):
+        raise ArmError(f"the profile file is not a {fmt} file")
+    if data.get(source_key) != source_sha:
+        raise ArmError(f"the profile was built from another {source} than this run's")
     if data.get("sections") != list(profile_mod.SECTIONS):
         raise ArmError("the profile's section list is not the learner's current one: rebuild it (the addendum fixes the list)")
     learner = LearnedProfile(_ReplayLLM(data["statements"]))
-    learner.observe(owner_id, elicited.evidence())
-    got = learner.statements(owner_id, elicited.closed, None)
+    learner.observe(owner_id, evidence)
+    got = learner.statements(owner_id, as_of, None)
     if len(got) != len(data["statements"]) or not got:
-        raise ArmError("the profile file holds a statement the elicited Records do not support (an unknown citation or section)")
+        raise ArmError(f"the profile file holds a statement the {source} and section list do not support (an unknown citation or section)")
     return learner, sha
+
+
+def load_profile(path: Path, expect_sha256: str, elicited: ElicitedRecords, owner_id: str) -> tuple[LearnedProfile, str]:
+    """A `LearnedProfile` holding exactly the statements of the profile file (checked against its published sha256, the elicited
+    export it was built from, and the current section list), and the file's sha256."""
+    return _replay_profile(path, expect_sha256, PROFILE_FORMAT, "elicited_records_sha256", elicited.sha256, "elicited export", elicited.evidence(),
+                           elicited.closed, owner_id)
+
+
+def load_exemplar_profile(path: Path, expect_sha256: str, exemplars: ExemplarSet, owner_id: str) -> tuple[LearnedProfile, str]:
+    """B1's `load_profile`: checked against the exemplar set it was built from."""
+    if not exemplars.items:
+        raise ArmError("no exemplar decision: there is no profile to load")
+    return _replay_profile(path, expect_sha256, EXEMPLAR_PROFILE_FORMAT, "exemplar_set_sha256", exemplars.sha256, "exemplar set",
+                           [e.evidence() for e in exemplars.items], exemplars.items[-1].ts, owner_id)
+
+
+# --- B3's adapter ----------------------------------------------------------------------------------------------------------
+
+def check_b3_adapter(adapter: str | Path, a3_adapter: str | Path) -> dict:
+    """B3's provenance, or ArmError. The adapter must not be A3's, and the `run.json` `voice.train dpo` wrote beside it must say it
+    is a completed DPO run that produced these weights starting from A3's, on data holding the exemplar decision pairs. Returns the hashes every row records."""
+    try:
+        own, a3 = adapter_sha256(adapter), adapter_sha256(a3_adapter)
+    except (ValueError, OSError) as e:
+        raise ArmError(f"arm B3: an adapter cannot be read ({e})") from None
+    if own == a3:
+        raise ArmError("arm B3: --adapter is A3's own adapter: that run would be E0 under B3's name")
+    here = Path(adapter) if Path(adapter).is_dir() else Path(adapter).parent
+    # `voice.train` writes `<out>/run.json` beside the folder `<out>/adapter/` it saves the weights in
+    path = here / "run.json" if (here / "run.json").is_file() else here.parent / "run.json"
+    try:
+        run = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        raise ArmError("arm B3: no readable run.json beside --adapter (the record `voice.train dpo` writes)") from None
+    want = {"stage": "dpo", "status": "completed", "adapter_sha256": own, "init_adapter_sha256": a3}
+    wrong = [k for k, v in want.items() if not isinstance(run, dict) or run.get(k) != v]
+    if wrong:
+        raise ArmError(f"arm B3: the adapter's run.json does not show a DPO stage on A3's adapter (differs in: {', '.join(wrong)})")
+    data = run.get("data")
+    exemplars = data.get("exemplars") if isinstance(data, dict) else None
+    if not (isinstance(exemplars, dict) and exemplars.get("pairs") and exemplars.get("exemplar_set_sha256")):
+        raise ArmError("arm B3: its DPO data held no exemplar decision pair (export it with --exemplar-bank, --exemplar-answers and --heldout-manifest)")
+    return {"b3_exemplar_set_sha256": exemplars["exemplar_set_sha256"], "b3_exemplar_pairs": exemplars["pairs"], "b3_rows_by_source": data.get("rows_by_source"),
+            "b3_adapter_sha256": own, "a3_adapter_sha256": a3, "b3_run_sha256": file_sha256(path)}
 
 
 # --- hiding and filling ----------------------------------------------------------------------------------------------------
@@ -302,6 +380,9 @@ class ArmContext:
     elicited_ids: frozenset[str] = frozenset()
     plan: FillerPlan | None = None
     facts: dict = field(default_factory=dict)  # recorded on every row: hashes and counts
+    reranker: PreferenceReranker | None = None  # B2
+    b2_candidates: str | None = None
+    bio: Bio | None = None  # A0
 
     @property
     def generator(self):
@@ -309,32 +390,56 @@ class ArmContext:
 
 
 def build_arm(arm: str, base, *, elicited: ElicitedRecords | None = None, profile: tuple[LearnedProfile, str] | None = None,
-              exemplars: ExemplarSet | None = None, passive: Sequence[tuple[Line, str]] | None = None, clen_seed: int = CLEN_SEED) -> ArmContext:
-    """`base`: an AskService built as replay builds A3's (its generator is the arm's: A3's adapter, or W1's for W1 and W2). Returns the
+              exemplars: ExemplarSet | None = None, passive: Sequence[tuple[Line, str]] | None = None, clen_seed: int = CLEN_SEED,
+              b2_candidates: str | None = None, b3: dict | None = None, bio: Bio | None = None) -> ArmContext:
+    """`base`: an AskService built as replay builds A3's (its generator is the arm's: A3's adapter, W1's for W1 and W2, B3's for B3). Returns the
     arm's service (`AskService.derived`) and the facts its rows record. ArmError when an input the arm reads is missing."""
     if arm not in SPECS:
         raise ArmError(f"unknown arm {arm!r}: the arms are {', '.join(SPECS)}")
     spec = SPECS[arm]
-    facts: dict[str, Any] = {"arm": arm, "generator": spec.generator, "elicited_visible": spec.elicited, "profile": spec.profile,
+    facts: dict[str, Any] = {"arm": arm, "generator": spec.generator, "elicited_visible": spec.elicited, "profile": spec.profile or spec.exemplar_profile,
                              "exemplars": len(exemplars.items) if spec.exemplars and exemplars else 0}
+    if spec.bio:
+        if bio is None:
+            raise ArmError(f"arm {arm} needs the sealed bio (--bio and --expect-bio-sha256)")
+        facts |= {"bio_sha256": bio.sha256, "instruction_sha256": DECISION_INSTRUCTION_SHA256}
     if spec.bare:
-        return ArmContext(arm, spec, base, facts=facts)
+        return ArmContext(arm, spec, base, facts=facts, bio=bio if spec.bio else None)
     if elicited is None:
         raise ArmError(f"arm {arm} needs the elicited Records' export (it reads them, or must not)")
     ids = elicited.ids
     facts["elicited_records_sha256"] = elicited.sha256
     frozen = base.frozen if spec.elicited else ArmFrozen(base.frozen, ids)
     guidance = database = plan = None
-    if spec.profile:
+    has_profile = spec.profile or spec.exemplar_profile
+    if has_profile:
         if profile is None:
-            raise ArmError(f"arm {arm} needs the learned profile (`build-profile`, then --profile)")
+            raise ArmError(f"arm {arm} needs the learned profile (`build-profile` or, for B1, `build-exemplar-profile`, then --profile)")
         facts["profile_sha256"] = profile[1]
+    if spec.exemplar_profile or spec.reranker:
+        if exemplars is None:
+            raise ArmError(f"arm {arm} needs the exemplar decision pairs (--exemplar-bank and --exemplar-answers)")
+        facts["exemplar_set_sha256"] = exemplars.sha256
+    reranker = None
+    if spec.reranker:
+        if b2_candidates not in B2_CANDIDATES:
+            raise ArmError(f"arm B2 needs --b2-candidates ({' or '.join(B2_CANDIDATES)}): what the reranker picks between")
+        embedder = base.embedder
+        reranker = PreferenceReranker(lambda texts: embedder.embed(texts, query=False))
+        reranker.observe(base.config.owner_id, [e.evidence() for e in exemplars.items])
+        facts["b2_candidates"] = b2_candidates
+        facts["b2_embed_model"] = getattr(embedder, "name", None)
+        facts["b2_pair_accuracy"] = reranker.pair_accuracy(base.config.owner_id, max(e.ts for e in exemplars.items)) if exemplars.items else {"n": 0}
+    if spec.generator == "B3":
+        if b3 is None:
+            raise ArmError("arm B3 needs --a3-adapter, to check that --adapter is a DPO stage on A3's")
+        facts |= b3
     if spec.exemplars:
         if exemplars is None:
             raise ArmError(f"arm {arm} needs the exemplar decision pairs (--exemplar-bank and --exemplar-answers)")
         facts["exemplar_set_sha256"] = exemplars.sha256
-    if spec.profile or spec.exemplars:
-        guidance = GuidanceInput(learner=profile[0] if spec.profile else None, exemplars=exemplars if spec.exemplars else None)
+    if has_profile or spec.exemplars:
+        guidance = GuidanceInput(learner=profile[0] if has_profile else None, exemplars=exemplars if spec.exemplars else None)
     if spec.filler:
         if passive is None:
             raise ArmError("arm Clen needs --passive-records")
@@ -344,7 +449,7 @@ def build_arm(arm: str, base, *, elicited: ElicitedRecords | None = None, profil
     changes = {"frozen": frozen, "guidance": guidance}
     if database is not None:
         changes["database"] = database
-    return ArmContext(arm, spec, base.derived(**changes), ids, plan, facts)
+    return ArmContext(arm, spec, base.derived(**changes), ids, plan, facts, reranker, b2_candidates if reranker else None)
 
 
 def preflight_elicited_stored(ctx: ArmContext, caller, as_of: datetime) -> None:
@@ -359,7 +464,7 @@ def preflight_elicited_stored(ctx: ArmContext, caller, as_of: datetime) -> None:
     missing = len(ctx.elicited_ids) - len({ln.record_id.hex() for ln in found})
     if missing:
         raise ArmError(f"arm {ctx.arm}: {missing} of {len(ctx.elicited_ids)} elicited Records are not readable As-of {as_of.isoformat()} "
-                       "(load them into the store with the ingestion `load` step, and re-embed)")
+                       "(load them with `python -m splinter.store.load`, then run `python -m splinter.store.embedding`)")
 
 
 def check_index_ready(svc, caller) -> None:
@@ -375,7 +480,10 @@ def check_index_ready(svc, caller) -> None:
 
 
 def check_as_of(inputs: ArmInputs, as_of: datetime) -> None:
-    """An arm that reads, or must not read, the elicited Records is asked As-of a date after the elicitation closed."""
+    """An arm that reads, or must not read, the elicited Records is asked As-of a date after the elicitation closed; A0 As-of a date
+    its bio covers."""
+    if inputs.bio is not None and not inputs.bio.applies_to(as_of):
+        raise ArmError(f"--as-of ({as_of.isoformat()}) is before the bio's cutoff T = {inputs.bio.t}: the bio was written from later text")
     if inputs.elicited is not None and as_of <= inputs.elicited.closed:
         raise ArmError(f"--as-of ({as_of.isoformat()}) is not after E ({inputs.elicited.closed.isoformat()}): the elicited answers would not exist yet")
 
@@ -430,18 +538,23 @@ def parse_closed(text: str) -> datetime:
 def add_arm_arguments(ap: argparse.ArgumentParser) -> None:
     """The flags that say what an arm may read; shared by `probe_runner run` (W1, E3) and `decision_runner run` (every arm)."""
     g = ap.add_argument_group("arm context (Amendment 1g item 7); which flags an arm needs is in `eval.elicitation_arms`")
-    g.add_argument("--elicited-records", type=Path, help="the elicited Records' export (every arm but Cø: E0, Clen and W1 must not read them, E1 up must)")
+    g.add_argument("--bio", type=Path, help="A0: the sealed bio (`arm_a0 build-bio`)")
+    g.add_argument("--expect-bio-sha256", help="its sha256, BIO_SHA of the freeze addendum")
+    g.add_argument("--elicited-records", type=Path, help="the elicited Records' export (every arm but Cø and A0: E0, Clen and W1 must not read them, E1 up must)")
     g.add_argument("--expect-elicited-sha256", help="its sha256, from the elicitation addendum's second entry")
     g.add_argument("--elicitation-closed", help="E, the date the elicitation closed (ISO 8601 with a zone); no elicited Record may be later")
-    g.add_argument("--profile", type=Path, help="E2, E3, W2: the learned-profile file `build-profile` wrote")
+    g.add_argument("--profile", type=Path, help="E2, E3, W2: the learned-profile file `build-profile` wrote; B1: the one `build-exemplar-profile` wrote")
     g.add_argument("--expect-profile-sha256", help="its sha256, from the elicitation addendum")
-    g.add_argument("--exemplar-bank", type=Path, help="E3, W2: the exemplar vignette bank (the bank the review queue served)")
-    g.add_argument("--exemplar-answers", type=Path, help="E3, W2: the Owner's `decision` feedback events as JSON Lines "
+    g.add_argument("--exemplar-bank", type=Path, help="E3, W2, B1, B2: the exemplar vignette bank (the bank the review queue served)")
+    g.add_argument("--exemplar-answers", type=Path, help="E3, W2, B1, B2: the Owner's `decision` feedback events as JSON Lines "
                    "({decision_prompt_id, decision_answer}), unrevoked")
-    g.add_argument("--heldout-manifest", type=Path, help="E3, W2: the held-out manifest (`python -m splinter.twin.vignettes heldout`): "
+    g.add_argument("--heldout-manifest", type=Path, help="E3, W2, B1, B2: the held-out manifest (`python -m splinter.twin.vignettes heldout`): "
                    "the exemplar bank is refused if it holds a held-out item")
     g.add_argument("--passive-records", type=Path, help="Clen: the ingestion output whose pre-E Records it may draw")
     g.add_argument("--clen-seed", type=int, default=CLEN_SEED, help="Clen's draw seed (recorded in every row)")
+    g.add_argument("--b2-candidates", choices=B2_CANDIDATES, help="B2 (required, no default): `samples` picks between A3's reply and its five "
+                   "samples; `options` always ranks both options")
+    g.add_argument("--a3-adapter", help="B3 (required): A3's adapter, which --adapter must be a DPO stage on and must not equal")
 
 
 @dataclass
@@ -451,6 +564,9 @@ class ArmInputs:
     exemplars: ExemplarSet | None = None
     passive: list[tuple[Line, str]] | None = None
     clen_seed: int = CLEN_SEED
+    b2_candidates: str | None = None
+    b3: dict | None = None
+    bio: Bio | None = None
 
 
 def _need(args, flag: str, arm: str):
@@ -475,25 +591,36 @@ def load_arm_inputs(args, arm: str, owner_id: str) -> ArmInputs:
     """Load and check what `arm` reads, from the flags of `add_arm_arguments`. ArmError (or VignetteError) names a flag or a count."""
     spec = SPECS[arm]
     out = ArmInputs(clen_seed=args.clen_seed)
+    if spec.bio:
+        try:
+            out.bio = load_bio(_need(args, "bio", arm), _need(args, "expect_bio_sha256", arm))
+        except BriefError as e:
+            raise ArmError(f"arm {arm}: {e}") from None
     if spec.bare:
         return out
     out.elicited = load_elicited(_need(args, "elicited_records", arm), _need(args, "expect_elicited_sha256", arm),
                                  parse_closed(_need(args, "elicitation_closed", arm)))
+    if spec.reranker:
+        out.b2_candidates = _need(args, "b2_candidates", arm)
+    if spec.generator == "B3":
+        out.b3 = check_b3_adapter(_need(args, "adapter", arm), _need(args, "a3_adapter", arm))
     if spec.profile:
         out.profile = load_profile(_need(args, "profile", arm), _need(args, "expect_profile_sha256", arm), out.elicited, owner_id)
-    if spec.exemplars:
+    if spec.exemplars or spec.exemplar_profile or spec.reranker:
         heldout = HeldOutSet.load(_need(args, "heldout_manifest", arm))
         bank = VignetteBank.load(_need(args, "exemplar_bank", arm))
         out.exemplars = ExemplarSet.build(bank, load_events(_need(args, "exemplar_answers", arm)), heldout=heldout)
+    if spec.exemplar_profile:
+        out.profile = load_exemplar_profile(_need(args, "profile", arm), _need(args, "expect_profile_sha256", arm), out.exemplars, owner_id)
     if spec.filler:
         out.passive = load_passive(_need(args, "passive_records", arm), out.elicited)
     return out
 
 
 def main(argv: Sequence[str] | None = None, *, llm_factory=None) -> int:
-    """`build-profile`: write E2's learned profile from the elicited Records (a model call per batch of 40; the Owner's choice to send
+    """`build-exemplar-profile` writes B1's; `build-profile`: write E2's learned profile from the elicited Records (a model call per batch of 40; the Owner's choice to send
     these already-pseudonymised texts to Anthropic, as for every learner). Prints the file's sha256 and counts."""
-    ap = argparse.ArgumentParser(prog="python -m splinter.eval.elicitation_arms", description="E2's learned profile (Amendment 1g item 7)")
+    ap = argparse.ArgumentParser(prog="python -m splinter.eval.elicitation_arms", description="The learned profiles of E2 (Amendment 1g item 7) and B1")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build-profile", help="build the learned profile from the elicited Records and write it (private, mode 600)")
     b.add_argument("--elicited-records", type=Path, required=True)
@@ -501,10 +628,20 @@ def main(argv: Sequence[str] | None = None, *, llm_factory=None) -> int:
     b.add_argument("--elicitation-closed", required=True)
     b.add_argument("--model", default="claude-haiku-5-5", help="the profile model (`learners.llm.DEFAULT_MODEL`); recorded in the file")
     b.add_argument("--out", type=Path, required=True, help="the profile file (new; refused inside the public repo)")
+    x = sub.add_parser("build-exemplar-profile", help="B1: build the learned profile from the exemplar decision pairs and write it")
+    x.add_argument("--exemplar-bank", type=Path, required=True)
+    x.add_argument("--exemplar-answers", type=Path, required=True)
+    x.add_argument("--heldout-manifest", type=Path, required=True, help="the exemplar bank is refused if it holds a held-out item")
+    x.add_argument("--model", default="claude-haiku-5-5")
+    x.add_argument("--out", type=Path, required=True, help="the profile file (new; refused inside the public repo)")
     args = ap.parse_args(argv)
     try:
         refuse_public_repo(args.out)
-        elicited = load_elicited(args.elicited_records, args.expect_elicited_sha256, parse_closed(args.elicitation_closed))
+        if args.cmd == "build-profile":
+            elicited = load_elicited(args.elicited_records, args.expect_elicited_sha256, parse_closed(args.elicitation_closed))
+        else:
+            exemplars = ExemplarSet.build(VignetteBank.load(args.exemplar_bank), load_events(args.exemplar_answers),
+                                          heldout=HeldOutSet.load(args.heldout_manifest))
         if llm_factory is None:
             import anthropic
 
@@ -513,7 +650,8 @@ def main(argv: Sequence[str] | None = None, *, llm_factory=None) -> int:
             llm = claude_llm(anthropic.Anthropic(), model=args.model)  # ANTHROPIC_API_KEY from the environment, SDK default
         else:
             llm = llm_factory()
-        data = build_profile(elicited, llm, model=args.model)
+        data = (build_profile(elicited, llm, model=args.model) if args.cmd == "build-profile"
+                else build_exemplar_profile(exemplars, llm, model=args.model))
         from .questions import write_private
 
         raw = (json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode("utf-8")
@@ -521,8 +659,8 @@ def main(argv: Sequence[str] | None = None, *, llm_factory=None) -> int:
     except (ArmError, PublicRepoError, FileExistsError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    print(json.dumps({"profile_sha256": hashlib.sha256(raw).hexdigest(), "statements": len(data["statements"]),
-                      "elicited_records": data["elicited_records"], "sections": data["sections"]}))
+    print(json.dumps({"profile_sha256": hashlib.sha256(raw).hexdigest(), "statements": len(data["statements"]), "sections": data["sections"]}
+                     | {k: data[k] for k in ("elicited_records", "exemplar_pairs") if k in data}))
     return 0
 
 

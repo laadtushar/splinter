@@ -46,7 +46,7 @@ export function SignIn({ notice }: { notice?: string }) {
     <>
       <h1>Sign in</h1>
       {notice && <p role="status">{notice}</p>}
-      <p className="muted">This chat is by invitation only.</p>
+      <p className="muted">This site is by invitation only.</p>
       {step === "email" ? (
         <form onSubmit={sendCode}>
           <div className="field">

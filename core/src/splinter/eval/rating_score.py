@@ -1,7 +1,7 @@
 """Scoring the rating trials: H1 (primary), H1b, H4, H7, H8 (secondary), the confidence ROC and the ranking subtask.
 
   python -m splinter.eval.rating_score score --trials trials_a.jsonl [--trials ...] --key rating_key.jsonl --ratings ratings.jsonl \
-      --report-out report.json [--reps 2000] [--seed N]
+      [--covariates covariates.jsonl] --report-out report.json [--reps 2000] [--seed N]
   python -m splinter.eval.rating_score holm --family primary|secondary --p NAME=VALUE [--p ...]
 
 The inputs are the blind trial files `rating_trials build` wrote, the key file (a separate argument, held by the trusted person until the analysis
@@ -27,19 +27,22 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
   class is "real is on the left"), AUC by Mann-Whitney with ties half; the A0 minus A3 AUC contrast is a paired t, two-sided.
 * Ranking (secondary): the share of pools where the real answer was ranked first per rater group, with a cluster bootstrap over raters and
   prompts (resampling both), the mean rank per option kind, and the A0 minus A3 mean-rank contrast (paired by rater, two-sided).
+* Covariates (exploratory, Amendment 1 item 3; `--covariates`, the file `rating_site export --covariates-out` writes): Spearman
+  correlation of texting frequency and of AI familiarity with per-rater accuracy, with a CI and no p-value.
 * Signal detection (descriptive): d' = sqrt(2) z(accuracy) per rater with the 1/(2n) correction, and the share of "left" choices.
 * A0o (Claude with the bio, Amendment 1q) is descriptive only: its detection rate with an interval and its difference to A3 with an interval, no test and
   no p-value; it is in no hypothesis and no family. Neither is any arm other than those named above.
 
-**Left out, and why.** The registered mixed-effects logistic (`correct ~ arm + position + (1 | rater/item)`, estimation only): it needs scipy or
-statsmodels, neither is a dependency of core, and a hand-rolled Laplace fit would be a new numerical method with no test oracle here. The rater-level
-tests above are the confirmatory ones (§5), so no confirmatory result waits on it. Also not implemented: the attention-check sensitivity run
-(no attention check is registered), the two covariate correlations, and the sensitivity of H1 to unequal trial counts.
+**Elsewhere.** The registered mixed-effects logistic (`correct ~ arm + position + (1 | rater/item)`, estimation only) is not fitted here:
+`mixed_model` exports its data from the same join and `mixed_model.R` fits it with R's lme4; no confirmatory result waits on it.
+**Left out.** The attention-check sensitivity run (no attention check is registered), and the sensitivity of H1 to unequal trial counts.
 
 **Not registered; the choices made (needs registration).** The direction of the H4 pooled test and its minimum pairs; a test for H4's strata that
 treats pairs as independent (the per-stratum raters may be one; it is anticonservative with item clustering); the minimum completed trials for H7,
 H8, the AUC and ranking contrasts (the H1 rule, 20); the direction of the confidence and ranking contrasts (two-sided); that the two contrasts of H8 for
-an arm are separate secondary tests; the ranking bootstrap's repetitions and seed.
+an arm are separate secondary tests; the ranking bootstrap's repetitions and seed. For the covariate correlations only "Spearman, with CIs, against per-rater accuracy"
+is registered: they are given per task and arm, over all raters and per rater group, over raters with at least `MIN_TRIALS`
+completed trials there; the CI is a percentile bootstrap over raters (the ranking's repetitions and seed).
 
 The t distribution is computed from the regularised incomplete beta in `intervals.py` (scipy is not a dependency); tests check it against scipy. The Holm
 adjustment is `decisions.holm`. Reports hold counts, rates and intervals only (no id, text or rater id) and go to a new private file.
@@ -55,7 +58,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from statistics import NormalDist
+from statistics import NormalDist, correlation
 
 from ..feedback.export import PublicRepoError, code_version_now
 from .decisions import holm, mcnemar_one_sided
@@ -382,6 +385,58 @@ def ranking(pools, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, mi
     return out
 
 
+COVARIATES = ("texting_frequency", "ai_familiarity")
+
+
+def _midranks(xs: Sequence[float]) -> list[float]:
+    order = sorted(xs)
+    return [order.index(x) + (order.count(x) + 1) / 2 for x in xs]
+
+
+def spearman(x: Sequence[float], y: Sequence[float]) -> float | None:
+    """Pearson's r of the mid-ranks; None with fewer than 3 pairs or no spread on a side."""
+    if len(x) < 3 or len(set(x)) < 2 or len(set(y)) < 2:
+        return None
+    return correlation(_midranks(x), _midranks(y))
+
+
+def covariate_correlations(trials, answers: Mapping[str, Mapping[str, int]], *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED,
+                           min_trials: int = MIN_TRIALS) -> dict:
+    """Exploratory (Amendment 1 item 3): per task and arm, Spearman of each covariate with per-rater accuracy, with a bootstrap CI over raters."""
+    out: dict = {}
+    for task, arm in sorted({(t["task"], t["arm"]) for t in trials if t["task"] != "h4"}):
+        by_group = {g: rater_acc(trials, group=g, task=task, arm=arm, min_trials=min_trials) for g in ("grantee", "stranger")}
+        for group, acc in (("all", by_group["grantee"] | by_group["stranger"]), *by_group.items()):
+            raters = sorted(set(acc) & set(answers))
+            if not raters:
+                continue
+            cell = out.setdefault(f"{group}/{task}/{arm}", {})
+            for name in COVARIATES:
+                pairs = [(answers[r][name], acc[r][0] / acc[r][1]) for r in raters]
+                rho = spearman(*zip(*pairs, strict=True))
+                rng, boots = random.Random(seed), []
+                for _ in range(reps if rho is not None else 0):
+                    sample = [pairs[rng.randrange(len(pairs))] for _ in pairs]
+                    value = spearman(*zip(*sample, strict=True))
+                    if value is not None:
+                        boots.append(value)
+                boots.sort()
+                ci = [boots[int(0.025 * len(boots))], boots[math.ceil(0.975 * len(boots)) - 1]] if boots else None
+                cell[name] = {"raters": len(raters), "spearman": rho, "bootstrap_ci95": ci}
+    return out
+
+
+def read_covariates(data: bytes) -> dict[str, dict[str, int]]:
+    """{rater: its two answers} from the file `rating_site export --covariates-out` writes."""
+    out: dict[str, dict[str, int]] = {}
+    for no, r in enumerate(_jsonl(data, "covariates"), start=1):
+        rid = r.get("rater_id")
+        if not isinstance(rid, str) or rid in out or any(type(r.get(n)) is not int or not 1 <= r[n] <= 7 for n in COVARIATES):
+            raise RatingScoreError(f"covariates line {no}: need a new rater_id and both answers, 1 to 7")
+        out[rid] = {n: r[n] for n in COVARIATES}
+    return out
+
+
 def descriptive(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     """Per group, task and arm: the rater-level accuracy with its t interval (arms not in any hypothesis, A0o, included), d' and the share of left choices."""
     out: dict = {}
@@ -438,6 +493,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--trials", type=Path, action="append", required=True)
     s.add_argument("--key", type=Path, required=True)
     s.add_argument("--ratings", type=Path, required=True)
+    s.add_argument("--covariates", type=Path, help="covariates.jsonl of `rating_site export`: adds the exploratory correlations")
     s.add_argument("--report-out", type=Path, required=True)
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
@@ -460,7 +516,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             key = args.key.read_bytes()
             ratings = args.ratings.read_bytes()
             files = [p.read_bytes() for p in args.trials]
-            report = analyse(join(files, key, ratings), reps=args.reps, seed=args.seed)
+            joined = join(files, key, ratings)
+            report = analyse(joined, reps=args.reps, seed=args.seed)
+            if args.covariates:
+                data = args.covariates.read_bytes()
+                report |= {"covariate_correlations_exploratory": covariate_correlations(joined["trials"], read_covariates(data), reps=args.reps, seed=args.seed),
+                           "covariates_sha256": sha256_bytes(data)}
             report |= {"ratings_sha256": sha256_bytes(ratings), "trial_files_sha256": sorted(sha256_bytes(f) for f in files), "code_version": code_version_now()}
             write_private(args.report_out, (json.dumps(report, indent=1, sort_keys=True) + "\n").encode("utf-8"))
     except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError) as e:

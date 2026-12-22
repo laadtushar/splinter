@@ -13,7 +13,8 @@ What a row is
   stored as ids, and exporting their text would put the corpus into a training file.
 
 What never gets a row (each event is counted once, under the first reason that applies, in `REASONS` order)
-  another Owner's rows; `revoked_at` events; `exclude_from_training`; kind `decision`; fact rewrites and
+  another Owner's rows; `revoked_at` events; `exclude_from_training`; kind `decision` (it has no Twin turn; the exemplar
+  bank's pairs enter through `exemplars.py`); fact rewrites and
   untagged rewrites; erased turns; a Grant that is withdrawn or not active, or a Grantee conversation with
   no `agreed` record (rater's Grant and the turn's Grant both); a thumb on a turn whose claim check failed
   (recomputed from the turn, so a stale flag cannot let one through); paused turns and canned replies
@@ -78,6 +79,17 @@ def _norm(s: str) -> str:
     return " ".join(s.casefold().split())
 
 
+def frozen_needles(texts: Sequence[str]) -> list[str]:
+    """The frozen texts long enough to be looked for, normalised as `holds_frozen_text` compares them."""
+    return sorted({n for n in map(_norm, texts) if len(n) >= MIN_FROZEN_TEXT_CHARS})
+
+
+def holds_frozen_text(body: dict, needles: Sequence[str]) -> bool:
+    """Whether any message of a row's `body` contains one of `needles` (`frozen_needles`)."""
+    texts = [_norm(m["content"]) for k in ("prompt", "chosen", "rejected", "completion") for m in body.get(k, ())]
+    return any(f in x for x in texts for f in needles)
+
+
 def _msg(role: str, content: str) -> dict:
     return {"role": role, "content": content}
 
@@ -103,7 +115,7 @@ def build_export(source: ExportSource, frozen: FrozenTestSet | None, *, validati
             raise ValueError(f"{name} must be timezone-aware")
     if not validation_start < validation_end:
         raise ValueError("validation_start must be before validation_end")
-    frozen_texts = sorted({n for n in map(_norm, source.frozen_texts) if len(n) >= MIN_FROZEN_TEXT_CHARS})
+    frozen_texts = frozen_needles(source.frozen_texts)
 
     turns = {t.id: t for t in source.turns}
     by_conv: dict[str, list[TurnRow]] = {}
@@ -208,8 +220,7 @@ def build_export(source: ExportSource, frozen: FrozenTestSet | None, *, validati
                 return "identical_pair", []
             body = {"prompt": prompt, "chosen": [_msg("assistant", chosen)], "rejected": [_msg("assistant", rejected)]}
             row = Row("dpo", split, body, meta | {"source": source_name})
-        texts = [_norm(m["content"]) for k in ("prompt", "chosen", "rejected", "completion") for m in row.body.get(k, ())]
-        if frozen_texts and any(f in x for x in texts for f in frozen_texts):
+        if holds_frozen_text(row.body, frozen_texts):
             return "frozen_text", []
         key = repr((row.fmt, row.split, row.body))
         if key in seen:

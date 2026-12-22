@@ -2,6 +2,9 @@ import { vi } from "vitest";
 
 export const SESSION = { access_token: "tok-1", user: { id: "u1" } };
 
+/** A session whose access token carries these `app_metadata` claims, as the access-token hook's does. */
+export const tokenSession = (app_metadata: object) => ({ access_token: `h.${btoa(JSON.stringify({ app_metadata }))}.s`, user: { id: "u1" } });
+
 export type AuthMock = {
   signInWithOtp: ReturnType<typeof vi.fn>;
   verifyOtp: ReturnType<typeof vi.fn>;

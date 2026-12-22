@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> **Status (2026-12-20):** Built so far (core/src/splinter/**, supabase/migrations/**): Ingestion, Privacy `process`, the Record store (`records.*`), Access (`access.*` grants, consent records, sign-in hook, Owner CLI), Twin conversation (`/v1/ask`, `/v1/feedback`, `/v1/withdraw`, `/v1/review/*`, `/v1/grants/*`, `/healthz`), the learner seam (ADR 0006) and parts of Evaluation. Not built: Self-model, Agency, Voice serving, Facts/Episodes, the Vault as a store. The text below is the 2026-12-05 design except where marked "Now:".
+> **Status (2026-12-21):** Built so far (core/src/splinter/**, supabase/migrations/**): Ingestion, Privacy `process`, the Record store (`records.*`), Access (`access.*` grants, consent records, sign-in hook, Owner CLI), Twin conversation (`/v1/ask`, `/v1/feedback`, `/v1/withdraw`, `/v1/review/*`, `/v1/grants/*`, `/v1/rating/*`, `/healthz`), the rating page for the study's raters, with rating-only Grants for strangers (`access.grant.kind`, `twin.rating_*`, web `/rate`), the learner seam (ADR 0006, with the learned-profile and reranker adapters and the decision arms B1 to B3) and parts of Evaluation. Voice exists offline only: training export, trainer, generator and memorisation audit. Not built: the Self-model beyond its sealed brief, Agency, Voice serving, Facts/Episodes, the Vault as a store. The text below is the 2026-12-05 design except where marked "Now:".
 
 ## Functional Requirements Summary
 Splinter builds a Twin of one Owner from their own data and answers, decides and writes as the Owner would As-of a date (docs/REQUIREMENTS.md FR-1…FR-8). v1: one Owner, cloud web app, closed testing group of Testers receiving autonomous Actions. v2: many Owners granting scoped access to Grantees. Every step feeds a pre-registered research study.
@@ -11,7 +11,7 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 | Ingestion | Parses exports into dated RawRecords (MemryLab parsers ported) | Supporting | Pipeline (Python batch). Now: `python -m splinter.ingestion` (core/src/splinter/ingestion/cli.py) |
 | Privacy processing | Pseudonyms, Consent status, special-category removal, Vault routing, consent events | Supporting | Pipeline (Python batch) |
 | Record store | Pseudonymised Records, Facets, As-of retrieval under RLS | Core | Twin core (Python service) + Supabase |
-| Self-model | Evidence-linked Signatures, Relationship profiles, Decision ledger, As-of materialisation, briefs | Core | Twin core (not built; behaviour guidance is the learner seam, ADR 0006) |
+| Self-model | Evidence-linked Signatures, Relationship profiles, Decision ledger, As-of materialisation, briefs | Core | Twin core (only the sealed brief is built; behaviour guidance is the learner seam, ADR 0006) |
 | Twin conversation | Answers and Action decisions, disclosure, leak scan, Transcripts | Core | Twin core |
 | Evaluation | Pre-registered experiments on the production code path | Core | Twin core package, run offline |
 | Access | Grants, consent records, `active_grant_facets()`, sign-in token hook; Facets are labels on Records and Role templates are not built | Core | SQL functions + Owner CLI (Python, `python -m splinter.twin.grants`) |
@@ -32,7 +32,7 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 ## Coupling Assessment
 | Integration | Strength | Distance | Volatility | Balanced? |
 |---|---|---|---|---|
-| Web → Twin core (`/v1/ask`, `/v1/feedback`, `/v1/withdraw`, `/v1/review/*`, `/v1/grants/*`; `/v1/decide-action` and `/v1/decisions` are not built) | Contract | High | High | Yes |
+| Web → Twin core (`/v1/ask`, `/v1/feedback`, `/v1/withdraw`, `/v1/review/*`, `/v1/grants/*`, `/v1/rating/*`; `/v1/decide-action` and `/v1/decisions` are not built) | Contract | High | High | Yes |
 | Twin conversation ↔ Self-model ↔ Record store | Model, in-process | Low | High | Yes (cohesion) |
 | Access → Record store (RLS) | Contract (`active_grant_facets()` only; was `allowed_facets()`) | Medium | High | Yes, after rebalancing |
 | Ingestion → Privacy | Model (staging) | Low | Low | Yes (low volatility) |

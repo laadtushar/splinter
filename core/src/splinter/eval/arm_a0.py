@@ -31,6 +31,9 @@ written as an eval replay (style pool `ARM_A0_POOL`), the same budget and step-d
 `generator` block (adapter sha256 null, base model revision, seed, decoding, prompt template sha256), as A2's do. Claude's reply is
 asked for through the Twin's reply schema, which the API enforces; the system text does not mention it, so both arms see the same text.
 
+**Decisions (H5b).** `eval.decision_runner run --arm A0` puts the held-out vignettes to the same model and bio. The system block is
+`system_text` with `DECISION_INSTRUCTION` in place of the chat-reply `INSTRUCTION`; the user message is the decision template every arm gets.
+
 Standard library only apart from the Anthropic client, which is imported only for a real build.
 """
 
@@ -75,6 +78,13 @@ INSTRUCTION = (
     "their life that you were not told, say you are not sure instead of making one up. Write the reply itself and nothing else."
 )
 INSTRUCTION_SHA256 = text_sha256(INSTRUCTION)
+
+# H5b: A0 on the held-out vignettes (`eval.decision_runner`), where the chat-reply instruction does not fit.
+DECISION_INSTRUCTION = (
+    "You answer for one person, who is described below. You are given a situation with two options. Answer as they would choose, "
+    "in the first person. You know only what the description and the message tell you, and nothing that happened after the As-of date."
+)
+DECISION_INSTRUCTION_SHA256 = text_sha256(DECISION_INSTRUCTION)
 
 BUILD_SYSTEM = (
     "You write a short bio of one person, for an assistant that must reply as them. You are given a longer description of their "
@@ -148,9 +158,9 @@ def check_items(items: Sequence[ReplayItem], bio: Bio) -> None:
 
 # --- the prompt ---------------------------------------------------------------------------------------------------
 
-def system_text(bio: Bio, as_of: datetime) -> str:
+def system_text(bio: Bio, as_of: datetime, instruction: str = INSTRUCTION) -> str:
     """The one system block's text: the instruction, the As-of date and the bio. The same bytes for A0 and A0o."""
-    return f"{INSTRUCTION}\n\nAs-of date: {as_of:%Y-%m-%d}\n\nDescription:\n{bio.text}"
+    return f"{instruction}\n\nAs-of date: {as_of:%Y-%m-%d}\n\nDescription:\n{bio.text}"
 
 
 def prompt(bio: Bio, item: ReplayItem) -> tuple[list[dict], list[dict]]:

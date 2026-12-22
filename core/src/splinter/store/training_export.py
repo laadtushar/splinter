@@ -32,5 +32,5 @@ class PostgresTrainingExportReader:
                        for r in ex("select id, event_date, author, thread, text, source_kind, facet_id, trainable "
                                    "from records.record where owner_id = %s order by event_date, id", [o]).fetchall()]
             grants = [GrantScope(str(r[0]), r[1], tuple(r[2]))
-                      for r in ex("select id, status, facet_ids from access.grant where owner_id = %s order by created_at, id", [o]).fetchall()]
+                      for r in ex("select id, status, facet_ids from access.grant where owner_id = %s and kind = 'grantee' order by created_at, id", [o]).fetchall()]
         return TrainingSource(records, grants)
