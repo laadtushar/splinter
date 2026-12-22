@@ -85,7 +85,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from .intervals import binom_cdf
+from .intervals import binom_cdf, studentised_bootstrap
 
 ALPHA = 0.05
 DEFAULT_SEED = 20261220
@@ -236,42 +236,11 @@ def normalised_accuracy(pairs: Sequence[tuple[float, int]], *, reps: int = BOOTS
     the number of stable items. A studentised bootstrap over vignettes gives the one-sided lower bound at 1 - alpha and, inverted,
     the p for H0: ratio <= `bar`: (1 + resamples whose t is at least the observed one) / (reps + 1). A resample with no spread counts
     against the arm. `p_one_sided` is None, with the reason, when there is no stable item or no spread."""
-    n = len(pairs)
-    kinds = sorted(set(pairs))
-    codes = [kinds.index(p) for p in pairs]
-
-    def ratio_se(counts):
-        total = sum(c * k[0] for c, k in zip(counts, kinds))
-        stable = sum(c * k[1] for c, k in zip(counts, kinds))
-        if not stable or n < 2:
-            return None, None
-        ratio = total / stable
-        ss = sum(c * (k[0] - ratio * k[1]) ** 2 for c, k in zip(counts, kinds))
-        return ratio, (math.sqrt(ss / (n - 1) / n) / (stable / n) if ss > 1e-12 else 0.0)
-
-    value, se = ratio_se([codes.count(k) for k in range(len(kinds))])
-    out = {"value": math.nan if value is None else value, "lower_95_one_sided": None, "lower_95_percentile_descriptive": None,
-           "p_one_sided": None}
-    if not se:
-        return out | {"reason": "not computable: no stable item" if value is None else "not computable: the vignettes have no spread"}
-    observed = (value - bar) / se
-    rng, cache, ts, ratios = random.Random(seed), {}, [], []
-    for _ in range(reps):
-        sample = rng.choices(codes, k=n)
-        counts = tuple(sample.count(k) for k in range(len(kinds)))
-        if counts not in cache:
-            r, s = ratio_se(counts)
-            cache[counts] = ((r - value) / s if s else math.inf, -math.inf if r is None else r)
-        t, r = cache[counts]
-        ts.append(t)
-        ratios.append(r)
-    ts.sort(reverse=True)
-    ratios.sort()
-    k = max(1, math.ceil(alpha * (reps + 1) - 1))  # p < alpha exactly when fewer than k resamples reach the observed t
-    lower = value - ts[k - 1] * se
-    out["p_one_sided"] = (1 + sum(t >= observed - 1e-9 for t in ts)) / (reps + 1)
-    out["lower_95_one_sided"] = lower if math.isfinite(lower) else None
-    out["lower_95_percentile_descriptive"] = ratios[k - 1] if math.isfinite(ratios[k - 1]) else None
+    got = studentised_bootstrap(pairs, bar=bar, reps=reps, seed=seed, alpha=alpha)
+    out = {"value": math.nan if got["value"] is None else got["value"], "lower_95_one_sided": got["lower"],
+           "lower_95_percentile_descriptive": got["percentile_lower"], "p_one_sided": got["p_one_sided"]}
+    if "reason" in got:
+        out["reason"] = "not computable: no stable item" if got["reason"] == "no_data" else "not computable: the vignettes have no spread"
     return out
 
 

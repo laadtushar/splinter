@@ -29,7 +29,7 @@ def ab_row(item_id, arm, ids=(A,), **kw):
            "guard_outcome": "ok", "blocked": False, "cost_usd": 0.0, "prompt_message": f"synthetic question {item_id}?",
            "reply_text": f"{arm} reply {item_id}", "evidence_ids": [], "evidence_lines": [], "claims": [], "claim_checks": [],
            "answer_retrieved": False, "answer_reachable": False}
-    if arm == "A3":
+    if arm in ("A3", "A1"):  # both local, one adapter (Amendment 2e)
         row |= {"model_id": GENERATOR["model_id"], "generator": GENERATOR}
     return row | kw
 
@@ -45,10 +45,10 @@ def manifest(n=3):
 
 # --- item 1: pairing -------------------------------------------------------------------------------------------------
 
-def test_a3_pairs_with_a1_and_a3o_still_does():
-    for twin in ("A3", "A3o"):
-        pairs = arm_a1.pair_rows(arm_rows(twin), list(reversed(arm_rows("A1"))))
-        assert [(i, t["arm"], a["arm"]) for i, t, a in pairs] == [(f"i{k}", twin, "A1") for k in range(3)]
+def test_a3_pairs_with_a1_and_both_twin_arms_with_a1o():
+    for twin, other in (("A3", "A1"), ("A3", "A1o"), ("A3o", "A1o")):
+        pairs = arm_a1.pair_rows(arm_rows(twin), list(reversed(arm_rows(other))), arm=other)
+        assert [(i, t["arm"], a["arm"]) for i, t, a in pairs] == [(f"i{k}", twin, other) for k in range(3)]
 
 
 def test_a3_and_a3o_are_never_mixed_and_the_generator_field_is_not_a_pairing_field():
@@ -74,8 +74,10 @@ def test_the_must_abstain_sheet_pairs_a3_with_a1_seals_each_file_and_keeps_prove
     assert ADAPTER_SHA not in blind and "local:" not in blind and "A3" not in blind.replace("A3 reply", "")  # reply text is the arm's own
     alone = ma.sheets(arm_rows("A3"), manifest(), AB_SHA, TEXTS, None)[2]
     assert alone["arm"] == "A3" and alone["arm_a1"] == ma.ARM_A1_NOTE
-    # A3o beside A1 is unchanged
-    assert ma.sheets(arm_rows("A3o") + arm_rows("A1"), manifest(), AB_SHA, TEXTS, None)[2]["rows_by_arm"] == {"A1": 3, "A3o": 3}
+    # A3o takes the Claude persona arm, not the local one
+    assert ma.sheets(arm_rows("A3o") + arm_rows("A1o"), manifest(), AB_SHA, TEXTS, None)[2]["rows_by_arm"] == {"A1o": 3, "A3o": 3}
+    with pytest.raises(g.GraderInputError, match="pairs with A3 only"):
+        ma.sheets(arm_rows("A3o") + arm_rows("A1"), manifest(), AB_SHA, TEXTS, None)
 
 
 def test_a3_and_a3o_on_one_sheet_are_refused_with_or_without_a1():

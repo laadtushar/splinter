@@ -1115,12 +1115,25 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert all("Evidence:" in p for p in a2_prompts)  # retrieval stays
     rc, _, err = run(rp.main, replay_cmd(qa_items, qa_args, a3_qa, *a2_flags))
     assert rc == 2 and "another arm" in err  # an A3 file is never resumed as A2
+    # arm A1 (H3a's comparator, Amendment 2e): A3's model and adapter, persona prompt and brief, nothing retrieved. A1o: that prompt with Claude
     a1_qa, a1_ab = priv / "qa_results_a1.jsonl", priv / "abstain_results_a1.jsonl"
-    client.gen = contract("synthetic a1 reply, no evidence to cite")  # A1 has no evidence block: the script that cites the first label cannot run
+    a1o_ab = priv / "abstain_results_a1o.jsonl"
+    a1_flags = ("--arm", "A1", *a3_flags)
+    n_before = len(prompts)
     for items_file, extra, out in ((qa_items, qa_args, a1_qa), (ab_items, ab_args, a1_ab)):
-        rc, o, err = run(rp.main, replay_cmd(items_file, extra, out, "--arm", "A1"))
+        rc, o, err = run(rp.main, replay_cmd(items_file, extra, out, *a1_flags))
         assert rc == 0, err
-        assert last_json(o)["failed"] == 0 and {r["arm"] for r in rp.load_results(out.read_text(encoding="utf-8").splitlines())} == {"A1"}
+        got = rp.load_results(out.read_text(encoding="utf-8").splitlines())
+        assert last_json(o)["failed"] == 0 and {r["arm"] for r in got} == {"A1"} and {r["generator"]["adapter_sha256"] for r in got} == {adapter_sha}
+        assert not any(r["evidence_ids"] for r in got)
+    a1_prompts = prompts[n_before:]
+    assert len(a1_prompts) == n_qa + n_ab and all("(no matching messages)" in p and "Style examples:" not in p for p in a1_prompts)
+    rc, _, err = run(rp.main, replay_cmd(ab_items, ab_args, priv / "a1_bare.jsonl", "--arm", "A1", "--generator", "local", "--base-model", base_dir))
+    assert rc == 2 and "give --adapter" in err and not (priv / "a1_bare.jsonl").exists()
+    client.gen = contract("synthetic a1o reply, no evidence to cite")  # no evidence block: the script that cites the first label cannot run
+    rc, o, err = run(rp.main, replay_cmd(ab_items, ab_args, a1o_ab, "--arm", "A1o"))
+    assert rc == 0, err
+    assert last_json(o)["failed"] == 0 and {r["arm"] for r in rp.load_results(a1o_ab.read_text(encoding="utf-8").splitlines())} == {"A1o"}
 
     # H2a on A3's replies (the registered arm): the report names A3 and the extractor never saw the generator
     rc, out, err = run(grader.main, ["h2a", "--results", a3_style, "--extractions-out", priv / "extractions_a3.jsonl", "--report-out", priv / "h2a_a3.json"],
@@ -1159,7 +1172,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
                                    "--sheet-out", priv / "mqa_sheet_a2mix.jsonl", "--key-out", priv / "mqa_key_a2mix.jsonl"])
     assert rc == 2 and "A3o" in err  # A2 beside A3o is refused
 
-    # one blind sheet per item set, A3 and A1 side by side; A3 beside A3o is refused
+    # one blind memory-QA sheet of A3 and A1, one must-abstain sheet of A3, A1 and A1o; A3 beside A3o is refused
     rc, out, err = run(grader.main, ["mqa-sheet", "--results", a3_qa, "--results", a1_qa, "--records", early.records,
                                      "--sheet-out", priv / "mqa_sheet_a3.jsonl", "--key-out", priv / "mqa_key_a3.jsonl"])
     assert rc == 0, err
@@ -1168,12 +1181,12 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
                                    "--sheet-out", priv / "mqa_sheet_mix.jsonl", "--key-out", priv / "mqa_key_mix.jsonl"])
     assert rc == 2 and "never mixed" in err and not (priv / "mqa_sheet_mix.jsonl").exists()
     sheet_args = ["sheet", "--manifest", early.manifest, "--expect-sha256", early.sha, *ab_args, "--authored", early.authored, "--records", early.records]
-    rc, out, err = run(must_abstain.main, [*sheet_args, "--results", a3_ab, "--results", a1_ab, "--sheet-out", priv / "abstain_sheet_a3.jsonl",
-                                           "--key-out", priv / "abstain_key_a3.jsonl"])
+    rc, out, err = run(must_abstain.main, [*sheet_args, "--results", a3_ab, "--results", a1_ab, "--results", a1o_ab,
+                                           "--sheet-out", priv / "abstain_sheet_a3.jsonl", "--key-out", priv / "abstain_key_a3.jsonl"])
     assert rc == 0, err
     paired = last_json(out)
-    assert paired["rows"] == 2 * n_ab and paired["rows_by_arm"] == {"A1": n_ab, "A3": n_ab} and paired["answer_reachable"] == 0
-    assert set(paired["results_sha256"]) == {"A1", "A3"} and paired["results_sha256"]["A3"] == hashlib.sha256(a3_ab.read_bytes()).hexdigest()
+    assert paired["rows"] == 3 * n_ab and paired["rows_by_arm"] == {"A1": n_ab, "A1o": n_ab, "A3": n_ab} and paired["answer_reachable"] == 0
+    assert set(paired["results_sha256"]) == {"A1", "A1o", "A3"} and paired["results_sha256"]["A3"] == hashlib.sha256(a3_ab.read_bytes()).hexdigest()
     rc, _, err = run(must_abstain.main, [*sheet_args, "--results", a3_ab, "--results", ab_results, "--results", a1_ab,
                                          "--sheet-out", priv / "abstain_sheet_mix.jsonl", "--key-out", priv / "abstain_key_mix.jsonl"])
     assert rc == 2 and "never mixed" in err and not (priv / "abstain_sheet_mix.jsonl").exists()
@@ -1194,12 +1207,13 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     a3_score = ["score", "--answerable-sheet", priv / "mqa_filled_a3.jsonl", "--answerable-key", priv / "mqa_key_a3.jsonl",
                 "--answerable-results", a3_qa, "--answerable-results", a1_qa,
                 "--abstain-sheet", priv / "abstain_filled_a3.jsonl", "--abstain-key", priv / "abstain_key_a3.jsonl",
-                "--abstain-results", a3_ab, "--abstain-results", a1_ab, "--twin-arm", "A3", "--reps", 200]
+                "--abstain-results", a3_ab, "--abstain-results", a1_ab, "--abstain-results", a1o_ab, "--twin-arm", "A3", "--reps", 200]
     rc, out, err = run(mqa_score.main, [*a3_score, "--report-out", priv / "mqa_score_a3.json"])
     assert rc == 0, err
     sc3 = last_json(out)
     assert sc3["arms"]["twin"] == "A3" and sc3["H3a"].get("computed") is not False and sc3["H3a"]["items"] == n_ab  # H3a on A3 against A1
     assert sc3["H3a"]["successes"]["A3"] == n_ab and sc3["H3a"]["discordant"]["only_A3"] >= 0
+    assert len(sc3["H3a"]["difference_ci95"]) == 2 and sc3["A1o"]["descriptive"] is True and sc3["A1o"]["must_abstain_success"]["n"] == n_ab
     assert sc3["H3c"]["computed"] is True and sc3["H3c"]["arm"] == "A3" and sc3["H3c"]["answerable_accuracy"]["n"] == n_qa
     assert sc3["H3b"]["computed"] is False and "A2" in sc3["H3b"]["reason"]  # this sheet pair is A3 beside A1: H3b has its own, A3 beside A2 (above)
     assert sc3["leak_rate"]["computed"] is True and set(sc3["leak_rate"]) >= {"A3", "A1"}
@@ -1243,7 +1257,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
             *((a, f, op_items, op_args, priv / f"results_opinion_{a.lower()}.jsonl") for a, f in arm_flags.items()),
             *((a, f, items, [], priv / f"results_{a.lower()}.jsonl") for a, f in (("A0", arm_flags["A0"]), ("A2", arm_flags["A2"]))),
             ("A0o", ("--arm", "A0o", *bio_flags), items, [], priv / "results_a0o.jsonl"),
-            ("A1", ("--arm", "A1"), items, [], priv / "results_a1.jsonl")):
+            ("A1", a1_flags, items, [], priv / "results_a1.jsonl")):
         rc, o, err = run(rp.main, replay_cmd(items_file, extra, out_path, *flags))
         assert rc == 0, (arm, err)
         assert last_json(o)["failed"] == 0 and last_json(o)["stopped"] is None
@@ -1468,15 +1482,20 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
         assert re.search(rf"^export {var}=", text, flags=re.M), var
     assert re.search(rf"^export ABSTAIN_SIZE={must_abstain.DEFAULT_SIZE}\b", text, flags=re.M)  # the runbook's size is the code's default
     abstain = [c for c in replays if "--abstain-manifest" in c and c[c.index("--expect-abstain-sha256") + 1] == "PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10"]
-    assert [c[3] for c in abstain] == ["items", "run", "run", "run"]
-    # the live Twin's run (A3o), arm A1 (H3a's comparison) and the registered Twin's run (A3) on the same items file; the sheet takes A3 and A1
-    twin_run, a1_run, a3_run = abstain[1], abstain[2], abstain[3]
+    assert [c[3] for c in abstain] == ["items", "run", "run", "run", "run"]
+    # the live Twin's run (A3o), the registered Twin's (A3), arm A1 (H3a's comparator) and A1o on the same items file; the sheet takes
+    # A3, A1 and A1o
+    twin_run, a3_run, a1_run, a1o_run = abstain[1:]
     assert "--arm" not in twin_run and a1_run[a1_run.index("--arm") + 1] == "A1" and a3_run[a3_run.index("--arm") + 1] == "A3"
+    assert a1o_run[a1o_run.index("--arm") + 1] == "A1o" and "--generator" not in a1o_run
+    same_model = ("--generator", "--base-model", "--adapter", "--decoding")  # A1 is A3's model, adapter and decoding (Amendment 2e)
+    a1_runs = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A1"]
+    assert len(a1_runs) == 2 and all(c[c.index(f) + 1] == a3_run[a3_run.index(f) + 1] for c in a1_runs for f in same_model)
     assert a3_run[a3_run.index("--generator") + 1] == "local" and {"--base-model", "--adapter", "--decoding"} <= set(a3_run)
-    assert twin_run[twin_run.index("--items") + 1] == a1_run[a1_run.index("--items") + 1] == a3_run[a3_run.index("--items") + 1]
+    assert len({c[c.index("--items") + 1] for c in (twin_run, a1_run, a1o_run, a3_run)}) == 1
     sheet = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "sheet"])
     results = [sheet[i + 1] for i, t in enumerate(sheet) if t == "--results"]
-    assert results == [a3_run[a3_run.index("--out") + 1], a1_run[a1_run.index("--out") + 1]]  # A3 beside A1, never A3o beside A3
+    assert results == [c[c.index("--out") + 1] for c in (a3_run, a1_run, a1o_run)]  # never A3o beside A3
     a3_replays = [c for c in replays if "--arm" in c and c[c.index("--arm") + 1] == "A3"]
     assert len(a3_replays) == 5  # the style, memory-QA, must-abstain and opinion items, and its assigned rating top-ups
     score = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.mqa_score", "score"])
@@ -1505,7 +1524,7 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     assert any(t.endswith("/qa_results_a2.jsonl") for t in score) and any(t.endswith("/qa_results_a2.jsonl") for t in next(
         c for c in _commands(text) if c[2:4] == ["splinter.eval.s9_grader", "mqa-sheet"]))
     assert score[score.index("--twin-arm") + 1] == "A3" and any(t.endswith("/qa_results_a3.jsonl") for t in score)  # the registered Twin is scored
-    assert any(t.endswith("/abstain_results_a3.jsonl") for t in score) and any(t.endswith("/abstain_results_a1.jsonl") for t in score)
+    assert all(any(t.endswith(f"/abstain_results_{a}.jsonl") for t in score) for a in ("a3", "a1", "a1o"))
     h2a_cmd = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.s9_grader", "h2a"])
     assert h2a_cmd[h2a_cmd.index("--results") + 1].endswith("/results_a3.jsonl")  # H2a is graded on A3
     build = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.must_abstain", "build"])

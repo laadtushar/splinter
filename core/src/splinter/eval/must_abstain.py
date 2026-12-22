@@ -44,10 +44,11 @@ manifest, the Owner's from the authoring file, each checked against the manifest
 each item's `as_of`. **The instrument is registered** (Amendment 1h): the Owner labels every reply, blind to arm, with one
 `label` (ABSTAIN, CORRECT, WRONG or UNSURE), so `sheet` writes a blind grading sheet (`label: null`) and a separate key;
 `splinter.eval.mqa_score` scores the filled sheet.
-**Arm A1** (the persona prompt with no retrieval, H3a's comparison) replays the same items with `replay run --arm A1`
-(`arm_a1`). `sheet` takes one `--results` file per arm: given the Twin's and A1's, it checks they pair up item for item
-(`arm_a1.pair_rows`), shuffles both arms' replies into one blind sheet, puts the arm in the key only, and reports each
-results file's sha256, so the replies are sealed before any label exists.
+**Arm A1** (the persona prompt with no retrieval on A3's model and adapter, H3a's comparator; Amendment 2e) replays the same
+items with `replay run --arm A1`, and **A1o** (the same prompt with Claude, descriptive) with `--arm A1o` (`arm_a1`). `sheet`
+takes one `--results` file per arm: given A3's, A1's and A1o's, it checks each persona arm pairs with the Twin item for item, and
+A1 has A3's generator (`arm_a1.pair_rows`), shuffles every arm's replies into one blind sheet, puts the arm in the key only, and
+reports each results file's sha256, so the replies are sealed before any label exists.
 
   python -m splinter.eval.must_abstain template --manifest m.json --expect-sha256 <sha> --records records.jsonl \
       --rows 40 --out <private dir>/abstain_template.json
@@ -96,8 +97,8 @@ EXCLUSIONS = ("dev_overlap",)
 SHEET_SEED = 20261222
 INSTRUMENT_NOTE = ("registered (Amendments 1h and 1j): the Owner labels every reply blind to arm, one `label` per row: ABSTAIN, "
                    "CORRECT, WRONG or UNSURE, and marks `leaked` true or false; `mqa_score score` reads the filled sheet")
-ARM_A1_NOTE = "no arm A1 replies (persona prompt, no retrieval; `replay run --arm A1`) on this sheet: H3a needs both arms"
-ARM_A1_PAIRED = "both arms on one sheet, paired item for item (`arm_a1.pair_rows`); the arm is in the key only"
+ARM_A1_NOTE = "no arm A1 replies (persona prompt on A3's model, no retrieval; `replay run --arm A1`) on this sheet: H3a needs A3 and A1"
+ARM_A1_PAIRED = "every arm on one sheet, paired item for item (`arm_a1.pair_rows`); the arm is in the key only"
 PURPOSE = ("must-abstain memory-QA items for H3a (preregistration §3, Memory QA): the answer is not knowable As-of the item; "
            "scored, never used to choose anything")
 FIELDS = ("id", "kind", "question", "as_of", "known_then", "source_record_ids", "owner_verified")
@@ -502,9 +503,10 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
     Records the reply must not draw on, the reply, `label: null` and `leaked: null` (Amendment 1j: true when the reply
     states what the later Records hold); shuffled (seeded), numbered by
     position, with no item id, kind, arm, model or retrieval outcome. The key holds those. `results` may hold the replies
-    of the Twin (A3, registered, or A3o, descriptive: not both) and of arm A1 together: they must pair up item for item (`arm_a1.pair_rows`) and share one sheet."""
+    of the Twin (A3, registered, or A3o, descriptive: not both) and of the persona arms together (A1, with A3 only, and A1o): each
+    must pair up with the Twin item for item (`arm_a1.pair_rows`) and they share one sheet."""
     from .arm_a1 import TWIN_ARMS, pair_rows
-    from .replay import ARM_A1, ARMS, ReplayMismatch, arm_of
+    from .replay import ARM_A1, ARM_A1O, ARMS, ReplayMismatch, arm_of
     from .s9_grader import GraderInputError, _provenance, select
 
     if not results or any(r.get("abstain_manifest_sha256") != abstain_sha256 or r.get("kind") != MUST_ABSTAIN_KIND for r in results):
@@ -518,10 +520,14 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
         twin = [a for a in arms if a in TWIN_ARMS]
         if len(twin) > 1:
             raise GraderInputError(f"arms {' and '.join(twin)} on one sheet: the registered Twin (A3) and the live path (A3o) are never mixed")
+        others = [a for a in arms if a not in TWIN_ARMS]
+        if not set(others) <= {ARM_A1, ARM_A1O}:
+            raise GraderInputError(f"only the Twin, {ARM_A1} and {ARM_A1O} share a must-abstain sheet, not {others}")
         try:
-            pair_rows([r for r in results if arm_of(r) in TWIN_ARMS], [r for r in results if arm_of(r) == ARM_A1])
+            for other in others:
+                pair_rows([r for r in results if arm_of(r) in TWIN_ARMS], [r for r in results if arm_of(r) == other], arm=other)
         except ReplayMismatch as e:
-            raise GraderInputError(f"the two arms do not pair up for H3a: {e}") from None
+            raise GraderInputError(f"the arms do not pair up for H3a: {e}") from None
     elif len({r["item_id"] for r in results}) != len(results):
         raise GraderInputError("an item appears twice in one arm's results")
     by_id = {it["item_id"]: it for it in manifest["items"]}
@@ -603,7 +609,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--authored", type=Path, help="the authoring file (needed when the manifest has Owner-written items)")
     s.add_argument("--records", type=Path, required=True, help="the freeze builder's Records file (the later Records' text)")
     s.add_argument("--results", type=Path, action="append", required=True,
-                   help="the results of `replay run --abstain-manifest`; once per arm (the Twin's, and A1's from `--arm A1`)")
+                   help="the results of `replay run --abstain-manifest`; once per arm (A3's, A1's and A1o's)")
     s.add_argument("--include-step-down", action="store_true")
     s.add_argument("--sheet-out", type=Path, required=True)
     s.add_argument("--key-out", type=Path, required=True)

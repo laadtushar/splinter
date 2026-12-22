@@ -1351,6 +1351,14 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - FOUND [Certain]: the runbook's A3 top-up replay named an unset `$ADAPTER`, and the rehearsal ran a command for an items file that was not written; both fixed, and the rehearsal passes.
 - NOT DONE [Certain]: the page is not deployed, no migration is applied to a live database, and no real rating exists.
 
+## 2026-12-22: A1 on the Twin's own model, A1o, and the studentised bootstrap for H3b (Amendment 2e; synthetic data only)
+
+- DECISION [Certain] (Owner, 2026-12-22, before any scoring): arm A1, H3a's comparator and the A1 friends rate, runs on A3's base model, adapter, decoding and seed with the persona prompt and brief and no retrieval; the former Claude A1 is A1o, descriptive, in no family, with no rating trials. H3b uses the stricter method.
+- DECISION [Certain]: H3b's bound and p are the studentised cluster bootstrap, shared with H5 (`eval/intervals.studentised_bootstrap`). SIMULATION [Certain on the numbers] (`preregistration/power_h3b.py`, n = 320): error at a true -5 pp, nominal .05: studentised 0.3 to 6.5%, mean 5.1%; percentile 5.4 to 13.2%, mean 7.3%. It costs some power at a true 0, mostly where the percentile test's error was far above 5%.
+- DECISION [Certain] (coordinating session): H3a now carries a 95% percentile cluster-bootstrap interval of A3 minus A1 (`difference_ci95`); the exact McNemar and its p are unchanged.
+- DECISION [Likely]: drafter's choices, open to the Owner: the rule when the answers have no spread (p = .95^k over k exchanges); A1o graded on the must-abstain sheet only (320 more replies for the Owner, 1,600 in all); H3a not computed for an A3o-only run; batch size not compared between A3 and A1.
+- RISK [Likely]: the adapter was trained with evidence in the prompt, so how it behaves with an always-empty block is not known; no real model has run arm A1.
+
 ## 2026-12-22: the rating page checked for accessibility (#104; synthetic data only)
 
 - MEASURED [Certain, for this browser]: every state of `/rate` in Chromium with a faked API at 360x640, 390x844 and 1280x800, light and dark, at 200% text and by keyboard only. axe-core reports nothing after the fixes; targets are at least 44 px; no sideways scroll.

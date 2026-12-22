@@ -1,6 +1,6 @@
 """The Self-model brief at run time: load a sealed brief, decide whether it applies, and name its hash for the turn.
 
-The brief is the registered input of arm A1 ("Persona prompt (Self-model brief), no retrieval") and of the full Twin
+The brief is the registered input of arms A1 and A1o ("Persona prompt (Self-model brief), no retrieval") and of the full Twin
 (`preregistration-draft.md` §2 arm table: A3 and A3o carry it). It is built once, before the freeze replays, by
 `python -m splinter.eval.self_model_brief build` from the Owner's own pre-T text and answers only, and sealed by the
 sha256 of its text. This module is the one place the Twin and the A1 backend read it, so both put the same text in

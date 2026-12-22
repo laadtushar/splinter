@@ -60,7 +60,7 @@ from ..twin.errors import UpstreamError
 from ..twin.leak import contains_pseudonym
 from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
 from ..twin.structured import create_structured, json_format
-from .arm_a1 import PersonaReplayBackend
+from .arm_a1 import PersonaReplayBackend, _owner
 from .questions import MODEL, CostCapReached, holds_name, load_names, write_private
 from .replay import ARM_A0, ARM_A0O, ReplayInputError, ReplayItem
 from .self_model_brief import _CONTACT, worst_case
@@ -175,7 +175,7 @@ class A0ReplayBackend(PersonaReplayBackend):
     pool = ARM_A0_POOL
 
     def __init__(self, ask_service, caller, bio: Bio, *, arm: str):
-        super().__init__(ask_service, caller)
+        self.ask, self.caller = _owner(ask_service, caller)
         local = hasattr(ask_service.generator, "provenance")
         if arm not in (ARM_A0, ARM_A0O) or (arm == ARM_A0) != local:
             raise ValueError(f"arm {arm} needs {'a local generator' if arm == ARM_A0 else 'the Claude generator'}")
@@ -183,17 +183,6 @@ class A0ReplayBackend(PersonaReplayBackend):
             raise ValueError("arm A0 is the untrained base model: it takes no adapter")
         self.arm, self.bio, self.local = arm, bio, local
         self.fixed_fields = {"bio_sha256": bio.sha256, "instruction_sha256": INSTRUCTION_SHA256}  # on every row; `replay_all` checks a resumed file
-
-    @property
-    def batch_size(self) -> int:
-        return self.ask.generator.batch_size if self.local else 1
-
-    def ordered_batch(self, n: int):
-        return self.ask.generator.ordered_batch(n)
-
-    def provenance(self) -> dict | None:
-        """The local generator's recorded parameters (A0), None for Claude (A0o)."""
-        return self.ask.generator.provenance() if self.local else None
 
     def prompt(self, item: ReplayItem):
         if not self.bio.applies_to(item.as_of):
@@ -203,10 +192,6 @@ class A0ReplayBackend(PersonaReplayBackend):
 
     def turn_params(self, gen, used_brief) -> dict:
         return dict(gen.params) | {"bio_sha256": self.bio.sha256}
-
-    def extra_fields(self) -> dict[str, Any]:
-        gen = self.provenance()
-        return {"generator": gen} if gen is not None else {}
 
 
 # --- building -----------------------------------------------------------------------------------------------------
