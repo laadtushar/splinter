@@ -1492,4 +1492,9 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHANGE from 2026-12-18 [Certain]: where all three name different sets, the Owner decided then. Now the message gets every kind named, so it goes to the Vault, and is counted as `undecided`.
 - `--judge-estimate` prints a cost per model and in total and sends nothing. It assumes 1 token per 3 characters, 200 output tokens a request plus 10 a message labelled, and the third model on 3% of messages (the seven chats of 2026-12-06 differed on about 2.5%). [Guessing: not checked against billed usage]
 - Price added: `claude-fable-5-2` at $8 in and $40 out per million tokens (Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). [Certain: read]
-- LIMITATION [Certain: code]: one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
+- LIMITATION [Certain: code] (labels are kept since the next entry): one refused or cut-off reply from any of the three models stops the run, and the labels already paid for are not saved. The log records no refusal from the same first two models on the 18,844 messages of 2026-12-06 and later passes, so this is expected to be rare. [Likely]
+
+## 2026-12-22: a stopped judge run can go on without paying twice
+
+- BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
+- UNCHANGED: a run still writes no Record until every thread is judged. A request a model refuses every time still stops the import. [Certain: code]
