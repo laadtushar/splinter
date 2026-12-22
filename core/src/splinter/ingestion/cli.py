@@ -53,6 +53,10 @@ Counterparts in the chats that stay are kept as `--counterpart-consent` says, wh
 refused inside the public repo. Thread labels are replaced by Pseudonyms before Privacy runs, so no chat or file name is
 written.
 
+`--names REVIEW` (repeatable, every source) is a names list the Owner ticked (`privacy/names.py`): people who are only talked
+about. Without it Privacy knows by name only the people of the conversations themselves, and any other name stays unless the
+judge drops the message. A list with nothing ticked is refused, so an unreviewed one is not taken for a reviewed one.
+
 `--coverage OUT.json` (the report is always printed to stdout) writes, per source_kind, counts and the months between
 the first and last event, with no text, name, handle, thread or exclusion reason; mode 600, and a path inside the public
 repo is refused. Google Takeout mail is the same gmail path: `--source gmail --input "All mail Including Spam and
@@ -74,6 +78,7 @@ from zoneinfo import ZoneInfo
 from ..feedback.export import PublicRepoError
 from ..privacy.detect import Contact, Detector
 from ..privacy.judge import MODEL as JUDGE_MODEL, CappedClient, CostCapReached, Judge, Turn, claude_judge, prompt_sha256
+from ..privacy.names import read_review, with_ticked
 from ..privacy.process import ConsentStatus, RecordOut, VaultItem, process
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
 from ..privacy.sensitive import Kind
@@ -183,6 +188,9 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
                     "linkedin, calls: JSON file of chats left out (required; an empty file means none)")
     ap.add_argument("--counterpart-consent", choices=("none", "context-only", "full"), default=None,
                     help="what the chats that stay allow of the other people's messages (required for chat sources: consent is stated, never assumed)")
+    ap.add_argument("--names", type=Path, action="append", default=[], metavar="REVIEW",
+                    help="a ticked names list (privacy.names.write_review); repeatable. Hides people who are only talked about: "
+                         "without it, only the people of the conversations themselves are known by name")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--vault-out", type=Path)
     ap.add_argument("--coverage", type=Path, help="write the aggregate date-coverage report here (mode 600, outside the public repo)")
@@ -247,6 +255,18 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
 
+    ticked: list[Contact] = []
+    for path in args.names:
+        try:
+            people = read_review(path)
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"error: --names: the list could not be read ({type(exc).__name__}); nothing written", file=sys.stderr)
+            return 2
+        if not people:
+            print("error: --names: a list has no ticked name; nothing written", file=sys.stderr)
+            return 2
+        ticked += people
+
     capped: CappedClient | None = None
     if args.judge == "claude":
         try:
@@ -310,6 +330,7 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     contacts = ([Contact(addr, aliases) for addr, aliases in sorted(recipient_contacts(args.input, owners).items())]
                 if gmail else [Contact(h) for h in counterparts])
     consent = {c.identity: args.counterpart_consent for c in contacts} if chat else {}
+    contacts = with_ticked(contacts, ticked)
     detector = Detector(contacts)
     identity = {c.handle: c.identity for c in contacts}
     verdicts: dict[int, tuple[Kind, ...]] | None = None

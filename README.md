@@ -237,7 +237,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Ingestion: every source from one CLI (`--source whatsapp\|instagram\|linkedin\|calls\|documents` beside gmail and elicitation; chat sources need a per-chat `--exclude` consent file, `--coverage` writes a counts-only date-coverage report; `--judge claude\|none` is stated on every run, Claude's sensitivity judge spend-capped with `--judge-max-cost-usd` and failing closed) | 🔨 built on synthetic exports; the December Instagram re-upload and the Google Takeout (issue #48) not yet run |
 | Synthetic Owner corpus | ✅ merged |
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
-| Privacy: names outside the contact list (model proposes, a person ticks) | ✅ merged |
+| Privacy: names outside the contact list (model proposes, a person ticks; the import takes the ticked list with `--names`) | ✅ merged |
 | Privacy: sensitive-topic recall (context judge, word list as fallback) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | EXP-001 Hinglish register retention | 🔨 data split and [runner](docs/experiments/EXP-001-run-sheet.md) built; Qwen3 and Qwen3.5 run, Gemma 4 excluded (does not fit 12 GiB), Gemma 3 waiting for access; no decision |

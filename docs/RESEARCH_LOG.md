@@ -1465,3 +1465,8 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - DECISION [Likely, drafter's]: calls are loaded under their own Facet (`store.load --facet work`), which no friend's Grant holds. What colleagues said then cannot reach a friend through the Twin, and the Voice export, which takes only Facets every Grant holds, leaves calls out of training.
 - RESULT [Certain: counts on the private Records]: the five calls gave 2,403 spoken lines with no unreadable line; 2,372 became Records, 16 went to the Vault and 15 were dropped by rule. 593 of the Owner's replies in them can be test items, all in March 2026. **With the four required classes of Amendment 2f a T now qualifies: 2026-02** (before the import, none did). T is not chosen: the rule runs again on freeze day, on the full exports.
 - FIXED: the freeze-day commands named two conversation classes and own writing, three of the four required; they now name all four.
+
+## 2026-12-22: the import command takes the ticked names lists
+
+- FOUND [Certain: test on invented text]: the import command (`python -m splinter.ingestion`) knew by name only the people of the conversations it read. Someone who is only talked about stayed in the text unless the context judge dropped the whole message. The private imports of December were made by a script that did use the ticked lists, so the Records already imported are not affected.
+- FIXED: `--names REVIEW` (repeatable) adds the people the Owner ticked. A ticked first name that can mean only one speaker joins that speaker, so nobody gets two Pseudonyms. A list with nothing ticked is refused.

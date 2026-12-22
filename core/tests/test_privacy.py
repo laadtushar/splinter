@@ -413,3 +413,13 @@ def test_pseudonyms_are_not_credentials():
     assert not any(looks_like_credential(f"kal {n} bola tha") for n in names)
     assert not any(looks_like_credential(n) for n in names)
     assert looks_like_credential(f"{names[0]} ka password Xk9mPq2vL7")
+
+
+def test_a_ticked_name_joins_a_known_person_only_when_it_can_mean_one():
+    from splinter.privacy import with_ticked
+
+    known = [Contact("Neha Verma"), Contact("Aru Sen"), Contact("Aru Das")]
+    out = with_ticked(known, [Contact("neha", ("neh",)), Contact("aru"), Contact("zubi"), Contact("zubi", ("zub",))])
+    assert out[0] == Contact("Neha Verma", ("neha", "neh"))
+    assert out[1:3] == known[1:]  # two people are called Aru, so the line stays a person of its own
+    assert out[3:] == [Contact("aru"), Contact("zubi", ("zub",))]
