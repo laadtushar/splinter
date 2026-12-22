@@ -54,7 +54,7 @@ class Stub:
 def run(tmp_path, built, arm, pick):
     items, sha = dr.load_items(built.items, built.items_sha256)
     out = tmp_path / f"real_{arm}.jsonl"
-    dr.run_decisions(items, out, backend=Stub(arm, pick), items_sha256=sha, as_of=dr.check_real_set(items))
+    dr.run_decisions(items, out, backend=Stub(arm, pick), items_sha256=sha, as_of=dr.check_item_set(items, dr.REAL_SET))
     return out
 
 
@@ -183,12 +183,12 @@ def test_the_two_sets_cannot_be_taken_for_each_other(tmp_path, capsys):
     held = ("--as-of", "2026-01-15T12:00:00+00:00", "--heldout-manifest", str(f.manifest))
     assert "not the registered held-out bank" in runner(built.items, built.items_sha256, *held)
     assert "--heldout-manifest is required" in runner(built.items, built.items_sha256, "--as-of", "2026-01-15T12:00:00+00:00")
-    assert "takes only the items" in runner(f.items, f.items_sha, "--real-decisions")
-    assert "takes no --as-of" in runner(built.items, built.items_sha256, "--real-decisions", *held[:2])
-    assert "not the published" in runner(built.items, "0" * 64, "--real-decisions")
+    assert "takes only the items" in runner(f.items, f.items_sha, "--item-set", "real_decisions")
+    assert "takes no --as-of" in runner(built.items, built.items_sha256, "--item-set", "real_decisions", *held[:2])
+    assert "not the published" in runner(built.items, "0" * 64, "--item-set", "real_decisions")
     assert "--as-of is required" in runner(f.items, f.items_sha, *held[2:])
     # past the set checks, the route fails only on the freeze manifest these arguments leave out
-    assert "frozen manifest cannot be read" in runner(built.items, built.items_sha256, "--real-decisions")
+    assert "frozen manifest cannot be read" in runner(built.items, built.items_sha256, "--item-set", "real_decisions")
 
     # replies to the held-out bank are not scored as real Decisions
     items, sha = dr.load_items(f.items, f.items_sha)

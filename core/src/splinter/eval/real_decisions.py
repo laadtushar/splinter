@@ -2,7 +2,7 @@
 9: "each arm's agreement with what the Owner did, with its count"). Descriptive: no test, no p-value, no family input.
 
   python -m splinter.eval.real_decisions build --log log.jsonl --elicitation-closed E --items-out items.jsonl --answers-out answers.jsonl [--seed N]
-  python -m splinter.eval.decision_runner run --real-decisions --items items.jsonl --expect-items-sha256 <sha> ...   (one per arm, no --as-of)
+  python -m splinter.eval.decision_runner run --item-set real_decisions --items items.jsonl --expect-items-sha256 <sha> ...   (one per arm, no --as-of)
   python -m splinter.eval.real_decisions seal --replies E0=real_e0.jsonl ... --out seal.json            (before the answers file is opened)
   python -m splinter.eval.real_decisions score --items items.jsonl --expect-items-sha256 <sha> --answers answers.jsonl \\
       --expect-answers-sha256 <sha> --seal seal.json --replies E0=real_e0.jsonl ... --report-out report.json
@@ -20,7 +20,7 @@ The instant is in the items file, so the runner cannot be given another one.
 
 **score** is blind as `eval.decisions` is: every reply file is hashed against the seal before the answers are read. A missing reply
 or a broken format counts as not matching the Owner's choice, and `coverage` says how often an arm replied. The report holds
-counts and rates only.
+counts and rates only. `eval.habit_probe` shares the seal, the checks before the answers are opened and the file handling.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import argparse
 import hashlib
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -116,15 +116,19 @@ def build(log: Sequence[Mapping], closed: datetime, seed: int) -> tuple[list[dic
     return [i for i, _ in kept], [a for _, a in kept], len(log) - len(kept)
 
 
-def seal(replies: Mapping[str, Path]) -> dict:
+def seal(replies: Mapping[str, Path], item_set: str = dr.REAL_SET) -> dict:
     """The hash of every arm's reply file. No H6 choices: nothing is tested here."""
-    unknown = sorted(set(replies) - set(dec.ARMS))
-    if unknown:
-        raise RealDecisionsError(f"unknown arm: {', '.join(unknown)}")
+    _check_arms(replies, item_set)
     for path in replies.values():
         dec.load_replies(path)
     dec.check_same_generator(replies)
-    return {"item_set": dr.REAL_SET, "sealed_replies": {arm: dec.sha256_file(p) for arm, p in sorted(replies.items())}}
+    return {"item_set": item_set, "sealed_replies": {arm: dec.sha256_file(p) for arm, p in sorted(replies.items())}}
+
+
+def _check_arms(replies: Mapping[str, Path], item_set: str) -> None:
+    other = sorted(set(replies) - set(dr.SET_ARMS[item_set]))
+    if other:
+        raise RealDecisionsError(f"not an arm of the {item_set} set: {', '.join(other)}")
 
 
 def _jsonl_bytes(rows: Sequence[Mapping]) -> bytes:
@@ -142,23 +146,20 @@ def _checked_sha(path: Path, expect: str, what: str) -> str:
     return got
 
 
-def score(items_path: Path, items_sha: str, answers_path: Path, answers_sha: str, sealed: Mapping | None,
-          replies: Mapping[str, Path]) -> dict:
-    """The report. With no item, nothing else is read and the report says n = 0."""
-    _checked_sha(items_path, items_sha, "items")
-    head = {"item_set": dr.REAL_SET, "descriptive": True, "items_sha256": items_sha}
-    if not _lines(items_path, "items"):
-        return head | {"n": 0, "arms": {}}
+def open_sealed(items_path: Path, items_sha: str, item_set: str, sealed: Mapping | None,
+                replies: Mapping[str, Path]) -> tuple[list[dr.HeldOutItem], datetime, dict[str, dict[str, dec.Reply]]]:
+    """(items, As-of, replies by arm) once everything that can be checked without the answers is: call it before opening them."""
     items, _ = dr.load_items(items_path, items_sha)
-    as_of = dr.check_real_set(items)
+    as_of = dr.check_item_set(items, item_set)
     ids = {i.id for i in items}
     if sealed is None or not replies:
         raise RealDecisionsError("--seal and --replies are required (seal the reply files before scoring)")
-    if sealed.get("item_set") != dr.REAL_SET:
-        raise RealDecisionsError("the seal was not made by `real_decisions seal`")
+    if sealed.get("item_set") != item_set:
+        raise RealDecisionsError(f"the seal was not made by `{item_set} seal`")
     if set(sealed.get("sealed_replies") or {}) != set(replies):
         raise RealDecisionsError("give --replies for exactly the arms in the seal: none added, none left out")
-    dec.check_seal(sealed, replies)  # before the answers file is opened
+    _check_arms(replies, item_set)
+    dec.check_seal(sealed, replies)
     by_arm = {}
     for arm, path in replies.items():
         rows = dr.load_rows(path)
@@ -166,6 +167,18 @@ def score(items_path: Path, items_sha: str, answers_path: Path, answers_sha: str
         if other:
             raise RealDecisionsError(f"arm {arm}: {other} rows are not replies of this arm to this set")
         by_arm[arm] = dec.load_replies(path)
+    return items, as_of, by_arm
+
+
+def score(items_path: Path, items_sha: str, answers_path: Path, answers_sha: str, sealed: Mapping | None,
+          replies: Mapping[str, Path]) -> dict:
+    """The report. With no item, nothing else is read and the report says n = 0."""
+    _checked_sha(items_path, items_sha, "items")
+    head = {"item_set": dr.REAL_SET, "descriptive": True, "items_sha256": items_sha}
+    if not _lines(items_path, "items"):
+        return head | {"n": 0, "arms": {}}
+    items, as_of, by_arm = open_sealed(items_path, items_sha, dr.REAL_SET, sealed, replies)  # before the answers file is opened
+    ids = {i.id for i in items}
     _checked_sha(answers_path, answers_sha, "answers")
     answers = {}
     for no, r in _lines(answers_path, "answers"):
@@ -204,7 +217,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     c.add_argument("--replies", action="append", default=[], metavar="ARM=PATH")
     c.add_argument("--report-out", type=Path, required=True)
     args = ap.parse_args(argv)
-    try:
+
+    def body() -> None:
         if args.cmd == "build":
             closed = parse_closed(args.elicitation_closed)
             for out in (args.items_out, args.answers_out):  # both, before either is written
@@ -233,6 +247,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             write_private(args.report_out, _json_bytes(report))
             print(json.dumps({"n": report["n"], "arms": {a: {k: v[k] for k in ("agreed", "n", "coverage")} for a, v in report["arms"].items()}},
                              ensure_ascii=False))
+
+    return guarded(body)
+
+
+def guarded(body: Callable[[], None]) -> int:
+    """Run a command: 0, or 2 with a message that holds no private content."""
+    try:
+        body()
         return 0
     except (RealDecisionsError, ArmError, dec.DecisionsError, dr.DecisionRunnerError, PublicRepoError, FileExistsError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
