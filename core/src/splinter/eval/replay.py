@@ -51,15 +51,18 @@ no evaluation index: they run on the live one, frozen set hidden, As-of the mani
 (the ranking pool's). Rows add `kind: "opinion"` and `opinion_manifest_sha256`; an opinion item without
 `--opinion-manifest` is refused, as is a results file of another one.
 
-Arms (preregistration §2). `run` replays through the live Twin, arm A3o, by default. `run --arm A1` replays the same
-items, unchanged and As-of the same dates, through arm A1, the persona prompt with no retrieval (`arm_a1`), H3a's
-comparison; its rows have the same fields. Every row carries `arm`; a row without one was written before arms were
+Arms (preregistration §2). `run` replays through the live Twin, arm A3o, by default. `run --arm A1 --generator local
+--base-model PATH --adapter PATH [--decoding JSON]` replays the same items, unchanged and As-of the same dates, through arm A1, the
+persona prompt with no retrieval on A3's own base model and adapter (`arm_a1`, Amendment 2e), H3a's comparison; its rows have the
+same fields and the `generator` block. A1 without `--generator local` or without `--adapter` is refused. `run --arm A1o` is that
+prompt with Claude generating: descriptive only, replayed on the memory-QA and must-abstain items only (`--qa-manifest` or
+`--abstain-manifest`). Every row carries `arm`; a row without one was written before arms were
 recorded and is A3o. A results file holds one arm: resuming it with the other arm is refused.
 
 `run --arm A3 --generator local --base-model PATH [--adapter PATH] [--decoding JSON] [--load-in-4bit] [--merge-adapter] [--batch-size N]` replays the same
 items through the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`; offline, preregistration
 Amendment 1 item 4 and 1l): the same service, retrieval, As-of filter, brief, style pool and claim check, only the generator
-differs (`--generator local` alone implies `--arm A3`; `--arm A3` needs `--generator local`, and A3o and A1 refuse it).
+differs (`--generator local` alone implies `--arm A3`; `--arm A3` needs `--generator local`, and A3o and A1o refuse it).
 `run --arm A2 --generator local --base-model PATH [--decoding JSON]` (Amendment 1n, H3b's comparator) is that same pipeline with the
 base model and **no adapter** (`--adapter` is refused for A2) and **no style block** in the prompt (`AskService(style_layer=False)`):
 retrieval, As-of filter, brief, claim check and query expansion are A3's. Its rows are labelled `A2`, carry the `generator` block
@@ -116,12 +119,13 @@ from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, nearest_prompt
 
 TWIN_ARM = "A3o"  # the live path, `s9_grader.LIVE_ARM`; a results row without `arm` is this one
 ARM_A3 = "A3"  # the full Twin with the fine-tuned 4B model generating (`voice.generate.LocalGenerator`), the registered arm
-ARM_A1 = "A1"  # the persona prompt, no retrieval (`arm_a1`)
+ARM_A1 = "A1"  # the persona prompt, no retrieval, on A3's model and adapter (Amendment 2e, `arm_a1`): H3a's comparator
+ARM_A1O = "A1o"  # the same prompt with Claude generating (Amendment 2e): descriptive only, memory-QA and must-abstain items
 ARM_A2 = "A2"  # A3's pipeline with the base 4B model, no adapter and no style block (Amendment 1n): H3b's comparator
 ARM_A0 = "A0"  # the untrained 4B base with a bio from the sealed brief, one call, no retrieval (Amendment 1q, `arm_a0`): H1's comparator
 ARM_A0O = "A0o"  # the same prompt with Claude generating (Amendment 1q): descriptive only
-ARMS = (TWIN_ARM, ARM_A3, ARM_A2, ARM_A1, ARM_A0, ARM_A0O)
-LOCAL_ARMS = (ARM_A3, ARM_A2, ARM_A0)  # the arms the local 4B generates
+ARMS = (TWIN_ARM, ARM_A3, ARM_A2, ARM_A1, ARM_A1O, ARM_A0, ARM_A0O)
+LOCAL_ARMS = (ARM_A3, ARM_A2, ARM_A1, ARM_A0)  # the arms the local 4B generates
 MUST_ABSTAIN_KIND = "must_abstain"  # `must_abstain.MUST_ABSTAIN_KIND`: H3a's items, replayed on the evaluation index like memory QA
 EVALUATION_KINDS = (MEMORY_QA_KIND, MUST_ABSTAIN_KIND)
 OPINION_KIND = "opinion"  # `opinions`: the Owner-written prompts, replayed on the live index (no Record holds their answer)
@@ -608,9 +612,11 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--arm", choices=ARMS, help="A2: A3's pipeline with the base model, no adapter and no style block (needs --generator local; "
                                                 "no --adapter); A3o: the live Twin with Claude generating (default); A3: the Twin with the "
                                                 "fine-tuned 4B model generating (needs --generator local); A1: the persona prompt with "
-                                                "no retrieval (`arm_a1`), H3a's comparison, on the same items")
+                                                "no retrieval on A3's model and adapter (needs --generator local and --adapter), H3a's "
+                                                "comparison, on the same items; A1o: that prompt with Claude, descriptive (memory-QA and "
+                                                "must-abstain items only)")
     run.add_argument("--generator", choices=("claude", "local"), default="claude", help="who generates: Claude (default) or the "
-                     "local fine-tuned model (arm A3; --base-model needed)")
+                     "local fine-tuned model (arms A3, A2, A1 and A0; --base-model needed)")
     run.add_argument("--base-model", help="local generator: the base model's directory (Hugging Face snapshot)")
     run.add_argument("--adapter", help="local generator: the LoRA adapter's directory (its sha256 is recorded in every row)")
     run.add_argument("--decoding", help="local generator: JSON object (or a path to one) of decoding settings over the defaults: "
@@ -716,11 +722,15 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         if args.arm is None:
             args.arm = ARM_A3 if local else TWIN_ARM
         if (args.arm in LOCAL_ARMS) != local:
-            raise ReplayInputError("arms A3, A2 and A0 need --generator local (and --generator local runs those arms only)")
+            raise ReplayInputError("arms A3, A2, A1 and A0 need --generator local (and --generator local runs those arms only)")
         if op is not None and args.arm not in OPINION_ARMS:
             raise ReplayInputError(f"opinion items are replayed by arms {', '.join(OPINION_ARMS)} only, not {args.arm}")
         if args.arm in (ARM_A2, ARM_A0) and args.adapter is not None:
             raise ReplayInputError(f"arm {args.arm} is the base model: --adapter is refused")
+        if args.arm == ARM_A1 and not args.adapter:
+            raise ReplayInputError("arm A1 runs on A3's adapter: give --adapter (the base model alone is never labelled A1)")
+        if args.arm == ARM_A1O and qa is None and ab is None:
+            raise ReplayInputError("arm A1o is replayed on the memory-QA and must-abstain items only (--qa-manifest or --abstain-manifest)")
         if local and args.base_model is None:
             raise ReplayInputError("--generator local needs --base-model")
         if not local and (args.load_in_4bit or args.merge_adapter or args.batch_size != 1
@@ -738,11 +748,11 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
                                            batch_size=args.batch_size)
             except ValueError as e:  # a bad decoding setting or adapter path: name it, never content
                 raise ReplayInputError(str(e)) from None
-        if args.arm == ARM_A1:
+        if args.arm in (ARM_A1, ARM_A1O):
             from .arm_a1 import PersonaReplayBackend
 
-            # A1 retrieves nothing, so it reads no index: the live service's database for the budget and the turn only
-            default = lambda: PersonaReplayBackend(_build_service(args.owner_id, v.frozen), caller)  # noqa: E731
+            # A1 and A1o retrieve nothing, so they read no index: the live service's database for the budget and the turn only
+            default = lambda: PersonaReplayBackend(_build_service(args.owner_id, v.frozen, generator=generator), caller, arm=args.arm)  # noqa: E731
         elif args.arm in (ARM_A0, ARM_A0O):
             from .arm_a0 import A0ReplayBackend, check_items, load_bio
 

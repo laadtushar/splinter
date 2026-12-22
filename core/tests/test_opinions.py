@@ -153,7 +153,7 @@ def test_opinion_items_replay_as_of_the_manifest_with_their_provenance(replay_wo
 
 def test_opinion_replay_refusals(replay_world):
     w = replay_world
-    for arm, flags in (("A3o", ()), ("A1", ("--arm", "A1")), ("A0o", ("--arm", "A0o"))):
+    for arm, flags in (("A3o", ()), ("A1o", ("--arm", "A1o")), ("A0o", ("--arm", "A0o"))):
         rc, io = w["run"](arm, "no.jsonl", flags=flags)
         assert rc == 2 and "arms A0, A2, A3 only" in io.err
     rc, io = w["run"]("A3", "no.jsonl", sealed=[])
