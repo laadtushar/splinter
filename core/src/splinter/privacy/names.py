@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .detect import Contact
+from .pseudonyms import normalise_name
 
 Finder = Callable[[str], list[tuple[str, float]]]
 """Returns (span text, score) for each name the model finds in one text."""
@@ -75,6 +76,29 @@ def read_review(path: Path) -> list[Contact]:
             names = [n.strip() for n in m.group(1).split(",") if n.strip()]
             people.append(Contact(names[0], tuple(names[1:])))
     return people
+
+
+def with_ticked(known: Iterable[Contact], ticked: Iterable[Contact]) -> list[Contact]:
+    """`known` people plus the ticked ones. A ticked line that names a known person (their handle, or a first word only one
+    of them has) becomes that person's spellings, so nobody gets two Pseudonyms; the same line in two lists is one person."""
+    known = list(known)
+    by_handle = {normalise_name(c.handle): i for i, c in enumerate(known)}
+    by_first: dict[str, list[int]] = defaultdict(list)
+    for i, c in enumerate(known):
+        by_first[normalise_name(c.handle.split()[0])].append(i)
+    extra: dict[str, Contact] = {}
+    for t in ticked:
+        key = normalise_name(t.handle)
+        first = by_first.get(key, [])
+        i = by_handle.get(key, first[0] if len(first) == 1 else None)
+        old = known[i] if i is not None else extra.get(key, Contact(t.handle))
+        merged = Contact(old.handle, tuple(dict.fromkeys(
+            a for a in (*old.aliases, t.handle, *t.aliases) if normalise_name(a) != normalise_name(old.handle))))
+        if i is not None:
+            known[i] = merged
+        else:
+            extra[key] = merged
+    return known + list(extra.values())
 
 
 def gliner_finder(model_id: str = "urchade/gliner_multi_pii-v1", threshold: float = 0.3) -> Finder:
