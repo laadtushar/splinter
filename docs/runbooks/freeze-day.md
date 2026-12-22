@@ -31,7 +31,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `results_a0.jsonl`, `results_a0o.jsonl`, `results_a1.jsonl`, `results_a2.jsonl` | step 17b | the replies of arms A0, A0o, A1 and A2 to the style items | step 27 |
 | `abstain_sheet.jsonl`, `abstain_key.jsonl` | step 19 | the must-abstain grading sheet (question, what was known then, the later Records, reply; `label: null`) and its key | steps 22 to 24 |
 | `opinion_authored.jsonl` | step 8 | the Owner's 60 opinion prompts and real answers, `{prompt, answer}` | step 10 |
-| `opinion_manifest.json`, `opinion_answers.jsonl` | step 10 | the sealed opinion manifest (prompts, answer digests, one As-of; no answer) and, apart, the real answers | steps 16, 17b, 27 |
+| `opinion_manifest.json`, `opinion_answers.jsonl`, `opinion_counts.json` | step 10 | the sealed opinion manifest (prompts, answer digests, one As-of; no answer), apart the real answers, and the manifest's item count | steps 16, 17b, 27, 28 |
 | `opinion_items.jsonl`, `results_opinion_a0.jsonl`, `results_opinion_a2.jsonl`, `results_opinion_a3.jsonl` | steps 16, 17b | the opinion items and the replies of arms A0, A2 and A3 | step 27 |
 | `dev_manifest.json` | step 10 | the dev set | step 13 |
 | `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 15 | the frozen memory-QA set; its `describe-frozen` lines | steps 15 to 17 |
@@ -63,7 +63,9 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `exemplar_answers.jsonl`, `heldout_manifest.json` | step 25 | the Owner's `decision` events on the exemplar bank; the held-out manifest | steps 25, 26 |
 | `names.txt`, `w1.json` | step 25 **[HUMAN]** (names) | every person the Owner may have named in an answer, one per line; W1's trainer config | step 25 |
 | `w1_export/`, `w1/`, `w1_audit/` | step 25 | W1's training set, its adapter and run JSON, the audit report | steps 25, 26 |
+| `flagged_items.txt`, `leak_audit.json` | step 26b, the leak audit | the flagged held-out ids; the audit's counts and sha256 values | the sensitivity run; the paper |
 | `exemplar_profile.json`, `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json`, `decisions_b_seal.json`, `decisions_b_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
+| `real_decisions_log.jsonl`, `real_items.jsonl`, `real_answers.jsonl`, `real_<arm>.jsonl`, `real_seal.json`, `real_score.json` | from E on **[HUMAN]** (the log), then step 26 | your real Decisions as you logged them (your own text, not pseudonymised); the items the arms read and the answers they never do; each arm's choice file, the seal and the counts | the paper (counts only) |
 | `public_topics.txt` | step 27 | the Owner's own list of which `style_topic` pieces are already public: a Record content hash per uncommented line, and a preview of every piece; the only writing a rater may be shown (H1t) | step 27 |
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
 | `ratings.jsonl`, `covariates.jsonl`, `rating_score.json` | step 27 | the exported choices, confidences and rankings; the two covariate answers per rater; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
@@ -137,7 +139,7 @@ export CQA_SEED=20261224   # step 24b, the second memory-QA sample (Amendment 2c
 export CQA_SIZE=150        # step 24b: the sample's target size, the drafter's default, open to the Owner
 export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
 export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
-export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_12
+export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_13
 export BASE_MODEL=PASTE_THE_BASE_MODEL_DIRECTORY   # the MODEL_DIR of laptop-training.md step 0
 export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # A3's adapter (laptop-training.md step 4): change the seed to the one you chose
 export W1_ADAPTER="$PRIV/w1/adapter"   # steps 25 and 26 only: W1's second adapter, which step 25 trains on the elicitation package (Amendment 1g item 8)
@@ -285,10 +287,10 @@ python -m splinter.eval.must_abstain build --manifest "$PRIV/frozen.json" --expe
 
 Copy `abstain_manifest_sha256` into `ABSTAIN_SHA`, and it, `authored_sha256` (from `check`) and `by_kind` into the private note. Check `items`, `no_query` and (in the dev file) `excluded` and `strata_mix`: the dev set's relationship-class mix is reported beside the frozen set's with their total variation distance; it is reported, not enforced.
 
-Then seal the opinion prompts. The manifest holds each prompt, the sha256 of your answer and `OPINION_AS_OF`, never an answer; the answers go in their own file, which `rating_trials build` reads at step 27. It refuses any count but 60, a repeated prompt and an empty text, and names a line number only.
+Then seal the opinion prompts. The manifest holds each prompt, the sha256 of your answer and `OPINION_AS_OF`, never an answer; the answers go in their own file, which `rating_trials build` reads at step 27. It refuses any count but 60, a repeated prompt and an empty text, and names a line number only. `opinion_counts.json` holds the item count and the manifest's sha256, for step 28's table.
 
 ```bash
-python -m splinter.eval.opinions build --authored "$PRIV/opinion_authored.jsonl" --as-of "$OPINION_AS_OF" --out "$PRIV/opinion_manifest.json" --answers-out "$PRIV/opinion_answers.jsonl"
+python -m splinter.eval.opinions build --authored "$PRIV/opinion_authored.jsonl" --as-of "$OPINION_AS_OF" --out "$PRIV/opinion_manifest.json" --answers-out "$PRIV/opinion_answers.jsonl" --counts-out "$PRIV/opinion_counts.json"
 ```
 
 Copy the printed `opinion_manifest_sha256` into `OPINION_SHA` and the private note, with `answers_sha256`. It prints `"items": 60`.
@@ -859,9 +861,59 @@ python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --i
 
 B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family and H5b are unscored by design (H5b is left out of `secondary_family_input`; H5 is in both reports and is the same number); step 26's report is the one for H9 to H10a, H5 and H5b.
 
-**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged: repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
+**The leak audit** (Amendment 1g item 11), before the sensitivity run: every held-out scenario is compared with every exemplar scenario, interview answer and questionnaire answer with the question tool's overlap flag (a content-word share of .5 of the held-out scenario, or a shared run of four words). It runs on the laptop, sends nothing, and writes the flagged ids and a report of counts and sha256 values only. It reads no reply and no held-out answer.
+
+```bash
+python -m splinter.eval.leak_audit --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --flagged-out "$PRIV/flagged_items.txt" --report-out "$PRIV/leak_audit.json"
+```
+
+**Done when:** it exits 0 and `$PRIV/leak_audit.json` has `heldout_items` equal to the item count and a `source_texts` count above 0 for `exemplar`, `interview` and `questionnaire`. Exit 2 is a refusal, not "nothing flagged".
+
+**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged (`flagged_items` above 0; an empty ids file is refused): repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (the audit's file, one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
 
 **Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
+
+### The real Decisions logged after E (descriptive)
+
+Amendment 1g item 9 reports, without a test, how often each arm chose what you then did, on the real Decisions you made after E. Nothing here is a hypothesis, and no number goes into any family.
+
+**Log each one as you go, from E on.** **[HUMAN]** One line per decision in `$PRIV/real_decisions_log.jsonl`, written as soon as you have made it (the line below is invented):
+
+```json
+{"id": "d001", "decided_at": "2027-02-03T18:30:00+05:30", "logged_at": "2027-02-03T22:00:00+05:30", "scenario": "A cousin asks me to join a weekend trek the week before a deadline.", "options": ["go on the trek", "stay and finish the work"], "chosen": 1}
+```
+
+- `decided_at` is when you made the choice, not when you carried it out. `logged_at` is when you wrote the line. Both need the time zone.
+- Write `scenario` and both options as things stood **before** you chose: nothing you learned or felt afterwards, and no hint of which you took. Word the two options with the same care.
+- Name nobody ("a cousin", "my manager"). The text is not pseudonymised and goes into the arms' prompts, including the Anthropic calls of the claim check and query expansion.
+- `chosen` is 0 for the first option, 1 for the second. Order does not matter: which one an arm sees as A is drawn at random.
+- Do not edit or delete a line once written, and log every decision that fits two clear options, not the ones that are easy to guess.
+
+**Once, after the last decision you mean to include** (after the arms of steps 26 and 26b have run): build the two files, note both sha256 values in the private note, and do not open the answers file. Run only the arms that ran above, E3 before Clen, and leave the others out of `seal` and `score`. Every item is asked As-of the first instant after E, held in the items file, so there is no `--as-of`.
+
+```bash
+python -m splinter.eval.real_decisions build --log "$PRIV/real_decisions_log.jsonl" --elicitation-closed "$ELICIT_CLOSED" --items-out "$PRIV/real_items.jsonl" --answers-out "$PRIV/real_answers.jsonl"
+export REAL_ITEMS_SHA=PASTE_THE_items_sha256_THAT_BUILD_PRINTED
+export REAL_ANSWERS_SHA=PASTE_THE_answers_sha256_THAT_BUILD_PRINTED
+python -m splinter.eval.decision_runner run --real-decisions --arm E0 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/real_e0.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm E1 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/real_e1.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm E2 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --out "$PRIV/real_e2.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm E3 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/real_e3.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm "Cø" --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --out "$PRIV/real_c0.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm Clen --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --passive-records "$PRIV/ingested.jsonl" --e3-results "$PRIV/real_e3.jsonl" --out "$PRIV/real_clen.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm W1 --a3-adapter "$A3_ADAPTER" --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/real_w1.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm W2 --a3-adapter "$A3_ADAPTER" --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/real_w2.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm A0 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --bio "$PRIV/bio.txt" --expect-bio-sha256 "$BIO_SHA" --out "$PRIV/real_a0.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm B1 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --profile "$PRIV/exemplar_profile.json" --expect-profile-sha256 "$B1_PROFILE_SHA" --out "$PRIV/real_b1.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm B2 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --b2-candidates "$B2_CANDIDATES" --out "$PRIV/real_b2.jsonl"
+python -m splinter.eval.decision_runner run --real-decisions --arm B3 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$B3_ADAPTER" --a3-adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/real_b3.jsonl"
+python -m splinter.eval.real_decisions seal --replies E0="$PRIV/real_e0.jsonl" --replies E1="$PRIV/real_e1.jsonl" --replies E2="$PRIV/real_e2.jsonl" --replies E3="$PRIV/real_e3.jsonl" --replies "Cø=$PRIV/real_c0.jsonl" --replies Clen="$PRIV/real_clen.jsonl" --replies W1="$PRIV/real_w1.jsonl" --replies W2="$PRIV/real_w2.jsonl" --replies A0="$PRIV/real_a0.jsonl" --replies B1="$PRIV/real_b1.jsonl" --replies B2="$PRIV/real_b2.jsonl" --replies B3="$PRIV/real_b3.jsonl" --out "$PRIV/real_seal.json"
+python -m splinter.eval.real_decisions score --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --answers "$PRIV/real_answers.jsonl" --expect-answers-sha256 "$REAL_ANSWERS_SHA" --seal "$PRIV/real_seal.json" --replies E0="$PRIV/real_e0.jsonl" --replies E1="$PRIV/real_e1.jsonl" --replies E2="$PRIV/real_e2.jsonl" --replies E3="$PRIV/real_e3.jsonl" --replies "Cø=$PRIV/real_c0.jsonl" --replies Clen="$PRIV/real_clen.jsonl" --replies W1="$PRIV/real_w1.jsonl" --replies W2="$PRIV/real_w2.jsonl" --replies A0="$PRIV/real_a0.jsonl" --replies B1="$PRIV/real_b1.jsonl" --replies B2="$PRIV/real_b2.jsonl" --replies B3="$PRIV/real_b3.jsonl" --report-out "$PRIV/real_score.json"
+```
+
+If `build` prints `items` 0, run no arm: `score` without `--seal` and `--replies` writes a report with `n` 0.
+
+**Done when:** `build` exits 0 and its `items` and `left_out` counts are in the private note, every `run` exits 0 with `written` equal to `items`, `seal` exits 0, and `score` exits 0 and writes `$PRIV/real_score.json` with `n` and each arm's `agreed`, `share`, `wilson95` and `coverage`.
 
 ## Step 27. Build the rating trials, hand the key to the trusted person, and score the ratings **[HUMAN]**
 
@@ -941,7 +993,7 @@ python -m splinter.eval.data_counts --frozen "$PRIV/frozen.json" --expect-sha256
 **Done when:** it exits 0 and prints `"freeze_guard_passed": true`. Exit 1 means the report was written and the freeze guard failed: stop (it names the files with a hit), and record a deviation before any table is published. Exit 2 wrote nothing and says which input it refused.
 
 ```bash
-python -m splinter.eval.results_tables --data-counts "$PRIV/data_counts.json" --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
+python -m splinter.eval.results_tables --data-counts "$PRIV/data_counts.json" --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --opinion-counts "$PRIV/opinion_counts.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
 ```
 
 The last three reports are optional (A3o's H2a and the instrument's validation in step 18, the sensitivity run in step 26): a path with no file is printed as "not run". So is `--counterpart`, step 24b's report of the second sample, which is left off the line above so that no command there names both samples' files; add it if you made it.

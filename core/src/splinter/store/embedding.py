@@ -266,8 +266,9 @@ def reembed(conn: Connection, config, *, embedder_factory=default_embedder, froz
 
 
 def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder) -> int:
-    """python -m splinter.store.embedding --owner-id <uuid> [--frozen manifest.json --expect-sha256 <sha>] [--swap]
+    """python -m splinter.store.embedding --owner-id <uuid> (--frozen manifest.json --expect-sha256 <sha> | --before-freeze) [--swap]
 
+    One of the two is required: after the freeze a run without the manifest would put the held-out units back in the index.
     Reads the Owner's config (`SPLINTER_OWNER_CONFIG_DIR`) for the model and targets and `DATABASE_URL` (the
     service connection that loads Records) for the database. Prints counts only."""
     import argparse
@@ -280,6 +281,7 @@ def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder
     ap = argparse.ArgumentParser(prog="splinter.store.embedding", description="embed or re-embed one Owner's index with the configured model")
     ap.add_argument("--owner-id", required=True)
     ap.add_argument("--frozen", help="the frozen test-set manifest (required for friend mode)")
+    ap.add_argument("--before-freeze", action="store_true", help="state that no test set is frozen yet: every unit is embedded")
     ap.add_argument("--expect-sha256", help="the manifest sha256 published in the freeze addendum: the manifest is refused unless it hashes to this")
     ap.add_argument("--mode", choices=("owner", "friend"), default="owner")
     ap.add_argument("--selection-report", help="the S9 selection report (retrieval_selection.json): refuse unless the config's model and revision are its winner's")
@@ -301,6 +303,8 @@ def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder
                 return 0
         if args.expect_sha256 and not args.frozen:
             raise FreezeError("--expect-sha256 needs --frozen")
+        if bool(args.frozen) == args.before_freeze:
+            raise FreezeError("give --frozen MANIFEST --expect-sha256 SHA, or --before-freeze if no test set is frozen yet (one of them, not both)")
         try:
             frozen = (load_verified(args.frozen, args.expect_sha256).frozen if args.expect_sha256
                       else FrozenTestSet.load(args.frozen) if args.frozen else None)

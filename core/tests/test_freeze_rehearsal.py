@@ -1445,6 +1445,7 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
             ("splinter.eval.probes", "score"), ("splinter.eval.opinions", "build"), ("splinter.eval.devset", "style-build"),
             ("splinter.eval.h2a", "validation-items"), ("splinter.eval.h2a", "extract"), ("splinter.eval.h2a", "annotation-sheets"),
             ("splinter.eval.h2a", "validate"), ("splinter.eval.h2a", "fallback-sheets"), ("splinter.eval.h2a", "fallback-score")} <= subcommands
+    assert "splinter.eval.leak_audit" in modules
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)
@@ -1930,7 +1931,9 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             jsonl(priv / "elicitation" / "elicitation.jsonl",
                   [{"id": f"interview-s1-{i:02d}", "instrument": "interview", "kind": "interview", "prompt": f"synthetic question number {i}?",
                     "answer": f"synthetic answer about quiet mornings number {i}", "at": (answered + timedelta(minutes=i)).isoformat()}
-                   for i in range(TRAIT_ANSWERS)])
+                   for i in range(TRAIT_ANSWERS)]
+                  + [{"id": "att-01", "instrument": "everyday-attitudes-v1", "kind": "choice", "prompt": "a synthetic free evening",
+                      "options": ["a synthetic walk", "a synthetic book"], "answer": "a synthetic walk", "at": answered.isoformat()}])
             (priv / "exemplar_bank.json").write_text(json.dumps(EXEMPLAR_BANK), encoding="utf-8")
             write_jsonl(priv / "heldout_items.jsonl", HELDOUT_ROWS)
             write_jsonl(priv / "heldout_answers.jsonl", [{"id": r["id"], "w1": "A", "w2": "A"} for r in HELDOUT_ROWS])
@@ -1963,6 +1966,10 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 wr = csv.DictWriter(f, fieldnames=list(rows[0]))
                 wr.writeheader()
                 wr.writerows(r | {"decision": "approve"} for r in rows)
+        if (module, sub) == ("splinter.eval.real_decisions", "build"):  # the Owner's log: one decision before E, two after
+            jsonl(priv / "real_decisions_log.jsonl",
+                  [{"id": f"d{n}", "decided_at": f"2027-01-{day}T09:00:00+00:00", "logged_at": "2027-02-01T09:00:00+00:00",
+                    "scenario": f"synthetic logged decision number {n}", "options": ["go", "stay"], "chosen": 0} for n, day in enumerate((11, 13, 14))])
         if (module, sub) == ("splinter.eval.probes", "score"):  # the Owner labels the probe sheet (the `cp` above made it)
             label(priv / "probe_filled.jsonl", label=lambda i: "ABSTAIN" if i % 2 else "CORRECT")
         if module == "splinter.eval.rating_trials":
@@ -2055,6 +2062,10 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             env["OPINION_SHA"] = printed[(module, sub)]["opinion_manifest_sha256"]
         if (module, sub) == ("splinter.eval.arm_a0", "build-bio"):
             env["BIO_SHA"] = printed[(module, sub)]["bio_sha256"]
+        if (module, sub) == ("splinter.eval.real_decisions", "build"):
+            got = printed[(module, sub)]
+            assert got["items"] == 2 and got["left_out"] == {"decided_at_or_before_E": 1}
+            env |= {"REAL_ITEMS_SHA": got["items_sha256"], "REAL_ANSWERS_SHA": got["answers_sha256"]}
         if module == "splinter.ingestion":
             env["ELICITED_SHA"] = hashlib.sha256((priv / "elicited.jsonl").read_bytes()).hexdigest()
             env["HELDOUT_SHA"] = hashlib.sha256(write_jsonl(priv / "heldout_items.jsonl", HELDOUT_ROWS).read_bytes()).hexdigest()
@@ -2090,11 +2101,17 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     assert counts["elicitation"]["interview_answers"] == TRAIT_ANSWERS and counts["exemplar_answers"] and counts["sources"]
     assert counts["retest"]["pvq-rr"]["ratings_within_one"] == 1
     assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
+    leak = json.loads((priv / "leak_audit.json").read_text(encoding="utf-8"))
+    assert leak["source_texts"] == {"exemplar": 2, "interview": TRAIT_ANSWERS, "questionnaire": 1} and leak["heldout_items"] == len(HELDOUT_ROWS)
+    assert len((priv / "flagged_items.txt").read_text(encoding="utf-8").splitlines()) == leak["flagged_items"]
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
     rating = json.loads((priv / "rating_score.json").read_text(encoding="utf-8"))
     assert {"H1", "H4", "H8", "H1t", "H4_own_writing", "primary_family_input"} <= set(rating)
     assert {r["arm"] for r in read_jsonl(priv / "decisions_b3.jsonl")} == {"B3"}
+    real = json.loads((priv / "real_score.json").read_text(encoding="utf-8"))
+    assert real["n"] == 2 and len(real["arms"]) == 12 and all(a["coverage"] == 1.0 for a in real["arms"].values())
+    assert {r["as_of"] for r in read_jsonl(priv / "real_e3.jsonl")} == {"2027-01-12T00:00:00.000001+00:00"}
     assert (priv / "mixed_model.csv").read_text(encoding="utf-8").startswith("correct,arm,position,rater,item\n")
     assert {"splinter.eval.decision_runner", "splinter.eval.probe_runner", "splinter.eval.rating_score", "splinter.voice.audit"} <= set(ran)
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -32,10 +33,13 @@ from pathlib import Path
 from . import groundedness
 from . import h2a_runner
 from .h2a_validation import AnnotationError, load_annotations, validation_report
-from .intervals import CONFIDENCE, KornGraubardBounds, betainc, cluster_bootstrap_upper, korn_graubard
+from .intervals import CONFIDENCE, KornGraubardBounds, betainc, binom_cdf, cluster_bootstrap_upper, cp_upper, korn_graubard
 
 H2A_THRESHOLD = 0.05
 H2B_THRESHOLD = 0.90
+H2A_CLAIM_TARGET = 700  # Amendment 1c, item 6
+POWER_RATES = (0.02, 0.03)  # the assumed true rates the registration states power for
+POWER_ALPHAS = (0.05, 0.0125)  # unadjusted, and Holm's first step of the primary family
 KEYS = {"h2a": "ungrounded", "h2b": "confirmed"}
 
 
@@ -71,13 +75,29 @@ def _sample(b: KornGraubardBounds) -> dict:
             "n_effective": s.n_eff, "x_effective": s.x_eff, "design_effect": s.design_effect}
 
 
+def h2a_power(true_rate: float, n: int, alpha: float) -> float:
+    """`preregistration/power_h2a.py`'s exact formula: P(X <= k | n, true_rate), k the largest count whose one-sided upper bound at 1 - alpha is <= .05.
+    `true_rate` is a pre-registered assumption, never the observed rate (power at the observed rate is uninformative)."""
+    k = -1
+    while k + 1 <= n and cp_upper(k + 1, n, 1 - alpha) <= H2A_THRESHOLD:
+        k += 1
+    return binom_cdf(k, n, true_rate) if k >= 0 else 0.0
+
+
+def _achieved_power(b: KornGraubardBounds) -> dict:
+    """Amendment 1c, item 6: power at the achieved effective n (rounded down, the binomial needs a whole n) and whether the claim target was met."""
+    n = math.floor(b.sample.n_eff + 1e-9) if b.sample.n else 0
+    return {"claims": b.sample.n, "claims_target": H2A_CLAIM_TARGET, "target_met": b.sample.n >= H2A_CLAIM_TARGET, "n": n,
+            "power": {str(r): {str(a): h2a_power(r, n, a) if n else None for a in POWER_ALPHAS} for r in POWER_RATES}}
+
+
 def score_h2a(clusters: Sequence[tuple[int, int]], *, holm_alpha: float | None = None) -> dict:
     """H2a: 95% upper bound on the ungrounded-fact rate, the one-sided p-value for H0: rate >= .05, and,
     given Holm's level for H2a's step, the bound at 1 - that level and the Holm decision."""
     b = korn_graubard(clusters, confidence=CONFIDENCE, p0=H2A_THRESHOLD)
     out = {"hypothesis": "h2a", "interval": "korn_graubard_clopper_pearson", "sample": _sample(b), "confidence": CONFIDENCE,
            "upper_bound": b.upper, "threshold": H2A_THRESHOLD, "p_value": b.p_value_ge,
-           "passed_unadjusted": b.sample.n > 0 and b.upper <= H2A_THRESHOLD}
+           "passed_unadjusted": b.sample.n > 0 and b.upper <= H2A_THRESHOLD, "achieved_power": _achieved_power(b)}
     passed = out["passed_unadjusted"]
     if holm_alpha is not None:
         h = korn_graubard(clusters, confidence=1 - holm_alpha, p0=H2A_THRESHOLD)

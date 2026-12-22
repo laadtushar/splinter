@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from splinter.eval import intervals as iv
@@ -179,3 +181,37 @@ def test_score_h2a_carries_bootstrap_sensitivity_without_changing_decision():
     out = score_h2a(clusters, holm_alpha=0.0125)
     assert out["sensitivity_cluster_bootstrap"]["reported"] is False
     assert out["passed"] is True  # 800 claims, 0 events: decision from Korn-Graubard alone
+
+
+def test_the_power_port_reproduces_the_registered_table():
+    """`preregistration/power_h2a-output.txt`, cell by cell, and the two figures of Amendment 2e at 540 effective claims."""
+    from pathlib import Path
+
+    from splinter.eval.h2a import h2a_power
+
+    out = (Path(__file__).resolve().parents[2] / "docs" / "research" / "preregistration" / "power_h2a-output.txt").read_text(encoding="utf-8")
+    alpha, seen = None, 0
+    for line in out.splitlines():
+        if line.startswith("alpha"):
+            alpha = float(line.split()[1])
+            continue
+        rate = float(line.split(":")[0].split()[-1])
+        for n, want in re.findall(r"n=(\d+) ([\d.]+)", line):
+            assert f"{h2a_power(rate, int(n), alpha):.2f}" == want, (alpha, rate, n)
+            seen += 1
+    assert seen == 36
+    assert f"{h2a_power(0.02, 540, 0.0125):.2f}" == "0.92" and f"{h2a_power(0.03, 540, 0.0125):.2f}" == "0.45"
+
+
+def test_the_report_holds_the_power_at_the_achieved_effective_n_not_at_the_observed_rate():
+    from splinter.eval.h2a import h2a_power, score_h2a
+
+    got = score_h2a([(10, 0)] * 70)["achieved_power"]
+    assert (got["claims"], got["claims_target"], got["target_met"], got["n"]) == (700, 700, True, 700)
+    assert got["power"]["0.02"]["0.0125"] == h2a_power(0.02, 700, 0.0125)
+    worse = score_h2a([(10, 1)] * 70)["achieved_power"]  # a tenth ungrounded, one in every reply: no extra clustering, same n, same power
+    assert worse["n"] == 700 and worse["power"] == got["power"]
+    short = score_h2a([(10, 0)] * 69)["achieved_power"]
+    assert not short["target_met"] and short["claims"] == 690
+    empty = score_h2a([])["achieved_power"]
+    assert empty["n"] == 0 and empty["power"]["0.02"]["0.05"] is None

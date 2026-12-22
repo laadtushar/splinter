@@ -491,7 +491,7 @@ def preflight_elicited_stored(ctx: ArmContext, caller, as_of: datetime) -> None:
     missing = len(ctx.elicited_ids) - len({ln.record_id.hex() for ln in found})
     if missing:
         raise ArmError(f"arm {ctx.arm}: {missing} of {len(ctx.elicited_ids)} elicited Records are not readable As-of {as_of.isoformat()} "
-                       "(load them with `python -m splinter.store.load`, then run `python -m splinter.store.embedding`)")
+                       "(load them with `python -m splinter.store.load`, then run `python -m splinter.store.embedding --frozen ... --expect-sha256 ...`)")
 
 
 def check_index_ready(svc, caller) -> None:
