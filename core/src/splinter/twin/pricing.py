@@ -6,7 +6,8 @@ unchanged) [Certain]. Opus 5.5 $4 in / $20 out / $5 cache write / $0.20 cache re
 $2.50 / $0.10 (cache read is 0.05x input for both); Haiku 5.5 $0.10 / $0.50 / $0.125 / $0.01. The cache
 read price differs by model (0.025x to 0.1x input; Opus 5.5 is 0.05x, Haiku 5.5 0.1x), so each
 model carries its own cache prices rather than one shared multiplier. Cache writes are the default
-5-minute cache (`cache_control {"type": "ephemeral"}`), 1.25x input. Haiku 5.5 charges more for
+5-minute cache (`cache_control {"type": "ephemeral"}`), 1.25x input. Fable 5.2 (the judge panel's second reader,
+`privacy/judge.py`) is $8 / $40 / $10 / $0.20, from the same page, read 2026-12-22. Haiku 5.5 charges more for
 prompts over 100,000 tokens; query expansion never comes near that, so only the lower tier is
 here. Nothing else in the code holds a price.
 """
@@ -26,6 +27,7 @@ class ModelPrice:
 
 PRICES_USD_PER_MTOK: dict[str, ModelPrice] = {
     "claude-opus-5-5": ModelPrice(4.00, 20.00, 5.00, 0.20),
+    "claude-fable-5-2": ModelPrice(8.00, 40.00, 10.00, 0.20),
     "claude-sonnet-5-5": ModelPrice(2.00, 10.00, 2.50, 0.10),  # the step-down model (S5)
     "claude-haiku-5-5": ModelPrice(0.10, 0.50, 0.125, 0.01),  # prompts up to 100,000 tokens
 }

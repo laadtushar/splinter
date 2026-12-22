@@ -13,7 +13,11 @@ SPLINTER_PSEUDONYM_KEY_FILE environment variable).
 Who decides what is sensitive is stated on every run, with no default (issue #103): `--judge none` uses the
 word list in `privacy/sensitive.py`; `--judge claude --judge-max-cost-usd USD` uses the context judge of
 docs/RESEARCH_LOG.md 2026-12-06 (`privacy/judge.py`, Claude Opus 5.5, its prompt unchanged), which then
-decides alone, as that log's second decision says. The judge reads each thread whole and is sent exactly what
+decides alone, as that log's second decision says; `--judge panel --judge-max-cost-usd USD` labels as the
+earlier sources were labelled, and is the mode the Owner chose for the December exports (log, 2026-12-22):
+Claude Opus 5.5 and Claude Fable 5.2 each read every thread whole, and Claude Sonnet 5.5 labels only the
+messages where their kinds differ; if all three differ the message gets every kind named, so it goes to the
+Vault. The cap covers all three models together. The judge reads each thread whole and is sent exactly what
 Privacy would hand it: text of the Owner and of consented Counterparts (`--counterpart-consent context-only`
 or `full`; with `none` only the Owner's), after credentials are dropped and names, phones, emails and
 addresses are replaced, the speaker given as "owner" or a Pseudonym; never a thread, chat or file name.
@@ -21,9 +25,12 @@ Every thread is judged before anything is written. A judge failure (an API error
 answer) or a request that could take the spend past the cap (its worst case is counted before it is sent)
 stops the run with exit code 3, writes no file and prints the counts judged so far; an error's own text is
 never printed. The key is the Anthropic SDK's own environment variable, never read or printed here.
-`--judge-workers N` sends N requests at once. The coverage report then also holds the judge's counts:
+`--judge-workers N` sends N requests at once. `--judge-estimate` (with claude or panel) stops before the judge,
+prints an estimated cost per model and in total under stated assumptions, sends nothing, writes no file, needs
+no API key and no cap, and exits 0. The coverage report then also holds the judge's counts:
 messages and threads judged, messages flagged, requests, spend and cap, the prompt's sha256 and, per
-source_kind, messages judged and flagged.
+source_kind, messages judged and flagged. With the panel it names the three models and also counts the
+disputed and the undecided messages.
 
 `--source gmail` Records carry `counterparts`, the Pseudonyms of the people the mail was written
 to. `--source elicitation` reads a folder holding `elicitation.jsonl` (the Owner's own answers to
@@ -77,7 +84,9 @@ from zoneinfo import ZoneInfo
 
 from ..feedback.export import PublicRepoError
 from ..privacy.detect import Contact, Detector
-from ..privacy.judge import MODEL as JUDGE_MODEL, CappedClient, CostCapReached, Judge, Turn, claude_judge, prompt_sha256
+from ..privacy.judge import (ASSUMED_DISPUTED_RATE, CHARS_PER_TOKEN, MODEL as JUDGE_MODEL, OUTPUT_TOKENS_PER_MESSAGE,
+                             OUTPUT_TOKENS_PER_REQUEST, PANEL_MODELS, CappedClient, CostCapReached, Judge, Turn,
+                             claude_judge, estimate_usd, panel_judge, prompt_sha256)
 from ..privacy.names import read_review, with_ticked
 from ..privacy.process import ConsentStatus, RecordOut, VaultItem, process
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
@@ -127,14 +136,14 @@ def _noop(_: object) -> None:
     pass
 
 
-def _judge_all(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser, consent: dict[str, ConsentStatus],
-               judge: Judge, cov: Coverage, stats: dict) -> dict[int, tuple[Kind, ...]]:
-    """The judge's verdict for every record Privacy keeps, by its index in `raw`, before anything is written.
+def _kept_turns(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser,
+                consent: dict[str, ConsentStatus]) -> tuple[dict[int, Turn], list[list[int]]]:
+    """What a judge is sent: the turn of every record Privacy keeps, by its index in `raw`, and each thread's
+    indices in order.
 
     Each record first goes through `process` with a judge that only records the (speaker, text) turn it is handed, so
     the judge is sent exactly what `process` would send it: consented, credential-free, pseudonymised text, the
-    speaker "owner" or a Pseudonym. Turns are then judged a whole thread at a time, as `process` does. Raises on any
-    judge failure or on the spend cap; the caller writes nothing then."""
+    speaker "owner" or a Pseudonym."""
     turns: dict[int, Turn] = {}
     for i, r in enumerate(raw):
         def capture(t, i=i):
@@ -145,9 +154,19 @@ def _judge_all(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudony
     threads: dict[str, list[int]] = {}
     for i in turns:
         threads.setdefault(raw[i].thread_ref, []).append(i)
+    return turns, list(threads.values())
+
+
+def _judge_all(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser, consent: dict[str, ConsentStatus],
+               judge: Judge, cov: Coverage, stats: dict) -> dict[int, tuple[Kind, ...]]:
+    """The judge's verdict for every record Privacy keeps, by its index in `raw`, before anything is written.
+
+    Turns are judged a whole thread at a time, as `process` does. Raises on any judge failure or on the spend
+    cap; the caller writes nothing then."""
+    turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent)
     stats["messages_pending"] = len(turns)
     verdicts: dict[int, tuple[Kind, ...]] = {}
-    for idx in threads.values():
+    for idx in threads:
         found = judge([turns[i] for i in idx])
         if len(found) != len(idx):
             raise ValueError(f"judge returned {len(found)} verdicts for {len(idx)} messages")
@@ -170,9 +189,27 @@ def _verdict(verdicts: dict[int, tuple[Kind, ...]], i: int) -> Judge:
 
 
 def _judge_line(stats: dict) -> str:
-    return (f"judge {stats['mode']} ({stats['model']}): {stats['messages_judged']} messages in {stats['threads_judged']} "
+    models, panel = stats.get("model"), ""
+    if stats["mode"] == "panel":
+        models = ", ".join(stats["models"])
+        panel = (f"; {stats['disputed']} disputed, {stats['undecided']} undecided; "
+                 f"prompt sha256 {stats['prompt_sha256']}")
+    return (f"judge {stats['mode']} ({models}): {stats['messages_judged']} messages in {stats['threads_judged']} "
             f"threads judged, {stats['messages_flagged']} flagged, {stats['messages_pending']} not judged; "
-            f"{stats['calls']} requests, ${stats['spent_usd']:.4f} of ${stats['max_cost_usd']:.2f}")
+            f"{stats['calls']} requests, ${stats['spent_usd']:.4f} of ${stats['max_cost_usd']:.2f}{panel}")
+
+
+def _estimate_line(mode: str, turns: dict[int, Turn], threads: list[list[int]]) -> str:
+    panel = mode == "panel"
+    usd, worst = estimate_usd(([turns[i] for i in idx] for idx in threads), panel=panel)
+    third = (f", {PANEL_MODELS[2]} labelling an assumed {ASSUMED_DISPUTED_RATE:.0%} of messages, one a request"
+             if panel else "")
+    return (f"judge estimate ({mode}), nothing sent or written: "
+            + ", ".join(f"{m} ${v:.2f}" for m, v in usd.items())
+            + f", total ${sum(usd.values()):.2f} for {len(turns)} messages in {len(threads)} threads. Assumes 1 token "
+            f"per {CHARS_PER_TOKEN} characters, {OUTPUT_TOKENS_PER_REQUEST} output tokens a request plus "
+            f"{OUTPUT_TOKENS_PER_MESSAGE} a message labelled{third}, no caching; an estimate, not a bound. The cap also "
+            f"holds back each request's worst case (up to ${worst:.2f}, times --judge-workers), so set it that much higher.")
 
 
 def main(argv: list[str] | None = None, *, client: Any = None) -> int:
@@ -195,12 +232,15 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     ap.add_argument("--vault-out", type=Path)
     ap.add_argument("--coverage", type=Path, help="write the aggregate date-coverage report here (mode 600, outside the public repo)")
     ap.add_argument("--key-file", type=Path, default=os.environ.get("SPLINTER_PSEUDONYM_KEY_FILE"))
-    ap.add_argument("--judge", required=True, choices=("claude", "none"),
+    ap.add_argument("--judge", required=True, choices=("claude", "panel", "none"),
                     help="who decides which Owner Records are sensitive: claude (the context judge reads each thread; sends "
-                    "consented, credential-free, pseudonymised text to Anthropic) or none (the word list); stated on every run")
+                    "consented, credential-free, pseudonymised text to Anthropic), panel (two Claude models read each thread "
+                    "and a third settles where they differ) or none (the word list); stated on every run")
     ap.add_argument("--judge-max-cost-usd", type=float, help="spend cap for the judge on this run (required with --judge "
-                    "claude); a request that could pass it is not sent and nothing is written")
-    ap.add_argument("--judge-workers", type=int, default=None, help="judge requests at once (--judge claude; default 1)")
+                    "claude or panel); a request that could pass it is not sent and nothing is written")
+    ap.add_argument("--judge-workers", type=int, default=None, help="judge requests at once (--judge claude or panel; default 1)")
+    ap.add_argument("--judge-estimate", action="store_true", help="print the judge's estimated cost and stop (--judge "
+                    "claude or panel): sends nothing, writes nothing, needs no API key")
     args = ap.parse_args(argv)
 
     source = args.source
@@ -229,13 +269,13 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
         ap.error(f"--counterpart-consent applies only to whatsapp, instagram, linkedin and calls, not {source}")
     if args.key_file is None:
         ap.error("--key-file (or SPLINTER_PSEUDONYM_KEY_FILE) is required")
-    if args.judge == "claude":
-        if args.judge_max_cost_usd is None or not args.judge_max_cost_usd > 0:
-            ap.error("--judge-max-cost-usd (a positive number) is required with --judge claude: the judge's spend is capped")
+    if args.judge != "none":
+        if not args.judge_estimate and (args.judge_max_cost_usd is None or not args.judge_max_cost_usd > 0):
+            ap.error(f"--judge-max-cost-usd (a positive number) is required with --judge {args.judge}: the judge's spend is capped")
         if args.judge_workers is not None and args.judge_workers < 1:
             ap.error("--judge-workers must be at least 1")
-    elif args.judge_max_cost_usd is not None or args.judge_workers is not None:
-        ap.error("--judge-max-cost-usd and --judge-workers apply only with --judge claude")
+    elif args.judge_max_cost_usd is not None or args.judge_workers is not None or args.judge_estimate:
+        ap.error("--judge-max-cost-usd, --judge-workers and --judge-estimate apply only with --judge claude or panel")
     try:
         tz = ZoneInfo(args.tz) if args.tz else ZoneInfo("UTC")
     except (KeyError, ValueError, OSError):
@@ -268,7 +308,7 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
         ticked += people
 
     capped: CappedClient | None = None
-    if args.judge == "claude":
+    if args.judge != "none" and not args.judge_estimate:
         try:
             capped = CappedClient(client if client is not None else _client(), max_cost_usd=args.judge_max_cost_usd)
         except Exception as exc:  # SDK errors can echo configuration: keep the class name only
@@ -333,24 +373,40 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     contacts = with_ticked(contacts, ticked)
     detector = Detector(contacts)
     identity = {c.handle: c.identity for c in contacts}
+    if args.judge_estimate:
+        turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent)
+        print(f"{parser.source_kind}: parsed {report.parsed}, duplicate {report.duplicate}, failed {report.failed}",
+              file=sys.stderr)
+        print(_estimate_line(args.judge, turns, threads))
+        return 0
     verdicts: dict[int, tuple[Kind, ...]] | None = None
     if capped is not None:
-        stats = {"mode": "claude", "model": JUDGE_MODEL, "prompt_sha256": prompt_sha256(), "threads_judged": 0,
-                 "messages_judged": 0, "messages_flagged": 0, "messages_pending": 0, "calls": 0, "spent_usd": 0.0,
-                 "max_cost_usd": args.judge_max_cost_usd}
-        judge = claude_judge(capped, model=JUDGE_MODEL, workers=args.judge_workers or 1)
+        panel = args.judge == "panel"
+        stats = {"mode": args.judge, **({"models": list(PANEL_MODELS)} if panel else {"model": JUDGE_MODEL}),
+                 "prompt_sha256": prompt_sha256(), "threads_judged": 0, "messages_judged": 0, "messages_flagged": 0,
+                 "messages_pending": 0, "calls": 0, "spent_usd": 0.0, "max_cost_usd": args.judge_max_cost_usd}
+        counts = None
+        if panel:
+            judge, counts = panel_judge(capped, workers=args.judge_workers or 1)
+        else:
+            judge = claude_judge(capped, model=JUDGE_MODEL, workers=args.judge_workers or 1)
+
+        def tally() -> None:
+            stats["calls"], stats["spent_usd"] = capped.calls, capped.spent_usd
+            if counts is not None:
+                stats["disputed"], stats["undecided"] = counts.disputed, counts.undecided
+
         try:
             verdicts = _judge_all(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, judge=judge, cov=cov,
                                   stats=stats)
         except Exception as exc:  # fail closed: no verdict is guessed, nothing is written
-            stats["calls"], stats["spent_usd"] = capped.calls, capped.spent_usd
+            tally()
             why = f"spend cap: {exc}" if isinstance(exc, CostCapReached) else f"judge failed ({type(exc).__name__})"
             print(f"error: {why}; nothing written", file=sys.stderr)  # an API error's own text can quote the request
             print(_judge_line(stats), file=sys.stderr)
             return 3
-        stats["calls"], stats["spent_usd"] = capped.calls, capped.spent_usd
-        cov.judge = {k: stats[k] for k in ("mode", "model", "prompt_sha256", "threads_judged", "messages_judged",
-                                           "messages_flagged", "calls", "spent_usd", "max_cost_usd")}
+        tally()
+        cov.judge = {k: v for k, v in stats.items() if k != "messages_pending"}
     written = vaulted = 0
     vault_fh = args.vault_out.open("w", encoding="utf-8") if args.vault_out else None
     try:

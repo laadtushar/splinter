@@ -15,7 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 from splinter.ingestion.cli import main
-from splinter.privacy.judge import MODEL, CappedClient, CostCapReached, prompt_sha256
+from splinter.privacy.judge import (MODEL, PANEL_MODELS, SYSTEM, CappedClient, CostCapReached, panel_judge,
+                                    prompt_sha256)
 
 TZ = "Europe/London"
 SECRET_KEY = "planted-test-key-never-printed-0123456789"  # not key-shaped, so no secret scanner flags it
@@ -227,3 +228,181 @@ def test_capped_client_refuses_an_unpriced_model_and_a_request_past_the_cap():
     assert capped.calls == 1 and capped.spent_usd == pytest.approx((1000 * 4 + 100 * 20) / 1e6)
     with pytest.raises(ValueError):
         CappedClient(fake, max_cost_usd=0)
+
+
+# --- the panel: two readers and a third for what they dispute -----------------------------------------------
+
+FIRST, SECOND, THIRD = PANEL_MODELS
+
+
+class PanelClient(FakeClient):
+    """`says[model]` is {a word: the kinds that model gives any labelled message holding it}. `fail` is a model
+    whose requests raise."""
+
+    def __init__(self, says: dict, fail: str | None = None, stop: dict | None = None, **kw):
+        super().__init__(**kw)
+        self.says, self.fail, self.stop = says, fail, stop or {}
+
+    def create(self, **kw):
+        r = super().create(**kw)
+        model = kw["model"]
+        if model == self.fail:
+            raise RuntimeError("boom: pichle hafte se neend")
+        start, end = _asked(kw)
+        hits = []
+        for line in kw["messages"][0]["content"].splitlines():
+            m = LINE.match(line)
+            if m and not m.group(3) and start <= int(m.group(1)) <= end:
+                kinds = [k for word, ks in self.says.get(model, {}).items() if word in m.group(4) for k in ks]
+                if kinds:
+                    hits.append({"i": int(m.group(1)), "kinds": kinds})
+        r.content = [SimpleNamespace(type="text", text=json.dumps({"sensitive": hits}))]
+        r.stop_reason = self.stop.get(model, "end_turn")
+        return r
+
+    def by(self, model: str) -> list[dict]:
+        return [r for r in self.requests if r["model"] == model]
+
+
+def _asked(request) -> tuple[int, int]:
+    return tuple(map(int, re.search(r"Label messages (\d+) to (\d+)", request["messages"][0]["content"]).groups()))
+
+
+def _shown(request) -> tuple[list[int], list[int]]:
+    """(labelable, context only) message numbers in one request."""
+    found = [LINE.match(x) for x in request["messages"][0]["content"].splitlines()]
+    return ([int(m.group(1)) for m in found if m and not m.group(3)],
+            [int(m.group(1)) for m in found if m and m.group(3)])
+
+
+def _turns(n: int, *marked: int):
+    return [("owner", f"flagme {i}" if i in marked else f"line {i}") for i in range(n)]
+
+
+def test_panel_agreement_never_calls_the_third():
+    says = {"flagme": ["health", "vice"]}
+    fake = PanelClient({FIRST: says, SECOND: says})
+    judge, counts = panel_judge(fake)
+    assert judge(_turns(4, 2)) == [(), (), ("health", "vice"), ()]
+    assert [r["model"] for r in fake.requests] == [FIRST, SECOND] and (counts.disputed, counts.undecided) == (0, 0)
+
+
+def test_panel_readers_get_the_same_request_and_the_same_prompt():
+    fake = PanelClient({SECOND: {"flagme": ["health"]}})
+    panel_judge(fake)[0](_turns(3, 1))
+    one, two, three = fake.by(FIRST)[0], fake.by(SECOND)[0], fake.by(THIRD)[0]
+    assert {k: v for k, v in one.items() if k != "model"} == {k: v for k, v in two.items() if k != "model"}
+    for r in (two, three):
+        assert (r["system"], r["output_config"], r["max_tokens"]) == (SYSTEM, one["output_config"], one["max_tokens"])
+
+
+@pytest.mark.parametrize("third, expected", [
+    (["health"], ("health",)),  # sides with the first
+    ([], ()),  # sides with the second
+])
+def test_panel_third_settles_a_dispute(third, expected):
+    fake = PanelClient({FIRST: {"flagme": ["health"]}, THIRD: {"flagme": third}})
+    judge, counts = panel_judge(fake)
+    assert judge(_turns(3, 1)) == [(), expected, ()]
+    assert (counts.disputed, counts.undecided) == (1, 0)
+
+
+def test_panel_third_sides_with_the_second_on_kinds():
+    fake = PanelClient({FIRST: {"flagme": ["health"]}, SECOND: {"flagme": ["vice"]}, THIRD: {"flagme": ["vice"]}})
+    judge, counts = panel_judge(fake)
+    assert judge(_turns(1, 0)) == [("vice",)] and (counts.disputed, counts.undecided) == (1, 0)
+
+
+def test_panel_three_different_sets_give_every_kind():
+    fake = PanelClient({FIRST: {"flagme": ["secret"]}, SECOND: {"flagme": ["health"]}, THIRD: {"flagme": ["vice"]}})
+    judge, counts = panel_judge(fake)
+    assert judge(_turns(2, 0)) == [("health", "secret", "vice"), ()]
+    assert (counts.disputed, counts.undecided) == (1, 1)
+
+
+def test_panel_third_labels_only_disputed_messages_with_six_before_and_two_after():
+    fake = PanelClient({FIRST: {"flagme": ["health"]}})
+    panel_judge(fake)[0](_turns(30, 10, 11, 20))
+    assert [_shown(r) for r in fake.by(THIRD)] == [
+        ([10, 11], [4, 5, 6, 7, 8, 9, 12, 13]),
+        ([20], [14, 15, 16, 17, 18, 19, 21, 22])]
+    assert "health" not in fake.by(THIRD)[0]["messages"][0]["content"]  # not told what the others said
+
+
+def test_panel_long_dispute_is_split_at_the_chunk_size():
+    fake = PanelClient({FIRST: {"flagme": ["health"]}})
+    panel_judge(fake, chunk=2, workers=3)[0](_turns(5, 0, 1, 2))
+    assert sorted(_asked(r) for r in fake.by(THIRD)) == [(0, 1), (2, 2)]
+
+
+DISPUTE = {FIRST: {"neend": ["health"]}, SECOND: {}, THIRD: {"neend": ["health"]}}
+PANEL = ("--judge", "panel", "--judge-max-cost-usd", "5")
+
+
+def test_panel_run_routes_and_reports(tmp_path, capsys):
+    fake = PanelClient(DISPUTE)
+    code, rows, paths = _run(tmp_path, *PANEL, client=fake)
+    assert code == 0 and _texts(rows["vault"]) == ["pichle hafte se neend nahi aa rahi"]
+    assert [r["model"] for r in fake.requests] == [FIRST, SECOND, THIRD]
+    j = json.loads(paths["cov"].read_text())["judge"]
+    assert (j["mode"], j["models"], j["prompt_sha256"]) == ("panel", list(PANEL_MODELS), prompt_sha256())
+    assert (j["disputed"], j["undecided"], j["calls"], j["messages_judged"], j["messages_flagged"]) == (1, 0, 3, 4, 1)
+    assert "model" not in j and j["spent_usd"] == pytest.approx((1000 * (4 + 8 + 2) + 100 * (20 + 40 + 10)) / 1e6)
+    out = capsys.readouterr().out
+    for part in ("judge panel", *PANEL_MODELS, "1 disputed", "0 undecided", prompt_sha256()):
+        assert part in out, part
+
+
+def test_claude_report_fields_are_unchanged(tmp_path):
+    _, _, paths = _run(tmp_path, "--judge", "claude", "--judge-max-cost-usd", "5", client=FakeClient())
+    assert set(json.loads(paths["cov"].read_text())["judge"]) == {
+        "mode", "model", "prompt_sha256", "threads_judged", "messages_judged", "messages_flagged", "calls",
+        "spent_usd", "max_cost_usd"}
+
+
+@pytest.mark.parametrize("model", PANEL_MODELS)
+@pytest.mark.parametrize("how", ["error", "max_tokens", "refusal"])
+def test_panel_failure_of_any_model_writes_nothing(tmp_path, capsys, model, how):
+    fake = PanelClient(DISPUTE, fail=model) if how == "error" else PanelClient(DISPUTE, stop={model: how})
+    code, _, paths = _run(tmp_path, *PANEL, client=fake)
+    io = capsys.readouterr()
+    assert code == 3 and not any(paths[k].exists() for k in ("out", "vault", "cov"))
+    assert "judge failed (RuntimeError); nothing written" in io.err and "judge panel" in io.err
+    assert "neend" not in io.err + io.out
+
+
+def test_panel_models_share_one_cap(tmp_path, capsys):
+    # Billed: Opus $0.204, then Fable $0.408. Fable's worst case (about $0.65) is over what $0.80 leaves after Opus.
+    fake = PanelClient(DISPUTE, output_tokens=10_000)
+    code, _, paths = _run(tmp_path, "--judge", "panel", "--judge-max-cost-usd", "0.8", client=fake)
+    assert code == 3 and [r["model"] for r in fake.requests] == [FIRST] and not paths["out"].exists()
+    assert "spend cap" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode, models", [("claude", PANEL_MODELS[:1]), ("panel", PANEL_MODELS)])
+def test_estimate_sends_nothing_writes_nothing_and_needs_no_key(tmp_path, capsys, monkeypatch, mode, models):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "anthropic", None)  # importing the SDK would fail
+    code, _, paths = _run(tmp_path, "--judge", mode, "--judge-estimate", "--vault-out", str(tmp_path / "v.jsonl"))
+    out = capsys.readouterr().out
+    assert code == 0 and not any(paths[k].exists() for k in ("out", "vault", "cov"))
+    assert not (tmp_path / "v.jsonl").exists()
+    for part in (*models, "total $", "4 messages in 1 threads", "1 token per 3 characters", "output tokens"):
+        assert part in out, part
+    assert [m for m in PANEL_MODELS if m in out] == list(models)
+    assert ("3% of messages" in out) == (mode == "panel")
+    for raw in ("neend", "Friend B", "Owner A", "Person-"):
+        assert raw not in out
+
+
+def test_estimate_never_touches_a_client_it_was_given(tmp_path):
+    fake = FakeClient()
+    code, _, _ = _run(tmp_path, "--judge", "panel", "--judge-estimate", "--judge-max-cost-usd", "5", client=fake)
+    assert code == 0 and fake.requests == []
+
+
+@pytest.mark.parametrize("extra", [["--judge", "panel"], ["--judge", "none", "--judge-estimate"]])
+def test_panel_and_estimate_flags_are_checked(tmp_path, extra):
+    with pytest.raises(SystemExit) as exc:
+        _run(tmp_path, *extra, client=FakeClient())
+    assert exc.value.code == 2 and not (tmp_path / "records.jsonl").exists()
