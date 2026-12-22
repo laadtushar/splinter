@@ -5,3 +5,6 @@ __pycache__/
 # The Owner's private vignette bank (SPLINTER_VIGNETTE_BANK) is never committed; core/tests/fixtures/vignettes.json is synthetic
 vignette-bank*.json
 *.vignettes.private.json
+# EXP-001: what `modal volume get` collects
+data/exp-001/run/
+data/exp-001/smoke/

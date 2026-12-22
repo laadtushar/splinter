@@ -259,8 +259,13 @@ def run_smoke(arm, source, data_dir, revision=None):
     with tempfile.TemporaryDirectory() as d:
         model.save_pretrained(d)
         model.load_adapter(d, adapter_name="reloaded")
+        model.eval()
+        weights = dict(model.named_parameters())
+        out["reloaded_weights_equal"] = all(torch.equal(w, weights[n.replace(".default.", ".reloaded.")])
+                                            for n, w in weights.items() if ".default." in n)
+        saved = logits()  # both measured with the two adapters loaded: loading a second one alone can move the last bits
         model.set_adapter("reloaded")
-        out["reloaded_logits_max_diff"] = float((trained - logits()).abs().max())
+        out["reloaded_logits_max_diff"] = float((saved - logits()).abs().max())
 
     prompts = [r["prompt"] for r in rows[:GEN_BATCH]]
     t = time.time()
