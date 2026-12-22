@@ -1,0 +1,179 @@
+"""The data counts report (`eval.data_counts`): aggregates only, and a freeze-guard check that fails on a planted manifest id or
+canary. Every text and id is invented."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+
+from splinter.eval import data_counts, results_tables, testset
+from splinter.eval.testset import FrozenTestSet
+
+from elicitation_fixtures import ANSWERS, CLOSED, ELICIT_AT, bank_files, elicited_file
+
+ITEM, NEIGHBOUR, FREE = "a" * 64, "b" * 64, "c" * 64
+SECRET = "planted-canary-7f3a"
+
+
+def jsonl(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    return path
+
+
+def world(tmp, *, traces=None, exports=None):
+    manifest = {"t": "2026-03", "items": [{"item_id": "i1", "kind": "style_pairwise", "record_ids": [ITEM], "context_ids": [NEIGHBOUR]}]}
+    path = tmp / "frozen.json"
+    path.write_bytes(testset.canonical_bytes(manifest))
+    jsonl(tmp / "traces" / "results_a3.jsonl", traces or [{"item_id": "i1", "record_ids": [ITEM], "evidence_ids": [FREE]}])
+    jsonl(tmp / "export" / "train.jsonl", exports or [{"id": FREE, "context_ids": [], "messages": []}])
+    return ["--frozen", str(path), "--expect-sha256", hashlib.sha256(path.read_bytes()).hexdigest()]
+
+
+def guard_args(tmp):
+    return ["--traces", str(tmp / "traces"), "--export", str(tmp / "export")]
+
+
+def run(tmp, argv, capsys, name="counts.json"):
+    out = tmp / name
+    rc = data_counts.main([*argv, "--out", str(out)])
+    return rc, json.loads(out.read_text(encoding="utf-8")) if out.exists() else None, capsys.readouterr()
+
+
+def tables(tmp, capsys, counts="counts.json"):
+    out = tmp / "tables.md"
+    assert results_tables.main(["--data-counts", str(tmp / counts), "--out", str(out)]) == 0, capsys.readouterr().err
+    return out.read_text(encoding="utf-8")
+
+
+# --- the freeze guard ----------------------------------------------------------------------------------------------------
+
+def test_a_clean_run_passes_and_evaluation_index_rows_are_counted_apart(tmp_path, capsys):
+    argv = world(tmp_path, traces=[{"evidence_ids": [FREE], "index": "live", "kind": "memory_qa"},
+                                   {"evidence_ids": [ITEM], "index": "evaluation", "kind": "memory_qa"},
+                                   {"evidence_ids": [NEIGHBOUR], "index": "evaluation", "kind": "must_abstain"},
+                                   {"item_id": "no trace here"}])
+    rc, report, _ = run(tmp_path, argv + guard_args(tmp_path), capsys)
+    g = report["freeze_guard"]
+    assert rc == 0 and g["passed"] and (g["trace_rows"], g["evaluation_rows_not_checked"], g["export_rows"]) == (1, 2, 1)
+    assert "passed. Manifest ids: in 0 of 1 retrieval trace rows" in tables(tmp_path, capsys)
+
+
+@pytest.mark.parametrize("where,row", [
+    ("traces", {"evidence_ids": [FREE, ITEM]}),                                            # a test item retrieved
+    ("traces", {"evidence_ids": [NEIGHBOUR.upper()], "index": "live"}),                    # its exchange
+    ("traces", {"evidence_ids": [ITEM], "index": "evaluation"}),                           # evaluation index, but not a memory-QA row
+    ("exports", {"id": ITEM, "context_ids": []}),
+    ("exports", {"id": FREE, "context_ids": [NEIGHBOUR]}),
+])
+def test_a_planted_manifest_id_fails_the_guard(tmp_path, capsys, where, row):
+    rc, report, out = run(tmp_path, world(tmp_path, **{where: [row]}) + guard_args(tmp_path), capsys)
+    assert rc == 1 and report["freeze_guard"]["passed"] is False and '"freeze_guard_passed": false' in out.out
+    text = tables(tmp_path, capsys)
+    assert "freeze guard: a hit in " in out.err and ITEM not in out.err and NEIGHBOUR not in out.err
+    assert "): FAILED. Manifest ids:" in text and ITEM not in text + out.out and NEIGHBOUR not in text + out.out
+
+
+@pytest.mark.parametrize("where,row", [("traces", {"evidence_ids": [], "evidence_lines": [f"friend: {SECRET}"]}),
+                                       ("exports", {"id": FREE, "messages": [{"role": "user", "content": f"x {SECRET} y"}]})])
+def test_a_planted_canary_fails_the_guard(tmp_path, capsys, where, row):
+    (tmp_path / "canaries.txt").write_text(f"{SECRET}\nnever-planted\n", encoding="utf-8")
+    argv = world(tmp_path, **{where: [row]}) + guard_args(tmp_path) + ["--canary", str(tmp_path / "canaries.txt")]
+    rc, report, out = run(tmp_path, argv, capsys)
+    assert rc == 1 and report["freeze_guard"]["canaries"] == {"planted": 2, "found": 1}
+    assert report["freeze_guard"]["trace_rows_with_manifest_id"] == 0 == report["freeze_guard"]["export_rows_with_manifest_id"]
+    text = tables(tmp_path, capsys)
+    assert "1 of 2 planted found" in text and SECRET not in text + json.dumps(report) + out.out
+
+
+@pytest.mark.parametrize("where,row", [("traces", {"item_id": "x"}), ("exports", {"prompt": "no ids here"})])
+def test_a_guard_that_would_check_nothing_is_refused(tmp_path, capsys, where, row):
+    rc, report, out = run(tmp_path, world(tmp_path, **{where: [row]}) + guard_args(tmp_path), capsys)
+    assert rc == 2 and report is None and "check" in out.err
+
+
+def test_a_missing_folder_or_another_manifest_is_refused(tmp_path, capsys):
+    argv = world(tmp_path)
+    assert run(tmp_path, argv + ["--traces", str(tmp_path / "typo"), "--export", str(tmp_path / "export")], capsys)[0] == 2
+    assert run(tmp_path, argv[:3] + ["0" * 64] + guard_args(tmp_path), capsys)[0] == 2
+    assert not (tmp_path / "counts.json").exists()
+
+
+def test_the_manifest_blocks_what_the_guard_looks_for(tmp_path):
+    world(tmp_path)
+    frozen = FrozenTestSet.load(tmp_path / "frozen.json")
+    assert frozen.blocks(ITEM) and frozen.blocks(NEIGHBOUR) and not frozen.blocks(FREE)
+
+
+# --- the sources ---------------------------------------------------------------------------------------------------------
+
+def coverage(path, written=2, months=("2026-01", "2026-03", "2026-04"), kind="whatsapp"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"source": "x", "source_kinds": {kind: {
+        "parsed": written + 3, "written": written, "vault": 1, "dropped_by_consent": 1, "dropped_by_rule": 1,
+        "months": {m: 1 for m in months}, "judge_flagged": 0}}}), encoding="utf-8")
+    return path
+
+
+def test_sources_are_summed_split_at_t_and_checked_against_the_ingestion_output(tmp_path, capsys):
+    argv = world(tmp_path)
+    coverage(tmp_path / "cov" / "a.json")
+    coverage(tmp_path / "cov" / "b.json", written=3, months=("2025-12", "2026-03"))
+    ingested = jsonl(tmp_path / "ingested.jsonl", [{"source_kind": "whatsapp", "text": SECRET}] * 5)
+    args = argv + ["--coverage", str(tmp_path / "cov"), "--ingested", str(ingested)]
+    rc, report, _ = run(tmp_path, args, capsys)
+    assert rc == 0 and report["sources"] == {"whatsapp": {
+        "parsed": 11, "written": 5, "vault": 2, "dropped_by_consent": 2, "dropped_by_rule": 2,
+        "first_month": "2025-12", "last_month": "2026-04", "months_before_t": 2, "months_from_t": 2}}
+    text = tables(tmp_path, capsys)
+    assert "| Records ingested, by source | whatsapp 11 |" in text
+    assert "whatsapp written 5, Vault 2, dropped for consent 2, dropped by rule 2" in text
+    assert "whatsapp 2025-12 to 2026-04 (2 months before T, 2 from T)" in text and SECRET not in text
+
+
+def test_a_report_left_out_or_given_twice_is_refused(tmp_path, capsys):
+    argv = world(tmp_path)
+    a = coverage(tmp_path / "cov" / "a.json")
+    ingested = jsonl(tmp_path / "ingested.jsonl", [{"source_kind": "whatsapp"}] * 5)
+    rc, report, out = run(tmp_path, argv + ["--coverage", str(a), "--ingested", str(ingested)], capsys)
+    assert rc == 2 and report is None and "disagree" in out.err
+    rc, report, out = run(tmp_path, argv + ["--coverage", str(a), "--coverage", str(a), "--ingested", str(ingested)], capsys)
+    assert rc == 2 and report is None and "twice" in out.err
+    coverage(tmp_path / "cov" / "odd.json", kind=SECRET)
+    rc, report, out = run(tmp_path, argv + ["--coverage", str(tmp_path / "cov"), "--ingested", str(ingested)], capsys)
+    assert rc == 2 and report is None and SECRET not in out.err
+
+
+# --- the elicitation and the withdrawals -----------------------------------------------------------------------------------
+
+def test_the_elicitation_and_exemplar_counts(tmp_path, capsys):
+    argv = world(tmp_path)
+    export, sha = elicited_file(tmp_path)
+    files = bank_files(tmp_path, answered_at=ELICIT_AT)
+    rc, report, out = run(tmp_path, argv + ["--elicited-records", str(export), "--expect-elicited-sha256", sha, "--elicitation-closed",
+                                            CLOSED.isoformat(), "--exemplar-bank", str(files.bank), "--exemplar-answers", str(files.answers),
+                                            "--heldout-manifest", str(files.manifest)], capsys)
+    assert rc == 0, out.err
+    e = report["elicitation"]
+    assert e["interview_answers"] + e["battery_items"] == len(ANSWERS) and e["closed"] == CLOSED.date().isoformat()
+    assert report["exemplar_answers"] > 0
+    text = tables(tmp_path, capsys)
+    assert f"| Exemplar answers | {report['exemplar_answers']} |" in text and f"E {e['closed']}" in text
+    assert "| Retest sample | not written: no command writes or reads the retest answers" in text
+
+
+def test_withdrawal_totals_are_withheld_when_they_would_be_about_one_or_two_people(tmp_path):
+    one = data_counts.withdrawal_counts([("grantee", 2, 30, 4), ("stranger", 0, 0, 0)])
+    assert one == {"grantees": 1, "strangers": 1, "erased": None}
+    assert "withheld" in results_tables.withdrawals(one) and "30" not in results_tables.withdrawals(one)
+    three = data_counts.withdrawal_counts([("grantee", 1, 10, 0)] * 3)
+    assert three["erased"] == {"conversations": 3, "turns": 30, "feedback": 0}
+    assert data_counts.withdrawal_counts([])["erased"] == {"conversations": 0, "turns": 0, "feedback": 0}
+
+
+def test_a_block_that_was_not_asked_for_is_said_not_run(tmp_path, capsys):
+    assert run(tmp_path, world(tmp_path), capsys)[0] == 0
+    text = tables(tmp_path, capsys)
+    assert "| Withdrawals | not run: the data counts report was made without the withdrawals inputs |" in text

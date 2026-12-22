@@ -1429,3 +1429,10 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
   - `qwen35__seed2` `dec07b569a2b05ef734df5e61549a44daecfa69ad18455975c1430e341b5535a`
   - `qwen35__seed3` `4198830c8c2393b9feadfd10928fa2371d48c32cb96e1559b139fe6a368b9ff6`
   - `qwen35__seed4` `492b899d540fabedaf97dd235879656f3ecc22b022fca757d60bc63f358881ab`
+
+## 2026-12-22: the data counts and the freeze-guard check have a command (#176)
+
+- BUILT [Certain: tests on synthetic data]: `splinter.eval.data_counts` writes `data_counts.json` (aggregates only), and `results_tables --data-counts` prints it: Records by source (parsed, written, Vault, dropped for consent and by rule, months before and from T) from the ingestion coverage reports, checked against `ingested.jsonl` per source; exemplar answers; interview answers, battery items and E from the elicited Records; raters who withdrew, from the erasure tombstones the withdrawal already keeps (nothing new is retained); and the freeze-guard check over retrieval traces and training exports, which exits 1 when a frozen id is in one. `testset --counts-out` also writes the Records per relationship class before and from T.
+- DECISION [Certain]: erased conversations, turns and feedback are printed only when no Grantee or at least three withdrew; over one or two they are a figure about a person. Rating trials and ratings erased by a withdrawal leave no count and are not reported.
+- OPEN [Certain]: the retest sample (Amendment 1g, item 6(d)) stays unwritten: no command writes or reads retest answers.
+- OPEN [Certain]: the canary half of the freeze-guard check runs only when a canary file is given (`--canary`); no step plants one in the real data, so the table says "not checked". Preregistration section 3 (5) names CI tests with a planted canary item; I found no test under that name. The closest are the tests that the frozen exchange is outside the live index (`test_evaluation_index.py`, `test_embedding_index.py`).

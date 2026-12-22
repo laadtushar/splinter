@@ -1725,6 +1725,11 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     for name in EARLY_FILES:  # steps 3 to 13's outputs, under the names the runbook gives them
         src = early.priv / name
         shutil.copytree(src, priv / name) if src.is_dir() else shutil.copy2(src, priv / name)
+    (priv / "coverage").mkdir()  # the reports of the ingestion runs that made `ingested.jsonl` (step 3)
+    per_kind = Counter(r["source_kind"] for r in read_jsonl(priv / "ingested.jsonl"))
+    (priv / "coverage" / "sources.json").write_text(json.dumps({"source_kinds": {
+        k: {"parsed": n, "written": n, "vault": 0, "dropped_by_consent": 0, "dropped_by_rule": 0, "months": {"2026-01": n}}
+        for k, n in per_kind.items()}}), encoding="utf-8")
     cfg = tmp_path / "config"
     cfg.mkdir()
     toml = cfg / f"{OWNER_A}.toml"
@@ -2026,6 +2031,11 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             env[made] = printed[(module, sub)][field]
 
     _check_counterpart_sample(priv)
+    counts = json.loads((priv / "data_counts.json").read_text(encoding="utf-8"))
+    guard = counts["freeze_guard"]
+    assert guard["passed"] and guard["trace_rows"] and guard["evaluation_rows_not_checked"] and guard["export_rows"]
+    assert counts["elicitation"]["interview_answers"] == TRAIT_ANSWERS and counts["exemplar_answers"] and counts["sources"]
+    assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
     rating = json.loads((priv / "rating_score.json").read_text(encoding="utf-8"))

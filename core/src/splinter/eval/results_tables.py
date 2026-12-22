@@ -30,10 +30,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from . import decisions, mqa_score
+from .data_counts import ERASED, MIN_GROUP, SOURCE_KINDS
 from .rating_score import holm_family
 
 ARMS = tuple(sorted(set(decisions.ARMS) | {"A0o", "A1", "A1o", "A2", "A3", "A3o"}))
 NOT_WRITTEN = "not written by any scorer"
+RETEST_NOT_WRITTEN = "not written: no command writes or reads the retest answers, and no file format is defined for them"
 STYLE_AND_QA_KINDS = ("style_pairwise", "style_topic", "memory_qa")  # a manifest's item kinds; only these are printed
 ABSTAIN_KINDS = ("future_leak", "historical_state", "pre_knowledge")
 
@@ -59,6 +61,7 @@ INPUTS = {
     "dev-counts": ("development-set counts", "devset build --counts-out"),
     "qa-counts": ("memory-QA counts", "frozen_qa build --counts-out"),
     "abstain-manifest": ("must-abstain manifest (only its counts are read)", "must_abstain build"),
+    "data-counts": ("data counts report", "data_counts"),
 }
 
 # Every wording a scorer gives a reason in. Anything else is withheld: a reason is the only text a report could carry through.
@@ -151,6 +154,18 @@ def stratum(x) -> str:
 def sha(x) -> str:
     if not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x):
         raise TablesError("a sha256 is not 64 hex digits")
+    return x
+
+
+def count(x) -> str:
+    if type(x) is not int:
+        raise TablesError("a count is not a whole number")
+    return str(x)
+
+
+def day(x) -> str:
+    if not isinstance(x, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", x):
+        raise TablesError("E is not a date")
     return x
 
 
@@ -439,6 +454,48 @@ def elicitation_rows(rep: Reports, names: Sequence[str]) -> list[list[str]]:
     return out
 
 
+# --- the data counts (`data_counts`) -----------------------------------------------------------------------------------
+
+def counted(rep: Reports, block: str, value) -> str:
+    """A cell from one block of the data counts report, or why there is none."""
+    c = rep.get("data-counts")
+    if c is None:
+        return f"not run: {rep.why['data-counts']}"
+    return value(c[block]) if block in c else f"not run: the data counts report was made without the {block.replace('_', ' ')} inputs"
+
+
+def by_source(sources: Mapping, cell) -> str:
+    """Read by the parsers' source kinds only, so no other key of the report is ever printed."""
+    return "; ".join(f"{k} {cell(sources[k])}" for k in SOURCE_KINDS if k in sources) or "none"
+
+
+def outcomes(s: Mapping) -> str:
+    return (f"written {count(s['written'])}, Vault {count(s['vault'])}, dropped for consent {count(s['dropped_by_consent'])}, "
+            f"dropped by rule {count(s['dropped_by_rule'])}")
+
+
+def months_covered(s: Mapping) -> str:
+    return (f"{month(s['first_month'])} to {month(s['last_month'])} ({count(s['months_before_t'])} months before T, "
+            f"{count(s['months_from_t'])} from T)")
+
+
+def withdrawals(w: Mapping) -> str:
+    erased = w["erased"]
+    out = f"Grantees {count(w['grantees'])}, strangers {count(w['strangers'])}; "
+    if erased is None:
+        return out + f"erased counts withheld (fewer than {MIN_GROUP} Grantees withdrew)"
+    return out + "erased from Grantees: " + ", ".join(f"{name} {count(erased[name])}" for name in ERASED)
+
+
+def guard(g: Mapping) -> str:
+    out = "passed" if g["passed"] is True else "FAILED"
+    out += (f". Manifest ids: in {count(g['trace_rows_with_manifest_id'])} of {count(g['trace_rows'])} retrieval trace rows and "
+            f"{count(g['export_rows_with_manifest_id'])} of {count(g['export_rows'])} export rows "
+            f"({count(g['evaluation_rows_not_checked'])} rows of the evaluation index, which holds the frozen set by design, not checked). Canary: ")
+    c = g["canaries"]
+    return out + ("not checked, no canary was given" if c is None else f"{count(c['found'])} of {count(c['planted'])} planted found")
+
+
 # --- the sections --------------------------------------------------------------------------------------------------
 
 def missing(rep: Reports, flag: str) -> list[str]:
@@ -479,6 +536,13 @@ def data_collected(rep: Reports) -> list[str]:
         c = rep.get("abstain-manifest")["counts"]
         return f"{fmt(c['total'])} items: " + ", ".join(f"{k} {fmt(c['by_kind'][k])}" for k in ABSTAIN_KINDS if k in c["by_kind"])
 
+    def per_stratum() -> str:
+        by = rep.get("freeze-counts").get("frame_by_stratum")
+        if by is None:
+            return NOT_WRITTEN
+        return "; ".join(f"{stratum(s)} {count(n['before_t'])} before T, {count(n['from_t'])} from T"
+                         for s, n in sorted(by.items()) if isinstance(n, Mapping) and "before_t" in n)
+
     def topic_trials() -> str:
         cells = rating.get("rater_checks")
         if cells is None:
@@ -494,16 +558,18 @@ def data_collected(rep: Reports) -> list[str]:
         ["Memory-QA items", cell("qa-counts", lambda: counts("qa-counts"))],
         ["Must-abstain items", cell("abstain-manifest", abstain)],
         ["Topic trials rated", cell("rating", topic_trials)],
-        ["Records per stratum before the sample", NOT_WRITTEN],
+        ["Records per stratum before the sample", cell("freeze-counts", per_stratum)],
         ["Frozen manifest sha256", cell("h2a", lambda: sha(h2a["manifest_sha256"]) if "manifest_sha256" in h2a else NOT_WRITTEN)],
-        ["Records ingested, by source", NOT_WRITTEN],
-        ["Records written, to the Vault, dropped for consent, dropped by rule", NOT_WRITTEN],
-        ["Months covered, before and after T", NOT_WRITTEN],
+        ["Records ingested, by source", counted(rep, "sources", lambda s: by_source(s, lambda k: count(k["parsed"])))],
+        ["Records written, to the Vault, dropped for consent, dropped by rule", counted(rep, "sources", lambda s: by_source(s, outcomes))],
+        ["Months covered, before and after T", counted(rep, "sources", lambda s: by_source(s, months_covered))],
         ["Held-out vignettes scored", cell("decisions", lambda: f"{fmt(dec['items'])} held-out, {fmt(dec['stable_items'])} stable")],
-        ["Exemplar answers", NOT_WRITTEN],
-        ["Interview turns, battery items, retest sample, closing date E", NOT_WRITTEN],
+        ["Exemplar answers", counted(rep, "exemplar_answers", count)],
+        ["Interview turns, battery items, closing date E", counted(rep, "elicitation", lambda e: (
+            f"{count(e['interview_answers'])} interview answers, {count(e['battery_items'])} battery items held as Records; E {day(e['closed'])}"))],
+        ["Retest sample", RETEST_NOT_WRITTEN],
         ["Raters in the key; with ratings", cell("rating", lambda: f"{fmt(rating['raters_in_key'])}; {fmt(rating['ratings']['raters_with_ratings'])}")],
-        ["Withdrawals", NOT_WRITTEN],
+        ["Withdrawals", counted(rep, "withdrawals", withdrawals)],
         ["Rated trials", cell("rating", trials)],
         ["Claims and replies for H2a", cell("h2a", lambda: f"{fmt(h2a['h2a']['sample']['claims'])} claims, "
                                             f"{fmt(h2a['h2a']['sample']['replies_with_claims'])} replies with claims"
@@ -556,7 +622,7 @@ def checks(rep: Reports) -> list[str]:
                          "not computable" if m is None else f"{fmt(m['auc'])} {interval(m['ci95'], '95%')}"])
         out += table(("Check", "Result"), rows)
 
-    out += [f"**Freeze guard** (no manifest id in a retrieval trace or export; the canary never appears): {NOT_WRITTEN}.", ""]
+    out += [f"**Freeze guard** (no manifest id in a retrieval trace or export; the canary never appears): {counted(rep, 'freeze_guard', guard)}.", ""]
 
     out += ["**H2a instrument gate.**", ""]
     v = rep.get("h2a-validation")
@@ -599,7 +665,7 @@ def checks(rep: Reports) -> list[str]:
         out += table(("Contrast", "Difference", "Interval", "p (unadjusted)"),
                      [[h, fmt(t["difference"]), diff_interval(t), fmt_p(t["p_one_sided"])] if (t := s["tests"][h]).get("scored", True) is True
                       else [h, f"not run: {reason(t.get('reason'))}", "-", "-"] for h in decisions.FAMILY])
-    out += [f"**Withdrawals:** {NOT_WRITTEN}.", ""]
+    out += [f"**Withdrawals:** {counted(rep, 'withdrawals', withdrawals)}.", ""]
     return out
 
 

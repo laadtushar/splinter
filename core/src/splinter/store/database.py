@@ -22,6 +22,7 @@ from .rating import PostgresRatingStore
 from .review import PostgresReviewStore
 from .training_export import PostgresTrainingExportReader
 from .twin_log import PostgresTwinStore
+from .withdrawals import read_withdrawals
 
 if TYPE_CHECKING:
     from psycopg import Connection
@@ -73,6 +74,12 @@ class Database:
         """The rating sessions (#146): a rater's own trials and ratings; the Owner's load and export."""
         return PostgresRatingStore(conn, owner_id)
 
+    @staticmethod
+    def withdrawals(conn: Connection, owner_id: str, caller: Caller) -> list[tuple[str, int, int, int]]:
+        """One (Grant kind, erased conversations, turns, feedback) per rater who withdrew (`splinter.eval.data_counts`)."""
+        return read_withdrawals(conn, owner_id, caller)
+
+    @staticmethod
     def feedback_export_reader(conn: Connection, owner_id: str) -> PostgresFeedbackExportReader:
         """The preference export's read-only source (`splinter.feedback.export`)."""
         return PostgresFeedbackExportReader(conn, owner_id)
