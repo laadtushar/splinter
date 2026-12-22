@@ -1350,3 +1350,10 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - RISK [Likely]: public writing can be found by a web search or remembered by a friend, which would raise accuracy on both arms; a rating notice sentence asks raters not to search. Not measured.
 - FOUND [Certain]: the runbook's A3 top-up replay named an unset `$ADAPTER`, and the rehearsal ran a command for an items file that was not written; both fixed, and the rehearsal passes.
 - NOT DONE [Certain]: the page is not deployed, no migration is applied to a live database, and no real rating exists.
+
+## 2026-12-22: the paper's results tables, built before any result exists (#176)
+
+- BUILT [Certain, synthetic data only]: `python -m splinter.eval.results_tables` writes the tables of the paper's section 6 from the scorers' reports, in its order, with each input's sha256. It computes no statistic; the primary and secondary Holm steps are `rating_score.holm_family` on the reports' own inputs. Runbook step 28.
+- DECISION [Likely]: a hypothesis is "held" only if its registered condition holds and its Holm-adjusted p rejects. Where the registered rule names an interval (H1b, H2b, H3b, H4 pooled) a bound met with an adjusted p not rejected therefore reads "not held (adjusted p not rejected)"; the interval is printed beside it.
+- DECISION [Certain]: without the rating report no secondary p is adjusted, because only it names H4's strata, which set the family's size.
+- GAP [Certain]: no scorer writes the data counts of section 6.1 (T and strata, records by source, Vault and dropped counts, months, frozen items by kind, vignette waves, elicitation counts, withdrawals), the per-rater position shares and count of raters under the trial minimum, the freeze-guard check, or intervals for the H3a, H5b, H6 and H9 to H10a differences and each H4 stratum. The tables say so.

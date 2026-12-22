@@ -1,0 +1,799 @@
+"""The paper's results tables (docs/research/paper-draft.md section 6), from the scorers' reports.
+
+  python -m splinter.eval.results_tables --rating rating_score.json --h2a h2a.json --h2b h2b.json --mqa mqa_score.json \\
+      --decisions decisions_score.json --decisions-b decisions_b_score.json [other reports, see --help] --out results.md
+
+**It computes no statistic.** Every number is copied from a scorer's report. The one thing done here is the Holm step over the
+primary and secondary families, by the scorers' own `rating_score.holm_family` on the reports' `*_family_input`; the
+elicitation family's adjusted p and verdicts are `decisions score`'s. The secondary family holds H4 once per stratum, and only
+the rating report names the strata, so without it no secondary p is adjusted and no secondary verdict is given.
+
+**Verdicts.** "held" needs the registered condition (the direction, or the scorer's own interval verdict) and, for a family
+member, a Holm-adjusted p the family code rejects at its level. A hypothesis that did not run, or whose report is not given or
+not found, is printed as "not run" with the reason.
+
+**Aggregates only.** Fields are picked by name: nothing else of a report is read into the output, so a per-rater, per-item or text
+field cannot reach it. A value used as a number must be a number; a reason must be worded as a scorer words it (otherwise it is
+withheld); an arm or a stratum must be a known arm or a lower-case class name. The output holds no path or file name, only each
+input's sha256, so the same inputs give the same bytes. It may go in a public repository; it is never overwritten.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from . import decisions, mqa_score
+from .rating_score import holm_family
+
+ARMS = tuple(sorted(set(decisions.ARMS) | {"A0o", "A1", "A2", "A3", "A3o"}))
+NOT_WRITTEN = "not written by any scorer"
+
+# flag: (what the report is, the command that writes it)
+INPUTS = {
+    "rating": ("rating report", "rating_score score"),
+    "h2a": ("H2a report", "s9_grader h2a"),
+    "h2a-a3o": ("A3o descriptive grounding report", "s9_grader h2a on A3o's replies"),
+    "h2b": ("H2b report", "s9_grader h2b-score"),
+    "mqa": ("memory-QA report", "mqa_score score"),
+    "decisions": ("decision-arm report", "decisions score"),
+    "decisions-b": ("B-arm decision report", "decisions score, B arms"),
+    "decisions-sensitivity": ("flagged-items sensitivity report", "decisions score --drop-flagged"),
+    "probes": ("probes report", "probes score"),
+    "audit": ("A3 memorisation audit report", "voice.audit"),
+    "w1-audit": ("W1 memorisation audit report", "voice.audit --a3-adapter"),
+    "h2a-validation": ("H2a instrument validation report", "h2a validate"),
+    "mqa-kappa": ("answerable-sheet kappa report", "mqa_score kappa"),
+    "abstain-kappa": ("must-abstain-sheet kappa report", "mqa_score kappa"),
+    "counterpart": ("counterpart-sample report", "mqa_score score --sample counterpart"),
+    "mixed-model": ("estimation-model report", "mixed_model.R"),
+}
+
+# Every wording a scorer gives a reason in. Anything else is withheld: a reason is the only text a report could carry through.
+_ARM = "(?:" + "|".join(re.escape(a) for a in sorted(ARMS, key=len, reverse=True)) + ")"
+_ARMS_AND = rf"{_ARM}(?: and {_ARM})*"
+_KEY_HOLDS = rf"\(the key holds \[(?:'{_ARM}'(?:, '{_ARM}')*)?\]\)"
+REASONS = tuple(re.compile(p) for p in (
+    r"not computable",
+    r"not computable: fewer than 2 values",
+    r"not computable: the values have no spread",
+    r"not computable: a group has fewer than 2 values",
+    r"not computable: neither group has any spread",
+    r"not computable: no stable item",
+    r"not computable: the vignettes have no spread",
+    r"not run: no topic trial was rated",
+    r"not run: no rated pair",
+    r"not run: H8 needs at least \d+ strangers, this arm has \d+",
+    r"no claim to score",
+    r"no flagged claim to score",
+    r"incomplete: some replies have no extraction",
+    rf"no replies of arm {_ARM} on the (?:answerable|must-abstain) sheet {_KEY_HOLDS}",
+    r"no (?:answerable|must-abstain) sheet",
+    rf"no reply file for {_ARMS_AND}",
+    r"no B arm in this run",
+    rf"no labelled absence-probe replies of arm {_ARMS_AND}",
+    r"the probe report did not score H10a",
+    re.escape(decisions.H10A_ABSENT),
+))
+WITHHELD = "reason withheld (not worded as a scorer words it)"
+
+
+class TablesError(ValueError):
+    """An input this command refuses; names the flag and a field, never a value."""
+
+
+# --- safe values ---------------------------------------------------------------------------------------------------
+
+def num(x, what: str = "a number"):
+    """`x` when it is a number, a bool or None; anything else is refused, so no text reaches a numeric cell."""
+    if x is None or (isinstance(x, (int, float)) and not isinstance(x, bool)):
+        return x
+    raise TablesError(f"{what} is not a number")
+
+
+def fmt(x, what: str = "a number") -> str:
+    x = num(x, what)
+    if x is None:
+        return "not computable"
+    if isinstance(x, int):
+        return str(x)
+    return "not computable" if not math.isfinite(x) else f"{x:.4f}"
+
+
+def fmt_p(x) -> str:
+    x = num(x, "a p-value")
+    return "not computable" if x is None or not math.isfinite(x) else f"{x:.4g}"
+
+
+def interval(x, level: str) -> str:
+    if x is None:
+        return "not computable"
+    if not isinstance(x, list) or len(x) != 2:
+        raise TablesError("an interval is not a pair")
+    return f"{level} [{fmt(x[0])}, {fmt(x[1])}]"
+
+
+def reason(text) -> str:
+    return text if isinstance(text, str) and any(r.fullmatch(text) for r in REASONS) else WITHHELD
+
+
+def arm(x) -> str:
+    if x not in ARMS:
+        raise TablesError("an arm name is not a known arm")
+    return x
+
+
+def stratum(x) -> str:
+    if not isinstance(x, str) or not re.fullmatch(r"[a-z_]{1,40}", x):
+        raise TablesError("a stratum name is not a lower-case class name")
+    return x
+
+
+def sha(x) -> str:
+    if not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x):
+        raise TablesError("a sha256 is not 64 hex digits")
+    return x
+
+
+def table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *("| " + " | ".join(r) + " |" for r in rows), ""]
+
+
+# --- the reports ---------------------------------------------------------------------------------------------------
+
+class Reports:
+    def __init__(self, paths: Mapping[str, Path | None]):
+        self.data: dict[str, dict] = {}
+        self.sha: dict[str, str] = {}
+        self.why: dict[str, str] = {}  # flag -> why there is no report
+        for flag, (what, _) in INPUTS.items():
+            path = paths.get(flag)
+            if path is None:
+                self.why[flag] = f"no {what} was given (--{flag})"
+                continue
+            try:
+                raw = path.read_bytes()
+            except FileNotFoundError:
+                self.why[flag] = f"the {what} was not found (--{flag})"
+                continue
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except ValueError:
+                raise TablesError(f"--{flag}: not one JSON object") from None
+            if not isinstance(body, dict):
+                raise TablesError(f"--{flag}: not one JSON object")
+            self.data[flag], self.sha[flag] = body, hashlib.sha256(raw).hexdigest()
+        d = self.data
+        if "sensitivity_run" in d.get("decisions", {}) or "sensitivity_run" in d.get("decisions-b", {}):
+            raise TablesError("a sensitivity run cannot be the main decision report (give it as --decisions-sensitivity)")
+        if "h2a" in d and "h2a" not in d["h2a"]:  # `h2a score` prints the block itself
+            d["h2a"] = {"h2a": d["h2a"]}
+        for flag, expected in (("h2a", "A3"), ("h2b", "A3"), ("h2a-a3o", "A3o")):
+            got = d.get(flag, {}).get("arm")
+            if flag in d and (got != expected if flag == "h2a-a3o" else got not in (None, expected)):
+                del d[flag]
+                self.why[flag] = f"the {INPUTS[flag][0]} is not of arm {expected}"
+        if "mqa" in d and d["mqa"].get("arms", {}).get("twin") != "A3":
+            del d["mqa"]
+            self.why["mqa"] = "the memory-QA report's Twin is not arm A3, the arm H3a to H3c are registered on"
+
+    def get(self, flag: str) -> dict | None:
+        return self.data.get(flag)
+
+
+# --- the families --------------------------------------------------------------------------------------------------
+
+# family: the reports that can put a member in it, and the block that holds the lists
+SOURCES = {
+    "primary": {"H1": ("rating", None), "H2a": ("h2a", "h2a"), "H3a": ("mqa", None), "H5": ("decisions", None)},
+    "secondary": {"H2b": ("h2b", "h2b"), "H3b": ("mqa", None), "H5b": ("decisions", None), "H6a": ("decisions-b", None),
+                  "H6b": ("decisions-b", None)},  # every other secondary member is the rating report's
+}
+
+
+def member(rep: Reports, family: str, name: str) -> tuple[float | None, str | None]:
+    """(the member's unadjusted p, None) or (None, why it did not run)."""
+    flag, block = SOURCES[family].get(name, ("rating", None))
+    if flag == "decisions-b" and rep.get(flag) is None and "h6_tests" in (rep.get("decisions") or {}):
+        flag = "decisions"  # one seal and one run held the B arms too
+    report = rep.get(flag)
+    if report is None:
+        return None, rep.why[flag]
+    if block:
+        report = report[block]
+    not_run = report.get(f"{family}_family_not_run", {})
+    if name in not_run:
+        return None, reason(not_run[name])
+    p = report.get(f"{family}_family_input", {}).get(name)
+    if p is None:
+        return None, f"the {INPUTS[flag][0]} holds no p for it"
+    return num(p, f"--{flag}: the p of a family member"), None
+
+
+class Family:
+    def __init__(self, rep: Reports, name: str, members: Sequence[str], strata: Sequence[str] | None):
+        self.p, self.why = {}, {}
+        for m in members:
+            p, why = member(rep, name, m)
+            if why is None:
+                self.p[m] = p
+            else:
+                self.why[m] = why
+        self.holm = holm_family(self.p, name, strata) if strata is not None else None
+
+    def adjusted(self, m: str) -> str:
+        return "not adjusted (no rating report)" if self.holm is None else fmt_p(self.holm["adjusted"][m])
+
+    def rejects(self, m: str) -> bool | None:
+        return None if self.holm is None else m in self.holm["reject_at_0.05"]
+
+
+def verdict(condition: bool, rejects: bool | None, *, held: str = "held") -> str:
+    if rejects is None:
+        return "undecided (no rating report)"
+    if condition and rejects:
+        return held
+    if condition:
+        return f"not {held} (adjusted p not rejected)"
+    return f"not {held} (registered condition not met)" if rejects else f"not {held}"
+
+
+# --- the test rows -------------------------------------------------------------------------------------------------
+
+TEST_HEADER = ("Id", "Registered rule", "Estimate", "Interval", "Test statistic", "n", "p (unadjusted)", "p (Holm)", "Verdict")
+
+RULES = {
+    "H1": "A0 detected more often than A3; adjusted p < .05",
+    "H1b": "90% CI of A3 accuracy inside 40% to 60% (TOST)",
+    "H1t": "H1's contrast on own-writing topic trials; adjusted p < .05",
+    "H2a": "upper bound of the ungrounded-fact rate <= 5%; Holm-adjusted decision",
+    "H2b": "lower bound of claim-check precision >= .90",
+    "H3a": "A3 abstains correctly more often than A1; adjusted p < .05, difference > 0",
+    "H3b": "lower bound of A3 - A2 >= -5 pp",
+    "H4": "A3 preferred over A2 in > 50% of pairs; adjusted p < .05",
+    "H5": "normalised accuracy above 0.75; adjusted p < .05",
+    "H5b": "E0 beats A0 and the majority class; adjusted p < .05",
+    "H6a": "B1 beats E0 by >= 5 pp; adjusted p < .05",
+    "H6b": "B3 does not beat B1; falsified if significantly better",
+    "H7": "A3o and A3 differ (two-sided); adjusted p < .05",
+    "H8": "two-sided; adjusted p < .05",
+    "confidence_AUC": "A0 against A3, two-sided",
+    "ranking_mean_rank": "A0 against A3, two-sided",
+    "H9": "E3 agrees more than E0; adjusted p < .05",
+    "H9a": "E3 agrees more than Clen; adjusted p < .05",
+    "H10": "W1 does not beat E3; falsified if significantly better",
+    "H10a": "W1 answers absence probes more often than E3; adjusted p < .05",
+}
+
+
+def rule(h: str) -> str:
+    return RULES[h.split(":")[0]]
+
+
+def not_run_row(h: str, why: str) -> list[str]:
+    return [h, rule(h), f"not run: {why.removeprefix('not run: ')}", "-", "-", "-", "-", "-", "not run"]
+
+
+def row(fam: Family, h: str, estimate: str, ci: str, n: str, condition: bool, *, stat: str = NOT_WRITTEN, **kw) -> list[str]:
+    return [h, rule(h), estimate, ci, stat, n, fmt_p(fam.p[h]), fam.adjusted(h), verdict(condition, fam.rejects(h), **kw)]
+
+
+def t_stat(r: Mapping) -> str:
+    return f"t {fmt(r['t'])}" + (f", df {fmt(r['df'])}" if "df" in r else "")
+
+
+def discordant(r: Mapping) -> str:
+    return f"discordant {fmt(r['better_only'])} and {fmt(r['other_only'])}"
+
+
+def raters(n) -> str:
+    return f"{fmt(n)} raters"
+
+
+def paired(r: Mapping, names: tuple[str, str], diff_key: str) -> str:
+    a, b = names
+    return f"{a} {fmt(r['accuracy_' + a])}, {b} {fmt(r['accuracy_' + b])}, {a} - {b} {fmt(r[diff_key])}"
+
+
+def above(x, bar: float = 0.0) -> bool:
+    return num(x) is not None and x > bar
+
+
+def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
+    """One family member's row (the primary and secondary families)."""
+    if h in fam.why:
+        return not_run_row(h, fam.why[h])
+    rating, h2a, mqa, dec = rep.get("rating"), rep.get("h2a"), rep.get("mqa"), rep.get("decisions")
+    if h in ("H1", "H1t"):
+        r = rating[h]
+        return row(fam, h, paired(r, ("A0", "A3"), "mean_difference_A0_minus_A3"), interval(r["ci95_two_sided"], "95%"), raters(r["raters"]),
+                   above(r["mean_difference_A0_minus_A3"]), stat=t_stat(r))
+    if h == "H1b":
+        r = rating[h]
+        return row(fam, h, f"A3 {fmt(r['mean'])}", interval(r["ci90"], "90%"), raters(r["n"]), r["equivalent"] is True)
+    if h == "H2a":
+        r = h2a["h2a"]
+        s = r["sample"]
+        ci = f"95% one-sided upper bound {fmt(r['upper_bound'])}"
+        if "holm" in r:
+            ci += f"; at Holm level {fmt(r['holm']['confidence'])}: {fmt(r['holm']['upper_bound'])}"
+        n = f"{fmt(s['claims'])} claims in {fmt(s['replies_with_claims'])} replies"
+        return row(fam, h, f"rate {fmt(s['rate'])} ({fmt(s['events'])} ungrounded)", ci, n, r["passed_unadjusted"] is True,
+                   stat=f"exact binomial, effective n {fmt(s['n_effective'])}")
+    if h == "H2b":
+        r = rep.get("h2b")["h2b"]
+        s = r["sample"]
+        n = f"{fmt(s['claims'])} flagged claims in {fmt(s['replies_with_claims'])} replies"
+        return row(fam, h, f"precision {fmt(s['rate'])} ({fmt(s['events'])} confirmed)", f"95% lower bound {fmt(r['lower_bound'])}", n, r["passed"] is True,
+                   stat=f"exact binomial, effective n {fmt(s['n_effective'])}")
+    if h == "H3a":
+        r = mqa[h]
+        ok = r["successes"]
+        return row(fam, h, f"A3 {fmt(ok['A3'])}, A1 {fmt(ok['A1'])} successes; difference {fmt(r['difference'])}", NOT_WRITTEN,
+                   f"{fmt(r['items'])} items", above(r["difference"]),
+                   stat=f"McNemar, discordant {fmt(r['discordant']['only_A3'])} and {fmt(r['discordant']['only_A1'])}")
+    if h == "H3b":
+        r = mqa[h]
+        d = r["difference"]
+        acc = ", ".join(f"{a} {fmt(r['accuracy'][a]['estimate'])}" for a in ("A3", "A2"))
+        return row(fam, h, f"{acc}; A3 - A2 {fmt(d['estimate'])}", f"95% one-sided lower bound {fmt(d['lower_one_sided_95'])}", f"{fmt(r['items'])} items",
+                   d["falsified"] is False, stat="cluster bootstrap")
+    if h.startswith("H4:"):
+        s = stratum(h.split(":", 1)[1])
+        if s == "pooled":
+            r = rating["H4"]["pooled"]
+            return row(fam, h, f"share for A3 {fmt(r['share_A3'])}", interval(r["ci95_two_sided"], "95%"), raters(r["raters"]), above(r["share_A3"], 0.5))
+        r = rating["H4_own_writing"] if s == "own_writing" else rating["H4"]["strata"][s]
+        return row(fam, h, f"share for A3 {fmt(r['share_A3'])}", NOT_WRITTEN, f"{fmt(r['pairs'])} pairs, {raters(r['raters'])}",
+                   above(r["share_A3"], 0.5))
+    if h == "H5":
+        r = dec["h5_test"]
+        return row(fam, h, f"normalised accuracy {fmt(r['value'])}", f"95% one-sided lower bound {fmt(r['lower_95_one_sided'])}",
+                   f"{fmt(dec['items'])} vignettes, {fmt(dec['stable_items'])} stable", r["passed_unadjusted"] is True,
+                   stat="studentised bootstrap")
+    if h == "H5b":
+        r = dec["h5b_test"]
+        a, m = r["vs_A0"], r["vs_majority"]
+        return row(fam, h, f"E0 - A0 {fmt(a['difference'])}; E0 - majority {fmt(m['difference'])}", NOT_WRITTEN, f"{fmt(a['n'])} stable items",
+                   above(a["difference"]) and above(m["difference"]), stat=f"McNemar: A0 {discordant(a)}; majority {discordant(m)}")
+    if h in ("H6a", "H6b"):
+        b = rep.get("decisions-b") or dec
+        r = b["h6_tests"][h]
+        head = f"{'B1 - E0' if h == 'H6a' else 'B3 - B1'} {fmt(r['difference'])}"
+        if h == "H6a":
+            big = r["difference_at_least_5pp"] is True
+            out = row(fam, h, head, NOT_WRITTEN, f"{fmt(r['n'])} stable items", big, stat=f"McNemar, {discordant(r)}")
+            if not big and fam.rejects(h):
+                out[-1] = "not held (significant, below the registered 5 points)"
+            return out
+        out = row(fam, h, head, NOT_WRITTEN, f"{fmt(r['n'])} stable items", True, stat=f"McNemar, {discordant(r)}")
+        worse = fam.rejects(h)
+        if worse is not None:
+            out[-1] = "falsified" if worse and above(r["difference"]) else "not falsified (this does not show B3 and B1 are equal)"
+        return out
+    if h == "H7":
+        r = rating[h]
+        return row(fam, h, paired(r, ("A3o", "A3"), "mean_difference_A3o_minus_A3"), interval(r["ci95"], "95%"), raters(r["raters"]), True, stat=t_stat(r))
+    if h.startswith("H8:"):
+        _, a, against = h.split(":")
+        r = rating["H8"][arm(a)]
+        if against == "chance":
+            return row(fam, h, f"stranger accuracy {fmt(r['stranger_accuracy'])} (chance 0.5)", interval(r["stranger_ci95"], "95%"),
+                       f"{fmt(r['strangers'])} strangers", True)
+        return row(fam, h, f"strangers {fmt(r['stranger_accuracy'])}, Grantees {fmt(r['grantee_accuracy'])}, difference {fmt(r['difference_strangers_minus_grantees'])}",
+                   interval(r["difference_ci95"], "95%"), f"{fmt(r['strangers'])} strangers, {fmt(r['grantees'])} Grantees", True)
+    if h == "confidence_AUC":
+        r = rating["confidence"]
+        return row(fam, h, f"AUC A0 {fmt(r['auc_A0'])}, A3 {fmt(r['auc_A3'])}, A0 - A3 {fmt(r['mean_difference_A0_minus_A3'])}",
+                   interval(r["ci95"], "95%"), raters(r["raters"]), True, held="different")
+    if h == "ranking_mean_rank":
+        r = rating["ranking"]["contrast_A0_minus_A3_mean_rank"]
+        return row(fam, h, f"mean rank A0 - A3 {fmt(r['mean_difference'])}", interval(r["ci95"], "95%"), raters(r["raters"]), True, held="different")
+    raise TablesError("a family member has no table row")
+
+
+def elicitation_rows(rep: Reports, names: Sequence[str]) -> list[list[str]]:
+    dec = rep.get("decisions")
+    out = []
+    for h in names:
+        if dec is None:
+            out.append(not_run_row(h, rep.why["decisions"]))
+            continue
+        t = dec["tests"][h]
+        if t.get("scored", True) is not True:
+            out.append(not_run_row(h, reason(t.get("reason"))))
+            continue
+        if h == "H10":
+            v = "falsified" if t["falsified"] is True else "not falsified"
+        else:
+            v = "held" if t["passed"] is True else "not held"
+        first, second = (arm(a) for a in (decisions.H10A_ARMS if h == "H10a" else " vs ".join(decisions.TESTS[h])).split(" vs "))
+        unit = "absence probes" if h == "H10a" else "stable items"
+        out.append([h, rule(h), f"{first} - {second} {fmt(t['difference'])}",
+                    NOT_WRITTEN, f"McNemar, {discordant(t)}", f"{fmt(t['n'])} {unit}", fmt_p(t["p_one_sided"]), fmt_p(t["p_holm"]), v])
+    return out
+
+
+# --- the sections --------------------------------------------------------------------------------------------------
+
+def missing(rep: Reports, flag: str) -> list[str]:
+    return [f"Not run: {rep.why[flag]}.", ""]
+
+
+def data_collected(rep: Reports) -> list[str]:
+    rating, h2a, dec = rep.get("rating"), rep.get("h2a"), rep.get("decisions")
+
+    def cell(flag, value) -> str:
+        return f"not run: {rep.why[flag]}" if rep.get(flag) is None else value()
+
+    def trials() -> str:
+        d = rating["descriptive"]
+        parts = [f"{g}/{t}/{a}: {fmt(d[f'{g}/{t}/{a}']['trials'])}" for g in ("grantee", "stranger") for t in ("style", "opinion") for a in ARMS
+                 if f"{g}/{t}/{a}" in d]
+        by = rating["H4"]["strata"]  # read by the registered strata only, so no other key of the report is ever printed
+        parts.append(f"H4 pairs: {', '.join(f'{stratum(s)} {fmt(by[s]['pairs'])}' for s in sorted(rating['h4_strata']) if s in by) or '0'}")
+        parts.append(f"all rated trials {fmt(rating['ratings']['trials_rated'])}, ranking pools {fmt(rating['ratings']['pools_ranked'])}")
+        return "; ".join(parts) + " (per arm: raters with enough trials only)"
+
+    rows = [
+        ["Cutoff T, per-stratum counts", NOT_WRITTEN],
+        ["Frozen manifest sha256", cell("h2a", lambda: sha(h2a["manifest_sha256"]) if "manifest_sha256" in h2a else NOT_WRITTEN)],
+        ["Records ingested, by source", NOT_WRITTEN],
+        ["Records written, to the Vault, dropped for consent, dropped by rule", NOT_WRITTEN],
+        ["Months covered, before and after T", NOT_WRITTEN],
+        ["Frozen items by kind", NOT_WRITTEN],
+        ["Held-out vignettes scored", cell("decisions", lambda: f"{fmt(dec['items'])} held-out, {fmt(dec['stable_items'])} stable")],
+        ["Exemplar answers", NOT_WRITTEN],
+        ["Interview turns, battery items, retest sample, closing date E", NOT_WRITTEN],
+        ["Raters in the key; with ratings", cell("rating", lambda: f"{fmt(rating['raters_in_key'])}; {fmt(rating['ratings']['raters_with_ratings'])}")],
+        ["Withdrawals", NOT_WRITTEN],
+        ["Rated trials", cell("rating", trials)],
+        ["Claims and replies for H2a", cell("h2a", lambda: f"{fmt(h2a['h2a']['sample']['claims'])} claims, "
+                                            f"{fmt(h2a['h2a']['sample']['replies_with_claims'])} replies with claims"
+                                            + (f", {fmt(h2a['replies_graded'])} replies graded" if "replies_graded" in h2a else ""))],
+    ]
+    return ["### 6.1 Data collected", "", *table(("Quantity", "Value"), rows)]
+
+
+def checks(rep: Reports) -> list[str]:
+    out = ["### 6.2 Manipulation and data-quality checks", ""]
+    rating, dec = rep.get("rating"), rep.get("decisions")
+
+    out += ["**Blinding and position.** Share of \"left\" choices, pooled over raters (per-rater shares and the count of raters below the trial minimum are "
+            f"{NOT_WRITTEN}).", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    else:
+        d = rating["descriptive"]
+        out += table(("Group/task/arm", "Raters", "Share left"), [[f"{g}/{t}/{a}", fmt(d[f"{g}/{t}/{a}"]["raters"]), fmt(d[f"{g}/{t}/{a}"]["share_left_choices"])]
+                                                                 for g in ("grantee", "stranger") for t in ("style", "opinion") for a in ARMS if f"{g}/{t}/{a}" in d])
+
+    for flag, title in (("audit", "A3 adapter: memorisation audit"), ("w1-audit", "W1 adapter: memorisation audit")):
+        out += [f"**{title}.**", ""]
+        r = rep.get(flag)
+        if r is None:
+            out += missing(rep, flag)
+            continue
+        if r.get("status") != "completed":
+            out += ["Not completed: the report does not say the audit completed.", ""]
+            continue
+        gate = next(g for g in r["groups"] if g["repeat"] == r["gate_repeat"])
+        mia = r["membership_inference"]
+        rules = [x for x in r["failed_rules"] if x in ("exposure", "extraction", "overlap")]
+        verdict_ = "passed" if r["passed"] is True else f"failed ({', '.join(rules)})"
+        rows = [["Verdict", verdict_], ["Registered limits used", "yes" if r["registered"] is True else "no"],
+                ["Mean canary exposure, bits", fmt(gate["mean_exposure_bits"])], ["Canaries extracted", fmt(gate["n_extracted"])],
+                ["Replies repeating training text", f"{fmt(r['overlap']['n_flagged'])} of {fmt(r['overlap']['n_prompts'])} ({fmt(r['overlap']['rate'])})"]]
+        for name in ("loss", "reference"):
+            m = mia[name]
+            rows.append([f"Membership inference, {name} attack, AUC",
+                         "not computable" if m is None else f"{fmt(m['auc'])} {interval(m['ci95'], '95%')}"])
+        out += table(("Check", "Result"), rows)
+
+    out += [f"**Freeze guard** (no manifest id in a retrieval trace or export; the canary never appears): {NOT_WRITTEN}.", ""]
+
+    out += ["**H2a instrument gate.**", ""]
+    v = rep.get("h2a-validation")
+    if v is None:
+        out += missing(rep, "h2a-validation")
+    else:
+        out += table(("Check", "Result"), [["Extractor claim recall (at least 0.80)", fmt(v["recall"])], ["Extractor precision", fmt(v["precision"])],
+                                           ["Judge alpha (at least 0.667)", fmt(v["judge_alpha"])], ["Alpha between the two people", fmt(v["human_alpha"])],
+                                           ["Replies, adjudicated claims", f"{fmt(v['replies'])}, {fmt(v['adjudicated_claims'])}"],
+                                           ["Gate", "passed" if v["gate"]["passed"] is True else "failed"]])
+
+    out += ["**Label reliability** (first and second pass of the Owner's sheets).", ""]
+    rows = []
+    for flag, what in (("mqa-kappa", "answerable"), ("abstain-kappa", "must-abstain")):
+        k = rep.get(flag)
+        if k is None:
+            rows.append([what, f"not run: {rep.why[flag]}", "-", "-"])
+            continue
+        rows.append([what, fmt(k["kappa"]), fmt(k["n"]), "-" if "leaked" not in k else fmt(k["leaked"]["kappa"])])
+    out += table(("Sheet", "Cohen's kappa (label)", "Rows", "Cohen's kappa (leaked)"), rows)
+
+    out += ["**Memory-QA labels marked UNSURE.**", ""]
+    mqa = rep.get("mqa")
+    if mqa is None:
+        out += missing(rep, "mqa")
+    else:
+        out += table(("Sheet", "Arm", "UNSURE", "Rows"), [[what, a, fmt(c["UNSURE"]), fmt(c["rows"])] for key, what in (("answerable", "answerable"), ("must_abstain", "must-abstain"))
+                                                       for a in ARMS if (c := (mqa["unsure"][key] or {}).get(a)) is not None])
+
+    out += ["**Vignettes.**", ""]
+    if dec is None:
+        out += missing(rep, "decisions")
+    else:
+        out += [f"Share of stable items (the Owner's retest agreement): {fmt(dec['owner_retest_agreement'])} of {fmt(dec['items'])} vignettes.", ""]
+    s = rep.get("decisions-sensitivity")
+    if s is None:
+        out += [f"Sensitivity run without flagged items: not run: {rep.why['decisions-sensitivity']}.", ""]
+    else:
+        out += [f"Sensitivity run without {fmt(s['sensitivity_run']['flagged_items_dropped'])} flagged items (descriptive):", ""]
+        out += table(("Contrast", "Difference", "p (unadjusted)"),
+                     [[h, fmt(s["tests"][h]["difference"]), fmt_p(s["tests"][h]["p_one_sided"])] if s["tests"][h].get("scored", True) is True
+                      else [h, f"not run: {reason(s['tests'][h].get('reason'))}", "-"] for h in decisions.FAMILY])
+    out += [f"**Withdrawals:** {NOT_WRITTEN}.", ""]
+    return out
+
+
+def family_note(fam: Family) -> list[str]:
+    if fam.holm is None:
+        return ["Holm not applied: the family holds H4 once per stratum, and only the rating report names the strata.", ""]
+    notrun = ", ".join(fam.holm["not_run"]) or "none"
+    return [f"Holm over m = {fmt(fam.holm['m'])}; members not run enter at p = 1: {notrun}.", ""]
+
+
+def descriptives(rep: Reports) -> list[str]:
+    """What the plan asks to be reported beside a test."""
+    rating, h2a, dec = rep.get("rating"), rep.get("h2a"), rep.get("decisions")
+    out = ["**Reported beside the tests.**", ""]
+    rows = []
+    if rating is not None:
+        c = rating["confidence"]
+        rows.append(["Mean confidence on correct; incorrect trials (Grantees)", f"{fmt(c['mean_confidence_correct'])}; {fmt(c['mean_confidence_incorrect'])}"])
+        rows += [[f"Share of strangers below 50% on {a}", fmt(rating["H8"][a]["share_strangers_below_half"])] for a in ("A0", "A3")]
+        for g, r in ((g, rating["H1t"].get("groups", {}).get(g)) for g in ("grantee", "stranger")):
+            if r is not None:
+                rows.append([f"H1t, {g}: A0; A3; raters", f"{fmt(r['accuracy_A0'])}; {fmt(r['accuracy_A3'])}; {fmt(r['raters'])}"])
+    else:
+        rows.append(["Confidence means, strangers below 50%, H1t by group", f"not run: {rep.why['rating']}"])
+    if h2a is not None:
+        b = h2a["h2a"]["sensitivity_cluster_bootstrap"]
+        rows.append(["H2a sensitivity: cluster-bootstrap upper bound", f"{fmt(b['upper_bound'])} at {fmt(b['confidence'])}" if b["reported"] is True
+                     else f"not reported ({fmt(b['events'])} ungrounded claims)"])
+    else:
+        rows.append(["H2a sensitivity: cluster-bootstrap upper bound", f"not run: {rep.why['h2a']}"])
+    o = rep.get("h2a-a3o")
+    rows.append(["A3o ungrounded-fact rate (descriptive, Amendment 1c)", f"not run: {rep.why['h2a-a3o']}" if o is None else
+                 f"{fmt(o['h2a']['sample']['rate'])}, 95% upper bound {fmt(o['h2a']['upper_bound'])}, {fmt(o['h2a']['sample']['claims'])} claims"])
+    if dec is not None and "lower_95_percentile_descriptive" in dec["h5_test"]:
+        rows.append(["H5 percentile-bootstrap lower bound (descriptive)", fmt(dec["h5_test"]["lower_95_percentile_descriptive"])])
+    if dec is not None:
+        rows.append(["Owner's share of riskier choices", fmt(dec["owner_riskier_share"])])
+    return out + table(("Figure", "Value"), rows)
+
+
+def mqa_estimates(rep: Reports) -> list[str]:
+    out = ["**H3c** (estimation, no test).", ""]
+    mqa = rep.get("mqa")
+    c = None if mqa is None else mqa["H3c"]
+    if c is None or c.get("computed") is not True:
+        why = rep.why["mqa"] if mqa is None else "the memory-QA report did not compute it (it needs both sheets)"
+        return out + [f"Not run: {why}.", ""]
+    rows = []
+    for key, name in (("answerable_accuracy", "Answerable accuracy"), ("abstention_recall", "Abstention recall"), ("abstention_precision", "Abstention precision")):
+        r = c[key]
+        rows.append([name, fmt(r["estimate"]), f"{fmt(r['k'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%"), interval(r["cluster_bootstrap95"], "95%")])
+    b = mqa["H3b"]
+    if "accuracy" in b:
+        r = b["accuracy"]["A2"]
+        rows.append(["Answerable accuracy, A2 (H3b's comparison)", fmt(r["estimate"]), f"{fmt(r['k'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%"),
+                     interval(r["cluster_bootstrap95"], "95%")])
+    return out + table(("Measure (A3 unless said)", "Estimate", "Count", "Wilson", "Cluster bootstrap"), rows)
+
+
+def results(rep: Reports) -> list[str]:
+    rating = rep.get("rating")
+    strata = None if rating is None else [stratum(s) for s in rating["h4_strata"]]
+    primary = Family(rep, "primary", decisions.PRIMARY_FAMILY, ())
+    h4 = [f"H4:{s}" for s in strata or ()]
+    secondary = Family(rep, "secondary", (*decisions.SECONDARY_FAMILY, *h4), strata)
+
+    out = ["### 6.3 Primary family (Holm, m = 4)", "", *family_note(primary)]
+    out += table(TEST_HEADER, [test_row(rep, primary, h) for h in decisions.PRIMARY_FAMILY])
+
+    out += ["### 6.4 Secondary family", "", *family_note(secondary)]
+    order = ["H1b", "H1t", "H2b", "H3b", *h4, "H4:pooled", "H5b", "H6a", "H6b", "H7", "confidence_AUC", "ranking_mean_rank",
+             "H8:A0:chance", "H8:A0:grantees", "H8:A3:chance", "H8:A3:grantees"]
+    assert set(order) == {*decisions.SECONDARY_FAMILY, *h4}
+    rows = [test_row(rep, secondary, h) for h in order]
+    if strata is None:
+        rows.insert(order.index("H4:pooled"), not_run_row("H4:per stratum", rep.why["rating"]))
+    out += table(TEST_HEADER, rows)
+    out += mqa_estimates(rep)
+    out += ["**Share of ranking pools with the real answer first** (chance 0.25).", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    else:
+        groups = rating["ranking"]["groups"]
+        present = [g for g in ("grantee", "stranger") if g in groups]
+        out += table(("Raters", "Share real first", "Cluster bootstrap", "Pools", "n"),
+                     [[g, fmt(groups[g]["share_real_first"]), interval(groups[g]["bootstrap_ci95"], "95%"), fmt(groups[g]["pools_ranked"]), raters(groups[g]["raters"])]
+                      for g in present])
+        out += table(("Raters", "Mean rank real", "A0", "A2", "A3", "A0 - A3 (not a family member)", "Interval"),
+                     [[g, *(fmt(groups[g]["mean_rank"][k]) for k in ("real", "A0", "A2", "A3")),
+                       fmt(groups[g]["contrast_A0_minus_A3_mean_rank"]["mean_difference"]), interval(groups[g]["contrast_A0_minus_A3_mean_rank"]["ci95"], "95%")]
+                      for g in present])
+    out += descriptives(rep)
+
+    out += ["### 6.5 Elicitation family (own Holm family)", ""]
+    out += table(TEST_HEADER, elicitation_rows(rep, decisions.FAMILY))
+    return out
+
+
+def exploratory(rep: Reports) -> list[str]:
+    out = ["### 6.6 Exploratory and descriptive (not tests)", ""]
+    rating, mqa, dec = rep.get("rating"), rep.get("mqa"), rep.get("decisions")
+
+    out += ["**Covariates against per-rater accuracy** (Spearman).", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    elif "covariate_correlations_exploratory" not in rating:
+        out += ["Not run: the rating report was made without the covariate answers.", ""]
+    else:
+        rows = []
+        cov = rating["covariate_correlations_exploratory"]
+        for g in ("all", "grantee", "stranger"):
+            for t in ("style", "opinion"):
+                for a in ARMS:
+                    for name in ("texting_frequency", "ai_familiarity"):
+                        if (c := cov.get(f"{g}/{t}/{a}", {}).get(name)) is not None:
+                            rows.append([f"{g}/{t}/{a}", name, fmt(c["spearman"]), interval(c["bootstrap_ci95"], "95%"), raters(c["raters"])])
+        out += table(("Group/task/arm", "Covariate", "Spearman", "Bootstrap CI", "n"), rows)
+
+    out += ["**A0o against A3.**", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    else:
+        a = rating["descriptive"]["A0o_descriptive"]
+        out += table(("A0o detection", "A0o - A3", "Interval", "n"),
+                     [[fmt(a["detection_A0o"]), fmt(a["difference_A0o_minus_A3"]), interval(a["difference_ci95"], "95%"), raters(a["raters"])]])
+
+    out += ["**Rater-level accuracy by arm.**", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    else:
+        d = rating["descriptive"]
+        out += table(("Group/task/arm", "Accuracy", "Interval", "Mean d'", "n"),
+                     [[f"{g}/{t}/{a}", fmt(r["accuracy"]), interval(r["ci95"], "95%"), fmt(r["mean_dprime"]), raters(r["raters"])]
+                      for g in ("grantee", "stranger") for t in ("style", "opinion") for a in ARMS if (r := d.get(f"{g}/{t}/{a}")) is not None])
+
+    out += ["**No-dodge sensitivity of H1.**", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    else:
+        r = rating["H1_no_dodge_sensitivity"]
+        out += table(("A0 - A3", "Interval", "p (unadjusted)", "n"),
+                     [[fmt(r["mean_difference_A0_minus_A3"]), interval(r["ci95_two_sided"], "95%"), fmt_p(r["p_one_sided"]), raters(r["raters"])]])
+
+    out += ["**Estimation model** (decides nothing; the t tests do).", ""]
+    m = rep.get("mixed-model")
+    if m is None:
+        out += missing(rep, "mixed-model")
+    else:
+        rows = [[h, fmt_p(m[h + "_wald"][key])] for h, key in (("H1", "p_one_sided"), ("H7", "p_two_sided")) if h + "_wald" in m]
+        out += [f"{fmt(m['trials'])} trials, {fmt(m['raters'])} raters.", "", *table(("Contrast", "Wald p"), rows)]
+
+    out += ["**Leak rate on must-abstain items** (descriptive).", ""]
+    leak = None if mqa is None else mqa["leak_rate"]
+    if leak is None or leak.get("computed") is not True:
+        out += [f"Not run: {rep.why['mqa'] if mqa is None else 'no must-abstain sheet'}.", ""]
+    else:
+        out += table(("Arm", "Leak rate", "Count", "Wilson", "Cluster bootstrap"),
+                     [[a, fmt(r["estimate"]), f"{fmt(r['k'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%"), interval(r["cluster_bootstrap95"], "95%")]
+                      for a in ARMS if (r := leak.get(a)) is not None])
+
+    out += ["**Memory QA on what Counterparts said** (Amendment 2c: descriptive, in no family).", ""]
+    c = rep.get("counterpart")
+    if c is None:
+        out += missing(rep, "counterpart")
+    else:
+        if c.get("sample") != "counterpart":
+            raise TablesError("--counterpart: not a counterpart-sample report")
+        rows = []
+        for key, name in (("accuracy", "Answerable accuracy"), ("abstained_on_answerable", "Abstained on answerable"),
+                          ("abstained_on_must_abstain", "Abstained on must-abstain"), ("leak_rate", "Leak rate")):
+            for a in ARMS:
+                if (r := c[key].get(a)) is not None:
+                    rows.append([name, a, fmt(r["estimate"]), f"{fmt(r['k'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%"),
+                                 interval(r["cluster_bootstrap95"], "95%")])
+        out += table(("Measure", "Arm", "Estimate", "Count", "Wilson", "Cluster bootstrap"), rows)
+
+    out += ["**Decision arms.**", ""]
+    if dec is None:
+        out += missing(rep, "decisions")
+    else:
+        rows, seen = [], set()
+        for r in (dec, rep.get("decisions-b")):
+            for a in ARMS:
+                if r is None or a not in r["arms"] or a in seen:
+                    continue
+                seen.add(a)
+                e = r["arms"][a]
+                n = e["normalised_accuracy"]
+                p = e.get("probability", {})
+                rows.append([a, fmt(e["accuracy_stable"]), fmt(e["accuracy_all_mean_over_waves"]), fmt(n["value"]), fmt(e["accuracy_stable_seen"]["accuracy"]),
+                             fmt(e["accuracy_stable_unseen"]["accuracy"]), *(fmt(p[k]) if k in p else "-" for k in ("log_loss", "brier", "ece_10_bins")),
+                             fmt(e["coverage"]), fmt(e["format_break_share"]), fmt(e["riskier_share"]) if "riskier_share" in e else "-",
+                             fmt(e["self_agreement"]["mean"]) if "self_agreement" in e else "-"])
+        out += table(("Arm", "Stable", "All, mean of waves", "Normalised", "Seen", "Unseen", "Log loss", "Brier", "ECE", "Coverage", "Format breaks",
+                      "Riskier choices", "Self-agreement"), rows)
+        out += table(("Step", "Difference", "Interval", "n"),
+                     [[f"{a} - {b}", fmt(r["difference"]), interval(r["ci95"], "95%"), f"{fmt(r['n'])} stable items"]
+                      for a in ARMS for b in ARMS if (r := dec["paired_steps"].get(f"{a} - {b}")) is not None])
+        out += table(("Contrast", "All-items difference", "Sign-flip p (sensitivity)", "n"),
+                     [[h, fmt(s["mean_difference"]), fmt_p(s["p_one_sided_sign_flip"]), f"{fmt(s['n'])} vignettes"]
+                      for h in decisions.FAMILY if (s := dec["tests"][h].get("sensitivity_all_items")) is not None])
+
+    out += ["**Probes: share answered** (presence probes are never tested).", ""]
+    probes = rep.get("probes")
+    if probes is None:
+        out += missing(rep, "probes")
+    else:
+        out += table(("Probes", "Arm", "Answer rate", "Count", "Wilson"),
+                     [[kind, a, fmt(r["answer_rate"]), f"{fmt(r['answered'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%")]
+                      for kind in ("absence", "presence") for a in ARMS if (r := probes[kind].get(a)) is not None])
+
+    out += [f"**Per-pool style results, distortion, the frozen-set retrieval comparison, the third-party training run:** {NOT_WRITTEN}, or not an input here.", ""]
+    return out
+
+
+def render(rep: Reports) -> str:
+    out = ["## 6 Results", "",
+           "Made by `python -m splinter.eval.results_tables` from the scorers' reports; it computes no statistic. Aggregates only.", ""]
+    for section in (data_collected, checks, results, exploratory):
+        out += section(rep)
+    out += ["### Inputs", ""]
+    out += table(("Report", "Written by", "sha256"),
+                 [[f"--{flag}", f"`{cmd}`", rep.sha.get(flag, "not run: " + rep.why.get(flag, "not read"))] for flag, (_, cmd) in INPUTS.items()])
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def build(paths: Mapping[str, Path | None]) -> tuple[str, Reports]:
+    """The Markdown and the reports read. Raises TablesError on a report this command refuses; its message holds no value."""
+    rep = Reports(paths)
+    try:
+        return render(rep), rep
+    except TablesError:
+        raise
+    except (KeyError, TypeError, AttributeError, StopIteration, ValueError) as e:  # the exception's text could hold a value
+        raise TablesError(f"a report does not have the shape its scorer writes ({type(e).__name__})") from None
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="splinter.eval.results_tables", description="The paper's results tables from the scorers' reports")
+    for flag, (what, cmd) in INPUTS.items():
+        ap.add_argument(f"--{flag}", type=Path, help=f"the {what} (`{cmd}`); without it its rows say not run")
+    ap.add_argument("--out", type=Path, required=True, help="a new Markdown file; aggregates only")
+    args = ap.parse_args(argv)
+    try:
+        text, rep = build({flag: getattr(args, flag.replace("-", "_")) for flag in INPUTS})
+        with args.out.open("x", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except (TablesError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps({"reports_read": sorted(rep.sha), "reports_missing": sorted(f for f in INPUTS if f not in rep.sha),
+                      "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

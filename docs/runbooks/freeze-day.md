@@ -62,6 +62,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `rating_trials/trials_<rater>.jsonl`, `rating_key/rating_key.jsonl` | step 27 | the blind rating trials per rater (replies, no arm; the key's sha256 in each header) and, apart, the key (arm, real side, item, seed) the trusted person holds | the rating page; step 27 |
 | `ratings.jsonl`, `covariates.jsonl`, `rating_score.json` | step 27 | the exported choices, confidences and rankings; the two covariate answers per rater; the H1, H1b, H4, H7, H8, confidence and ranking report (rates, intervals, p-values) | the paper |
 | `mixed_model.csv`, `mixed_model.json` | step 27 | one row per Grantee style trial (correct, arm, side, rater code, item); the estimation model's coefficients and random-effect SDs | the paper |
+| `results_tables.md` | step 28 | the tables of the paper's section 6 (aggregates only, with each input report's sha256) | the paper |
 | `export/` | step 20 | the DPO and KTO files | training |
 | `owner_claims.json` | step 2 | the Owner's verified JWT claims | steps 17, 20, 25 to 27 |
 
@@ -832,7 +833,7 @@ python -m splinter.eval.rating_site release --owner-id "$OWNER_ID" --claims-json
 python -m splinter.eval.rating_site export --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/ratings.jsonl" --covariates-out "$PRIV/covariates.jsonl"
 ```
 
-Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value). The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over each family, from one member list in the code: each report's `primary_family_input` and `secondary_family_input` give the p-values (H1 here, H2a in step 18's `h2a.p_value`, H3a and H3b in step 24, H2b in step 19, H5 and H5b in step 26, H6a and H6b in the B arms' report). A member not passed is put in at p = 1 and listed under `not_run`; a name that is not a member of the family is refused. The secondary family also needs `--rating-report`, which names H4's strata. H1t has no scorer yet: it stays at p = 1.
+Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value). The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over each family, from one member list in the code: each report's `primary_family_input` and `secondary_family_input` give the p-values (H1 here, H2a in step 18's `h2a.p_value`, H3a and H3b in step 24, H2b in step 19, H5 and H5b in step 26, H6a and H6b in the B arms' report). A member not passed is put in at p = 1 and listed under `not_run`; a name that is not a member of the family is refused. The secondary family also needs `--rating-report`, which names H4's strata. H1t's p is in the rating report's `secondary_family_input`; with no topic trial it is listed as not run and stays at p = 1.
 
 ```bash
 python -m splinter.eval.rating_score score --trials "$PRIV/rating_trials/trials_g1.jsonl" --trials "$PRIV/rating_trials/trials_g2.jsonl" --key "$PRIV/rating_key_returned.jsonl" --ratings "$PRIV/ratings.jsonl" --covariates "$PRIV/covariates.jsonl" --report-out "$PRIV/rating_score.json"
@@ -852,6 +853,20 @@ Rscript core/src/splinter/eval/mixed_model.R "$PRIV/mixed_model.csv" "$PRIV/mixe
 ```
 
 (Pass every rater's `--trials`, as for `score`; the export refuses a file set that does not match the key.) The report names the step of the registered simplification order it kept, why the earlier ones were left, and that the rater:item intercept is left out when no rater rated an item twice. Report its `H1_wald` beside H1's t test; if they disagree, the t test decides. **Done when:** both commands exit 0 and `mixed_model.json` has `coefficients`; if R cannot be run, report the model as not run (Amendment 1r).
+
+## Step 28. Make the results tables
+
+One Markdown file with the tables of the paper's section 6, from the reports of the steps above. **It computes no statistic**: every number is a scorer's, and the primary and secondary Holm steps are the family code's (`rating_score.holm_family`) on the reports' `*_family_input`, so the `holm` commands of step 27 are not needed for it. It reads the fields it prints by name and nothing else, so no rater, item or text reaches the file. Name every report: one that was never made is printed as "not run" with the reason. The A3 audit's report is step 5a of `laptop-training.md`.
+
+```bash
+python -m splinter.eval.results_tables --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --out "$PRIV/results_tables.md"
+```
+
+Four more reports are optional. `--counterpart` is step 24b's report of the second sample (left off the line above so that no command there names both samples' files). No step above writes the other three to a file: `--decisions-sensitivity` (step 26's `--drop-flagged` run), `--h2a-validation` (the output of `python -m splinter.eval.h2a validate`, saved) and `--h2a-a3o` (the H2a command of step 18 on A3o's replies, descriptive). Add each that exists.
+
+It refuses a sensitivity run given as a main decision report, a report whose numeric field holds text, and an existing `--out`. The file holds aggregates and each input's sha256, so it may be copied to the public repository; read it first.
+
+**Done when:** it exits 0, `reports_missing` names only reports that were not made (with the reason known to you), and every hypothesis in the tables has a verdict or "not run".
 
 ## What this runbook cannot rehearse
 
