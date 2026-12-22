@@ -60,7 +60,7 @@ import json
 import math
 import random
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from statistics import NormalDist, correlation, median
@@ -271,7 +271,8 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
         trials.append(t)
     strata = sorted({k["stratum"] for k in ktrials.values() if k["task"] in ("h4", "topic_h4")})
     assigned = sorted({(k["group"], k["task"], k["arm"], k["rater_id"]) for k in ktrials.values() if k["task"] not in ("h4", "topic_h4")})
-    return {"trials": trials, "pools": pools, "assigned": assigned, "h4_strata": strata, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
+    return {"raters_in_key_by_group": dict(Counter({k["rater_id"]: k["group"] for k in [*ktrials.values(), *kpools.values()]}.values())),
+            "trials": trials, "pools": pools, "assigned": assigned, "h4_strata": strata, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
 
 
 # --- the analyses -----------------------------------------------------------------------------------------------------
@@ -354,7 +355,11 @@ def h1t_not_recognised(trials) -> dict:
     out. A sensitivity result: it is in no family and never replaces H1t. `answers` counts every topic trial by arm and answer."""
     topic = [t for t in trials if t["task"] == "topic"]
     answers = {arm: {s or "unanswered": sum(t["arm"] == arm and t["seen"] == s for t in topic) for s in (*SEEN, None)} for arm in ("A0", "A3")}
-    return h1t([t for t in topic if t["seen"] == "no"]) | {"answers": answers}
+    new = [t for t in topic if t["seen"] == "no"]
+    out = h1t(new)
+    if topic and not new:
+        out["reason"] = "not run: no topic trial was answered no"
+    return out | {"answers": answers}
 
 
 def h4_own_writing(trials) -> dict:
@@ -567,6 +572,8 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
         tested["H4:own_writing"] = (own["p_one_sided"], "not run: no rated pair")
     return {"key_sha256": joined["key_sha256"], "seed_of_sides_and_order": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
             "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
+            "raters_by_group": {g: {"in_key": joined["raters_in_key_by_group"].get(g, 0),
+                                    "with_ratings": len({t["rater"] for t in (*trials, *pools) if t["group"] == g})} for g in ("grantee", "stranger")},
             "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t,
             "H1t_not_recognised_sensitivity": h1t_not_recognised(trials), "H4_own_writing": own,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),

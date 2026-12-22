@@ -49,6 +49,15 @@ def test_build_seals_the_prompts_and_keeps_the_answers_apart(tmp_path, capsys):
     assert opinions.main(build_argv(tmp_path, count=59, out=tmp_path / "x", answers_out=tmp_path / "x")) == 2
 
 
+def test_build_writes_the_item_count_and_no_prompt_when_asked(tmp_path, capsys):
+    jsonl(tmp_path / "authored.jsonl", rows())
+    assert opinions.main(build_argv(tmp_path, counts_out=tmp_path / "answers.jsonl")) == 2 and "a third" in capsys.readouterr().err
+    assert not (tmp_path / "answers.jsonl").exists()
+    assert opinions.main(build_argv(tmp_path, counts_out=tmp_path / "c.json")) == 0
+    sha = json.loads(capsys.readouterr().out)["opinion_manifest_sha256"]
+    assert json.loads((tmp_path / "c.json").read_text()) == {"items": 60, "opinion_manifest_sha256": sha}
+
+
 @pytest.mark.parametrize("data, why", [
     (rows(59), "59 opinion prompts given, 60 needed"),
     (rows(61), "61 opinion prompts given, 60 needed"),

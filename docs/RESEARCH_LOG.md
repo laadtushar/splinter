@@ -1471,6 +1471,15 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - FOUND [Certain: test on invented text]: the import command (`python -m splinter.ingestion`) knew by name only the people of the conversations it read. Someone who is only talked about stayed in the text unless the context judge dropped the whole message. The private imports of December were made by a script that did use the ticked lists, so the Records already imported are not affected.
 - FIXED: `--names REVIEW` (repeatable) adds the people the Owner ticked. A ticked first name that can mean only one speaker joins that speaker, so nobody gets two Pseudonyms. A list with nothing ticked is refused.
 
+## 2026-12-22: quantities the plan reports that the results tables never printed
+
+A check of the pre-registration against `results_tables`, before the freeze. No hypothesis, test, threshold or family changes, and no real data was read.
+
+- COMPUTED BUT NOT PRINTED [Certain: code]: H1t's sensitivity on the texts not seen before, with its answers by arm, and the number of raters who said they looked the study up (Amendment 2g items 3 and 4); each decision arm's share of replies that repeat a sentence (Amendment 1g item 10).
+- NOT COMPUTED OUTSIDE ONE SCRIPT OR ONE OUTPUT [Certain: code]: H2a's achieved power (Amendment 1c item 6) was only in `preregistration/power_h2a.py`; the opinion prompt count only in `opinions build`'s printed line; raters were counted in total, not by group.
+- BUILT [Certain: tests on invented data]: the tables print all of these. The H2a report now holds the power for true rates of 2% and 3% at alpha .05 and .0125, at the achieved effective n rounded down, never at the observed rate; the port reproduces all 36 cells of `power_h2a-output.txt`. The rating report holds raters by group. `opinions build --counts-out` writes the count and the manifest's sha256, and the runbook passes it to `results_tables`.
+- FIXED [Certain: tests]: when topic trials were rated and none was answered "no", the sensitivity's reason said that no topic trial was rated. It now says none was answered no.
+
 ## 2026-12-22: the two remaining leak flags on replies to friends (#189)
 
 - BUILT [Certain: tests on invented text]: `sensitive_third_party` (health, sex life, religion or caste, money trouble next to someone who is neither the Owner nor the Grantee: one regeneration without it, then the dodge) and `verbatim_other_friend` (8 or more words in a row from a Record another friend wrote: allowed, logged for the Owner's review), with the outcomes decided in #53. Both run for Grantees only. The registered replays run as the Owner, so no arm changes.
