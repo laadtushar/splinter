@@ -7,6 +7,8 @@ import { getSupabase } from "../lib/supabase";
 const SENT = "If this email address has been invited, a 6-digit code is on its way. It can take a minute.";
 const BAD_CODE = "That code did not work. Check it, or go back and ask for a new one.";
 
+const focusOnce = (el: HTMLElement | null) => el?.focus();
+
 export function SignIn({ notice }: { notice?: string }) {
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
@@ -44,7 +46,8 @@ export function SignIn({ notice }: { notice?: string }) {
 
   return (
     <>
-      <h1>Sign in</h1>
+      {/* A sign-in that replaced a page (the session ended) takes the focus that went with it. */}
+      <h1 tabIndex={-1} ref={notice ? focusOnce : undefined}>Sign in</h1>
       {notice && <p role="status">{notice}</p>}
       <p className="muted">This site is by invitation only.</p>
       {step === "email" ? (
@@ -64,6 +67,7 @@ export function SignIn({ notice }: { notice?: string }) {
             <label htmlFor="code">6-digit code</label>
             <input
               id="code"
+              autoFocus
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"

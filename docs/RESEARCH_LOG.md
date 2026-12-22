@@ -1350,3 +1350,23 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - RISK [Likely]: public writing can be found by a web search or remembered by a friend, which would raise accuracy on both arms; a rating notice sentence asks raters not to search. Not measured.
 - FOUND [Certain]: the runbook's A3 top-up replay named an unset `$ADAPTER`, and the rehearsal ran a command for an items file that was not written; both fixed, and the rehearsal passes.
 - NOT DONE [Certain]: the page is not deployed, no migration is applied to a live database, and no real rating exists.
+
+## 2026-12-22: the rating page checked for accessibility (#104; synthetic data only)
+
+- MEASURED [Certain, for this browser]: every state of `/rate` in Chromium with a faked API at 360x640, 390x844 and 1280x800, light and dark, at 200% text and by keyboard only. axe-core reports nothing after the fixes; targets are at least 44 px; no sideways scroll.
+- FIXED [Certain]: focus lost after a failed save, an ended session and the code step; a repeated error not announced; rank buttons read without "Rank"; the first-load error screen had no heading; the withdraw warning not tied to its dialog.
+- UNCHANGED, open to the Owner before rating starts: a long reply beside a short one makes two tall, narrow columns on a phone (stacking would change how replies are compared), and Enter saves a trial once both answers are given.
+- NOT DONE [Certain]: no real phone, Safari or screen reader has been tried.
+
+## 2026-12-22: the paper's results tables, built before any result exists (#176)
+
+- BUILT [Certain, synthetic data only]: `python -m splinter.eval.results_tables` writes the tables of the paper's section 6 from the scorers' reports, in its order, with each input's sha256. It computes no statistic; the primary and secondary Holm steps are `rating_score.holm_family` on the reports' own inputs. Runbook step 28.
+- DECISION [Likely]: a hypothesis is "held" only if its registered condition holds and its Holm-adjusted p rejects. Where the registered rule names an interval (H1b, H2b, H3b, H4 pooled) a bound met with an adjusted p not rejected therefore reads "not held (adjusted p not rejected)"; the interval is printed beside it.
+- DECISION [Certain]: without the rating report no secondary p is adjusted, because only it names H4's strata, which set the family's size.
+- GAP [Certain]: no scorer writes the data counts of section 6.1 (T and strata, records by source, Vault and dropped counts, months, frozen items by kind, vignette waves, elicitation counts, withdrawals), the per-rater position shares and count of raters under the trial minimum, the freeze-guard check, or intervals for the H3a, H5b, H6 and H9 to H10a differences and each H4 stratum. The tables say so.
+
+## 2026-12-22: the gaps in the results tables, filled by the scorers (#176)
+
+- [Certain] A 95% interval now stands beside H5b (both comparisons), H6a, H6b, H9, H9a, H10 and H10a (`difference_ci95`: the existing bootstrap over items, 10,000 resamples, the fixed seed) and beside each H4 stratum's share (`ci95_two_sided`: the Wilson interval, which treats the trials as independent and so ignores clustering by rater). They decide nothing. `tests/test_added_intervals.py` compares digests of the reports taken before the change: no earlier key, p-value or verdict moved on the synthetic data.
+- [Certain] The rating report gains `rater_checks` (per group, task and arm: raters below the trial minimum; minimum, median and maximum left-choice share), `holm_family` gains each member's `level`, the three freeze builders take `--counts-out` (aggregates only) and `h2a validate` takes `--report-out`. The runbook rescoring H2a at its Holm level, and the named files step 28 reads, are in `freeze-day.md`.
+- [Certain] Still printed as written by no scorer in section 6.1: withdrawals (no file holds them), Records per stratum before the sample, Records by source and the written, Vault and dropped counts, months covered, exemplar answers, the elicitation counts and E. The freeze-guard check is likewise not written.

@@ -57,6 +57,8 @@ from pathlib import Path
 
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
+    manifest_counts,
+    write_counts,
     ANSWERABLE_AS_OF_RULE,
     MEMORY_QA_KIND,
     Candidate,
@@ -326,6 +328,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub.add_parser("anchors", parents=[common], help="list the drawn anchor Records (ids and strata) for their questions")
     b = sub.add_parser("build", parents=[common], help="write the dev manifest and print its sha256")
     b.add_argument("--queries", type=Path, required=True, help="JSON Lines {record_id, query}, one Owner-verified question per anchor")
+    b.add_argument("--counts-out", type=Path, help="also write the manifest's aggregate counts (no ids) as JSON")
     args = ap.parse_args(argv)
     try:
         from ..feedback.export import refuse_public_repo
@@ -340,6 +343,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         dev = build_dev_manifest(s, load_queries(args.queries))
         write_manifest(dev, args.out)
+        if args.counts_out is not None:
+            write_counts(args.counts_out, manifest_counts(dev.manifest, dev.sha256))
     except (FreezeError, PublicRepoError, FileExistsError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

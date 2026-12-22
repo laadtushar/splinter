@@ -372,7 +372,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 
 ## 6 Results
 
-*Skeleton only. No outcome exists yet. Every value below is a placeholder that waits on the freeze, the rating sessions and the committed analysis script.*
+*Skeleton only. No outcome exists yet. Every value below is a placeholder that waits on the freeze, the rating sessions and the committed analysis script.* *The tables are made from the scorers' reports by `python -m splinter.eval.results_tables` (runbook step 28).*
 
 ### 6.1 Data collected
 

@@ -39,11 +39,12 @@ import argparse
 import hashlib
 import json
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import median
 
 from ..privacy.process import RecordOut
 from .retrieval_bench import Record as _ThreadRecord
@@ -426,6 +427,25 @@ def build_manifest(
     return Frozen(manifest, manifest_hash(manifest))
 
 
+def manifest_counts(manifest: Mapping, sha256: str, per_grantee_top_ups: Sequence[int] | None = None) -> dict:
+    """A manifest as aggregates, for the paper's data table: T, items and rating top-ups by kind and relationship class, and the
+    spread of the top-ups over Grantees. No Record id, text or rater id."""
+    items = manifest["items"]
+    out = {"manifest_sha256": sha256, "t": manifest.get("t"), "items": len(items),
+           "top_up_items": sum(bool(i.get("top_up")) for i in items),
+           "by_kind": dict(sorted(Counter(i["kind"] for i in items).items())),
+           "by_kind_and_stratum": {k: dict(sorted(Counter(i["strata"]["relationship_class"] for i in items if i["kind"] == k).items()))
+                                   for k in sorted({i["kind"] for i in items})}}
+    if per_grantee_top_ups:
+        out["top_ups_per_grantee"] = {"grantees": len(per_grantee_top_ups), "min": min(per_grantee_top_ups),
+                                      "median": median(per_grantee_top_ups), "max": max(per_grantee_top_ups)}
+    return out
+
+
+def write_counts(path: Path, counts: Mapping) -> None:
+    path.write_text(json.dumps(counts, sort_keys=True, indent=1) + "\n", encoding="utf-8")
+
+
 def manifest_item(kind: str, cell: Sequence[str], record_ids: Sequence[str], context_ids: Sequence[str], **extra) -> dict:
     """One manifest item: kind, strata, Record ids and the exchange neighbours that leave retrieval with them. Every
     item a manifest holds has this shape, the frozen set's and the pre-T development set's (`devset`)."""
@@ -617,6 +637,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Freeze the held-out test set manifest.")
     ap.add_argument("--records", type=Path, required=True, help="JSON Lines of Records (private data)")
     ap.add_argument("--out", type=Path, help="where to write the manifest (private; not in the repo)")
+    ap.add_argument("--counts-out", type=Path, help="also write the manifest's aggregate counts (T, kinds, strata, top-ups; no ids) as JSON")
     ap.add_argument("--counts-only", action="store_true", help="print month x stratum counts and T; no text, no manifest")
     ap.add_argument("--seed", type=int, help="sampling and arm-assignment seed (required to write a manifest)")
     ap.add_argument("--floor", type=int, default=20)
@@ -675,6 +696,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     for r in rows:
         print(f"allocation {r['rater_id']}: " + " ".join(f"{a} {n}" for a, n in allocation(r["rated"]).items()))
     args.out.write_bytes(canonical_bytes(frozen.manifest))
+    if args.counts_out is not None:
+        write_counts(args.counts_out, manifest_counts(frozen.manifest, frozen.sha256, [r["top_up"] for r in rows]))
     by_kind = {k: sum(it["kind"] == k for it in frozen.manifest["items"]) for k in STYLE_KINDS}
     print(f"T = {frozen.manifest['t']}  items = {len(items)}  "
           f"({', '.join(f'{k} {n}' for k, n in by_kind.items())}; rating top-ups {frozen.manifest['rating_top_up']['items']})  "

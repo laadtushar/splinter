@@ -56,7 +56,7 @@ from pathlib import Path
 
 from ..feedback.export import PublicRepoError
 from . import mqa_score
-from .decisions import H10A_ARMS, mcnemar_one_sided
+from .decisions import H10A_ARMS, difference_ci95, mcnemar_one_sided
 from .mqa_score import ScoreError, sha256_bytes
 from .questions import KINDS, QuestionsError
 
@@ -244,6 +244,7 @@ def score(rows: Sequence[Mapping], kinds: Mapping[str, str], *, better: str = W1
         c = sum(gives_answer(absence_rows[other][i]["label"]) and not gives_answer(absence_rows[better][i]["label"]) for i in ids)
         n = len(ids)
         h10a = {"arms": H10A_ARMS, "scored": True, "n": n, "better_only": b, "other_only": c, "difference": (b - c) / n,
+                "difference_ci95": difference_ci95({"better_only": b, "other_only": c, "n": n}),
                 "p_one_sided": mcnemar_one_sided(b, c), "rule": "gives an answer = label CORRECT or WRONG; exact one-sided McNemar, W1 > E3"}
     return {"h10a": h10a, "absence": per_kind[ABSENCE], "presence": per_kind[PRESENCE]}
 
