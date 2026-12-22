@@ -1409,3 +1409,23 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - EXCLUDED [Certain: measured]: `google/gemma-4-E4B` ran out of GPU memory while loading or training (peak 11.21 GiB allocated), so it leaves the comparison under Deviation 3. This says it does not fit this recipe on a 12 GiB card, not that it is a worse model.
 - PASSED [Certain: measured]: Qwen3-4B-Base peaked at 7.32 GiB allocated and Qwen3.5-4B-Base at 9.95 GiB. For both, the loss was finite, the adapter changed the output, and the reloaded adapter's weights and logits equalled the trained one's. A batch reply equalled the single reply for 2 of 2 prompts on Qwen3 and 1 of 2 on Qwen3.5.
 - ESTIMATE, from the smoke speeds: about 590 s per cell for both, so about USD 2.80 for their 12 cells. Gemma 3 is not run; there is no decision until it is.
+
+## 2026-12-22: EXP-001, Qwen3 and Qwen3.5 replies generated; no score computed and no decision (laadtushar/splinter#174)
+
+- RAN [Certain: the cell files]: `scripts/modal_exp001.py::run` on a Modal A10 capped at 12 GiB, synthetic data: each model as-is and with a LoRA of seeds 0 to 4, 200 test replies per cell, 12 cells, none missing, one library set (transformers 5.18.0, peft 0.22.0, bitsandbytes 0.51.0, accelerate 1.16.0, torch 2.7.1). About USD 2.25 by the runner's wall-time count.
+- NOT DONE, on purpose: no reply was read and no CMI score was computed. The analysis refuses to decide until Gemma 3 is complete or excluded, and the scores stay unread until then so that they cannot influence how Gemma 3 is run.
+- MEASURED [Certain], per LoRA cell: Qwen3-4B-Base 477 to 527 s, peak 7.6 GiB allocated (8.6 reserved); Qwen3.5-4B-Base 486 to 524 s, peak 10.1 GiB allocated (10.4 reserved). As-is cells: 278 s and 317 s.
+- MEASURED [Certain]: replies cut at the 192-token cap, of 200: Qwen3 53 as-is and 11 to 16 per LoRA seed; Qwen3.5 40 as-is and 2 to 5 per LoRA seed. Training losses use different tokenizers and are not comparable between models.
+- SEALED: sha256 of each cell file on the Modal volume `splinter-exp001`, `run/`:
+  - `qwen3__asis` `6329b1f255a18fbb53625e09525b48de44822be54a1085c3b23a936a3314df8a`
+  - `qwen3__seed0` `03190bfc017fd7ef867b4d894f543d2270574e09f94be54a9fba20cbb32e9a19`
+  - `qwen3__seed1` `0f8517ab98ff7b292ca2d33228b0d57d9248383e731991eb60dab7aefed09b84`
+  - `qwen3__seed2` `8873c5b6bc46c7f5b57664ffbc350306facef327d7fa09b4da9c404107905988`
+  - `qwen3__seed3` `150dbe57927c4e6a65d62135b88e194605f039358b01981f945802efe8f08ff7`
+  - `qwen3__seed4` `765c82402f2a4d01790f7e0051d1d9051700d69d455427a27d15fc1a56786824`
+  - `qwen35__asis` `cfd803480a6e6c61dfc3e8ed839965133594710b3022e1d0b0602d2f577d2559`
+  - `qwen35__seed0` `df084cc9631e5a5c88a9a59a8b8829df0a25bc404c513e34d2ccd58abc7894bb`
+  - `qwen35__seed1` `cf620854031326a76a56bdd7df468ca72ef7248b0cedde9507649200f38c6c53`
+  - `qwen35__seed2` `dec07b569a2b05ef734df5e61549a44daecfa69ad18455975c1430e341b5535a`
+  - `qwen35__seed3` `4198830c8c2393b9feadfd10928fa2371d48c32cb96e1559b139fe6a368b9ff6`
+  - `qwen35__seed4` `492b899d540fabedaf97dd235879656f3ecc22b022fca757d60bc63f358881ab`
