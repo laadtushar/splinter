@@ -1388,3 +1388,10 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CHANGED, before any model output: five words were removed from the tagger's lists because the leak guard refused them. None occurs in the 1,000 reference replies, so no reference score moves [Certain: computed].
 - NOT CHECKED: anything on a GPU or on Modal, including a Restricted Function mounting a volume, the image build, memory and speed.
 - ESTIMATE [Guessing]: smoke about USD 0.40, three arms about USD 7.40, Gemma 3 about USD 1.80.
+
+## 2026-12-22: EXP-001 smoke test on Modal; Gemma 4 excluded by the rule logged before it (laadtushar/splinter#174)
+
+- RAN: `scripts/modal_exp001.py::smoke` on a Modal A10 capped at 12 GiB, on training prompts only: three optimizer steps on the longest training examples, an adapter save and reload, eight replies. No test prompt was used and no reply was read.
+- EXCLUDED [Certain: measured]: `google/gemma-4-E4B` ran out of GPU memory while loading or training (peak 11.21 GiB allocated), so it leaves the comparison under Deviation 3. This says it does not fit this recipe on a 12 GiB card, not that it is a worse model.
+- PASSED [Certain: measured]: Qwen3-4B-Base peaked at 7.32 GiB allocated and Qwen3.5-4B-Base at 9.95 GiB. For both, the loss was finite, the adapter changed the output, and the reloaded adapter's weights and logits equalled the trained one's. A batch reply equalled the single reply for 2 of 2 prompts on Qwen3 and 1 of 2 on Qwen3.5.
+- ESTIMATE, from the smoke speeds: about 590 s per cell for both, so about USD 2.80 for their 12 cells. Gemma 3 is not run; there is no decision until it is.
