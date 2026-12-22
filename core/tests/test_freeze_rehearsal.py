@@ -86,6 +86,8 @@ PIN_ARGS = [x for m in WINNER_MODELS for x in ("--revision", f"{m}={REVISION}")]
 # --- the synthetic Owner's records ---------------------------------------------------------------------------
 
 OWN = strata.OWN_WRITING
+# the importer labels a conversation with a Pseudonym of the thread, which is no person's Pseudonym and in no class of the config
+THREAD = {PERSON_1: "Person-threadaaa", PERSON_2: "Person-threadbbb"}
 
 
 def make_world():
@@ -110,14 +112,14 @@ def make_world():
             for b in range(3):
                 start = datetime(2026, month, 3 + b * 8, 10, 0, tzinfo=UTC)
                 key = (person, month, b)
-                add(person, person, start, "otter ferry question zq{n} about plans for the weekend", key)
-                add(person, "owner", start + timedelta(minutes=5), "otter ferry answer zq{n} is yes for the weekend", key)
+                add(THREAD[person], person, start, "otter ferry question zq{n} about plans for the weekend", key)
+                add(THREAD[person], "owner", start + timedelta(minutes=5), "otter ferry answer zq{n} is yes for the weekend", key)
                 if person == PERSON_1 and b == 2:
-                    add(person, person, start + timedelta(minutes=10), "ok sure", key)  # ineligible: two words
+                    add(THREAD[person], person, start + timedelta(minutes=10), "ok sure", key)  # ineligible: two words
     span = (PERSON_1, "span", 0)
-    add(PERSON_1, PERSON_1, datetime(2026, 9, 30, 23, 58, tzinfo=UTC), "spanning exchange question zq{n} before the cutoff", span)
-    add(PERSON_1, "owner", datetime(2026, 10, 1, 0, 3, tzinfo=UTC), "spanning exchange answer zq{n} after the cutoff", span)
-    add(PERSON_2, PERSON_2, datetime(2026, 5, 20, 9, 0, tzinfo=UTC), "private words zq{n} that may not be quoted", (PERSON_2, "nq", 0), quotable=False)
+    add(THREAD[PERSON_1], PERSON_1, datetime(2026, 9, 30, 23, 58, tzinfo=UTC), "spanning exchange question zq{n} before the cutoff", span)
+    add(THREAD[PERSON_1], "owner", datetime(2026, 10, 1, 0, 3, tzinfo=UTC), "spanning exchange answer zq{n} after the cutoff", span)
+    add(THREAD[PERSON_2], PERSON_2, datetime(2026, 5, 20, 9, 0, tzinfo=UTC), "private words zq{n} that may not be quoted", (PERSON_2, "nq", 0), quotable=False)
     for month in range(1, 13):
         for b in range(3):
             post = f"linkedin-post-{month}-{b}"
@@ -238,7 +240,7 @@ def early(tmp_path_factory):
     # 1
     w.manifest = priv / "frozen.json"
     # the two friends as Grantees; the synthetic world holds far fewer than 240 prompts, so each is allocated fewer trials
-    w.roster = jsonl(priv / "roster.jsonl", [{"rater_id": f"g{n}", "group": "grantee", "threads": [p]} for n, p in enumerate((PERSON_1, PERSON_2), 1)])
+    w.roster = jsonl(priv / "roster.jsonl", [{"rater_id": f"g{n}", "group": "grantee", "threads": [THREAD[p]]} for n, p in enumerate((PERSON_1, PERSON_2), 1)])
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         testset.main(["--records", str(w.records), "--out", str(w.manifest), "--seed", str(SEED), "--floor", str(FLOOR), "--total", "24",
                       "--last-month-complete", "--require", CLASS_1, "--require", CLASS_2, "--require", OWN,
@@ -1939,7 +1941,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
         if (module, sub) == ("splinter.eval.probes", "score"):  # the Owner labels the probe sheet (the `cp` above made it)
             label(priv / "probe_filled.jsonl", label=lambda i: "ABSTAIN" if i % 2 else "CORRECT")
         if module == "splinter.eval.rating_trials":
-            roster = [{"rater_id": "g1", "group": "grantee", "threads": [PERSON_1]}, {"rater_id": "g2", "group": "grantee", "threads": [PERSON_2]},
+            roster = [{"rater_id": "g1", "group": "grantee", "threads": [THREAD[PERSON_1]]}, {"rater_id": "g2", "group": "grantee", "threads": [THREAD[PERSON_2]]},
                       {"rater_id": "s1", "group": "stranger", "threads": []}]
             jsonl(priv / "roster.jsonl", roster)
         if (module, sub) == ("splinter.eval.rating_trials", "build"):

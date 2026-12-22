@@ -19,7 +19,11 @@ Rules, all deterministic and stated here so the freeze addendum can cite them:
   Owner-only kind (a document, a LinkedIn post or comment; `strata.is_own_writing`) gets `own_writing`, the registered
   class "the Owner's own writing", which the config cannot name (no Pseudonym maps to it). Otherwise the Owner's config
   (`[relationship_classes]`, Pseudonym -> class): the class of the Record's thread if that is a Pseudonym of the map,
-  else of its first author that is. A Record with neither gets `unclassified` and is counted in the printed summary;
+  else of its author if that is, else, for the Owner's own message, the one class that every other author of its thread is
+  in (the live Twin's rule for whose conversation a thread is, `RecordStore.style_threads`). The importer labels a
+  WhatsApp, Instagram or LinkedIn thread with a Pseudonym of the thread, not of the person, so this last rule is what
+  classes the Owner's replies. A thread whose other people are in two classes, or partly in none, is not guessed: name
+  its label in the config. A Record with none of these gets `unclassified` and is counted in the printed summary;
   it still joins a stratum of its own.
 * `channel` is the Record's `source_kind`.
 * `style_pool` is derived from the channel by a fixed rule (Amendment 1f, decision 3; `strata.style_pool_of`): the
@@ -85,11 +89,25 @@ def load_ingested(path: Path) -> list[dict]:
     return rows
 
 
-def relationship_of_row(row: Mapping, classes: Mapping[str, str]) -> str:
+def thread_classes(by_thread: Mapping[str, Sequence[Mapping]], classes: Mapping[str, str]) -> dict[str, str]:
+    """Thread -> the one class every author in it other than the Owner is in. A thread with no other author, with an
+    author in no class, or with authors of two classes is left out."""
+    out = {}
+    for thread, rows in by_thread.items():
+        found = {classes.get(r["author"]) for r in rows if r["author"] != OWNER}
+        if len(found) == 1 and (cls := found.pop()) is not None:
+            out[thread] = cls
+    return out
+
+
+def relationship_of_row(row: Mapping, classes: Mapping[str, str], by_people: Mapping[str, str]) -> str:
+    """`by_people` is `thread_classes` of the same rows."""
     if is_own_writing(row["source_kind"], row["author"]):
         return OWN_WRITING
     if row["thread"] in classes:
         return classes[row["thread"]]
+    if row["author"] == OWNER:
+        return by_people.get(row["thread"], UNCLASSIFIED)
     return classes.get(row["author"], UNCLASSIFIED)
 
 
@@ -102,9 +120,10 @@ def convert(rows: Sequence[Mapping], classes: Mapping[str, str]) -> tuple[list[d
     for rs in by_thread.values():
         for n, r in enumerate(sorted(rs, key=lambda r: (datetime.fromisoformat(r["event_date"]), r["content_hash"]))):
             order[r["content_hash"]] = n
+    by_people = thread_classes(by_thread, classes)
     cands, corpus, per_class, per_pool, owner = [], [], Counter(), Counter(), 0
     for r in rows:
-        rel = relationship_of_row(r, classes)
+        rel = relationship_of_row(r, classes, by_people)
         style_pool = style_pool_of(r["source_kind"])
         per_class[rel] += 1
         per_pool[style_pool] += 1
