@@ -56,8 +56,8 @@ seal records them before the answers are opened: `--h6a-baseline E0 --h6a-best B
   (`python -m splinter.eval.rating_score holm --family secondary`). An unscored one (an arm did not run) goes in at p = 1 and is
   listed in `secondary_family_not_run`.
 
-**The sensitivity run without the flagged held-out items** (Amendment 1g item 11): `--drop-flagged IDS` (one item id per line) drops
-those items from every arm. Its report holds no family input, so it cannot replace the main analysis, which keeps every item.
+**The sensitivity run without the flagged held-out items** (Amendment 1g item 11): `--drop-flagged IDS` (one item id per line, as
+`eval.leak_audit` writes it; an empty file is refused) drops those items from every arm. Its report holds no family input, so it cannot replace the main analysis, which keeps every item.
 
 **Reported without a test:** each arm's accuracy on the stable items and on all items (mean over the two waves);
 normalised accuracy (H5's statistic and lower bound); the paired steps E1−E0, E2−E1, E3−E2, W2−E3 and every arm − Cø
@@ -505,7 +505,11 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
 def drop_flagged(bank: Bank, flagged: Sequence[str]) -> Bank:
     """The bank without the flagged held-out items (Amendment 1g item 11), or DecisionsError for an id the bank does not hold."""
     gone = set(flagged)
-    if not gone or gone - set(bank.items):
+    if not gone:
+        raise DecisionsError("the flagged-ids file is empty: nothing was flagged, so there is no sensitivity run")
+    if gone >= set(bank.items):
+        raise DecisionsError("every held-out item is flagged: there is no item left to score")
+    if gone - set(bank.items):
         raise DecisionsError(f"the flagged-ids file names {len(gone - set(bank.items))} ids that are not held-out items (and {len(gone)} in all)")
     keep = lambda m: {i: v for i, v in m.items() if i not in gone}
     return Bank(keep(bank.items), keep(bank.answers), {a: keep(r) for a, r in bank.replies.items()}, bank.h10a, bank.h6)

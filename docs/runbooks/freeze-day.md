@@ -31,7 +31,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `results_a0.jsonl`, `results_a0o.jsonl`, `results_a1.jsonl`, `results_a2.jsonl` | step 17b | the replies of arms A0, A0o, A1 and A2 to the style items | step 27 |
 | `abstain_sheet.jsonl`, `abstain_key.jsonl` | step 19 | the must-abstain grading sheet (question, what was known then, the later Records, reply; `label: null`) and its key | steps 22 to 24 |
 | `opinion_authored.jsonl` | step 8 | the Owner's 60 opinion prompts and real answers, `{prompt, answer}` | step 10 |
-| `opinion_manifest.json`, `opinion_answers.jsonl` | step 10 | the sealed opinion manifest (prompts, answer digests, one As-of; no answer) and, apart, the real answers | steps 16, 17b, 27 |
+| `opinion_manifest.json`, `opinion_answers.jsonl`, `opinion_counts.json` | step 10 | the sealed opinion manifest (prompts, answer digests, one As-of; no answer), apart the real answers, and the manifest's item count | steps 16, 17b, 27, 28 |
 | `opinion_items.jsonl`, `results_opinion_a0.jsonl`, `results_opinion_a2.jsonl`, `results_opinion_a3.jsonl` | steps 16, 17b | the opinion items and the replies of arms A0, A2 and A3 | step 27 |
 | `dev_manifest.json` | step 10 | the dev set | step 13 |
 | `frozen_qa_manifest.json`, `frozen_qa_items.jsonl` | steps 10, 15 | the frozen memory-QA set; its `describe-frozen` lines | steps 15 to 17 |
@@ -57,6 +57,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `exemplar_answers.jsonl`, `heldout_manifest.json` | step 25 | the Owner's `decision` events on the exemplar bank; the held-out manifest | steps 25, 26 |
 | `names.txt`, `w1.json` | step 25 **[HUMAN]** (names) | every person the Owner may have named in an answer, one per line; W1's trainer config | step 25 |
 | `w1_export/`, `w1/`, `w1_audit/` | step 25 | W1's training set, its adapter and run JSON, the audit report | steps 25, 26 |
+| `flagged_items.txt`, `leak_audit.json` | step 26b, the leak audit | the flagged held-out ids; the audit's counts and sha256 values | the sensitivity run; the paper |
 | `exemplar_profile.json`, `decisions_<arm>.jsonl`, `decisions_seal.json`, `decisions_score.json`, `decisions_b_seal.json`, `decisions_b_score.json` | step 26 | each arm's choice file, the seal of their hashes and the H9 to H10a report | the paper |
 | `real_decisions_log.jsonl`, `real_items.jsonl`, `real_answers.jsonl`, `real_<arm>.jsonl`, `real_seal.json`, `real_score.json` | from E on **[HUMAN]** (the log), then step 26 | your real Decisions as you logged them (your own text, not pseudonymised); the items the arms read and the answers they never do; each arm's choice file, the seal and the counts | the paper (counts only) |
 | `habit_items.jsonl`, `habit_answers.jsonl`, `habit_run_items.jsonl`, `habit_<arm>.jsonl`, `habit_seal.json`, `habit_score.json` | the items and your answers **[HUMAN]**, then step 26 | the habit probe's situations; what you would do and what you usually do (your reasons stay here); the items the arms read; each arm's choice file, the seal and the counts | the paper (counts only) |
@@ -277,10 +278,10 @@ python -m splinter.eval.must_abstain build --manifest "$PRIV/frozen.json" --expe
 
 Copy `abstain_manifest_sha256` into `ABSTAIN_SHA`, and it, `authored_sha256` (from `check`) and `by_kind` into the private note. Check `items`, `no_query` and (in the dev file) `excluded` and `strata_mix`: the dev set's relationship-class mix is reported beside the frozen set's with their total variation distance; it is reported, not enforced.
 
-Then seal the opinion prompts. The manifest holds each prompt, the sha256 of your answer and `OPINION_AS_OF`, never an answer; the answers go in their own file, which `rating_trials build` reads at step 27. It refuses any count but 60, a repeated prompt and an empty text, and names a line number only.
+Then seal the opinion prompts. The manifest holds each prompt, the sha256 of your answer and `OPINION_AS_OF`, never an answer; the answers go in their own file, which `rating_trials build` reads at step 27. It refuses any count but 60, a repeated prompt and an empty text, and names a line number only. `opinion_counts.json` holds the item count and the manifest's sha256, for step 28's table.
 
 ```bash
-python -m splinter.eval.opinions build --authored "$PRIV/opinion_authored.jsonl" --as-of "$OPINION_AS_OF" --out "$PRIV/opinion_manifest.json" --answers-out "$PRIV/opinion_answers.jsonl"
+python -m splinter.eval.opinions build --authored "$PRIV/opinion_authored.jsonl" --as-of "$OPINION_AS_OF" --out "$PRIV/opinion_manifest.json" --answers-out "$PRIV/opinion_answers.jsonl" --counts-out "$PRIV/opinion_counts.json"
 ```
 
 Copy the printed `opinion_manifest_sha256` into `OPINION_SHA` and the private note, with `answers_sha256`. It prints `"items": 60`.
@@ -802,7 +803,15 @@ python -m splinter.eval.decisions score --seal "$PRIV/decisions_b_seal.json" --i
 
 B3 is refused unless `$B3_ADAPTER` differs from `$A3_ADAPTER` and its `run.json` shows a completed DPO run that started from it on data holding exemplar pairs (`$PRIV/export_b3/manifest.json` has them under `exemplars`). The report's `secondary_family_input` holds H6a and H6b unadjusted: pass them to `python -m splinter.eval.rating_score holm --family secondary` with the other secondary p-values. In this second report the elicitation family and H5b are unscored by design (H5b is left out of `secondary_family_input`; H5 is in both reports and is the same number); step 26's report is the one for H9 to H10a, H5 and H5b.
 
-**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged: repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
+**The leak audit** (Amendment 1g item 11), before the sensitivity run: every held-out scenario is compared with every exemplar scenario, interview answer and questionnaire answer with the question tool's overlap flag (a content-word share of .5 of the held-out scenario, or a shared run of four words). It runs on the laptop, sends nothing, and writes the flagged ids and a report of counts and sha256 values only. It reads no reply and no held-out answer.
+
+```bash
+python -m splinter.eval.leak_audit --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --flagged-out "$PRIV/flagged_items.txt" --report-out "$PRIV/leak_audit.json"
+```
+
+**Done when:** it exits 0 and `$PRIV/leak_audit.json` has `heldout_items` equal to the item count and a `source_texts` count above 0 for `exemplar`, `interview` and `questionnaire`. Exit 2 is a refusal, not "nothing flagged".
+
+**The sensitivity run** (Amendment 1g item 11), if any held-out item was flagged (`flagged_items` above 0; an empty ids file is refused): repeat the first `decisions score` command above with `--drop-flagged "$PRIV/flagged_items.txt"` (the audit's file, one item id per line) and `--report-out "$PRIV/decisions_sensitivity.json"`. It is descriptive; the main report stays as it is.
 
 **Done when:** every `run` of an arm that ran exits 0 with `written` equal to the item count, `seal` exits 0, `score` exits 0 and writes `$PRIV/decisions_b_score.json` with `h6_tests`.
 
@@ -952,7 +961,7 @@ python -m splinter.eval.data_counts --frozen "$PRIV/frozen.json" --expect-sha256
 **Done when:** it exits 0 and prints `"freeze_guard_passed": true`. Exit 1 means the report was written and the freeze guard failed: stop (it names the files with a hit), and record a deviation before any table is published. Exit 2 wrote nothing and says which input it refused.
 
 ```bash
-python -m splinter.eval.results_tables --data-counts "$PRIV/data_counts.json" --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
+python -m splinter.eval.results_tables --data-counts "$PRIV/data_counts.json" --rating "$PRIV/rating_score.json" --h2a "$PRIV/h2a_holm.json" --h2b "$PRIV/h2b.json" --mqa "$PRIV/mqa_score.json" --mqa-kappa "$PRIV/mqa_kappa.json" --abstain-kappa "$PRIV/abstain_kappa.json" --probes "$PRIV/probes_score.json" --decisions "$PRIV/decisions_score.json" --decisions-b "$PRIV/decisions_b_score.json" --audit "$PRIV/audit/seed0/report.json" --w1-audit "$PRIV/w1_audit/report.json" --mixed-model "$PRIV/mixed_model.json" --freeze-counts "$PRIV/freeze_counts.json" --dev-counts "$PRIV/dev_counts.json" --qa-counts "$PRIV/qa_counts.json" --abstain-manifest "$PRIV/abstain_manifest.json" --opinion-counts "$PRIV/opinion_counts.json" --h2a-a3o "$PRIV/h2a_a3o.json" --h2a-validation "$PRIV/h2a_validation.json" --decisions-sensitivity "$PRIV/decisions_sensitivity.json" --out "$PRIV/results_tables.md"
 ```
 
 The last three reports are optional (A3o's H2a and the instrument's validation in step 18, the sensitivity run in step 26): a path with no file is printed as "not run". So is `--counterpart`, step 24b's report of the second sample, which is left off the line above so that no command there names both samples' files; add it if you made it.

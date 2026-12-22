@@ -1432,6 +1432,7 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
             ("splinter.eval.self_model_brief", "build"), ("splinter.eval.self_model_brief", "verify"),
             ("splinter.eval.probes", "build"), ("splinter.eval.probes", "items"), ("splinter.eval.probes", "sheet"),
             ("splinter.eval.probes", "score"), ("splinter.eval.opinions", "build")} <= subcommands
+    assert "splinter.eval.leak_audit" in modules
     for cmd in cmds:
         module, args = _module_and_args(cmd)
         _parses(module, args, monkeypatch)
@@ -1905,7 +1906,9 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             jsonl(priv / "elicitation" / "elicitation.jsonl",
                   [{"id": f"interview-s1-{i:02d}", "instrument": "interview", "kind": "interview", "prompt": f"synthetic question number {i}?",
                     "answer": f"synthetic answer about quiet mornings number {i}", "at": (answered + timedelta(minutes=i)).isoformat()}
-                   for i in range(TRAIT_ANSWERS)])
+                   for i in range(TRAIT_ANSWERS)]
+                  + [{"id": "att-01", "instrument": "everyday-attitudes-v1", "kind": "choice", "prompt": "a synthetic free evening",
+                      "options": ["a synthetic walk", "a synthetic book"], "answer": "a synthetic walk", "at": answered.isoformat()}])
             (priv / "exemplar_bank.json").write_text(json.dumps(EXEMPLAR_BANK), encoding="utf-8")
             write_jsonl(priv / "heldout_items.jsonl", HELDOUT_ROWS)
             write_jsonl(priv / "heldout_answers.jsonl", [{"id": r["id"], "w1": "A", "w2": "A"} for r in HELDOUT_ROWS])
@@ -2080,6 +2083,9 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     assert counts["elicitation"]["interview_answers"] == TRAIT_ANSWERS and counts["exemplar_answers"] and counts["sources"]
     assert counts["retest"]["pvq-rr"]["ratings_within_one"] == 1
     assert "**Freeze guard**" in (priv / "results_tables.md").read_text(encoding="utf-8")
+    leak = json.loads((priv / "leak_audit.json").read_text(encoding="utf-8"))
+    assert leak["source_texts"] == {"exemplar": 2, "interview": TRAIT_ANSWERS, "questionnaire": 1} and leak["heldout_items"] == len(HELDOUT_ROWS)
+    assert len((priv / "flagged_items.txt").read_text(encoding="utf-8").splitlines()) == leak["flagged_items"]
     scored = json.loads((priv / "decisions_score.json").read_text(encoding="utf-8"))
     assert scored["h5b_test"] and (priv / "decisions_b_score.json").is_file() and (priv / "probes_score.json").is_file()
     rating = json.loads((priv / "rating_score.json").read_text(encoding="utf-8"))
