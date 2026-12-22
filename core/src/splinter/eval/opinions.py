@@ -1,7 +1,7 @@
 """The Owner-written opinion prompts (preregistration §3 "Opinion"; H8 and the ranking subtask): seal them, and keep the real answers apart.
 
   python -m splinter.eval.opinions build --authored opinion_authored.jsonl --as-of 2026-12-22T09:00:00+05:30 \\
-      --out opinion_manifest.json --answers-out opinion_answers.jsonl
+      --out opinion_manifest.json --answers-out opinion_answers.jsonl [--counts-out c.json]
 
 **Input** (private): one JSON line per prompt, `{prompt, answer}`, both written by the Owner; exactly 60 (`--count`). Duplicate
 prompts and empty texts are refused. `--as-of` is the moment before the Owner began answering, with a zone: one for every item.
@@ -156,16 +156,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--count", type=int, default=OPINION_PROMPTS)
     b.add_argument("--out", type=Path, required=True, help="the manifest (private: it holds the prompts)")
     b.add_argument("--answers-out", type=Path, required=True, help="the answers file `rating_trials build` reads (private)")
+    b.add_argument("--counts-out", type=Path, help="also write the manifest's item count and sha256 (no prompt) to a new file")
     args = ap.parse_args(argv)
     try:
-        if args.out.resolve() == args.answers_out.resolve() or args.out.exists() or args.answers_out.exists():
-            raise OpinionError("the manifest and the answers file must be two new files")
-        for p in (args.out, args.answers_out):
+        outs = [p for p in (args.out, args.answers_out, args.counts_out) if p is not None]
+        if len({p.resolve() for p in outs}) != len(outs) or any(p.exists() for p in outs):
+            raise OpinionError("the manifest and the answers file must be two new files, and --counts-out a third")
+        for p in outs:
             refuse_public_repo(p.parent)  # before either is written
         manifest, answers = build_manifest(read_jsonl(args.authored.read_bytes(), "authored"), args.as_of, count=args.count)
         data = "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in answers).encode("utf-8")
         write_private(args.out, canonical_bytes(manifest))
         write_private(args.answers_out, data)
+        if args.counts_out is not None:
+            counts = {"items": len(manifest["items"]), "opinion_manifest_sha256": manifest_hash(manifest)}
+            write_private(args.counts_out, (json.dumps(counts, sort_keys=True) + "\n").encode("utf-8"))
     except (OpinionError, ScoreError, PublicRepoError, FileExistsError, OSError, UnicodeDecodeError) as e:
         print(f"error: {type(e).__name__ if isinstance(e, UnicodeDecodeError) else e}", file=sys.stderr)
         return 2

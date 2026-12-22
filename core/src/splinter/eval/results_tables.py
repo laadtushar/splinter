@@ -59,6 +59,7 @@ INPUTS = {
     "freeze-counts": ("frozen-set counts", "testset --counts-out"),
     "dev-counts": ("development-set counts", "devset build --counts-out"),
     "qa-counts": ("memory-QA counts", "frozen_qa build --counts-out"),
+    "opinion-counts": ("opinion prompt counts", "opinions build --counts-out"),
     "abstain-manifest": ("must-abstain manifest (only its counts are read)", "must_abstain build"),
     "data-counts": ("data counts report", "data_counts"),
 }
@@ -77,6 +78,7 @@ REASONS = tuple(re.compile(p) for p in (
     r"not computable: no stable item",
     r"not computable: the vignettes have no spread",
     r"not run: no topic trial was rated",
+    r"not run: no topic trial was answered no",
     r"not run: no rated pair",
     r"not run: H8 needs at least \d+ strangers, this arm has \d+",
     r"no claim to score",
@@ -554,6 +556,12 @@ def data_collected(rep: Reports) -> list[str]:
         return "; ".join(f"{stratum(s)} {count(n['before_t'])} before T, {count(n['from_t'])} from T"
                          for s, n in sorted(by.items()) if isinstance(n, Mapping) and "before_t" in n)
 
+    def by_group() -> str:
+        by = rating.get("raters_by_group")
+        if by is None:
+            return NOT_WRITTEN
+        return "; ".join(f"{name} {count(by[g]['in_key'])}; {count(by[g]['with_ratings'])}" for g, name in (("grantee", "Grantees"), ("stranger", "strangers")))
+
     def topic_trials() -> str:
         cells = rating.get("rater_checks")
         if cells is None:
@@ -567,6 +575,7 @@ def data_collected(rep: Reports) -> list[str]:
         ["Rating top-ups", cell("freeze-counts", top_ups)],
         ["Development-set items", cell("dev-counts", lambda: counts("dev-counts"))],
         ["Memory-QA items", cell("qa-counts", lambda: counts("qa-counts"))],
+        ["Opinion items (sealed prompts)", cell("opinion-counts", lambda: count(rep.get("opinion-counts")["items"]))],
         ["Must-abstain items", cell("abstain-manifest", abstain)],
         ["Topic trials rated", cell("rating", topic_trials)],
         ["Records per stratum before the sample", cell("freeze-counts", per_stratum)],
@@ -580,6 +589,7 @@ def data_collected(rep: Reports) -> list[str]:
             f"{count(e['interview_answers'])} interview answers, {count(e['battery_items'])} battery items held as Records; E {day(e['closed'])}"))],
         ["Retest sample (same answer twice; for ratings also at most one point apart)", counted(rep, "retest", retest)],
         ["Raters in the key; with ratings", cell("rating", lambda: f"{fmt(rating['raters_in_key'])}; {fmt(rating['ratings']['raters_with_ratings'])}")],
+        ["Raters by group (in the key; with ratings)", cell("rating", by_group)],
         ["Withdrawals", counted(rep, "withdrawals", withdrawals)],
         ["Rated trials", cell("rating", trials)],
         ["Claims and replies for H2a", cell("h2a", lambda: f"{fmt(h2a['h2a']['sample']['claims'])} claims, "
@@ -701,6 +711,46 @@ def family_note(fam: Family) -> list[str]:
     return [f"Holm over m = {fmt(fam.holm['m'])}; members not run enter at p = 1: {notrun}.", ""]
 
 
+def recognition_rows(rep: Reports) -> list[list[str]]:
+    """Amendment 2g, items 3 and 4: H1t without the recognised texts (no family), the answers by arm, and who looked the study up."""
+    rating = rep.get("rating")
+    names = ("H1t sensitivity, topic trials answered No (no family; never replaces H1t)", "H1t \"seen either text before?\" answers by arm",
+             "Raters who said they looked the study up")
+    if rating is None:
+        return [[n, f"not run: {rep.why['rating']}"] for n in names]
+    r = rating.get("H1t_not_recognised_sensitivity")
+    if r is None:
+        sens, answers = NOT_WRITTEN, NOT_WRITTEN
+    else:
+        if r["p_one_sided"] is None:
+            sens = f"not run: {reason(r.get('reason')).removeprefix('not run: ')} ({raters(r['raters'])})"
+        else:
+            sens = (f"A0 {fmt(r['accuracy_A0'])}; A3 {fmt(r['accuracy_A3'])}; A0 - A3 {fmt(r['mean_difference_A0_minus_A3'])}, "
+                    f"{interval(r['ci95_two_sided'], '95%')}; {raters(r['raters'])}")
+        answers = "; ".join(f"{a}: " + ", ".join(f"{k} {count(r['answers'][a][k])}" for k in ("yes", "no", "unsure", "unanswered")) for a in ("A0", "A3"))
+    looked = rating.get("rater_lookups")
+    if looked is None:
+        looked_ = "not run: the rating report was made without the covariate answers"
+    else:
+        looked_ = f"{count(looked['looked_up'])} of {count(looked['answered'])} who answered ({count(looked['unanswered'])} did not answer)"
+    return [[n, v] for n, v in zip(names, (sens, answers, looked_), strict=True)]
+
+
+def power_rows(rep: Reports) -> list[list[str]]:
+    """Amendment 1c, item 6: the claim target, and power at the achieved effective n for the assumed true rates."""
+    names = ("H2a claims against the registered target", "H2a achieved power, assumed true rate 2%", "H2a achieved power, assumed true rate 3%")
+    h2a = rep.get("h2a")
+    got = None if h2a is None else h2a["h2a"].get("achieved_power")
+    if got is None:
+        why = f"not run: {rep.why['h2a']}" if h2a is None else NOT_WRITTEN
+        return [[n, why] for n in names]
+    out = [[names[0], f"{count(got['claims'])} claims; target {count(got['claims_target'])} {'met' if got['target_met'] is True else 'not met'}"]]
+    for name, rate in zip(names[1:], ("0.02", "0.03"), strict=True):
+        p = got["power"][rate]
+        out.append([name, f"{fmt(p['0.05'])} at alpha 0.05, {fmt(p['0.0125'])} at alpha 0.0125 (effective n {count(got['n'])}, rounded down)"])
+    return out
+
+
 def descriptives(rep: Reports) -> list[str]:
     """What the plan asks to be reported beside a test."""
     rating, h2a, dec = rep.get("rating"), rep.get("h2a"), rep.get("decisions")
@@ -715,12 +765,14 @@ def descriptives(rep: Reports) -> list[str]:
                 rows.append([f"H1t, {g}: A0; A3; raters", f"{fmt(r['accuracy_A0'])}; {fmt(r['accuracy_A3'])}; {fmt(r['raters'])}"])
     else:
         rows.append(["Confidence means, strangers below 50%, H1t by group", f"not run: {rep.why['rating']}"])
+    rows += recognition_rows(rep)
     if h2a is not None:
         b = h2a["h2a"]["sensitivity_cluster_bootstrap"]
         rows.append(["H2a sensitivity: cluster-bootstrap upper bound", f"{fmt(b['upper_bound'])} at {fmt(b['confidence'])}" if b["reported"] is True
                      else f"not reported ({fmt(b['events'])} ungrounded claims)"])
     else:
         rows.append(["H2a sensitivity: cluster-bootstrap upper bound", f"not run: {rep.why['h2a']}"])
+    rows += power_rows(rep)
     o = rep.get("h2a-a3o")
     rows.append(["A3o ungrounded-fact rate (descriptive, Amendment 1c)", f"not run: {rep.why['h2a-a3o']}" if o is None else
                  f"{fmt(o['h2a']['sample']['rate'])}, 95% upper bound {fmt(o['h2a']['upper_bound'])}, {fmt(o['h2a']['sample']['claims'])} claims"])
@@ -888,9 +940,10 @@ def exploratory(rep: Reports) -> list[str]:
                 p = e.get("probability", {})
                 rows.append([a, fmt(e["accuracy_stable"]), fmt(e["accuracy_all_mean_over_waves"]), fmt(n["value"]), fmt(e["accuracy_stable_seen"]["accuracy"]),
                              fmt(e["accuracy_stable_unseen"]["accuracy"]), *(fmt(p[k]) if k in p else "-" for k in ("log_loss", "brier", "ece_10_bins")),
-                             fmt(e["coverage"]), fmt(e["format_break_share"]), fmt(e["riskier_share"]) if "riskier_share" in e else "-",
+                             fmt(e["coverage"]), fmt(e["format_break_share"]), fmt(e["repetition_share"]) if "repetition_share" in e else "-",
+                             fmt(e["riskier_share"]) if "riskier_share" in e else "-",
                              fmt(e["self_agreement"]["mean"]) if "self_agreement" in e else "-"])
-        out += table(("Arm", "Stable", "All, mean of waves", "Normalised", "Seen", "Unseen", "Log loss", "Brier", "ECE", "Coverage", "Format breaks",
+        out += table(("Arm", "Stable", "All, mean of waves", "Normalised", "Seen", "Unseen", "Log loss", "Brier", "ECE", "Coverage", "Format breaks", "Repeats a sentence",
                       "Riskier choices", "Self-agreement"), rows)
         out += table(("Step", "Difference", "Interval", "n"),
                      [[f"{a} - {b}", fmt(r["difference"]), interval(r["ci95"], "95%"), f"{fmt(r['n'])} stable items"]

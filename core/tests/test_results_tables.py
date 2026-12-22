@@ -15,7 +15,7 @@ import pytest
 pytest.importorskip("psycopg", reason="the scorers' fixtures need the `db` extra: pip install -e '.[db]'")
 
 from splinter.eval import data_counts, decisions as dec  # noqa: E402
-from splinter.eval import h2a, mqa_score, probes, rating_score, results_tables, s9_grader, testset  # noqa: E402
+from splinter.eval import h2a, mqa_score, opinions, probes, rating_score, results_tables, s9_grader, testset  # noqa: E402
 
 import test_eval_decisions as td  # noqa: E402
 import test_mqa_score as tm  # noqa: E402
@@ -71,6 +71,12 @@ def _data_counts(d):
     assert quiet(data_counts.main, ["--frozen", d / "frozen.json", "--expect-sha256", sha, "--coverage", d / "coverage.json", "--ingested",
                                     d / "ingested.jsonl", "--traces", d / "traces", "--export", d / "export", "--out", d / "data_counts.json"])[0] == 0
     (d / "abstain_manifest.json").write_text(json.dumps({"counts": {"total": 7, "by_kind": {"future_leak": 5, "pre_knowledge": 2}}}))
+
+
+def _opinions(d):
+    (d / "authored.jsonl").write_text("".join(json.dumps({"prompt": f"invented prompt {n}", "answer": "invented"}) + "\n" for n in range(60)))
+    assert quiet(opinions.main, ["build", "--authored", d / "authored.jsonl", "--as-of", "2026-01-01T00:00:00+00:00", "--out", d / "om.json",
+                                 "--answers-out", d / "oa.jsonl", "--counts-out", d / "opinion_counts.json"])[0] == 0
 
 
 def _grounding(d):
@@ -139,6 +145,7 @@ def reports(tmp_path_factory):
     _rating(d)
     _grounding(d)
     _memory(d)
+    _opinions(d)
     probe_report = _decisions(d)
     (d / "audit").mkdir()
     ta.audit(d / "audit")
@@ -151,7 +158,7 @@ def reports(tmp_path_factory):
             "probes": probe_report, "audit": audit, "w1-audit": audit, "h2a-validation": d / "validation.json", "mqa-kappa": d / "mqa_kappa.json",
             "abstain-kappa": d / "abstain_kappa.json", "counterpart": d / "cqa.json", "mixed-model": d / "mixed.json",
             "freeze-counts": d / "freeze_counts.json", "dev-counts": d / "dev_counts.json", "qa-counts": d / "qa_counts.json",
-            "abstain-manifest": d / "abstain_manifest.json", "data-counts": d / "data_counts.json"}
+            "abstain-manifest": d / "abstain_manifest.json", "data-counts": d / "data_counts.json", "opinion-counts": d / "opinion_counts.json"}
 
 
 def make(tmp_path, paths, name="results.md"):
@@ -342,3 +349,87 @@ def test_reports_of_the_wrong_arm_or_kind_are_not_read_as_the_registered_ones(tm
 def test_the_probe_scorer_reasons_are_known_wordings():
     for why in ("no labelled absence-probe replies of arm W1 and E3", probes.mqa_score.ScoreError.__name__):
         assert (results_tables.reason(why) == why) is why.startswith("no ")
+
+
+# --- quantities the plan reports that the tables once left out ----------------------------------------------------------
+
+def _without(tmp_path, reports, flag, *path, name="x.md"):
+    """The tables made from `flag`'s report with the key at `path` removed."""
+    body = json.loads(reports[flag].read_text())
+    node = body
+    for k in path[:-1]:
+        node = node[k]
+    del node[path[-1]]
+    p = tmp_path / f"{name}.json"
+    p.write_text(json.dumps(body))
+    rc, text, err = make(tmp_path, {**reports, flag: p}, name)
+    assert rc == 0, err
+    return text
+
+
+def test_the_recognition_sensitivity_answers_and_lookups_are_printed(tmp_path, reports):
+    body = json.loads(reports["rating"].read_text())
+    body["H1t_not_recognised_sensitivity"] = body["H1t"] | {"answers": {"A0": {"yes": 1, "no": 2, "unsure": 3, "unanswered": 4},
+                                                                     "A3": {"yes": 5, "no": 6, "unsure": 7, "unanswered": 8}}}
+    body["rater_lookups"] = {"answered": 14, "looked_up": 2, "unanswered": 1}
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps(body))
+    rc, text, err = make(tmp_path, {**reports, "rating": p})
+    assert rc == 0, err
+    h = body["H1t"]
+    lo, hi = h["ci95_two_sided"]
+    assert (f"| H1t sensitivity, topic trials answered No (no family; never replaces H1t) | A0 {h['accuracy_A0']:.4f}; A3 {h['accuracy_A3']:.4f}; "
+            f"A0 - A3 {h['mean_difference_A0_minus_A3']:.4f}, 95% [{lo:.4f}, {hi:.4f}]; {h['raters']} raters |") in text
+    assert "| A0: yes 1, no 2, unsure 3, unanswered 4; A3: yes 5, no 6, unsure 7, unanswered 8 |" in text
+    assert "| Raters who said they looked the study up | 2 of 14 who answered (1 did not answer) |" in text
+    body["H1t_not_recognised_sensitivity"] |= {"p_one_sided": None, "raters": 0, "reason": "not run: no topic trial was answered no"}
+    p.write_text(json.dumps(body))
+    assert "| not run: no topic trial was answered no (0 raters) |" in make(tmp_path, {**reports, "rating": p}, "n.md")[1]
+
+
+def test_a_rating_report_without_the_2g_keys_says_so(tmp_path, reports):
+    text = _without(tmp_path, reports, "rating", "H1t_not_recognised_sensitivity", name="a.md")
+    assert f"(no family; never replaces H1t) | {results_tables.NOT_WRITTEN} |" in text and f"answers by arm | {results_tables.NOT_WRITTEN} |" in text
+    assert "looked the study up | 0 of 0 who answered (15 did not answer) |" in text  # the fixture's covariates hold no closing answer
+    body = json.loads(reports["rating"].read_text())
+    body.pop("rater_lookups", None)
+    p = tmp_path / "b.json"
+    p.write_text(json.dumps(body))
+    assert "looked the study up | not run: the rating report was made without the covariate answers |" in make(tmp_path, {**reports, "rating": p}, "b.md")[1]
+
+
+def test_the_decision_arm_table_has_the_repeated_sentence_share(tmp_path, reports):
+    body = json.loads(reports["decisions"].read_text())
+    body["arms"]["E0"]["repetition_share"] = 0.125
+    body["arms"]["E1"].pop("repetition_share", None)
+    p = tmp_path / "d.json"
+    p.write_text(json.dumps(body))
+    text = make(tmp_path, {**reports, "decisions": p})[1]
+    head = next(x for x in text.splitlines() if x.startswith("| Arm | Stable |")).strip("|").split("|")
+    at = [c.strip() for c in head].index("Repeats a sentence")
+    cell = lambda a: next(x for x in text.splitlines() if x.startswith(f"| {a} |") and x.count("|") == len(head) + 1).strip("|").split("|")[at].strip()  # noqa: E731
+    assert cell("E0") == "0.1250" and cell("E1") == "-"
+
+
+def test_the_opinion_item_count_and_raters_by_group(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    by = json.loads(reports["rating"].read_text())["raters_by_group"]
+    assert by["grantee"] == {"in_key": 9, "with_ratings": 9} and by["stranger"] == {"in_key": 6, "with_ratings": 6}
+    assert "| Raters by group (in the key; with ratings) | Grantees 9; 9; strangers 6; 6 |" in text and "| Raters in the key; with ratings | 15; 15 |" in text
+    assert "| Opinion items (sealed prompts) | 60 |" in text
+    old = _without(tmp_path, reports, "rating", "raters_by_group", name="old.md")
+    assert f"| Raters by group (in the key; with ratings) | {results_tables.NOT_WRITTEN} |" in old
+    none = make(tmp_path, {k: v for k, v in reports.items() if k != "opinion-counts"}, "none.md")[1]
+    assert "| Opinion items (sealed prompts) | not run: no opinion prompt counts was given (--opinion-counts) |" in none
+
+
+def test_the_claim_target_and_achieved_power_are_printed(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    got = json.loads(reports["h2a"].read_text())["h2a"]["achieved_power"]
+    two = got["power"]["0.02"]
+    assert f"| H2a claims against the registered target | {got['claims']} claims; target 700 not met |" in text
+    assert f"| H2a achieved power, assumed true rate 2% | {two['0.05']:.4f} at alpha 0.05, {two['0.0125']:.4f} at alpha 0.0125 (effective n {got['n']}, rounded down) |" in text
+    assert "| H2a achieved power, assumed true rate 3% |" in text
+    assert f"| H2a achieved power, assumed true rate 2% | {results_tables.NOT_WRITTEN} |" in _without(tmp_path, reports, "h2a", "h2a", "achieved_power", name="old.md")
+    none = make(tmp_path, {k: v for k, v in reports.items() if k != "h2a"}, "none.md")[1]
+    assert "| H2a claims against the registered target | not run: no H2a report was given (--h2a) |" in none

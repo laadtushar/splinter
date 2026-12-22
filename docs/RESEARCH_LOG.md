@@ -1473,16 +1473,43 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - RESULT [Certain: counts on the private Records]: the five calls gave 2,403 spoken lines with no unreadable line; 2,372 became Records, 16 went to the Vault and 15 were dropped by rule. 593 of the Owner's replies in them can be test items, all in March 2026. **With the four required classes of Amendment 2f a T now qualifies: 2026-02** (before the import, none did). T is not chosen: the rule runs again on freeze day, on the full exports.
 - FIXED: the freeze-day commands named two conversation classes and own writing, three of the four required; they now name all four.
 
+## 2026-12-22: the real Decisions logged after E can now be computed
+
+- FOUND [Certain: read of the code]: Amendment 1g items 1 and 9 register, without a test, how often each arm chose what the Owner did on the real Decisions logged after E. Nothing computed it.
+- BUILT [Certain: tests on invented text, stub and fake backends; no API call]: `eval.real_decisions` (`build`, `seal`, `score`) and `decision_runner run --real-decisions`. The registered-bank check stays mandatory for the held-out bank; items of one set are refused as the other.
+- CHOICE [Likely, drafter's, not yet in the pre-registration]: one As-of for every item, the first instant after E. Records between E and a decision could describe it. The cost: no arm sees anything that happened after E, so a decision that turns on later events is harder for every arm.
+- CHOICE [Likely, drafter's]: which option is shown as A is drawn per item from a seeded hash, because a person tends to write the chosen option first. A decision made at or before E is left out and counted. A missing or malformed reply counts as not matching, and no arm is refused for low coverage.
+- LIMITATION [Certain]: the log is the Owner's own account. Which decisions get logged, and how the scenario is worded after the choice, cannot be checked by code.
+- LIMITATION [Likely: from the code of the turn, not run on a real decision]: the logged text is not pseudonymised, and the arms' Anthropic calls (claim check, query expansion) see it. The runbook says to name nobody.
+
 ## 2026-12-22: the import command takes the ticked names lists
 
 - FOUND [Certain: test on invented text]: the import command (`python -m splinter.ingestion`) knew by name only the people of the conversations it read. Someone who is only talked about stayed in the text unless the context judge dropped the whole message. The private imports of December were made by a script that did use the ticked lists, so the Records already imported are not affected.
 - FIXED: `--names REVIEW` (repeatable) adds the people the Owner ticked. A ticked first name that can mean only one speaker joins that speaker, so nobody gets two Pseudonyms. A list with nothing ticked is refused.
+
+## 2026-12-22: quantities the plan reports that the results tables never printed
+
+A check of the pre-registration against `results_tables`, before the freeze. No hypothesis, test, threshold or family changes, and no real data was read.
+
+- COMPUTED BUT NOT PRINTED [Certain: code]: H1t's sensitivity on the texts not seen before, with its answers by arm, and the number of raters who said they looked the study up (Amendment 2g items 3 and 4); each decision arm's share of replies that repeat a sentence (Amendment 1g item 10).
+- NOT COMPUTED OUTSIDE ONE SCRIPT OR ONE OUTPUT [Certain: code]: H2a's achieved power (Amendment 1c item 6) was only in `preregistration/power_h2a.py`; the opinion prompt count only in `opinions build`'s printed line; raters were counted in total, not by group.
+- BUILT [Certain: tests on invented data]: the tables print all of these. The H2a report now holds the power for true rates of 2% and 3% at alpha .05 and .0125, at the achieved effective n rounded down, never at the observed rate; the port reproduces all 36 cells of `power_h2a-output.txt`. The rating report holds raters by group. `opinions build --counts-out` writes the count and the manifest's sha256, and the runbook passes it to `results_tables`.
+- FIXED [Certain: tests]: when topic trials were rated and none was answered "no", the sensitivity's reason said that no topic trial was rated. It now says none was answered no.
 
 ## 2026-12-22: the two remaining leak flags on replies to friends (#189)
 
 - BUILT [Certain: tests on invented text]: `sensitive_third_party` (health, sex life, religion or caste, money trouble next to someone who is neither the Owner nor the Grantee: one regeneration without it, then the dodge) and `verbatim_other_friend` (8 or more words in a row from a Record another friend wrote: allowed, logged for the Owner's review), with the outcomes decided in #53. Both run for Grantees only. The registered replays run as the Owner, so no arm changes.
 - CHOICE [Likely, drafter's]: the first is a word list, like the one that sorts the Vault, and favours recall. Its precision on real replies is not measured. "He" alone does not count as a third person, because many people write "hai" that way.
 - LIMITATION [Certain]: a third person called by a plain first name, with no pronoun or relation word near, is not seen. Evidence holds Pseudonyms, which are seen; a name can come only from what the friend typed.
+
+## 2026-12-22: the held-out leak audit is a command (Amendment 1g item 11)
+
+- FOUND [Certain: code]: the sensitivity run read a file of flagged held-out ids that no command wrote. The count against the exemplar bank on 2026-12-20 came from the private bank builder.
+- BUILT [Certain: tests on invented text]: `python -m splinter.eval.leak_audit` compares every held-out scenario with every exemplar vignette, interview answer and questionnaire answer using the question tool's overlap flag, and writes the flagged ids and a report of counts and sha256 values. A source with nothing in it is refused. `decisions score --drop-flagged` now says why it refuses an empty file.
+- CHOICE [Likely, drafter's]: the exemplar side is the vignette's scenario without its options, since the 2026-12-20 run compared scenarios; the held-out scenario is the question side of the flag; an elicited answer is its whole Record, the question with it; the reasons the Owner gave on exemplar vignettes are not compared.
+- CHECKED [Certain: run on the real banks, counts only]: against the 60 exemplars it flags 26 of the 200 held-out items, the number of 2026-12-20. That run flagged a pair in either direction; this one takes the held-out scenario as the question side only. Both rules give the same 26 here.
+- LIMITATION [Certain]: the interview and questionnaire answers do not exist yet, so that side has run on invented text only. A reworded situation that shares neither half the words nor four in a row is not caught.
+- MEASURED [Certain: one run, invented text]: 200 items against 60 exemplars, 100 interview and 1,000 questionnaire answers took about 1 second on a 4-core cloud machine.
 
 ## 2026-12-22: the Owner's answers to the points left open for the filing (Amendment 2g)
 
@@ -1491,6 +1518,11 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - CORRECTED before it was filed: the Owner first chose a rating friend as the second grader of the H2a validation. If the instrument fails its gate, that person scores replies to frozen-set items, so a rater would see replies before rating them. The second grader is now someone who does not rate.
 - BUILT [Certain: tests on synthetic trials]: both questions are saved by database functions that refuse them out of order, twice, or for another rater. The recognition question comes only after the choice is locked. The Owner reads neither answer before the analysis commit is recorded, so the closing answer has a table of its own: the Owner can always read the table that holds the covariate answers.
 - CHECKED [Certain: arithmetic]: H3b's rule for arms that never differ passes from 59 exchanges (.95^59 = .0485; .95^58 = .0510).
+
+## 2026-12-22: a stopped judge run can go on without paying twice
+
+- BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
+- UNCHANGED: a run still writes no Record until every thread is judged. A request a model refuses every time still stops the import. [Certain: code]
 
 ## 2026-12-22: the December exports are labelled by two models and a third, as the earlier sources were
 

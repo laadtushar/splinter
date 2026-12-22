@@ -619,7 +619,7 @@ Nothing was posted when Amendments 1 to 2g were made, so they amend the draft. A
 | 2026-12-22 | Amendment 2d: four rating sittings and the H1t topic trials. |
 | 2026-12-22 | Amendment 2e: A1 runs on the Twin's own model, H3b uses the studentised bootstrap, and test prompts may carry retrieved messages to Modal. |
 | 2026-12-22 | Amendment 2f: how a reply gets its relationship class; group chats no longer required for T; work calls read with every speaker's lines. |
-| 2026-12-22 | Amendment 2g: recognition and look-up questions for raters, a second grader who does not rate, A1o graded, three Vault labellers for the December exports. |
+| 2026-12-22 | Amendment 2g: recognition and look-up questions for raters, a second grader who does not rate, A1o graded, three Vault labellers for the December exports; four more drafted rules accepted unchanged. |
 
 ### D. Data and code availability
 

@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
@@ -94,16 +97,51 @@ class CappedClient:
     config as one input token, plus `max_tokens` of output, the bound `eval/questions.py` uses) to the spend so
     far and to the worst case of requests still in flight; if that could pass the cap, it raises
     `CostCapReached` and sends nothing. After each request it adds the billed cost (`twin.pricing`). A model
-    with no price is refused, since its spend cannot be capped. Safe for `claude_judge(workers > 1)`."""
+    with no price is refused, since its spend cannot be capped. Safe for `claude_judge(workers > 1)`.
 
-    def __init__(self, client: Any, *, max_cost_usd: float):
+    `replies` names a JSON Lines file (mode 600) that lets a stopped run go on: every reply is appended as it
+    arrives, as the request's sha256, its cost and, when it ended normally with a readable answer, that answer
+    (message numbers and kinds, no message text). The same request again is answered from the file and not sent;
+    a refused or cut-off one is sent again. The file's spend counts towards the cap, so the cap covers every run
+    that shares the file."""
+
+    def __init__(self, client: Any, *, max_cost_usd: float, replies: Path | None = None):
         if not (isinstance(max_cost_usd, (int, float)) and max_cost_usd > 0):
             raise ValueError("max_cost_usd must be a positive number")
         self._client, self.max_cost_usd = client, float(max_cost_usd)
-        self.spent_usd, self.calls = 0.0, 0
+        self.spent_usd, self.calls, self.reused = 0.0, 0, 0
         self._in_flight = 0.0
+        self._replies, self._saved = replies, {}
+        if replies is not None:
+            self._load(replies)
         self._lock = threading.Lock()
         self.messages = self  # `client.messages.create(...)`, as the SDK spells it
+
+    def _load(self, path: Path) -> None:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "r+", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            text = fh.read()
+            whole = text[:text.rfind("\n") + 1]
+            if whole != text:  # a run killed while writing leaves half a line: drop it, so the next one starts clean
+                fh.seek(0)
+                fh.truncate()
+                fh.write(whole)
+        for line in whole.splitlines():
+            row = json.loads(line)
+            self.spent_usd, self.calls = round(self.spent_usd + row["usd"], 8), self.calls + 1
+            if row["answer"] is not None:
+                self._saved[row["request"]] = row["answer"]
+
+    @staticmethod
+    def _readable(r: Any) -> str | None:
+        """The answer's text, or None for a reply that must be asked for again."""
+        try:
+            text = next(b.text for b in r.content if b.type == "text")
+            [(item["i"], item["kinds"]) for item in json.loads(text)["sensitive"]]
+        except (StopIteration, ValueError, KeyError, TypeError):
+            return None
+        return text if r.stop_reason == "end_turn" else None
 
     @staticmethod
     def request_chars(*, system: str = "", messages: Sequence[dict] = (), output_config: Any = None, **_: Any) -> int:
@@ -123,6 +161,11 @@ class CappedClient:
         model = kw.get("model")
         if model not in PRICES_USD_PER_MTOK:
             raise CostCapReached(f"no price for model {model}: its spend cannot be capped")
+        request = hashlib.sha256(json.dumps(kw, sort_keys=True).encode("utf-8")).hexdigest()
+        if request in self._saved:
+            with self._lock:
+                self.reused += 1
+            return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=self._saved[request])])
         worst = self.worst_case_usd(**kw)
         with self._lock:
             if self.spent_usd + self._in_flight + worst > self.max_cost_usd:
@@ -138,6 +181,9 @@ class CappedClient:
         with self._lock:
             self.spent_usd = round(self.spent_usd + cost, 8)
             self.calls += 1
+            if self._replies is not None:
+                with self._replies.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"request": request, "usd": cost, "answer": self._readable(r)}) + "\n")
         return r
 
 
