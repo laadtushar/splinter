@@ -1,6 +1,6 @@
 # Freeze-day runbook
 
-Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, build and seal the Self-model brief, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, build the must-abstain items for H3a (future-leak items from the answerable anchors, plus the historical-state and pre-knowledge items the Owner writes), replay the frozen style items through the live Twin and the frozen memory-QA and must-abstain items through the same Twin on a separate read-only evaluation index, replay the must-abstain items again through arm A1 (the persona prompt carrying the Self-model brief, no retrieval: H3a's comparison), build and seal the bio of arms A0 and A0o from the sealed brief (step 11b) and replay the style items through them (step 17b: H1's comparator and its Claude twin, Amendment 1q), grade them (the memory-QA and must-abstain answers get blind grading sheets the Owner labels, the instrument of Amendment 1h, step 22) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 13 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, build the brief (it needs the frozen manifest, and its hash goes in the addendum), write the addendum, and only then select.
+Follow this on the day the held-out test set is frozen and the S9 pipeline runs on the Owner's laptop. It runs the whole chain: freeze the manifest, draw the pre-T development anchors, the frozen memory-QA anchors and the own-writing topic anchors, draft and review questions for both question sets and topics for the own-writing style items, build both manifests, build and seal the Self-model brief, write the freeze addendum, choose the embedding model on the dev set, re-embed, describe the frozen set, build the must-abstain items for H3a (future-leak items from the answerable anchors, plus the historical-state and pre-knowledge items the Owner writes), replay the frozen style items through the live Twin and the frozen memory-QA and must-abstain items through the same Twin on a separate read-only evaluation index, replay the must-abstain items again through arm A1 (the persona prompt carrying the Self-model brief, no retrieval: H3a's comparison), build and seal the bio of arms A0 and A0o from the sealed brief (step 11b) and replay the style items through them (step 17b: H1's comparator and its Claude twin, Amendment 1q), validate the H2a instrument against people on pre-T replies (step 17c, Amendment 1c), grade them (the memory-QA and must-abstain answers get blind grading sheets the Owner labels, the instrument of Amendment 1h, step 22) and export the preference data. Each step has one exact command and ends with a "done when" you can check. The order of steps 5 to 13 is the preregistration's (§7 step 3): freeze, draw the anchor sets, draft, the Owner's review, apply, build both manifests, build the brief (it needs the frozen manifest, and its hash goes in the addendum), write the addendum, and only then select.
 
 **What a style item is (Amendment 1f).** Every style item in the frozen manifest is the Owner's own words: an Owner reply with a prompt (`style_pairwise`; the prompt is the nearest earlier message in its thread by someone else, the rule `replay items` sends) or a piece of the Owner's own writing (`style_topic`; its prompt is a short neutral topic Claude drafts and the Owner approves). A Counterpart's message never becomes a style item, and T is chosen on the counts of what can become one. The style-pool stratum comes from the channel by the live Twin's own grouping (`casual_chat`, `professional`, `no_pool`).
 
@@ -8,7 +8,7 @@ Follow this on the day the held-out test set is frozen and the S9 pipeline runs 
 
 Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/research/preregistration-draft.md` (§3 for the sampling and the guard, §7 for the timeline, Amendment 1e for where the embedding model is chosen). The decisions behind each tool are in `docs/RESEARCH_LOG.md` (the S9 and dev-set entries of 2026-12-19).
 
-**Who does what.** Steps 4, 8, 12, 19, 22, 23, 25, 26 and 27 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
+**Who does what.** Steps 4, 8, 12, 17c, 19, 22, 23, 25, 26 and 27 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
 
 **Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
 
@@ -40,7 +40,13 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `frozen-descriptive/` | step 15 | the descriptive frozen-set report | the paper's tables |
 | `replay_items.jsonl`, `results.jsonl` | steps 16, 17 | the style items: prompts, replies, evidence, claim checks | steps 18, 19 |
 | `qa_replay_items.jsonl`, `qa_results.jsonl` | steps 16, 17 | the memory-QA items: questions, replies, evidence, whether the answer was retrieved | step 19 |
+| `sdev_manifest.json` | step 17c | the pre-T style dev set: Record ids, strata and the arm of each item (no text) | step 17c |
+| `sdev_items_A3.jsonl`, `sdev_items_A3o.jsonl`, `sdev_results_A3.jsonl`, `sdev_results_A3o.jsonl` | step 17c | its prompts and the two arms' replies and evidence; never a result | step 17c |
+| `h2a_validation_items.jsonl`, `h2a_validation_key.jsonl`, `h2a_validation_second.jsonl` | step 17c | the 100 replies to annotate (no arm), the key (reply id, item, arm) and the second grader's replies | step 17c |
+| `h2a_validation_extractions.jsonl`, `h2a_sheet.jsonl`, `h2a_annotations.jsonl`, `h2a_validation.json` | step 17c | the instrument's claims, the Owner's blind sheet, the adjudicated annotations, the gate report | the paper |
+| `h2a_fallback_owner.jsonl`, `h2a_fallback_second.jsonl`, `h2a_fallback_adjudication.jsonl` | step 17c, gate failed only | the human graders' sheets over the frozen-set A3 replies | step 18 |
 | `extractions.jsonl`, `h2a.json` | step 18 | extracted claims, the H2a report | the paper |
+| `h2a_human.json` | step 18, gate failed only | H2a from the human graders, with their alpha; the result in place of `h2a.json` | the paper |
 | `h2b_flags.jsonl` | step 19 | A3's replies with the claims extracted after the replay and the checker's verdicts (Amendment 2a) | step 19 |
 | `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 19 | the blind sheet, its key, the labels, the report | the paper |
 | `mqa_sheet.jsonl`, `mqa_key.jsonl` | step 19 | the memory-QA grading sheet (question, reference Record text, reply; `label: null`) and its key | steps 22 to 24 |
@@ -92,6 +98,7 @@ What it costs, from `docs/research/embedding-cpu-benchmark.md` and the S9 log (m
 | Question drafting (step 7) | one short call per anchor (Sonnet 5.5, low effort), two sets of about 320 anchors; the run prints its cost and stops at `--max-cost-usd`; not measured on real Records |
 | Replay (steps 17, 17b) | about $0.015 to $0.03 a turn (spec §9): A3o on the 800 style items about $12 to $24, and about 320 memory-QA items about $5 to $10 more. The rating arms answer only what `assign` gives them (step 16): with nine Grantees at most 270 turns for A0o and 270 for A3o's top-ups, at most about $8 to $16 more; A1o's about 320 must-abstain items are single calls, at most about $5 to $10 more. All count toward the Owner's monthly ceiling; A0o and A1o are single calls and probably cost less [Guessing]; A1 is local and costs nothing; wall-clock time not measured |
 | Evaluation index (step 17) | the memory-QA run first embeds every unit the guard blocks (the test items' exchanges and neighbours) with the winner, in memory; about the re-embed's rate over that share of the index [Guessing], not measured |
+| H2a validation (step 17c) | A3o replays 50 replies at the per-turn cost above, about $0.75 to $1.50; A3's 50 are local (the query expansion and claim check are still paid, not measured); then one extraction and one judge call for each of 100 replies (Haiku), not measured. The annotation is the Owner's time [Guessing: several hours] |
 | Grading (step 18) | one extraction and one judge call per reply (Haiku); cost and time not measured |
 
 Plan for one long day, or two: steps 13 to 15 run for hours and can run overnight. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
@@ -125,6 +132,9 @@ export OPINION_AS_OF=PASTE_THE_TIME_NOTED_IN_STEP_8
 export OPINION_SHA=PASTE_THE_OPINION_MANIFEST_SHA256_FROM_STEP_10
 export BRIEF_SHA=PASTE_THE_SELF_MODEL_BRIEF_SHA256_FROM_STEP_11
 export BIO_SHA=PASTE_THE_BIO_SHA256_FROM_STEP_11B
+export SDEV_SEED=20261225   # step 17c: the draw of the pre-T style dev set
+export H2A_SEED=20261226    # step 17c: the shuffle of the annotation sheets (and the fallback's 20% subsample)
+export SDEV_SHA=PASTE_THE_STYLE_DEV_SHA256_FROM_STEP_17C
 export CQA_SEED=20261224   # step 24b, the second memory-QA sample (Amendment 2c): its own draw
 export CQA_SIZE=150        # step 24b: the sample's target size, the drafter's default, open to the Owner
 export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
@@ -493,17 +503,66 @@ python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BAS
 
 **Done when:** all three commands exit 0 with `"failed": 0` and `"stopped": null`, each file has 60 lines, and every line has `kind` `opinion`, its own arm and `opinion_manifest_sha256` equal to `OPINION_SHA`.
 
+## Step 17c. Validate the H2a instrument against people **[HUMAN]**
+
+Amendment 1c, item 3: before the instrument scores anything, it is compared with people on **100 replies to pre-T development items, never frozen-set items**, 50 from A3 and 50 from A3o. It comes before step 18 and needs step 17's A3 setup (model, adapter, decoding file) and the index of step 14.
+
+`style-build` draws 100 different pre-T replies of the Owner's from the freeze builder's own frame, exclusions, sampler and strata, `style_pairwise` only (a `style_topic` item needs an approved topic, and topics exist for the frozen set only). No Record of an item, its exchange or its prompt is one the frozen set blocks, and the whole exchange is before T. Half of the items are assigned to each arm, balanced within each stratum. The sampler's floor pools small cells but is not filled, so the draw is exactly 100; fewer eligible replies are all taken and `shortfall` says how many are missing. Copy the printed `style_dev_manifest_sha256` into `SDEV_SHA` and the private note.
+
+```bash
+python -m splinter.eval.devset style-build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$SDEV_SEED" --out "$PRIV/sdev_manifest.json"
+```
+
+Replay each arm's own items, on the live index, As-of each reply's date, with step 17's settings. An item is refused under the other arm. The rows carry `style_dev_manifest_sha256`, and every scorer of frozen-set results (`s9_grader`, `rating_trials`, the sheet commands) refuses them. The pre-T replies may be in A3's training data, so A3 may repeat one: that is a property of this sample, not of the frozen set.
+
+```bash
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --style-dev-manifest "$PRIV/sdev_manifest.json" --expect-style-dev-sha256 "$SDEV_SHA" --records "$PRIV/records.jsonl" --arm A3 --out "$PRIV/sdev_items_A3.jsonl"
+python -m splinter.eval.replay items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --style-dev-manifest "$PRIV/sdev_manifest.json" --expect-style-dev-sha256 "$SDEV_SHA" --records "$PRIV/records.jsonl" --arm A3o --out "$PRIV/sdev_items_A3o.jsonl"
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --style-dev-manifest "$PRIV/sdev_manifest.json" --expect-style-dev-sha256 "$SDEV_SHA" --items "$PRIV/sdev_items_A3.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/sdev_results_A3.jsonl" --max-cost-usd 5
+python -m splinter.eval.replay run --arm A3o --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --style-dev-manifest "$PRIV/sdev_manifest.json" --expect-style-dev-sha256 "$SDEV_SHA" --items "$PRIV/sdev_items_A3o.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/sdev_results_A3o.jsonl" --max-cost-usd 5
+```
+
+Join them: the 100 replies shuffled, with reply ids `v001`... and no arm, a key apart (**do not open it until the adjudication is done**), and the replies the second grader may see. A reply goes to the second grader only if nothing by someone else is in the message answered or the evidence; the message of a `style_pairwise` item is another person's, so **expect `double_codable` 0: the second grader has nothing to double-code, the alpha between the two people is not measured, and that is reported as a limitation**. Then run the instrument once on the 100 and make the blind sheet and the adjudication file.
+
+```bash
+python -m splinter.eval.h2a validation-items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --style-dev-manifest "$PRIV/sdev_manifest.json" --expect-style-dev-sha256 "$SDEV_SHA" --a3-results "$PRIV/sdev_results_A3.jsonl" --a3o-results "$PRIV/sdev_results_A3o.jsonl" --seed "$H2A_SEED" --items-out "$PRIV/h2a_validation_items.jsonl" --key-out "$PRIV/h2a_validation_key.jsonl" --second-sheet-out "$PRIV/h2a_validation_second.jsonl"
+python -m splinter.eval.h2a extract --items "$PRIV/h2a_validation_items.jsonl" --out "$PRIV/h2a_validation_extractions.jsonl"
+python -m splinter.eval.h2a annotation-sheets --items "$PRIV/h2a_validation_items.jsonl" --extractions "$PRIV/h2a_validation_extractions.jsonl" --human-out "$PRIV/h2a_sheet.jsonl" --adjudication-out "$PRIV/h2a_annotations.jsonl"
+```
+
+Now the human part. The Owner marks every factual claim in `h2a_sheet.jsonl` (Amendment 1d's definition: world facts only) and whether the evidence supports it, **without opening the adjudication file, which shows the instrument's claims**. The second grader, someone who does not rate (step 27), does the same on `h2a_validation_second.jsonl` if it holds any reply. Then, in `h2a_annotations.jsonl`, write each reply's adjudicated `human_claims` and set each instrument claim's `matches` (`splinter.eval.h2a_validation`). The file starts with `human_claims: []`, which reads as "no claim": fill or confirm every one of the 100. Then the gate:
+
+```bash
+python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --report-out "$PRIV/h2a_validation.json"
+```
+
+Exit 0 passes (recall at least .80 and judge alpha at least .667): step 18 scores H2a. **Exit 1 fails the gate: the two human graders score H2a on the frozen set instead** (decided in Amendment 1c, not a deviation). Then make their sheets from step 17's A3 replies: the Owner's blind sheet over every graded reply, a seeded 20% of those the second grader may see (with `style_pairwise` items only the `style_topic` ones can be), and the adjudication file, which `fallback-score` refuses until every reply is filled in (`[]` for a reply with no claim).
+
+```bash
+python -m splinter.eval.h2a fallback-sheets --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --results "$PRIV/results_a3.jsonl" --seed "$H2A_SEED" --sheet-out "$PRIV/h2a_fallback_owner.jsonl" --second-sheet-out "$PRIV/h2a_fallback_second.jsonl" --adjudication-out "$PRIV/h2a_fallback_adjudication.jsonl"
+```
+
+**Done when:** `style-build` prints `items` 100 (or the number and `shortfall` you have written in the private note) with `by_arm` balanced to within one; both `replay items` print `skipped` all 0; both `replay run` exit 0 with `"failed": 0` and `"stopped": null`; `validation-items` prints `replies` equal to the two files' lines less the left-out ones (and you have written `double_codable` in the private note); `validate` wrote `h2a_validation.json` with a `gate`; and, if the gate failed, `fallback-sheets` wrote its three files.
+
 ## Step 18. Grade H2a
 
-H2a (the ungrounded-fact rate) runs the registered instrument: a blinded extractor, then the evidence judge, on every replayed reply against the evidence the pipeline showed the generator. The instrument's sha256 is pinned in the code; a different instrument refuses to run. Replies from the step-down model and paused turns are left out and counted. Extraction is resumable (append per reply). Exit code 1 means the pre-registered pass rule is not met, not that the command failed: read the report.
+If step 17c's gate passed, H2a (the ungrounded-fact rate) runs the registered instrument: a blinded extractor, then the evidence judge, on every replayed reply against the evidence the pipeline showed the generator. The instrument's sha256 is pinned in the code; a different instrument refuses to run. Replies from the step-down model and paused turns are left out and counted. Extraction is resumable (append per reply). Exit code 1 means the pre-registered pass rule is not met, not that the command failed: read the report.
 
 ```bash
 python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --report-out "$PRIV/h2a.json"
 ```
 
-Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; the report's `arm` says `A3`. Replies of arm A3o (the live Opus path) go through the same grader and are descriptive (the report says so); if you want them: `python -m splinter.eval.s9_grader h2a --results "$PRIV/results.jsonl" --extractions-out "$PRIV/extractions_a3o.jsonl" --report-out "$PRIV/h2a_a3o.json"`. If you run the instrument's validation against human annotations (Amendment 1c), save its report: `python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --report-out "$PRIV/h2a_validation.json"`. A file that mixes A3 and A3o, or holds arm A1, is refused. The extractor and the judge see the message, the reply and the evidence lines only: the generator's model id, adapter and decoding never reach them.
+Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; the report's `arm` says `A3`. Replies of arm A3o (the live Opus path) go through the same grader and are descriptive (the report says so); if you want them: `python -m splinter.eval.s9_grader h2a --results "$PRIV/results.jsonl" --extractions-out "$PRIV/extractions_a3o.jsonl" --report-out "$PRIV/h2a_a3o.json"`. The validation against people is step 17c. A file that mixes A3 and A3o, or holds arm A1, is refused. The extractor and the judge see the message, the reply and the evidence lines only: the generator's model id, adapter and decoding never reach them.
 
-**Done when:** the printed report has `"arm": "A3"`, `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one and `replies_graded` equal to the results minus the left-out counts; `$PRIV/h2a.json` exists.
+**If the gate failed**, do not run the command above for the registered result. After the graders and the adjudicator have filled step 17c's three files, score them (exit 1 means the pass rule is not met):
+
+```bash
+python -m splinter.eval.h2a fallback-score --sheet "$PRIV/h2a_fallback_owner.jsonl" --second-sheet "$PRIV/h2a_fallback_second.jsonl" --adjudication "$PRIV/h2a_fallback_adjudication.jsonl" --report-out "$PRIV/h2a_human.json"
+```
+
+The people's report has a file of its own, `h2a_human.json`: after a failed gate it is the H2a result, in place of `h2a.json`.
+
+**Done when:** after a failed gate, `fallback-score` wrote `$PRIV/h2a_human.json` with `route` `human_graders`; otherwise the printed report has `"arm": "A3"`, `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one and `replies_graded` equal to the results minus the left-out counts; `$PRIV/h2a.json` exists.
 
 ## Step 19. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
 
@@ -901,6 +960,8 @@ python -m splinter.eval.rating_score holm --family secondary --rating-report "$P
 ```
 
 (Pass one `--trials` per rater file; the two above are the pattern. The `holm` values are placeholders: read H1's from `rating_score.json`.)
+
+After a failed gate in step 17c, run step 18's `fallback-score` again with `--holm-alpha` and `--report-out "$PRIV/h2a_human_holm.json"` in place of the command below, and give that file to step 28's `--h2a`.
 
 H2a's upper bound is reported at its Holm level (Amendment 1c item 5). `holm --family primary` prints a `level` for every member: score H2a again with its own, here 0.0125 as a placeholder. The same `--extractions-out` file is read back, so nothing is sent to the extractor or judged again.
 

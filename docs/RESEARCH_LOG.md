@@ -1524,6 +1524,16 @@ A check of the pre-registration against `results_tables`, before the freeze. No 
 - BUILT [Certain: tests on invented text, fake client; no API call]: `--judge-replies FILE` saves each reply as it arrives (the request's sha256, its cost, and the message numbers and kinds it named; no message text). The same command again reuses the saved answers and sends only what is missing. A refused, cut-off or unreadable reply is not reused. The spend cap covers every run that shares the file.
 - UNCHANGED: a run still writes no Record until every thread is judged. A request a model refuses every time still stops the import. [Certain: code]
 
+## 2026-12-22: the missing chain for the H2a instrument's validation (Amendment 1c, item 3)
+
+- FOUND [Certain: code]: the plan's validation sample (100 replies to pre-T development items, 50 from A3 and 50 from A3o) could not be made. The only pre-T development set held memory questions, `replay` took frozen-set items only, and no command wrote the items file the annotation sheets read. The failed-gate route (the two people score H2a on the frozen set) had no sheets and no scorer either.
+- BUILT [Certain: tests on invented text, fake generators; no API call]: `devset style-build` (a sealed pre-T style dev manifest), `replay` with `--style-dev-manifest` (each item replayed by its own arm only; rows are marked and every reader of frozen-set results refuses them), `h2a validation-items`, `h2a fallback-sheets` and `h2a fallback-score`. Step 17c of the freeze-day runbook.
+- CHOICE [Likely, drafter's]: the sample is `style_pairwise` only, since approved topics exist for the frozen set only. The draw is exactly 100 in proportion to the pooled strata, not filled to a floor per stratum. 100 different items, arms assigned by the seed and balanced within stratum.
+- CHOICE [Likely, drafter's]: the second grader may see a reply only if the message answered and every evidence line are the Owner's. In the fallback the 20% subsample is 20% of those replies, rounded up, and the alpha is over the claims both people gave a verdict on.
+- LIMITATION [Certain: the rule and the item kind]: the message of a `style_pairwise` item is another person's, so none of the 100 validation replies can be double-coded. The people's own agreement is not measured there, and the count (0, under 20) is reported. In the fallback only `style_topic` replies whose evidence is all the Owner's can be double-coded.
+- LIMITATION [Likely: not checked against a training export]: the pre-T replies can be among A3's training targets, so A3 may repeat one. The validation replies are then less like the frozen-set replies than the design intends.
+- LIMITATION [Certain: code]: the check reads the speaker label of each evidence line. A line of the Owner's that names or quotes another person is not detected.
+
 ## 2026-12-22: the December exports are labelled by two models and a third, as the earlier sources were
 
 - DECISION (Owner): the December exports get the same labelling as the sources read before: two models each read every thread whole and a third settles disagreements. `--judge claude`, one model deciding alone, stays as it was. [Certain: decision]

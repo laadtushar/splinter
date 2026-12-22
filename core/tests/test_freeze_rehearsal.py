@@ -56,7 +56,7 @@ for _extra, _hint in (("numpy", "db"), ("psycopg", "db"), ("starlette", "serve")
     pytest.importorskip(_extra, reason=f"the freeze-day rehearsal needs the `{_hint}` extra: pip install -e '.[dev,db,serve]'")
 
 from splinter.eval import devset, freeze_input, frozen_qa, must_abstain, questions, replay as rp, retrieval_select as rs, s9_grader as grader, strata, testset
-from splinter.eval import arm_a0, opinions, rating_trials, self_model_brief
+from splinter.eval import arm_a0, h2a, h2a_runner, opinions, rating_trials, self_model_brief
 from splinter.eval.frozen import load_verified
 from splinter.eval.testset import FrozenTestSet, manifest_hash
 from splinter.ingestion.cli import main as _ingestion_main
@@ -1340,7 +1340,7 @@ MODULES = {
     "splinter.eval.freeze_input": freeze_input.main, "splinter.eval.testset": testset.main, "splinter.eval.devset": devset.main,
     "splinter.eval.retrieval_select": rs.main, "splinter.eval.replay": rp.main, "splinter.eval.s9_grader": grader.main,
     "splinter.eval.questions": questions.main, "splinter.eval.frozen_qa": frozen_qa.main, "splinter.eval.must_abstain": must_abstain.main,
-    "splinter.ingestion": _ingestion_main,
+    "splinter.ingestion": _ingestion_main, "splinter.eval.h2a": h2a.main,
 }
 
 
@@ -1399,6 +1399,17 @@ def _parses(module: str, args: list[str], monkeypatch) -> None:
         raise _Parsed
 
     monkeypatch.setattr(argparse.ArgumentParser, "parse_args", checked)
+    if module == "splinter.eval.h2a":  # its CLI calls `parse_known_args` (for `self-tagged`), so that is checked too
+        known = argparse.ArgumentParser.parse_known_args
+
+        def checked_known(self, a=None, ns=None):
+            got, rest = known(self, a, ns)
+            if self.prog == module:
+                assert not rest, rest
+                raise _Parsed
+            return got, rest
+
+        monkeypatch.setattr(argparse.ArgumentParser, "parse_known_args", checked_known)
     main = MODULES[module] if module in MODULES else __import__(module, fromlist=["main"]).main
     with pytest.raises(_Parsed):
         main(args)
@@ -1431,7 +1442,9 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
             ("splinter.eval.must_abstain", "build"), ("splinter.eval.must_abstain", "sheet"),
             ("splinter.eval.self_model_brief", "build"), ("splinter.eval.self_model_brief", "verify"),
             ("splinter.eval.probes", "build"), ("splinter.eval.probes", "items"), ("splinter.eval.probes", "sheet"),
-            ("splinter.eval.probes", "score"), ("splinter.eval.opinions", "build")} <= subcommands
+            ("splinter.eval.probes", "score"), ("splinter.eval.opinions", "build"), ("splinter.eval.devset", "style-build"),
+            ("splinter.eval.h2a", "validation-items"), ("splinter.eval.h2a", "extract"), ("splinter.eval.h2a", "annotation-sheets"),
+            ("splinter.eval.h2a", "validate"), ("splinter.eval.h2a", "fallback-sheets"), ("splinter.eval.h2a", "fallback-score")} <= subcommands
     assert "splinter.eval.leak_audit" in modules
     for cmd in cmds:
         module, args = _module_and_args(cmd)
@@ -1472,7 +1485,11 @@ def test_the_runbook_runs_the_freeze_day_in_the_preregistrations_order(monkeypat
     replay_items = next(c for c in _commands(text) if c[2:4] == ["splinter.eval.replay", "items"])
     assert "--topics" in replay_items and "--expect-topics-sha256" in replay_items
     # the frozen memory-QA items replay too (items, then run on the evaluation index, then their blind sheet), each pinned by QA_SHA
-    replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay" and not any("cqa_" in t for t in c)]  # step 24b's: its own test
+    # step 24b's commands have a test of their own; step 17c's replay the pre-T style dev set, not the frozen items (below)
+    replays = [c for c in _commands(text) if c[2] == "splinter.eval.replay" and "--style-dev-manifest" not in c and not any("cqa_" in t for t in c)]
+    sdev = [c for c in _commands(text) if c[2] == "splinter.eval.replay" and "--style-dev-manifest" in c]
+    assert [(c[3], c[c.index("--arm") + 1]) for c in sdev] == [("items", "A3"), ("items", "A3o"), ("run", "A3"), ("run", "A3o")]
+    assert at[("splinter.eval.h2a", "validate")] < at[("splinter.eval.s9_grader", "h2a")]  # the gate before the instrument scores
     qa = [c[3] for c in replays if "--qa-manifest" in c and "--abstain-manifest" not in c and c[c.index("--expect-qa-sha256") + 1] == "PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10"]
     assert qa == ["items", "run", "run", "run"]  # items, the live Twin (A3o), the registered Twin (A3), arm A2
     assert at[("splinter.eval.replay", "items")] < at[("splinter.eval.replay", "run")] < at[("splinter.eval.s9_grader", "mqa-sheet")]
@@ -1748,6 +1765,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     for name, value in {"SPLINTER_OWNER_CONFIG_DIR": cfg, "DATABASE_URL": db_url, "SPLINTER_ADMIN_DATABASE_URL": db_url,
                         "SPLINTER_ALERT_FROM": "none", "SPLINTER_PSEUDONYM_KEY_FILE": key_file}.items():
         monkeypatch.setenv(name, str(value))
+    monkeypatch.setattr(h2a_runner, "_make_client", FakeClient)  # step 17c's `h2a extract`
     client = FakeAnthropic(gen=contract("synthetic reply", claims=[("I sailed across the bay on a paper boat", [])]), judge=lambda claim, lines: "unsupported", extracted=["I sailed across the bay on a paper boat"],
                            question=lambda kw: {"question": f"what did you say in note {len(client.calls)}", "answerable": True})
     monkeypatch.setattr("anthropic.Anthropic", lambda *a, **k: client)
@@ -1807,7 +1825,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
         assert not any("PASTE_" in a for a in args), f"a value no step has produced yet: {module} {args}"
         target = "splinter.ingestion.cli" if module == "splinter.ingestion" else module
         rc, out, err = run(importlib.import_module(target).main, args, **kwargs_for(module, args))
-        ok = (0, 1) if args[:1] in (["h2a"], ["h2b-score"]) else (0,)  # 1: the pre-registered pass rule is not met
+        ok = (0, 1) if args[:1] in (["h2a"], ["h2b-score"], ["validate"], ["fallback-score"]) else (0,)  # 1: the pre-registered pass rule is not met
         assert rc in ok, f"{module} {' '.join(args[:6])}: exit {rc}: {err}"
         ran.append(module)
         lines = out.strip().splitlines()
@@ -1850,6 +1868,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
         if module in DONE_BY_EARLY and not (module == "splinter.eval.self_model_brief" and sub == "verify") \
                 and not (module == "splinter.eval.freeze_input" and "$PRIV/elicited.jsonl" in tokens) \
                 and not (module == "splinter.eval.frozen_qa" and sub == "items") \
+                and not (module == "splinter.eval.devset" and sub == "style-build") \
                 and not (module == "splinter.eval.must_abstain" and sub == "sheet") \
                 and not (module == "splinter.eval.questions" and any("probe" in t for t in tokens)) \
                 and not any("cqa_" in t for t in tokens):  # step 24b, the second memory-QA sample
@@ -1881,6 +1900,12 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                 command(c, lenv)
             audit = json.loads((priv / "audit" / "seed0" / "report.json").read_text(encoding="utf-8"))
             assert audit["passed"] is True and audit["failed_rules"] == []
+        if (module, sub) == ("splinter.eval.h2a", "validate"):  # step 17c [HUMAN]: the adjudicator agrees with the instrument
+            jsonl(priv / "h2a_annotations.jsonl", [r | {"human_claims": [{"supported": c["supported"]} for c in r["instrument_claims"]],
+                                                        "instrument_claims": [c | {"matches": i} for i, c in enumerate(r["instrument_claims"])]}
+                                                   for r in read_jsonl(priv / "h2a_annotations.jsonl")])
+        if (module, sub) == ("splinter.eval.h2a", "fallback-score"):  # step 17c [HUMAN]: one claim per reply
+            label(priv / "h2a_fallback_adjudication.jsonl", human_claims=lambda i: [{"supported": True, "owner": True}])
         if module == "splinter.eval.s9_grader" and sub == "h2b-score":
             filled = read_jsonl(priv / "h2b_sheet.jsonl")
             jsonl(priv / "h2b_filled.jsonl", [r | {"claims": [c | {"confirmed": True} for c in r["claims"]]} for r in filled])
@@ -2028,6 +2053,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             assert printed[(module, sub)]["topic_items"] == {"public": public, "usable": usable}
 
         # what the Owner copies from the output into step 2's script, or into the variable the next block exports
+        if (module, sub) == ("splinter.eval.devset", "style-build"):
+            env["SDEV_SHA"] = printed[(module, sub)]["style_dev_manifest_sha256"]
         if (module, sub) == ("splinter.eval.frozen_qa", "build") and "--sample" in tokens:
             env["CQA_SHA"] = printed[(module, sub)]["frozen_qa_manifest_sha256"]
         if (module, sub) == ("splinter.eval.must_abstain", "build") and any("cqa_" in t for t in tokens):

@@ -316,12 +316,23 @@ def group_wants(sizes: Mapping[Cell, int], *, total: int, floor: int) -> dict[Ce
     return {k: min(n, max(floor, round(total * n / n_all))) if n_all else 0 for k, n in sizes.items()}
 
 
-def sample(candidates: Sequence[Candidate], *, total: int, floor: int = 20, seed: int) -> Sample:
+def exact_wants(sizes: Mapping[Cell, int], total: int) -> dict[Cell, int]:
+    """Exactly `total` Records over the pooled groups (every Record if there are fewer): proportional, largest remainder."""
+    n_all = sum(sizes.values())
+    total = min(total, n_all)
+    want = {k: total * n // n_all for k, n in sizes.items()} if n_all else dict.fromkeys(sizes, 0)
+    for k in sorted(sizes, key=lambda k: (-(total * sizes[k] % n_all), k))[: total - sum(want.values())]:
+        want[k] += 1
+    return want
+
+
+def sample(candidates: Sequence[Candidate], *, total: int, floor: int = 20, seed: int, exact: bool = False) -> Sample:
     """Seeded sample of already-eligible Candidates, stratified by relationship class x channel x
     style pool. Allocation is proportional (`total` * group share), lifted to `floor` for each
     non-empty group and capped at the group's size. Cells below `floor` are pooled upward by
     `pool_cells` (the rule `choose_t` judges T by) and listed in `Sample.pooled`; a group still
-    short is taken whole. Independent of input order."""
+    short is taken whole. `exact` pools by `floor` but lifts nothing to it and takes exactly `total` (`exact_wants`): for a
+    sample too small to hold a floor per group. Independent of input order."""
     members: dict[Cell, list[str]] = defaultdict(list)
     for c in candidates:
         members[_cell(c)].append(c.content_hash)
@@ -329,7 +340,8 @@ def sample(candidates: Sequence[Candidate], *, total: int, floor: int = 20, seed
     groups: dict[Cell, list[str]] = defaultdict(list)
     for cell, ids in members.items():
         groups[dest[cell]].extend(ids)
-    wants = group_wants({k: len(v) for k, v in groups.items()}, total=total, floor=floor)
+    sizes = {k: len(v) for k, v in groups.items()}
+    wants = exact_wants(sizes, total) if exact else group_wants(sizes, total=total, floor=floor)
     out = Sample()
     for key in sorted(groups):
         ids = sorted(groups[key])
