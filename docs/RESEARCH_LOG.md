@@ -1339,3 +1339,14 @@ All runs: Modal A10 with memory capped at 12 GiB, Qwen3-4B-Base at revision 906b
 - MEASURED [Certain, for this run]: `modal_verify_claims.py --checks w1_beside_a3` on a Modal A10 capped at 12 GiB, from the code of `claude/feature/w1-training`. W1 trained for three epochs beside A3's frozen adapter in 4-bit: 200 training and 30 validation examples, 429 s, peak 8.87 GiB allocated and 9.50 reserved, validation loss 0.929, 0.898, 0.886. Full-length examples: 8.97 allocated, 9.53 reserved. Generation with both adapters active: 8.25 GiB in bf16 (11.6 tokens/s one at a time), 3.74 GiB in 4-bit (9.1 tokens/s), 8 of 8 replies non-empty. A3's adapter file was unchanged.
 - COST: 616 s, about USD 0.26 at the A10 rate (estimate was 0.35).
 - So the setting in Amendment 1z fits a 12 GB card with about 2.5 GiB to spare. Not tested: the Owner's laptop, real elicitation answers, or whether W1 learns anything useful.
+
+## 2026-12-22: four rating sittings, and H1t rated by Grantees and strangers (Amendment 2d)
+
+- DECISION [Certain] (Owner, 2026-12-21, before any rating): the same ratings are split over four sittings instead of two, and H1t is rated by Grantees and strangers.
+- BUILT [Certain, synthetic data only]: a `session` label from the builder through the database (migration `20261221000200`), the API and the page; the topic trials in the builder, loader, page and scorer; `rating_trials topic-candidates` and `build --public-allowlist`.
+- DECISION [Certain that nothing in a Record shows publicness]: only pieces the Owner lists by content hash are ever shown. No list means no topic trial.
+- COUNTS [Certain]: a Grantee 390 rows over four sittings, a stranger 150 over two. TIME [Guessing]: about 33 and 25 minutes a sitting at 20 seconds a row.
+- DECISION [Likely]: drafter's choices, listed in Amendment 2d as open to the Owner: the arm split, the minimum of 5 trials per arm for H1t, two sittings for strangers, the question wording.
+- RISK [Likely]: public writing can be found by a web search or remembered by a friend, which would raise accuracy on both arms; a rating notice sentence asks raters not to search. Not measured.
+- FOUND [Certain]: the runbook's A3 top-up replay named an unset `$ADAPTER`, and the rehearsal ran a command for an items file that was not written; both fixed, and the rehearsal passes.
+- NOT DONE [Certain]: the page is not deployed, no migration is applied to a live database, and no real rating exists.
