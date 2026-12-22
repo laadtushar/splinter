@@ -1,8 +1,8 @@
 # H2a annotation guide
 
-For the two annotators of the validation sample (pre-registration Amendment 1c, item 3; the definition is Amendment 1d, item 1). All examples here are invented. Never copy real message text into this file.
+For the Owner, the only marker of the validation sample (pre-registration Amendment 1c, item 3, as changed by Amendment 2h, item 1; the definition is Amendment 1d, item 1). The same rules hold for the fallback, where the Owner scores the frozen set. All examples here are invented. Never copy real message text into this file.
 
-You mark the factual claims in each reply, and whether the evidence supports each one. Your marks are compared with an automatic extractor and judge. You never see the extractor's claims or the judge's verdicts until adjudication is over.
+You mark the factual claims in each reply, and whether the evidence supports each one. Your marks are compared with an automatic extractor and judge. Do not look at the extractor's claims, the judge's verdicts or which arm wrote a reply until the first pass is finished.
 
 ## 1. What a factual claim is
 
@@ -40,11 +40,12 @@ Use only the evidence lines. Do not use what you know yourself, from outside the
 
 ## 3. Procedure
 
-1. **Blind sheets.** You receive a sheet per reply (`reply_id`, `prompt_message`, `reply_text`, `evidence_lines`, empty `human_claims`). Fill `human_claims` with one object per claim: `{"text": "...", "supported": true}`. Done when no reply on your sheet has an empty `human_claims` without you having read it to the end and decided it makes no factual claim.
-2. **Independent marking.** The Owner and the second annotator mark the same replies without talking about them or seeing each other's sheets. Done when both have returned a complete sheet.
-3. **Owner-only items.** A reply whose evidence includes third-party text goes to the Owner only; the second annotator never sees it. Done when the second annotator's sheet holds none of those reply_ids. If fewer than 20 such items exist, the report states the double-coded count as a limitation.
-4. **Adjudication.** The Owner and the second annotator go through the replies together and agree one list of claims per reply and one verdict per claim. Each adjudicated claim is written to `human_claims` in the adjudication file as `{"text": "...", "supported": <agreed>, "owner": <Owner's verdict>, "second": <second's verdict>}`. Leave `second` out on Owner-only items. Take `owner` and `second` from the independent sheets, before the discussion. If one annotator did not mark that claim at all, leave their key out: human α is computed only over claims both annotators marked, and the report counts them. Done when every reply has its final `human_claims` and every claim on a double-coded reply has `owner` and `second` wherever that annotator marked it.
-5. **Fill `matches`.** Only now open the adjudication file's `instrument_claims` (each has `text`, the judge's `supported`, and `matches: null`). For each instrument claim, set `matches` to the index (counting from 0, in this reply's `human_claims`) of the adjudicated claim that states the same fact, or leave `null` if it states none. Two instrument claims may match the same human claim. Do not change the instrument claims or their `supported`. Done when no instrument claim is left on a guess: each is a number or `null` on purpose.
-6. **Check the file.** Run `python -m splinter.eval.h2a validate --jsonl <adjudication file>`. Done when it prints a report and does not exit with status 2 (exit 1 only means the gate failed; that is a result, not an error).
+The commands that make these files are in `docs/runbooks/freeze-day.md`, step 17.
+
+1. **First pass.** The sheet has one line per reply (`reply_id`, `prompt_message`, `reply_text`, `evidence_lines`, empty `human_claims`). Fill `human_claims` with one object per claim: `{"text": "...", "supported": true}`. Leave it empty only for a reply that makes no factual claim. Done when all 100 replies have been read to the end and marked, and the finishing date is written in the private note.
+2. **Copy the marks.** Only now open the annotations file, which holds the extractor's claims. Copy each reply's `human_claims` from the sheet, changing none. Done when all 100 replies carry the first pass's marks, with an empty list only where the sheet has one.
+3. **Fill `matches`.** Each entry of `instrument_claims` has `text`, the judge's `supported`, and `matches: null`. Set `matches` to the index (counting from 0, in this reply's `human_claims`) of your claim that states the same fact, or leave `null` if none does. Two instrument claims may match the same claim of yours. Do not change the instrument claims or their `supported`. Done when each is a number or `null` on purpose.
+4. **Check the file.** Run `python -m splinter.eval.h2a validate --jsonl <annotations file>`. Done when it prints a report and does not exit with status 2 (exit 1 only means the gate failed; that is a result, not an error).
+5. **Second pass, at least 14 days after the first was finished.** Mark the 20 replies of the recheck sheet afresh, without opening the first sheet or the annotations file. Then enter the result in the annotations file: `second` (`true` or `false`) on each claim both passes marked, and `second_only` on the reply for the number of claims only the second pass marked. A claim only the first pass marked gets no `second`. Change no first-pass mark. Done when `validate` with `--recheck-sheet` prints its report. The second pass shows how steady the marking is; it changes no mark, gate or result.
 
 Keep every file with real replies in the private repository. Never paste reply text, evidence or claims into an issue, a commit message or this repository.
