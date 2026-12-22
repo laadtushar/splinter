@@ -1,6 +1,6 @@
 # EXP-001 run sheet
 
-Prepared 2026-12-22. **Nothing has been run on a GPU or on Modal.** The registration is [EXP-001-hinglish-register-retention.md](EXP-001-hinglish-register-retention.md); its Deviations section holds what was decided before the run, and where this sheet differs from that file, the file governs.
+Prepared 2026-12-22. **Status, 2026-12-22:** steps 1 to 5 are done for Qwen3 and Qwen3.5 (about 500 s and USD 0.20 per LoRA cell); Gemma 4 ran out of memory in the smoke run and is excluded; Gemma 3 (steps 6 to 9) waits for access to the gated weights. No score has been computed and there is no decision. The cost and time columns are the guesses made before the run. The registration is [EXP-001-hinglish-register-retention.md](EXP-001-hinglish-register-retention.md); its Deviations section holds what was decided before the run, and where this sheet differs from that file, the file governs.
 
 ## Run it
 From the repo root. Each `modal run --detach` command starts a function on Modal and returns. The first one also builds the image, which can take more than 90 s: if the shell cuts it, start it again (built layers are kept) or run it under `nohup`. Run one command's work to the end before starting the next.

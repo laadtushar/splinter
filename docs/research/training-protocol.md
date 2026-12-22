@@ -22,7 +22,7 @@ Checked 2026-12-18; Owner decisions of the same day applied (section "Decisions"
 
 ## 1. Base model for the Voice model
 
-EXP-001 (pre-registered, not run) tests Qwen3-4B-Base and Gemma 3 4B. No source I found evaluates any current open model on Hinglish chat generation (`decisions-drift-language.md` records the same gap), so a card cannot pick the winner; EXP-001 must.
+EXP-001 (pre-registered; partly run on 2026-12-22, no decision yet) tests Qwen3-4B-Base and Gemma 3 4B, with Qwen3.5-4B-Base and Gemma-4-E4B added by a Deviation. No source I found evaluates any current open model on Hinglish chat generation (`decisions-drift-language.md` records the same gap), so a card cannot pick the winner; EXP-001 must.
 
 | Model | Licence | Evidence read | Notes |
 |---|---|---|---|
@@ -129,7 +129,7 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 ## Recommended v1 training protocol
 
 - [ ] Install a CUDA 12.8+ PyTorch 2.7+ build on the Owner's laptop; run the VRAM smoke run for all three arms (SFT and DPO step) and record peak memory; `scripts/modal_smoke.py` is the same measurement for the Qwen3-4B arm (A10 results: §4).
-- [ ] Log a Deviation in EXP-001 adding Qwen3.5-4B-Base and Gemma-4-E4B *before* the run; run it on synthetic data (Kaggle free or the laptop); apply the registered rule. Drop Gemma-4-E4B if the smoke run does not fit.
+- [ ] (Deviation logged; Qwen3 and Qwen3.5 run on Modal and Gemma-4-E4B dropped, 2026-12-22; Gemma 3 and the decision remain) Log a Deviation in EXP-001 adding Qwen3.5-4B-Base and Gemma-4-E4B *before* the run; run it on synthetic data (Kaggle free or the laptop); apply the registered rule. Drop Gemma-4-E4B if the smoke run does not fit.
 - [ ] Freeze the post-T test set; build train / validation (4–8 weeks pre-T) / test by time and by thread.
 - [ ] Run the leakage audit (content_hash, MinHash 5-gram, embedding cosine) and store its output.
 - [ ] Mask entities; exclude Vault Records; loss on Owner turns only.
