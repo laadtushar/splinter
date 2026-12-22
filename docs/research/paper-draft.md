@@ -325,7 +325,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 2b | 2026-12-21 | The scoring code follows the registered text: H5 uses both waves with a studentised bootstrap and enters Holm, a leaked reply fails H3a, H2b and H3b get p-values, each Holm family is one fixed list | An independent check on synthetic data found the code differed from the plan; no real data had been scored |
 | 2c | 2026-12-21 | A second, separate memory-QA sample on what Counterparts told the Owner: Owner-written questions, descriptive, never pooled | The frozen memory-QA anchors are the Owner's own Records only (1f) |
 | 2d | 2026-12-22 | Ratings are split over four sittings (strangers two); Grantees and strangers rate H1t's topic trials, on the Owner's public writing only | Two sittings were about two hours in all; H1t had no raters, trial count or scorer |
-| 2e | 2026-12-22 | H3a's comparator A1 runs on A3's own model and adapter; the Claude version is A1o, descriptive; H3b uses the studentised bootstrap | A1 on Claude mixed a model difference into H3a; the percentile bootstrap passed 6 to 9% of the time at the margin. No real data had been scored |
+| 2e | 2026-12-22 | H3a's comparator A1 runs on A3's own model and adapter; the Claude version is A1o, descriptive; H3b uses the studentised bootstrap; H3a gains an interval; H2a's power is corrected | A1 on Claude mixed a model difference into H3a; in simulation the percentile bootstrap passed 5 to 13% of the time at the margin, where 5% is intended. No real data had been scored |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -355,7 +355,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - Raw exports never enter the public repository. Real content stays on the Owner's machine and private store.
 - Names, phones and emails become stable pseudonyms. The pseudonym key is the Owner's own and is never rotated, because rotating it would change every pseudonym.
 - The Vault holds the Owner's most sensitive items and is never used for training or shown to a rater. Other people's health details and confided secrets are removed.
-- A3's and W1's adapter training and offline generation may run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m); no training on real text has run. Only pseudonymised training examples inside A3's or W1's training scope, frozen prompts and public base weights may go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
+- A3's and W1's adapter training and offline generation may run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m); no training on real text has run. Only pseudonymised training examples inside A3's or W1's training scope, the assembled test prompts (which carry the pseudonymised messages retrieval found, Counterparts' messages after T included; Amendment 2e) and public base weights may go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes never leave the Owner's machines. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
 - Rating data: the key is held by a trusted person until the analysis code is committed, and raters appear only as codes; the list of who holds which code stays in the Owner's private data (Amendment 1r).
 - Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028.
@@ -569,7 +569,7 @@ The private data cannot be released, so we release everything needed to rerun th
 
 ### B. Pre-registration deviations log
 
-Nothing was posted when Amendments 1 to 2d were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+Nothing was posted when Amendments 1 to 2e were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -615,6 +615,7 @@ Nothing was posted when Amendments 1 to 2d were made, so they amend the draft. A
 | 2026-12-18 | Training runs only on the Owner's own laptop GPU (later widened to Modal by Amendment 1l); the weight-trained model serves only the Owner. |
 | 2026-12-05 | Fine-tuning carries style only; Grants are enforced before retrieval, never by prompt. |
 | 2026-12-22 | Amendment 2d: four rating sittings and the H1t topic trials. |
+| 2026-12-22 | Amendment 2e: A1 runs on the Twin's own model, H3b uses the studentised bootstrap, and test prompts may carry retrieved messages to Modal. |
 
 ### D. Data and code availability
 

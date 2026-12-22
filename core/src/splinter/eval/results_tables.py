@@ -32,7 +32,7 @@ from pathlib import Path
 from . import decisions, mqa_score
 from .rating_score import holm_family
 
-ARMS = tuple(sorted(set(decisions.ARMS) | {"A0o", "A1", "A2", "A3", "A3o"}))
+ARMS = tuple(sorted(set(decisions.ARMS) | {"A0o", "A1", "A1o", "A2", "A3", "A3o"}))
 NOT_WRITTEN = "not written by any scorer"
 STYLE_AND_QA_KINDS = ("style_pairwise", "style_topic", "memory_qa")  # a manifest's item kinds; only these are printed
 ABSTAIN_KINDS = ("future_leak", "historical_state", "pre_knowledge")
@@ -68,6 +68,7 @@ _KEY_HOLDS = rf"\(the key holds \[(?:'{_ARM}'(?:, '{_ARM}')*)?\]\)"
 REASONS = tuple(re.compile(p) for p in (
     r"not computable",
     r"not computable: fewer than 2 values",
+    r"not computable: fewer than 2 source exchanges",
     r"not computable: the values have no spread",
     r"not computable: a group has fewer than 2 values",
     r"not computable: neither group has any spread",
@@ -360,7 +361,7 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
         d = r["difference"]
         acc = ", ".join(f"{a} {fmt(r['accuracy'][a]['estimate'])}" for a in ("A3", "A2"))
         return row(fam, h, f"{acc}; A3 - A2 {fmt(d['estimate'])}", f"95% one-sided lower bound {fmt(d['lower_one_sided_95'])}", f"{fmt(r['items'])} items",
-                   d["falsified"] is False, stat="cluster bootstrap")
+                   d["falsified"] is False, stat="studentised bootstrap over source exchanges")
     if h.startswith("H4:"):
         s = stratum(h.split(":", 1)[1])
         if s == "pooled":
@@ -669,6 +670,11 @@ def mqa_estimates(rep: Reports) -> list[str]:
         r = b["accuracy"]["A2"]
         rows.append(["Answerable accuracy, A2 (H3b's comparison)", fmt(r["estimate"]), f"{fmt(r['k'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%"),
                      interval(r["cluster_bootstrap95"], "95%")])
+    o = mqa.get("A1o", {})  # descriptive, in no family (Amendment 2e)
+    for key, name in (("must_abstain_success", "Must-abstain success, A1o (the persona prompt on Claude)"), ("answerable_accuracy", "Answerable accuracy, A1o")):
+        if key in o:
+            r = o[key]
+            rows.append([name, fmt(r["estimate"]), f"{fmt(r['k'])} of {fmt(r['n'])}", interval(r["wilson95"], "95%"), interval(r["cluster_bootstrap95"], "95%")])
     return out + table(("Measure (A3 unless said)", "Estimate", "Count", "Wilson", "Cluster bootstrap"), rows)
 
 
