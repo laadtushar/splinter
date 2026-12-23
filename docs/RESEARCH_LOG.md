@@ -1717,3 +1717,13 @@ Gap 5 of laadtushar/splinter#213. The Owner agreed on 2026-12-23. Invented rows 
 - FOUND [Certain: read]: the deployment guide allowed the direct database address, which GitHub's machines cannot reach. It now asks for the session pooler. A run started from the private repository passed the privacy check, the checkout and the install, and stopped at the two missing secrets.
 - CHANGED: the rating notice says daily backups instead of weekly ones. Nobody had agreed to the earlier text. The 30 days stay the same.
 - OPEN: no dump of a live database has been made, because none exists yet. The schedule starts with the two secrets (`deploy/README.md`, step 13).
+
+## 2026-12-23: the Owner settled the shared first names
+
+Follows the limitation recorded earlier the same day in "coverage reports". No name is given here.
+
+- DECIDED by the Owner, on 25 shared names: 22 pairs are one person, two short names belong to nobody in particular and keep a Pseudonym of their own, and one "full name" was two friends named one after another. Two nicknames were asked about as well: one is a person already known under their real name, the other's real name appears in no stored Record.
+- FOUND [Certain: read]: names alone were not enough to ask with. One first answer contradicted what the Owner had said on 2026-12-06 and changed once the five messages were shown, and one pair that had been confirmed turned out to be two people. Later questions about names show the messages.
+- FIXED [Certain: test], private script: a short name the Owner had tied to one person still went to somebody else whose full name starts with it. The Owner's answers now win, and a wrong entry in the answers file is refused.
+- CHECKED [Certain: run]: the import was run again over all 13 sources with no key for the paid judge. 81 of the 34,581 stored rows changed (Records and Vault together), and only in the Pseudonyms inside the text and the hash made from it. No row was added, lost or moved, every author kept their Pseudonym, and no message was judged again. A first trial had counted 88 changes: the other 7 are messages of Counterparts that the import leaves out as sensitive.
+- LIMITATION: the answers rest on the Owner's memory. Names shared only within the LinkedIn data were not asked about, and each new export needs its own questions.
