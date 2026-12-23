@@ -1,0 +1,92 @@
+"""The training text against the frozen test set (`voice/overlap.py`, pre-registration Amendment 2i item 5). Invented text only."""
+
+from __future__ import annotations
+
+import random
+
+from splinter.voice import overlap as ov
+
+
+def item(item_id, text, relationship="friend", kind="style_pairwise"):
+    return ov.TestItem(item_id, text, relationship, kind)
+
+
+def test_case_spacing_unicode_form_and_pseudonyms_are_evened_out():
+    assert ov.normalise("  HeY\tPerson-abcdefgh,\n see   you ") == "hey , see you"
+    assert ov.normalise("ｆｕｌｌ ｗｉｄｔｈ Straße") == "full width strasse"
+    got = ov.compare({"t": "Person-abcdefgh are you coming to the Lake today"},
+                     [item("i", "are  you coming to the lake Person-qrstuvwx today")])
+    assert got.removed == {"t"} and got.flagged == []
+
+
+def test_five_words_are_removed_and_four_are_kept_and_counted():
+    targets = {"four": "see you there then", "five": "see you there then okay"}
+    got = ov.compare(targets, [item("a", "See you there then"), item("b", "see you there then OKAY")])
+    assert got.removed == {"five"} and got.short_exact == {"four"}
+    assert got.near == frozenset()  # "four" is too short to be near anything, and "five" has left
+
+
+def _pair(extra: int) -> tuple[str, str]:
+    """A five-word text whose n-grams are all distinct, and it with `extra` more distinct characters."""
+    base = "ab cd ef gh ij"
+    return base, base + "".join(chr(0x3B1 + k) for k in range(extra))
+
+
+def test_near_is_a_jaccard_of_a_half_or_more():
+    text, longer = _pair(len(ov.grams("ab cd ef gh ij")))
+    assert len(ov.grams(longer)) == 2 * len(ov.grams(text))  # exactly 0.5
+    got = ov.compare({"t": text}, [item("i", longer)])
+    assert got.near == {("t", "i")} and got.flagged == ["i"] and got.removed == frozenset()
+    text, longer = _pair(len(ov.grams("ab cd ef gh ij")) + 1)  # just below
+    assert ov.compare({"t": text}, [item("i", longer)]).near == frozenset()
+
+
+def test_an_item_with_only_an_exact_match_is_not_flagged_and_one_that_also_has_a_near_one_is():
+    reply = "we can meet near the old bridge at noon"
+    assert ov.compare({"same": reply}, [item("i", reply)]).flagged == []
+    got = ov.compare({"same": reply, "near": reply + " ok"}, [item("i", reply)])
+    assert got.removed == {"same"} and got.near == {("near", "i")} and got.flagged == ["i"]
+
+
+def test_a_removed_target_flags_no_other_item():
+    reply = "we can meet near the old bridge at noon"
+    assert ov.compare({"t": reply}, [item("a", reply), item("b", reply + " ok")]).flagged == []
+
+
+def test_hinglish_and_devanagari_words_are_whitespace_tokens():
+    four, five = "मैं नहीं आऊँगी आज", "मैं आज घर नहीं आऊँगी"
+    got = ov.compare({"four": four, "five": five, "hi": "Haan yaar kal pakka milte hain"},
+                     [item("a", four), item("b", five), item("c", "haan yaar kal pakka milte hai")])
+    assert got.short_exact == {"four"} and got.removed == {"five"}  # `\w+` would count far more than four words in the first
+    assert got.near == {("hi", "c")}
+
+
+def test_the_prefix_filter_finds_what_comparing_every_pair_finds():
+    rng = random.Random(3)
+    words = ["kal", "aaj", "chai", "lake", "milte", "hain", "station", "ok"]
+    text = lambda: " ".join(rng.choice(words) for _ in range(rng.randint(3, 8)))  # noqa: E731
+    targets, items = {f"t{k}": text() for k in range(300)}, [item(f"i{k}", text()) for k in range(80)]
+    got = ov.compare(targets, items)
+    want = set()
+    for t, a in targets.items():
+        for it in items:
+            if t not in got.removed and a != it.text and min(len(a.split()), len(it.text.split())) >= 5:
+                x, y = ov.grams(a), ov.grams(it.text)
+                if len(x & y) / len(x | y) >= 0.5:
+                    want.add((t, it.item_id))
+    assert want and got.near == want
+    assert ov.compare(dict(reversed(targets.items())), items[::-1]) == got
+
+
+def test_counts_hold_bands_classes_and_kinds_and_no_text():
+    reply = "we can meet near the old bridge at noon"
+    targets = {"same": reply, "near": reply + " ok", "short": "haan"}
+    items = [item("a", reply, "work", "style_topic"), item("b", "haan")]
+    c = ov.compare(targets, items)
+    got = ov.counts(targets, items, c)
+    assert got["targets_compared"] == {"n": 3, "by_words": {"1-4": 1, "5-9": 1, "10-19": 1, "20+": 0}}
+    assert got["removed"]["by_words"]["5-9"] == 1 and got["short_exact_kept"]["by_words"]["1-4"] == 1
+    assert got["near_pairs"]["by_words"]["10-19"] == 1
+    assert got["flagged_items"] == {"n": 1, "by_words": {"1-4": 0, "5-9": 1, "10-19": 0, "20+": 0},
+                                    "by_relationship_class": {"work": 1}, "by_kind": {"style_topic": 1}}
+    assert "bridge" not in str(got)

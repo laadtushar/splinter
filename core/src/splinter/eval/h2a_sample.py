@@ -7,6 +7,7 @@ instrument fails its gate.
   python -m splinter.eval.h2a fallback-sheets --manifest m.json --expect-sha256 <sha> --results results_a3.jsonl --seed N \
       --sheet-out owner.jsonl --recheck-sheet-out recheck.jsonl --verdicts-out verdicts.jsonl
   python -m splinter.eval.h2a fallback-score --sheet owner.jsonl --verdicts verdicts.jsonl [--recheck-sheet recheck.jsonl] \
+      [--flagged-items overlap_flagged_items.txt --expect-flagged-sha256 <sha> --manifest m.json --expect-sha256 <sha>] \
       [--holm-alpha 0.0125] [--report-out h2a.json]
 
 `validation-items` joins the two replays of the style dev set into the items file `extract` and `annotation-sheets` read:
@@ -39,11 +40,12 @@ from pathlib import Path
 
 from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from . import h2a_runner
+from .by_class import ByClassError, flagged_ids, items_of
 from .devset import STYLE_DEV_ARMS, load_verified_style_dev
 from .frozen import FreezeError, load_verified
 from .h2a_validation import AnnotationError, load_annotations, recheck_agreement
 from .replay import ARM_A3, ReplayInputError, arm_of, load_results
-from .s9_grader import GraderInputError, select
+from .s9_grader import GraderInputError, h2a_without_flagged, select
 from .testset import STYLE_KINDS
 
 RECHECK_REPLIES = 20  # Amendment 2h: of the 100 validation replies
@@ -145,17 +147,22 @@ def fallback_rows(results: Sequence[dict], manifest: Mapping, manifest_sha256: s
 
 
 def fallback_report(sheet: Sequence[h2a_runner.Item], rows: Sequence[Mapping], *, recheck: Sequence[h2a_runner.Item] | None = None,
-                    holm_alpha: float | None = None) -> dict:
-    """H2a from the Owner's first-pass verdicts (`rows`, `load_annotations`), with the agreement of the second pass when it is given."""
+                    holm_alpha: float | None = None, flagged: tuple[frozenset[str], str] | None = None) -> dict:
+    """H2a from the Owner's first-pass verdicts (`rows`, `load_annotations`), with the agreement of the second pass when it is given, and
+    without the items the training export flagged (`flagged`: their ids and the ids file's sha256) when those are given."""
     from . import h2a  # it registers this module's subcommands, so the import is here
 
     want, got = {i.reply_id for i in sheet}, {r["reply_id"] for r in rows}
     if want != got:
         raise GraderInputError(f"{len(want - got)} replies of the sheet have no verdicts and {len(got - want)} replies with verdicts are "
                                "not on it: H2a is scored on every reply or not at all")
-    clusters = [(len(r["human_claims"]), sum(not c["supported"] for c in r["human_claims"])) for r in rows]
-    return {"route": "owner", "arm": ARM_A3, "replies": len(rows), "h2a": h2a.score_h2a(clusters, holm_alpha=holm_alpha),
-            "recheck": None if recheck is None else recheck_agreement(rows, [i.reply_id for i in recheck])}
+    clusters = {r["reply_id"]: (len(r["human_claims"]), sum(not c["supported"] for c in r["human_claims"])) for r in rows}
+    out = {"route": "owner", "arm": ARM_A3, "replies": len(rows), "h2a": h2a.score_h2a(list(clusters.values()), holm_alpha=holm_alpha),
+           "recheck": None if recheck is None else recheck_agreement(rows, [i.reply_id for i in recheck])}
+    if flagged is not None:
+        kept = [c for i, c in clusters.items() if i not in flagged[0]]
+        out["h2a_without_flagged_items_sensitivity"] = h2a_without_flagged(kept, *flagged, len(rows) - len(kept))
+    return out
 
 
 # --- CLI -----------------------------------------------------------------------------------------------------------
@@ -186,6 +193,10 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     s.add_argument("--verdicts", required=True, type=Path)
     s.add_argument("--recheck-sheet", type=Path, help="after the second pass: report how the two passes agree")
     s.add_argument("--holm-alpha", type=float)
+    s.add_argument("--flagged-items", type=Path, help="overlap_flagged_items.txt of the training export: adds H2a without those items")
+    s.add_argument("--expect-flagged-sha256", help="the export report's flagged_ids_sha256")
+    s.add_argument("--manifest", type=Path, help="the frozen test-set manifest (private), whose items the flagged ids are")
+    s.add_argument("--expect-sha256", help="its published sha256")
     s.add_argument("--report-out", type=Path)
 
 
@@ -195,7 +206,12 @@ def run(args: argparse.Namespace) -> int:
         if args.cmd == "fallback-score":
             if args.holm_alpha is not None and not 0 < args.holm_alpha < 1:
                 raise GraderInputError("--holm-alpha must be in (0, 1)")
-            report = fallback_report(h2a_runner.load_items(args.sheet), load_annotations(args.verdicts), holm_alpha=args.holm_alpha,
+            given = [x is not None for x in (args.flagged_items, args.expect_flagged_sha256, args.manifest, args.expect_sha256)]
+            if any(given) != all(given):
+                raise GraderInputError("--flagged-items, --expect-flagged-sha256, --manifest and --expect-sha256 go together")
+            flagged = (flagged_ids(args.flagged_items, args.expect_flagged_sha256, items_of(args.manifest, args.expect_sha256)[0]),
+                       args.expect_flagged_sha256) if all(given) else None
+            report = fallback_report(h2a_runner.load_items(args.sheet), load_annotations(args.verdicts), holm_alpha=args.holm_alpha, flagged=flagged,
                                      recheck=None if args.recheck_sheet is None else h2a_runner.load_items(args.recheck_sheet))
             ok = report["h2a"]["passed"]
             if args.report_out is not None:
@@ -211,7 +227,7 @@ def run(args: argparse.Namespace) -> int:
             else:
                 sheet, again, template, report = fallback_rows(_results(args.results), freeze.manifest, freeze.sha256, seed=args.seed)
                 _write_all([(args.sheet_out, sheet), (args.recheck_sheet_out, again), (args.verdicts_out, template)])
-    except (FreezeError, ReplayInputError, GraderInputError, AnnotationError, h2a_runner.ItemsError, PublicRepoError, FileExistsError) as e:
+    except (FreezeError, ReplayInputError, GraderInputError, ByClassError, AnnotationError, h2a_runner.ItemsError, PublicRepoError, FileExistsError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except OSError as e:

@@ -1,6 +1,6 @@
 # Voice — Test Specification
 
-> **Status (2026-12-21):** Real tests for the offline parts: core/tests/test_voice_export.py, test_voice_export_db.py, test_voice_train.py, test_voice_generate.py, test_voice_audit.py. No Voice server or registry exists, so the scenarios that name them have no test. The only Voice experiment is docs/experiments/EXP-001-hinglish-register-retention.md. The scenarios below are the 2026-12-05 design.
+> **Status (2026-12-23):** Real tests for the offline parts: core/tests/test_voice_export.py, test_voice_export_db.py, test_voice_overlap.py, test_voice_train.py, test_voice_generate.py, test_voice_audit.py. No Voice server or registry exists, so the scenarios that name them have no test. The only Voice experiment is docs/experiments/EXP-001-hinglish-register-retention.md. The scenarios below are the 2026-12-05 design.
 
 ## Unit Tests
 

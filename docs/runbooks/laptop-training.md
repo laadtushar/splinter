@@ -14,6 +14,8 @@ Every file this runbook writes from real data goes in the Owner's private direct
 |---|---|---|---|
 | `verify_laptop.json` | step 2 | the synthetic verification's one JSON line (no Owner data; still stored privately, as the Owner decided) | step 2, the A3 addendum |
 | `voice_export/` (`train.jsonl`, `manifest.json`) | step 3 | the SFT training set: pseudonymised Record text | steps 4, 5 |
+| `voice_export/overlap.json` | step 3 | the comparison of the training text with the frozen test set: thresholds, counts and sha256 values, no text and no id | step 4 (the trainer refuses a set without it), freeze-day steps 18 and 27, the A3 addendum |
+| `voice_export/overlap_flagged_items.txt` | step 3 | the ids of the test items near the training text, one per line (empty when none) | freeze-day steps 18 and 27 |
 | `sft.json`, `dpo.json` | steps 4, 5 | the trainer configs | steps 4, 5 |
 | `sft/seed<N>/` (`run.json`, `adapter/`) | step 4 | one SFT run per seed: the run JSON and the LoRA adapter | steps 5, 5a, 6 |
 | `dpo/seed<N>/` (`run.json`, `adapter/`) | step 5 | one DPO run per seed, from that seed's SFT adapter | step 6 |
@@ -122,21 +124,23 @@ If `any_oom` is true, a stage hit the 12 GiB cap: **do not start step 4**; the s
 
 ## Step 3. Export the real training set
 
-The export reads the Owner's Records, applies the registered scope and writes `train.jsonl` and `manifest.json`. It runs on the laptop and writes to the private directory only; the command refuses an `--out` inside a checkout of this repo and never overwrites. The scope (Amendment 1 item 4, Amendment 1l): Records every non-revoked Grant may see, the Vault excluded, `event_date < T`, never a frozen test item or its exchange neighbours. Counterparts' pseudonymised words appear as context only. The validation split is the last `--validation-weeks` (default 6, allowed 4 to 8) before T, whole sessions. `$SHA` is the frozen manifest's published sha256 (`freeze-day.md` step 5), `$OWNER_ID` and `$PRIV/owner_claims.json` are as in `freeze-day.md` step 17.
+The export reads the Owner's Records, applies the registered scope, compares each training target with the Owner's real reply of every frozen style item (pre-registration Amendment 2i item 5) and writes `train.jsonl`, `manifest.json`, `overlap.json` and `overlap_flagged_items.txt`. It runs on the laptop and writes to the private directory only; the command refuses an `--out` inside a checkout of this repo and never overwrites. The scope (Amendment 1 item 4, Amendment 1l): Records every non-revoked Grant may see, the Vault excluded, `event_date < T`, never a frozen test item or its exchange neighbours. Counterparts' pseudonymised words appear as context only. The validation split is the last `--validation-weeks` (default 6, allowed 4 to 8) before T, whole sessions. `$SHA` is the frozen manifest's published sha256 (`freeze-day.md` step 5), `$OWNER_ID` and `$PRIV/owner_claims.json` are as in `freeze-day.md` step 17.
 
 ```bash
 python -m splinter.voice.export --out "$PRIV/voice_export" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json"
 ```
 
+The comparison evens out case, spacing, Unicode form and Pseudonyms. A target with the same text as a test item, five words or more, leaves the training set (`excluded_by_reason.same_text_as_test_item`); a shorter one stays and is counted; a nearly equal one (at least half of the character 5-grams shared) stays and its test item is flagged, so H1 and H2a are reported a second time without the flagged items. A frozen style item whose Record is not in the corpus refuses the export. The command prints, beside the counts of the set, `overlap` (targets and items compared, `removed`, `short_exact_kept`, `near_pairs`, `flagged_items`), `overlap_sha256` and `flagged_ids_sha256`.
+
 `--cutoff` defaults to the first instant of the frozen manifest's month t, which is T once T is chosen (`freeze-day.md` step 4); pass it only to say something else on purpose. `--context-turns` defaults to 1.
 
-**Done when:** the command exits 0, `$PRIV/voice_export/manifest.json` has `frozen_manifest_sha256` equal to `$SHA` and `template_sha256` equal to the value this prints, and the trainer's own check accepts the export (step 4's `--check`):
+**Done when:** the command exits 0, `$PRIV/voice_export/manifest.json` has `overlap_sha256` equal to the sha256 of `overlap.json` (as printed), `frozen_manifest_sha256` equal to `$SHA` and `template_sha256` equal to the value this prints, and the trainer's own check accepts the export (step 4's `--check`):
 
 ```bash
 python -c "from splinter.voice.render import TEMPLATE_SHA256; print(TEMPLATE_SHA256)"
 ```
 
-Write the manifest's `n_examples`, `n_tokens_estimate` and the two split counts in the private note; step 7 needs `n_tokens_estimate`.
+Write the manifest's `n_examples`, `n_tokens_estimate` and the two split counts in the private note; step 7 needs `n_tokens_estimate`. Write `overlap_sha256`, the `overlap` counts and `flagged_ids_sha256` there too: the A3 addendum and freeze-day steps 18 and 27 need them.
 
 ## Step 4. SFT, with the registered defaults
 

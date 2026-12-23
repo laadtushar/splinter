@@ -1900,6 +1900,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
             for c in [*laptop_cmds("splinter.voice.export"), *(c for c in laptop_cmds("splinter.voice.train") if c[3] == "sft"),
                       *laptop_cmds("splinter.voice.audit")]:
                 command(c, lenv)
+            overlap = json.loads((priv / "voice_export" / "overlap.json").read_text(encoding="utf-8"))
+            env["FLAGGED_SHA"] = overlap["flagged_ids_sha256"]  # step 27: what the Owner pastes from step 3
             audit = json.loads((priv / "audit" / "seed0" / "report.json").read_text(encoding="utf-8"))
             assert audit["passed"] is True and audit["failed_rules"] == []
         if (module, sub) == ("splinter.eval.h2a", "validate"):  # step 17c [HUMAN]: the Owner agrees with the instrument, and with themselves

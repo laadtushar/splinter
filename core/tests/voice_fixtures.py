@@ -34,8 +34,9 @@ def frozen(ids=(), context=(), sha="f" * 64) -> FrozenTestSet:
 
 
 def write_frozen(path: Path, ids=(), context=(), t: str = "2026-03") -> str:
-    manifest = {"version": 3, "t": t, "items": [{"kind": "style_pairwise", "record_ids": [rid(i) for i in ids] or [rid("sentinel-test-item")],
-                                                  "context_ids": [rid(c) for c in context]}]}
+    items = [{"kind": "style_pairwise", "record_ids": [rid(i)], "context_ids": []} for i in ids or ["sentinel-test-item"]]
+    items[0]["context_ids"] = [rid(c) for c in context]
+    manifest = {"version": 3, "t": t, "items": items}
     path.write_text(json.dumps(manifest), encoding="utf-8")
     return manifest_hash(manifest)
 

@@ -5,7 +5,7 @@
       [--cutoff 2026-03 | 2026-03-01T00:00:00+00:00] [--context-turns 1] [--min-context 0] [--data-version V]
 
 Runs in the PRIVATE data repo only (the CLI refuses an `--out` inside a checkout of the public repo, and never overwrites).
-Writes `train.jsonl` (one example per line) and `manifest.json`.
+Writes `train.jsonl` (one example per line), `manifest.json`, `overlap.json` and `overlap_flagged_items.txt`.
 
 **Scope** (preregistration Amendment 1 item 4, Amendment 1l; `training-protocol.md` section 0, decision 6; ADR 0001, 0006). A3's
 adapter is rated by Grantees and weights cannot honour a per-Grant scope, so the set holds only text that every Grant may see:
@@ -37,12 +37,19 @@ the target, which is the last message and an Owner turn. An earlier Owner turn i
 target of its own example and would otherwise count twice. Empty and media-only Records are not turns.
 The text is the pseudonymised Record text as stored; the pseudonym key is never read.
 
+**The test set's text** (preregistration Amendment 2i, item 5; the rule is `overlap.py`): each training target, both splits, is
+compared with the Owner's real reply of every frozen style item, rating top-ups included. A target equal to one and `MIN_WORDS` words
+or longer is left out (`same_text_as_test_item`); a near one flags the test item. A style item whose Record is not in the corpus given
+here refuses the export. `overlap.json` holds counts, thresholds and sha256 values; `overlap_flagged_items.txt` the flagged item ids,
+one per line. Only the targets are compared: the same words can still stand as another example's context, on which no loss is computed.
+
 **The manifest** (deterministic: no clock, no code version, so one input gives one sha256): `format`, `data_version`,
 `n_examples`, `n_tokens_estimate` (about 1.3 tokens per word over every message: `retrieval_bench.approx_tokens`),
 `record_ids_sha256` (sha256 of the sorted ids of every Record whose text is in the set, targets and context, joined by "\\n"),
 `pseudonyms` (sorted: the authors of the context turns that appear, so a consent withdrawal marks the model stale),
 `cutoff_T`, `frozen_manifest_sha256`, `settings`, plus `examples_sha256` (the bytes of `train.jsonl`), `n_records`,
-`n_with_context` and `excluded_by_reason` (counts). `manifest_hash(manifest)` is the manifest's sha256 the trainer records.
+`n_with_context` and `excluded_by_reason` (counts), and `overlap_sha256` (the bytes of `overlap.json`), without which
+`load_training_dir` refuses the set. `manifest_hash(manifest)` is the manifest's sha256 the trainer records.
 Errors that refuse input name a line number or a count, never Record text.
 """
 
@@ -62,22 +69,27 @@ from pathlib import Path
 from ..eval.frozen import FreezeError, VerifiedFreeze, load_verified
 from ..eval.retrieval_bench import approx_tokens
 from ..eval.strata import OWNER
-from ..eval.testset import Candidate, FrozenTestSet, canonical_bytes, exchange_context, manifest_hash
+from ..eval.testset import STYLE_KINDS, Candidate, FrozenTestSet, canonical_bytes, exchange_context, manifest_hash
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..store.facets import DEFAULT_FACET, RESERVED_VAULT_FACET
 from ..store.retrieval import is_empty_media
+from . import overlap
 from .render import TEMPLATE_SHA256, TEMPLATE_VERSION
 
 FORMAT = "sft_chat_jsonl/1"
 TRAIN_FILE = "train.jsonl"
 MANIFEST_FILE = "manifest.json"
+OVERLAP_FILE = "overlap.json"
+FLAGGED_FILE = "overlap_flagged_items.txt"
+OVERLAP_FORMAT = "sft_test_overlap/1"
+ELICITATION_SOURCE = "elicitation_package"  # the manifest of `voice.elicitation_export`, W1's training set
 USER, ASSISTANT = "user", "assistant"
 REVOKED = "revoked"
 
 SCOPE_REASONS = ("vault_facet", "facet_not_in_every_grant", "not_before_cutoff", "frozen_item", "frozen_neighbour")
 SPLITS = ("train", "validation")
 VALIDATION_WEEKS = (4, 8)  # training-protocol section 3: "the most recent 4-8 weeks before T"
-TARGET_REASONS = ("not_owner", "not_trainable", "empty_text", "duplicate", "too_little_context")
+TARGET_REASONS = ("not_owner", "not_trainable", "empty_text", "duplicate", "same_text_as_test_item", "too_little_context")
 REASONS = SCOPE_REASONS + TARGET_REASONS
 
 
@@ -207,8 +219,9 @@ def frozen_blocked(records: Sequence[TrainRecord], frozen: FrozenTestSet,
 
 
 def build_training_set(records: Sequence[TrainRecord], grants: Iterable[GrantScope], frozen: FrozenTestSet, cutoff: datetime,
-                       settings: Settings = Settings()) -> TrainingSet:
-    """Apply the scope and build the examples, in (event_date, id) order. `frozen` must be a loaded frozen test set."""
+                       settings: Settings = Settings(), same_as_test: frozenset[str] = frozenset()) -> TrainingSet:
+    """Apply the scope and build the examples, in (event_date, id) order. `frozen` must be a loaded frozen test set.
+    `same_as_test`: Records that are no target because their text is a test item's (`compare_with_test_set`)."""
     if not isinstance(frozen, FrozenTestSet) or not frozen.ids or not frozen.sha256:
         raise ExportError("the export needs a loaded frozen test set (a manifest with items and its sha256)")
     if cutoff.tzinfo is None:
@@ -254,6 +267,9 @@ def build_training_set(records: Sequence[TrainRecord], grants: Iterable[GrantSco
                     reason = "empty_text"
                 elif r.content_hash in seen:
                     reason = "duplicate"
+                elif r.content_hash in same_as_test:
+                    reason = "same_text_as_test_item"
+                    seen.add(r.content_hash)
             if reason is None:
                 context: list[TrainRecord] = []
                 at = at_turn[r.content_hash]
@@ -298,6 +314,60 @@ def check_example(ex: object, no: int, what: str = "example") -> None:
                           "loss_turns naming only that one)")
 
 
+# --- the test set's text ----------------------------------------------------------------------------------------------
+
+def style_test_items(manifest: Mapping, records: Sequence[TrainRecord]) -> list[overlap.TestItem]:
+    """The Owner's real reply of every frozen style item, rating top-ups included, under the id `replay.build_items` gives it."""
+    texts = {r.content_hash: r.text for r in records}
+    out, missing = [], 0
+    for n, it in enumerate(manifest["items"]):
+        if it.get("kind") not in STYLE_KINDS:
+            continue
+        for rid in it["record_ids"]:
+            if rid not in texts:
+                missing += 1
+                continue
+            relationship = (it.get("strata") or {}).get("relationship_class") or "unknown"
+            out.append(overlap.TestItem(str(it.get("item_id", f"manifest:{n}")), texts[rid], relationship, it["kind"]))
+    if missing:
+        raise ExportError(f"{missing} Record(s) of frozen style items are not in the Records given here: their text cannot be "
+                          "compared with the training text")
+    return out
+
+
+def compare_with_test_set(records: Sequence[TrainRecord], grants: Sequence[GrantScope], frozen: FrozenTestSet, cutoff: datetime,
+                          settings: Settings, items: Sequence[overlap.TestItem]) -> tuple[TrainingSet, bytes, bytes]:
+    """(the training set without the targets that repeat a test item, `overlap.json`'s bytes, the flagged ids file's)."""
+    ts = build_training_set(records, grants, frozen, cutoff, settings)
+    targets = {e["id"]: e["messages"][-1]["content"] for e in ts.examples}
+    found = overlap.compare(targets, items)
+    if found.removed:
+        ts = build_training_set(records, grants, frozen, cutoff, settings, found.removed)
+    flagged = "".join(i + "\n" for i in found.flagged).encode("utf-8")
+    report = {"format": OVERLAP_FORMAT,
+              "thresholds": {"min_words": overlap.MIN_WORDS, "char_ngram": overlap.NGRAM, "jaccard": overlap.JACCARD},
+              "counts": overlap.counts(targets, items, found), "frozen_manifest_sha256": frozen.sha256,
+              "train_sha256": hashlib.sha256(train_bytes(ts.examples)).hexdigest(),
+              "flagged_ids_sha256": hashlib.sha256(flagged).hexdigest()}
+    return ts, (json.dumps(report, sort_keys=True, indent=2) + "\n").encode("utf-8"), flagged
+
+
+def load_overlap_report(path: Path, manifest: Mapping) -> dict:
+    """The export's `overlap.json`, refused unless it is the one the manifest names, made for this train.jsonl and frozen manifest."""
+    try:
+        data = (path / OVERLAP_FILE).read_bytes()
+    except OSError as e:
+        raise ExportError(f"{OVERLAP_FILE} cannot be read ({type(e).__name__}): an export without the comparison with the test set "
+                          "is not trained on; export again") from None
+    if hashlib.sha256(data).hexdigest() != manifest.get("overlap_sha256"):
+        raise ExportError(f"{OVERLAP_FILE} does not hash to the manifest's overlap_sha256: refusing to train on it")
+    report = json.loads(data)
+    if (report.get("format") != OVERLAP_FORMAT or report.get("train_sha256") != manifest.get("examples_sha256")
+            or report.get("frozen_manifest_sha256") != manifest.get("frozen_manifest_sha256")):
+        raise ExportError(f"{OVERLAP_FILE} is not the report of this train.jsonl and frozen manifest")
+    return report
+
+
 # --- manifest and files -----------------------------------------------------------------------------------------------
 
 def ids_sha256(record_ids: Iterable[str]) -> str:
@@ -335,15 +405,18 @@ def build_manifest(ts: TrainingSet, *, frozen_sha256: str, cutoff: datetime, set
     }
 
 
-def write_training_set(ts: TrainingSet, manifest: dict, out_dir: Path) -> None:
-    """Both files new, mode 600, outside the public repo (`private_files.write_private`)."""
+def write_training_set(ts: TrainingSet, manifest: dict, report: bytes, flagged: bytes, out_dir: Path) -> None:
+    """All files new, mode 600, outside the public repo (`private_files.write_private`)."""
     write_private(out_dir / TRAIN_FILE, train_bytes(ts.examples))
+    write_private(out_dir / OVERLAP_FILE, report)
+    write_private(out_dir / FLAGGED_FILE, flagged)
     write_private(out_dir / MANIFEST_FILE, (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"))
 
 
 def load_training_dir(path: Path) -> tuple[dict, list[dict], str]:
     """(manifest, examples, the manifest's sha256) of an export directory, refusing a `train.jsonl` that is not the one the manifest
-    describes (its sha256 or its count) or an example the trainer could not read."""
+    describes (its sha256 or its count), an example the trainer could not read, or an SFT export without its comparison with the test
+    set (`load_overlap_report`; W1's elicitation export and the memorisation audit's canary copy of a checked export have none)."""
     try:
         manifest = json.loads((path / MANIFEST_FILE).read_text(encoding="utf-8"))
         data = (path / TRAIN_FILE).read_bytes()
@@ -359,6 +432,8 @@ def load_training_dir(path: Path) -> tuple[dict, list[dict], str]:
         check_example(row, no, "train.jsonl")
     if len(examples) != manifest.get("n_examples"):
         raise ExportError(f"train.jsonl has {len(examples)} examples, the manifest says {manifest.get('n_examples')}")
+    if manifest.get("source") != ELICITATION_SOURCE and "canary_audit" not in manifest:
+        load_overlap_report(path, manifest)
     return manifest, examples, manifest_hash(manifest)
 
 
@@ -441,7 +516,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if a.owner_id and (not a.claims_json or not os.environ.get("DATABASE_URL")):
             ap.error("--owner-id needs --claims-json and DATABASE_URL")
         refuse_public_repo(a.out)
-        if (a.out / TRAIN_FILE).exists() or (a.out / MANIFEST_FILE).exists():
+        if any((a.out / f).exists() for f in (TRAIN_FILE, MANIFEST_FILE, OVERLAP_FILE, FLAGGED_FILE)):
             raise ExportError("the output directory already holds a training set: choose a new directory (nothing is overwritten)")
         verified: VerifiedFreeze = load_verified(a.frozen, a.expect_sha256)
         t = a.cutoff or verified.manifest.get("t")
@@ -450,7 +525,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         cutoff = parse_cutoff(str(t))
         settings = Settings(a.context_turns, a.min_context, a.include_revoked_grants, a.allow_no_grants, a.validation_weeks)
         source = TrainingSource(load_records(a.records), load_grants(a.grants)) if a.records else _source_from_db(a.owner_id, a.claims_json)
-        ts = build_training_set(source.records, source.grants, verified.frozen, cutoff, settings)
+        items = style_test_items(verified.manifest, source.records)
+        ts, report, flagged = compare_with_test_set(source.records, source.grants, verified.frozen, cutoff, settings, items)
         if not ts.examples:
             raise ExportError(f"no example survives the scope ({len(source.records)} Records read, excluded by reason: "
                               f"{json.dumps(ts.excluded, sort_keys=True)})")
@@ -459,13 +535,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ExportError(f"{n_val} of {len(ts.examples)} examples fall in the validation window (from {ts.window_start.date()}): "
                               "both splits need examples; check T and --validation-weeks")
         manifest = build_manifest(ts, frozen_sha256=verified.sha256, cutoff=cutoff, settings=settings, data_version=a.data_version)
-        write_training_set(ts, manifest, a.out)
+        manifest["overlap_sha256"] = hashlib.sha256(report).hexdigest()
+        write_training_set(ts, manifest, report, flagged, a.out)
     except (PublicRepoError, FreezeError, ExportError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps({"out": str(a.out), "n_examples": manifest["n_examples"], "n_records": manifest["n_records"],
                       "n_tokens_estimate": manifest["n_tokens_estimate"], "pseudonyms": len(manifest["pseudonyms"]),
-                      "excluded_by_reason": manifest["excluded_by_reason"], "manifest_sha256": manifest_hash(manifest)}, sort_keys=True))
+                      "excluded_by_reason": manifest["excluded_by_reason"], "manifest_sha256": manifest_hash(manifest),
+                      "overlap": {k: v["n"] for k, v in json.loads(report)["counts"].items()},
+                      "overlap_sha256": manifest["overlap_sha256"], "flagged_ids_sha256": json.loads(report)["flagged_ids_sha256"]},
+                     sort_keys=True))
     return 0
 
 
