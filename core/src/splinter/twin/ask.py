@@ -3,6 +3,7 @@ generate, claim and leak checks, name swap, write one twin_turn.
 
 Budget (S5, `budget.py`): the month's spend picks the generation model (step-down) and pauses Grantees at the
 ceiling; a conversation past its own ceiling is paused for any caller. The settings are read on every turn.
+A turn that fails after a paid call is charged for it (`AskService.paid`), so the ceiling sees that money too.
 Callers: the Owner, or a Grantee whose Grant row
 is read, as the Grantee, before anything in `records.*` (`GrantInactive` otherwise) and who needs a
 frozen test set to be loaded (`FriendChatClosed` otherwise).
@@ -23,7 +24,8 @@ from __future__ import annotations
 
 import copy
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -42,6 +44,7 @@ from .mail import Mailer
 from .leak import (
     LeakFlag, SwapResult, VaultIndex, contains_pseudonym, sensitive_third_party, swap_names, verbatim_other_friend,
 )
+from .paid import PaidCalls, paid_calls
 from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
 from .brief import SelfModelBrief, brief_for, with_brief_params
@@ -105,7 +108,7 @@ class AskService:
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None, mailer: Mailer | None = None,
                  budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None,
-                 guidance: GuidanceInput | None = None, style_layer: bool = True):
+                 guidance: GuidanceInput | None = None, style_layer: bool = True, turn_seconds: float | None = None):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
         retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
@@ -119,7 +122,9 @@ class AskService:
         `guidance` (`twin.guidance.GuidanceInput`, Amendment 1g arms E2 and E3) adds the learned profile and the exemplar decision
         pairs as one system block, for the Owner's turns only; its template's and text's sha256 are recorded in `params`. None: none.
         `style_layer` False leaves the style block (the pool's examples and the language line) out of the system prompt and records
-        `style_layer: false` in the turn's `params`: arm A2 of the evaluation (Amendment 1n). Default True: the full Twin."""
+        `style_layer: false` in the turn's `params`: arm A2 of the evaluation (Amendment 1n). Default True: the full Twin.
+        `turn_seconds` is how long the model calls of one request may take together (`paid.py`); the live service sets it, below
+        the time after which its host drops the request. None: no limit, as in the evaluation."""
         if config.extract_untagged_claims and extractor is None:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
@@ -131,6 +136,35 @@ class AskService:
         self.brief = brief
         self.guidance = guidance
         self.style_layer = style_layer
+        self.turn_seconds = turn_seconds
+
+    @contextmanager
+    def paid(self, caller: Caller) -> Iterator[PaidCalls]:
+        """The model calls of one request, within `turn_seconds`. When the request fails, what they had cost is charged to
+        `conversation_id` of the block, if one is set: the code inside sets it once it knows the conversation and clears it
+        when it has written the cost itself."""
+        with paid_calls(self.turn_seconds) as calls:
+            try:
+                yield calls
+            except BaseException as e:
+                self._charge_failed(caller, calls, type(e).__name__)
+                raise
+
+    def _charge_failed(self, caller: Caller, paid: PaidCalls, error: str) -> None:
+        """On a connection of its own (the request's may be what broke). A charge that cannot be written is logged with its
+        amount and never hides the error the request failed with."""
+        if paid.conversation_id is None or not paid.calls:
+            return
+        usage, charged, problem = usage_summary(paid.calls), False, None
+        try:
+            with self.database.session() as conn:
+                store = self.database.budget_store(conn, self.config.owner_id)
+                charged = store.charge_failed_turn(caller, paid.conversation_id, usage)
+                Budget(store, self.mailer).alert(caller, self.clock(), self._budget_settings())
+        except Exception as e:  # noqa: BLE001
+            problem = type(e).__name__
+        log_event("failed_turn" if charged else "failed_turn_not_charged", conversation_id=paid.conversation_id,
+                  cost_usd=usage["cost_usd"], calls=len(paid.calls), error=error, charging_error=problem)
 
     def derived(self, **changes) -> AskService:
         """A copy of this service with some attributes replaced (`frozen`, `database`, `guidance`, `generator`, `brief`, `style_layer`): how the
@@ -178,6 +212,11 @@ class AskService:
         same path and its cost counts, but the review queue, the preference export and the daily caps skip it."""
         if replay and isinstance(caller, GrantCaller):
             raise ValueError("an eval replay runs as the Owner, never as a Grantee")
+        with self.paid(caller) as paid:
+            return self._turn(paid, caller, conversation_id, message, as_of, relationship, agree, replay)
+
+    def _turn(self, paid: PaidCalls, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
+              relationship: str | None, agree: bool, replay: bool) -> AskResult:
         t0 = time.perf_counter()
         stages: dict[str, float] = {}
         cfg = self.config
@@ -245,6 +284,7 @@ class AskService:
                     turns.set_style_pool(caller, cid, pool.pool_id)
             t = lap("conversation_ms", t0)
 
+            paid.conversation_id = cid
             expansion = self.expander.expand(message)
             t = lap("expand_ms", t)
             query = f"{message} {expansion.text}".strip()
@@ -368,6 +408,7 @@ class AskService:
                 commitments=list(ev.commitments),
                 claim_check=[{"index": n, "passed": c.passed, "reason": c.reason} for n, c in enumerate(ev.claims)],
                 failures=failures, leak_flags=[f.as_json() for f in leaks], replay=replay))
+            paid.conversation_id = None  # the turn holds its cost now
             t = lap("write_ms", t)
             alerts = budget.alert(caller, now, bs)  # after the turn's own cost is in the ledger
             lap("alert_ms", t)

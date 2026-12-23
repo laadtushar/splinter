@@ -8,7 +8,7 @@ Tags: **[Certain]** checked by running it or by reading the code or the vendor's
 
 - The design has far more capacity than the study needs. No queue, cache or second region is worth adding.
 - It is weak when something goes wrong. Six gaps should be closed before the first deployment. The first one would stop the service from starting at all. They are tracked in [issue 213](https://github.com/laadtushar/splinter/issues/213).
-- Gaps 1, 2 and 6 were closed in code on 2026-12-23. The memory needed with the chosen search model is still to be measured.
+- Gaps 1 to 4 and 6 were closed in code on 2026-12-23. Gap 5, the backup, is open. The memory needed with the chosen search model is still to be measured.
 
 ## What it must do
 
@@ -28,14 +28,14 @@ Browser
   | POST /v1/ask                                          limit: 180 s, start-up included
   v
 Twin core (Cloud Run: 2 vCPU, 8 GiB, 4 turns each, at most 2 instances)
-  |-- Postgres: Grant, consent, spend so far              limit: none set
-  |-- Claude Haiku: search words                          limit: 600 s, 2 retries
+  |-- Postgres: Grant, consent, spend so far              limit: 10 s to connect, 15 s a statement
+  |-- Claude Haiku: search words                          limit: 100 s for all Claude calls together
   |-- own CPU: embed the question, one at a time          0.25 to 0.37 s measured
-  |-- Postgres: retrieve Records                          limit: none set
+  |-- Postgres: retrieve Records                          limit: 15 s a statement
   |-- Claude Opus: write the reply      \
-  |-- Claude Haiku: check each claim     }  at most twice   limit: 600 s, 2 retries each
+  |-- Claude Haiku: check each claim     }  at most twice   limit: what is left of the 100 s
   |-- Claude Haiku: find untagged claims/  (if switched on)
-  |-- Postgres: write the turn and its cost               only here is any cost recorded
+  |-- Postgres: write the turn and its cost               a failed turn's cost gets a row of its own
   v
 Reply
 ```
@@ -50,8 +50,8 @@ Each was found by running the code or by comparing it with the vendor's document
 |---|---|---|---|
 | 1 | **The service cannot start with its default search model.** It downloads the model at every start. On Cloud Run, files a container writes [use its memory](https://docs.cloud.google.com/run/docs/container-contract#filesystem). | [Certain on a stand-in] The same download and load, capped at 4 GiB with the library versions the image installs, was killed for lack of memory with `bge-m3`. The other two candidates loaded but used 3.8 of the 4 GiB before the web server. With newer libraries and 8 GiB, `bge-m3` peaked at 5.3 GiB. One further run failed because the download itself did. | The model is built into the image at its pinned revision, and the instance has 8 GiB. **Closed in code, 2026-12-23.** CI starts the image with no network and a tiny model. Still to do: measure the peak memory with the chosen model (workflow "Measure image memory"). |
 | 2 | **None of the service's own log lines are written.** Turn times, costs, pauses and failed alerts all go through `log_event`, and no code switches that logger on. | [Certain] Started the way the image starts it, a test service handled a request and wrote 0 event lines. | Events go to standard output, which Cloud Run [collects](https://docs.cloud.google.com/run/docs/logging). **Closed in code, 2026-12-23.** One JSON line per event. Nobody has read one in Cloud Logging yet. |
-| 3 | **Money spent on a failed turn is not counted.** The cost is written only with a finished turn, so the monthly ceiling does not see it. The study's three reply runners (replay, decisions, probes) have the same gap: a failed item's cost is left out of `--max-cost-usd`. | [Certain] Five turns whose paid reply could not be used made 5 paid calls and added USD 0.00 to the record. The runners were read, not run. | A cost is recorded when it is spent, whether or not the turn finishes. |
-| 4 | **The parts wait longer than the whole.** One call to Claude may wait 600 seconds with 2 retries, and connecting to the database has no limit, inside a request that is closed at 120. Cloud Run then [leaves the work running](https://docs.cloud.google.com/run/docs/configuring/request-timeout), so a friend who asks again pays twice. | [Certain] The library's defaults, `twin/serve.py` and `store/database.py`. | A turn has its own deadline, shorter than 120 seconds, and every call gets only the time that is left. |
+| 3 | **Money spent on a failed turn is not counted.** The cost is written only with a finished turn, so the monthly ceiling does not see it. The study's three reply runners (replay, decisions, probes) have the same gap: a failed item's cost is left out of `--max-cost-usd`. | [Certain] Five turns whose paid reply could not be used made 5 paid calls and added USD 0.00 to the record. The runners were read, not run. | A cost is recorded when it is spent, whether or not the turn finishes. **Closed in code, 2026-12-23** (`twin/paid.py`, `twin.failed_turn`). |
+| 4 | **The parts wait longer than the whole.** One call to Claude may wait 600 seconds with 2 retries, and connecting to the database has no limit, inside a request that is closed at 120. Cloud Run then [leaves the work running](https://docs.cloud.google.com/run/docs/configuring/request-timeout), so a friend who asks again pays twice. | [Certain] The library's defaults, `twin/serve.py` and `store/database.py`. | A turn has its own deadline, shorter than the platform's, and every call gets only the time that is left. **Closed in code, 2026-12-23**: 100 seconds for the Claude calls of one turn, 15 for a database statement, 10 to connect. |
 | 5 | **Up to a week of ratings can be lost, and the backup is public.** The backup runs weekly. Its encrypted file is stored on the public repository, where [anyone signed in to GitHub can download it](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). A copy taken that way never expires, so a Grantee who withdraws cannot be told when the last copy is gone. The spec asked for private storage. | [Certain] `.github/workflows/db-dump.yml`; spec 65, section 12, item 1. | The backup runs daily while people are rating, and is kept in the private repository. |
 | 6 | **Nobody is told when it breaks.** `/healthz` says "ok" without looking at the database, and no alert exists for errors. The page that should wake the service while a friend signs in (spec 65, section 12, item 4) was not built. | [Certain] `twin/app.py`; no wake-up call anywhere in `web/`. | One e-mail alert on server errors, and the sign-in page wakes the service. **Closed in code, 2026-12-23.** `scripts/alert_on_errors.sh` has to be run once for each deployment, and has not run against a real project. Every sign-in form wakes the service. `/healthz` still does not look at the database. |
 

@@ -13,13 +13,27 @@ Settings come from the Owner's private config, `[budget]`: `monthly_ceiling_usd`
 | reaches 100% of the ceiling | friends are paused: the in-character pause line, no model call, the turn is stored with `guard_outcome = 'paused'` and a `twin.failure_log` row (`kind = 'cap'`, `outcome = 'monthly_budget'`). The Owner can still chat. The review pair for the Owner's pick is also off. |
 | one conversation passes `conversation_ceiling_usd` | that conversation is paused for any caller (`outcome = 'conversation_budget'`) |
 
+A reply that fails after a paid model call is counted too: its cost, never its text, is a row in `twin.failed_turn`, and it counts toward every line of the table. A call whose answer never came counts at the most it can have cost.
+
 The month restarts at 00:00 UTC on the 1st: spend is summed per month, so the pause lifts itself and alerts can fire again (a new month has no `twin.budget_alert` rows). Budget settings are re-read on every turn; nothing else in the config is.
 
 ## 1. When an alert email arrives
 
 1. **Read the level and month** in the subject. Done when you know which level fired.
-2. **Check the real spend.** `psql "$ADMIN_DATABASE_URL" -At -c "select round(sum((usage->>'cost_usd')::numeric),2) from twin.twin_turn where owner_id='<OWNER_ID>' and created_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'"`. Done when you have a dollar figure to compare with the ceiling.
-3. **Say where it went.** `psql "$ADMIN_DATABASE_URL" -c "select left(created_at::text,10) as day, grant_id is null as owner_turn, count(*), round(sum((usage->>'cost_usd')::numeric),2) as usd from twin.twin_turn where owner_id='<OWNER_ID>' and created_at >= date_trunc('month', now() at time zone 'utc') group by 1,2 order by 1"` (counts and dollars only, never text). Done when you can name the day or caller class that drove it.
+2. **Check the real spend.** Done when you have a dollar figure to compare with the ceiling.
+
+   ```
+   psql "$ADMIN_DATABASE_URL" -c "with spent as (
+     select 'finished' as kind, owner_id, created_at, grant_id is null as owner_turn, usage from twin.twin_turn
+     union all select 'failed', owner_id, created_at, grant_id is null, usage from twin.failed_turn
+     union all select 'second candidate', owner_id, created_at, true, usage from twin.candidate)
+   select left(created_at::text, 10) as day, kind, owner_turn, count(*), round(sum((usage->>'cost_usd')::numeric), 2) as usd
+   from spent where owner_id = '<OWNER_ID>' and created_at >= date_trunc('month', now() at time zone 'utc') at time zone 'utc'
+   group by rollup ((1, 2, 3)) order by 1, 2, 3"
+   ```
+
+   The last row is the month's total (counts and dollars only, never text).
+3. **Say where it went.** Read the rows above the total. Many `failed` rows mean replies are paid for and lost: read the service log for `failed_turn` and its `error`. Done when you can name the day, the kind or the caller class that drove it.
 4. **Decide.** Normal use, a burst from one Grantee, or abuse. If abuse or a loop: step 4 (emergency stop) first. Done when the decision is in the private note.
 
 An alert that never arrives: `select * from twin.budget_alert order by sent_at desc limit 5` shows whether the service claimed it. A row with no email means the send failed (the claim is given back and retried on the next turn; the service logs `budget_alert_failed`); check the mail provider key and sender (`deploy/README.md`, Resend step). No row and spend above a level: the config's `alert_levels` may not contain it, or the service has no mailer (the Resend variables are unset). Done when you know which.
