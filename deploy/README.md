@@ -4,7 +4,7 @@ From nothing to a running stack for one Owner: a Supabase project, a Cloud Run s
 
 Each step ends with **Done when:**, a check you can run. Do not start the next step until it holds. Where a step is already written up in `docs/ops/supabase-setup.md` (the dashboard settings), this page links to it instead of copying it, so the two cannot drift.
 
-**What has been verified, and what has not.** Verified in CI and here: the migration files apply in order to an empty Postgres with Supabase's roles (the test harness), the service starts from these variables, `scripts/deploy_owner.sh` and `scripts/alert_on_errors.sh` build the right `gcloud` commands (a stub records them), the Dockerfile follows its rules (`core/tests/test_image.py`), and on every pull request CI builds the image with a tiny public search model and starts it with no network (job `image`). The memory the image needs with a real model is measured by hand (workflow "Measure image memory"), and has not been measured yet. **Not verified: any step against a live Supabase, Google Cloud, Vercel or Resend account.** The first real deploy is the first run of steps 3 and 5 to 12 against real services; treat a failed check there as a bug in this page and fix the page.
+**What has been verified, and what has not.** Verified in CI and here: the migration files apply in order to an empty Postgres with Supabase's roles (the test harness), the service starts from these variables, `scripts/deploy_owner.sh` and `scripts/alert_on_errors.sh` build the right `gcloud` commands (a stub records them), the Dockerfile follows its rules (`core/tests/test_image.py`), and on every pull request CI builds the image with a tiny public search model and starts it with no network (job `image`). The memory the image needs with each of the three candidate search models was measured on 2026-12-23 (workflow "Measure image memory", started by hand): at most 4.3 GiB of the 8. **Not verified: any step against a live Supabase, Google Cloud, Vercel or Resend account.** The first real deploy is the first run of steps 3 and 5 to 12 against real services; treat a failed check there as a bug in this page and fix the page.
 
 ## Before you start
 
@@ -147,7 +147,7 @@ DRY_RUN=1 scripts/deploy_owner.sh     # prints the command; read it
 scripts/deploy_owner.sh
 ```
 
-The service allows unauthenticated invocation on purpose: it verifies each caller's Supabase token itself. It gets 8 GiB of memory (the search model does not fit in 4) and a 180 second request timeout (which includes start-up).
+The service allows unauthenticated invocation on purpose: it verifies each caller's Supabase token itself. It gets 8 GiB of memory (two of the three candidate search models peak above 4, files included) and a 180 second request timeout (which includes start-up).
 
 **Done when:** with `API=$(gcloud run services describe $SERVICE_NAME --region $GCP_REGION --format='value(status.url)')`, `curl -s $API/healthz` prints `{"status":"ok"}` (the first call after idle waits for an instance to start and load the model from the image; how long that takes on Cloud Run is not measured yet), the service's logs hold one `service_started` line naming the model and revision, and `curl -s -o /dev/null -w "%{http_code}" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'` prints `401`.
 

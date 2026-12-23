@@ -98,7 +98,7 @@ join() { local IFS="$1"; shift; echo "$*"; }
 cmd=(gcloud run deploy "$SERVICE_NAME"
   --project "$GCP_PROJECT" --region "$GCP_REGION" --image "$IMAGE"
   --service-account "$SERVICE_ACCOUNT"
-  # 8Gi: the search model does not fit in 4 GiB (docs/design/2026-12-23/live-service.md, gap 1); 8 is the most 2 vCPU allows.
+  # 8Gi: two of three candidate search models peak above 4 GiB (docs/design/2026-12-23/live-service.md, gap 1); 8 is the most 2 vCPU allows.
   # 180 s: the request timeout includes start-up, on top of a turn's own 100 s deadline.
   --cpu 2 --memory 8Gi --cpu-boost --concurrency 4 --timeout 180
   --min-instances "${MIN_INSTANCES:-0}" --max-instances "${MAX_INSTANCES:-2}"
