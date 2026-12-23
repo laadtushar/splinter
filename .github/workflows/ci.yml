@@ -16,6 +16,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev]'
       - run: uv run --no-sync pytest -q
+  # The Owner's laptop may run Windows natively (docs/runbooks/laptop-training.md), so the tests that need no database
+  # run there too, on the oldest Python the package allows.
+  core-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.12
+      - run: uv pip install -e '.[dev]'
+      - run: uv run --no-sync pytest -q
   # The database tests (RLS, Record load, embedding, dump and restore) against a real
   # pgvector. SPLINTER_REQUIRE_DB turns "no database" into a failure instead of a skip.
   core-db:

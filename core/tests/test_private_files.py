@@ -132,3 +132,12 @@ def test_the_marker_file_exists_so_this_checkout_is_recognised():
     assert (root / PUBLIC_MARKER).is_file()
     with pytest.raises(PublicRepoError):
         refuse_public_repo(root / "core")
+
+
+def test_files_are_written_where_python_has_no_fchmod(tmp_path, monkeypatch):
+    """Python 3.12 on Windows: an unguarded call was an AttributeError on the first private file of a laptop run."""
+    monkeypatch.delattr(os, "fchmod")
+    write_private(tmp_path / "a", b"x\n")
+    with appending(tmp_path / "b") as add:
+        add({"n": 1})
+    assert (tmp_path / "a").read_bytes() == b"x\n" and (tmp_path / "b").read_bytes() == b'{"n": 1}\n'

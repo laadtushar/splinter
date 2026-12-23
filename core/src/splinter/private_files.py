@@ -51,6 +51,13 @@ def refuse_public_repo(out: Path) -> None:
             raise PublicRepoError(f"--out {out} is inside a checkout of the public repo ({parent}): run the export in the private data repo")
 
 
+def owner_only(fd: int) -> None:
+    """Mode 600 for an open file, whatever the shell's umask is. Python has `os.fchmod` on Windows from 3.13 only; there a
+    file's access comes from the folder it is in, and a mode sets nothing but read-only."""
+    if hasattr(os, "fchmod"):
+        os.fchmod(fd, 0o600)
+
+
 def _prepare(path: Path) -> None:
     refuse_public_repo(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,7 +69,7 @@ def write_private(path: Path, data: bytes, *, replace: bool = False) -> None:
     _prepare(path)
     if not replace:
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
-            os.fchmod(f.fileno(), 0o600)
+            owner_only(f.fileno())
             f.write(data)
         return
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)  # mkstemp creates it mode 600
@@ -110,7 +117,7 @@ def appending(path: Path) -> Iterator[Callable[[Mapping[str, Any]], None]]:
     is stopped keeps every row it finished. Keys are sorted."""
     _prepare(path)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8", newline="\n") as f:
-        os.fchmod(f.fileno(), 0o600)
+        owner_only(f.fileno())
 
         def add(row: Mapping[str, Any]) -> None:
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
