@@ -1651,6 +1651,21 @@ Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing 
 - OPEN: a runner started again on the same results file counts the finished items' cost and not the failures of the earlier run. The printed line of each failed item holds its cost.
 - OPEN: the vendor's invoice is still the truth; section 5 of `docs/runbooks/cost-pause.md` compares the two.
 
+## 2026-12-23: how much memory the service image needs with each search model
+
+Workflow "Measure image memory": the real image, no network, 8 GiB, the web server running and one invented text embedded in its own process. Runs 51332220405, 51332230977 and 51332239270 on a GitHub machine.
+
+| Search model | Must stay in memory | Files read | Peak, both | Building the service |
+|---|---|---|---|---|
+| `bge-m3` (`5617a9f`) | 698 MiB | 1,549 MiB | 2,318 MiB | 4.2 s |
+| `multilingual-e5-large-instruct` (`274baa4`) | 2,827 MiB | 1,457 MiB | 4,357 MiB | 3.4 s |
+| `Qwen3-Embedding-0.6B` (`97b0c61`) | 2,807 MiB | 1,513 MiB | 4,393 MiB | 3.7 s |
+
+- FOUND [Certain: run]: every candidate fits the 8 GiB instance, so the choice on freeze day does not depend on memory (laadtushar/splinter#213, gap 1).
+- FOUND [Certain: run]: `bge-m3` is stored in 32-bit form and used straight from its 2,166 MiB file, and one short text touches only a part of it. Its need grows towards 2.8 GiB as more words are used [Likely].
+- CORRECTED: the first three runs reported 766 MiB for `bge-m3`. Linux charges a file's memory to whoever read it first, and that was the image build. The script now empties the machine's file cache before the container starts, and prints both parts.
+- OPEN: memory while several people chat at once, and how Cloud Run itself counts files that are part of the image.
+
 ## 2026-12-23: the service image holds its search model, writes its events, and reports errors
 
 - DECIDED: the search model is built into the image at the commit the Owner's config names (build arguments `EMBED_MODEL` and `EMBED_REVISION`), and an image that holds a model starts with the network to Hugging Face switched off. A config that names another model or commit then fails at start instead of downloading it. The instance gets 8 GiB, the most that 2 vCPU allows, and a request may take 180 seconds, start-up included (laadtushar/splinter#213, gap 1).
