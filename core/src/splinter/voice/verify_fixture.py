@@ -3,7 +3,7 @@
 Pure functions, no torch, no clock, no network: the same arguments give the same bytes. The files are exactly what the real writers
 produce, so the real trainer reads them with its own loaders (`voice.export.load_training_dir`, `voice.train.load_preference_dir`):
 
-* `build_sft_export()` runs the real `voice.export.build_training_set` and `build_manifest` over invented Records (the Owner's turns
+* `build_sft_export()` runs the real `voice.export.compare_with_test_set` and `build_manifest` over invented Records (the Owner's turns
   alternate with a Counterpart's, one thread per session, validation sessions in the last weeks before T), so `template_sha256`,
   the split, `loss_turns` and `examples_sha256` are the export's own;
 * `build_preference_export()` writes `dpo.train.jsonl` and `dpo.validation.jsonl` (TRL preference rows) and a manifest that hashes
@@ -23,7 +23,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..eval.testset import FrozenTestSet, manifest_hash
-from .export import Settings, GrantScope, TrainRecord, build_manifest, build_training_set, train_bytes
+from .export import FLAGGED_FILE, OVERLAP_FILE, GrantScope, Settings, TrainRecord, build_manifest, compare_with_test_set, train_bytes
+from .overlap import TestItem
 
 T = datetime(2026, 3, 1, tzinfo=timezone.utc)
 FACET = "general"
@@ -78,17 +79,20 @@ def _records(rng: random.Random, n_train_sessions: int, n_val_sessions: int, tur
 
 
 def build_sft_export(seed: int = 0, n_train_sessions: int = 20, n_val_sessions: int = 3, turns: int = 10, repeat: int = 1) -> dict[str, bytes]:
-    """`{"train.jsonl": bytes, "manifest.json": bytes}`: by default 200 train and 30 validation examples, one context turn each.
+    """`{"train.jsonl", "manifest.json", "overlap.json", "overlap_flagged_items.txt"}` -> bytes: by default 200 train and 30 validation examples, one context turn each.
     `repeat` joins that many invented sentences per message, so examples reach the trainer's `max_seq_len` (memory at full length)."""
     rng = random.Random(seed)
     records = _records(rng, n_train_sessions, n_val_sessions, turns, repeat)
     frozen = FrozenTestSet([_rid("verify-sentinel-test-item")], sha256=FROZEN_SHA)
     grants = [GrantScope("g0", "active", (FACET,))]
     settings = Settings()
-    ts = build_training_set(records, grants, frozen, T, settings)
+    items = [TestItem("manifest:0", "an invented test reply that no session holds", "friend", "style_pairwise")]
+    ts, report, flagged = compare_with_test_set(records, grants, frozen, T, settings, items)
     manifest = build_manifest(ts, frozen_sha256=FROZEN_SHA, cutoff=T, settings=settings, data_version=DATA_VERSION)
+    manifest["overlap_sha256"] = hashlib.sha256(report).hexdigest()
     return {"train.jsonl": train_bytes(ts.examples),
-            "manifest.json": (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")}
+            "manifest.json": (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"),
+            OVERLAP_FILE: report, FLAGGED_FILE: flagged}
 
 
 def _rejected_text(rng: random.Random, repeat: int = 1) -> str:

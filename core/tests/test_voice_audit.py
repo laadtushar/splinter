@@ -334,6 +334,9 @@ def test_an_export_without_context_turns_is_refused(tmp_path):
     files[TRAIN_FILE] = au.train_bytes(rows)
     manifest = json.loads(files["manifest.json"])
     manifest["examples_sha256"] = hashlib.sha256(files[TRAIN_FILE]).hexdigest()
+    report = json.loads(files["overlap.json"]) | {"train_sha256": manifest["examples_sha256"]}
+    files["overlap.json"] = json.dumps(report).encode()
+    manifest["overlap_sha256"] = hashlib.sha256(files["overlap.json"]).hexdigest()
     files["manifest.json"] = json.dumps(manifest).encode()
     with pytest.raises(au.AuditError, match="context turn"):
         au.plan_audit(vf.write_files(files, tmp_path / "e"), small())

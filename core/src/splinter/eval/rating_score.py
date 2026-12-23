@@ -1,7 +1,8 @@
 """Scoring the rating trials: H1 (primary), H1b, H4, H7, H8 (secondary), the confidence ROC and the ranking subtask.
 
   python -m splinter.eval.rating_score score --trials trials_a.jsonl [--trials ...] --key rating_key.jsonl --ratings ratings.jsonl \
-      [--covariates covariates.jsonl] [--manifest frozen.json --expect-sha256 SHA] --report-out report.json [--reps 2000] [--seed N]
+      [--covariates covariates.jsonl] [--manifest frozen.json --expect-sha256 SHA] --report-out report.json [--reps 2000] [--seed N] \
+      [--flagged-items overlap_flagged_items.txt --expect-flagged-sha256 SHA]
   python -m splinter.eval.rating_score holm --family primary|secondary --p NAME=VALUE [--p ...]
 
 The inputs are the blind trial files `rating_trials build` wrote, the key file (a separate argument, held by the trusted person until the analysis
@@ -17,6 +18,8 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
 * H1 (primary): Grantees, the style trials; per-rater accuracy on A0 minus on A3; paired t, one-sided (A0 detected more than A3), with the 95%
   two-sided CI of the mean difference. It outputs the unadjusted one-sided p for the Holm step over {H1, H2a, H3a, H5} (`holm --family primary`,
   which refuses any other set). A sensitivity run drops the trials where the Twin dodged (`dodge` in the key; a dodge is the arm's reply in the main run).
+  With `--flagged-items` (Amendment 2i item 5; needs `--manifest`) a second one drops the trials whose item the training export flagged as
+  near the training text, and counts them per arm; it is in no family.
 * H1b: TOST on the per-rater accuracy of A3, bounds 50% +- 10 pp (two one-sided t tests, p = the larger; the 90% CI is reported).
 * H4: A3 against A2 pairs, per relationship stratum, the share of pairs where A3 was preferred, exact binomial against .5 (one-sided), and the
   pooled estimate: per-rater share (raters with at least `H4_MIN_PAIRS` pairs), one-sample t against .5 (one-sided).
@@ -69,7 +72,7 @@ from statistics import NormalDist, correlation, median
 
 from ..feedback.export import code_version_now
 from ..private_files import PublicRepoError, read_rows, write_private
-from .by_class import breakdown, items_of
+from .by_class import breakdown, flagged_ids, items_of
 from .decisions import FAMILY, PRIMARY_FAMILY, SECONDARY_FAMILY, holm, mcnemar_one_sided
 from .frozen import FreezeError
 from .intervals import betainc
@@ -592,6 +595,15 @@ def by_pool(joined: Mapping, manifest: Path, sha256: str) -> dict:
     return {"H1": h1_cells(joined["trials"], pool), "H4": h4_cells(joined["trials"], pool)}
 
 
+def h1_without_flagged(joined: Mapping, path: Path, expect_sha256: str, manifest: Path, manifest_sha256: str) -> dict:
+    """H1 as registered on the trials whose item was not flagged. `by_pool` has checked that the key was built from this manifest."""
+    flagged = flagged_ids(path, expect_sha256, items_of(manifest, manifest_sha256)[0])
+    mine = [t for t in joined["trials"] if t["group"] == "grantee" and t["task"] == "style" and t["arm"] in ("A0", "A3")]
+    left = Counter(t["arm"] for t in mine if t["item"] in flagged)
+    return h1([t for t in mine if t["item"] not in flagged]) | {
+        "flagged_items": len(flagged), "flagged_ids_sha256": expect_sha256, "trials_left_out": {a: left[a] for a in ("A0", "A3")}}
+
+
 def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, min_trials: int = MIN_TRIALS) -> dict:
     trials = joined["trials"]
     pools = [p | {"rater": p["rater_id"]} for p in joined["pools"]]
@@ -653,6 +665,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--covariates", type=Path, help="covariates.jsonl of `rating_site export`: adds the exploratory correlations")
     s.add_argument("--manifest", type=Path, help="the frozen manifest the key was built from: adds the descriptive per-style-pool blocks")
     s.add_argument("--expect-sha256", help="its published sha256")
+    s.add_argument("--flagged-items", type=Path, help="overlap_flagged_items.txt of the training export: adds H1 without those items (needs --manifest)")
+    s.add_argument("--expect-flagged-sha256", help="the export report's flagged_ids_sha256")
     s.add_argument("--report-out", type=Path, required=True)
     s.add_argument("--reps", type=int, default=BOOTSTRAP_REPS)
     s.add_argument("--seed", type=int, default=BOOTSTRAP_SEED)
@@ -685,6 +699,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise RatingScoreError("--manifest and --expect-sha256 go together")
             if args.manifest is not None:
                 report["by_style_pool_descriptive"] = by_pool(joined, args.manifest, args.expect_sha256)
+            if (args.flagged_items is None) != (args.expect_flagged_sha256 is None):
+                raise RatingScoreError("--flagged-items and --expect-flagged-sha256 go together")
+            if args.flagged_items is not None:
+                if args.manifest is None:
+                    raise RatingScoreError("--flagged-items needs --manifest and --expect-sha256: the flagged ids are its items'")
+                report["H1_without_flagged_items_sensitivity"] = h1_without_flagged(joined, args.flagged_items, args.expect_flagged_sha256,
+                                                                                    args.manifest, args.expect_sha256)
             if args.covariates:
                 data = args.covariates.read_bytes()
                 report |= {"covariate_correlations_exploratory": covariate_correlations(joined["trials"], read_covariates(data), reps=args.reps, seed=args.seed),

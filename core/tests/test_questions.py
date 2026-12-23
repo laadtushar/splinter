@@ -276,7 +276,7 @@ def test_a_query_holding_a_denylisted_name_is_dropped(world):
     cands = world[0]
     a = questions.apply_review(_review([{"record_id": cands[0].content_hash, "decision": "edit",
                                          "edited_query": f"what did {RAW_NAME} cook"}]), _drafts_for(cands, 1),
-                               names=[questions._fold(RAW_NAME)])
+                               names=[questions.fold(RAW_NAME)])
     assert a.counts["denylisted"] == 1 and a.queries == []
 
 

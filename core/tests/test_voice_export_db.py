@@ -83,9 +83,16 @@ def test_from_the_database_only_every_grants_facets_reach_the_set(world):
 
 
 def test_the_cli_reads_the_database_end_to_end(world, db_url, tmp_path, monkeypatch, capsys):
-    from voice_fixtures import write_frozen
+    from splinter.eval.testset import manifest_hash
 
-    sha = write_frozen(tmp_path / "frozen.json", ids=("nothing-here",))
+    # the Owner said the same words before T and as the test item, which is dated T and so no training Record itself
+    said = "kal shaam ko lake pe milte hain"
+    early = record(8, when=T - timedelta(days=4), text=said, thread="Thread-yyyy")
+    late = record(9, when=T, text=said, thread="Thread-zzzz")
+    PostgresRecordStore(world, OWNER_A).write_records([early, late], facet_id="general")
+    frozen_manifest = {"version": 4, "t": "2026-03", "items": [{"kind": "style_pairwise", "record_ids": [late.content_hash.hex()]}]}
+    (tmp_path / "frozen.json").write_text(json.dumps(frozen_manifest))
+    sha = manifest_hash(frozen_manifest)
     claims_file = tmp_path / "claims.json"
     claims_file.write_text(json.dumps(claims(OWNER_A)))
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -94,3 +101,6 @@ def test_the_cli_reads_the_database_end_to_end(world, db_url, tmp_path, monkeypa
                     "--claims-json", str(claims_file)]) == 0
     manifest, examples, _ = ex.load_training_dir(out)
     assert manifest["n_examples"] == len(examples) == 2 and manifest["settings"]["n_grants"] == 2
+    assert said not in [e["messages"][-1]["content"] for e in examples] and manifest["excluded_by_reason"]["same_text_as_test_item"] == 1
+    counts = json.loads((out / "overlap.json").read_text())["counts"]
+    assert counts["removed"]["n"] == 1 and counts["items_compared"]["n"] == 1 and counts["targets_compared"]["n"] == 3

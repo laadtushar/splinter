@@ -314,18 +314,18 @@ def load_names(path: Path | None) -> list[str]:
         return []
     names = []
     for raw in path.read_text(encoding="utf-8").splitlines():
-        n = _fold(raw.split("#", 1)[0])
+        n = fold(raw.split("#", 1)[0])
         if n:
             names.append(n)
     return names
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
 def holds_name(text: str, names: Sequence[str]) -> bool:
-    folded = _fold(text)
+    folded = fold(text)
     return any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", folded) for n in names)
 
 

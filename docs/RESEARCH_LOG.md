@@ -1767,3 +1767,13 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED [Certain: test]: a Grant made without naming Facets holds the default Facet, `general`, alone, and the command prints which Facets it left out. The training export run without any Grant (`--allow-no-grants`) is limited in the same way. An Owner who has nothing in the default Facet has to name one.
 - The rule: Records loaded under a Facet other than the default were put apart on purpose, so they reach a friend or a model only when the Owner names that Facet.
 - Unchanged: which Records a friend can reach otherwise. Every source except the calls is loaded under `general`.
+
+## 2026-12-23: the training text is compared with the frozen test set (Amendment 2i item 5, #224)
+
+- FOUND [Certain: read]: the training protocol described a script that compares the training text with the test set before every training. It did not exist. The export left out test items and their exchanges by id only, so the same words sent before the cutoff date would have been training text.
+- BUILT [Certain: tests on invented text]: the training export compares each target with the Owner's real reply of every frozen style item. The same text of five words or more leaves the training set, a shorter one stays and is counted, and a nearly equal one (at least half of all character 5-grams shared) flags the test item. The report holds counts and sha256 values, the flagged ids go in a file of their own, and the trainer refuses an export without the report.
+- CHECKED [Certain: test]: the fast search finds exactly the pairs that comparing every pair finds, on 300 by 80 invented texts. 15,000 targets against 3,000 items took 1 to 7 seconds, depending on how repetitive the words were [Likely: one timing run each].
+- BUILT [Certain: tests]: H1 and H2a without the flagged items, by the scorer, by the grader and by the Owner's own marking, and the two rows in the results tables. They are in no family.
+- DECIDED [Likely, drafter's]: words are counted by spaces. The question tool's word rule cuts Hindi words at their vowel signs, so a short Hindi reply would have counted as long.
+- LIMITATION: only the targets are compared. The same words can still stand in a context line, on which no loss is computed. The same thought in other words is not found.
+- OPEN: not run on the real export, which needs the cutoff date.

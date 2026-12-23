@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from splinter.voice import audit as au
 from splinter.voice import export as ex
 from splinter.voice import render
 from splinter.voice import train as tr
@@ -196,6 +197,7 @@ def make_export(tmp_path) -> Path:
     for i in range(30):  # three-day spacing: every pair is its own session; the last fourteen are in the validation window (T minus six weeks)
         when = T - timedelta(days=3 * (30 - i))
         recs += [rec(f"c{i}", author="Pia-aaaa", when=when, thread=f"th{i}"), rec(f"o{i}", when=when + timedelta(minutes=1), thread=f"th{i}")]
+    recs.append(rec("sentinel", when=T + timedelta(days=9), thread="Test-thread"))  # the frozen test item: the export reads its text
     write_records(tmp_path / "records.jsonl", recs)
     write_grants(tmp_path / "grants.json", grants(("general",)))
     sha = write_frozen(tmp_path / "frozen.json", ids=("sentinel",))
@@ -205,6 +207,16 @@ def make_export(tmp_path) -> Path:
                     "--grants", str(tmp_path / "grants.json")])
     assert code == 0
     return out
+
+
+def test_an_export_without_its_comparison_with_the_test_set_is_refused_by_the_check_and_the_audit(tmp_path, capsys):
+    export = make_export(tmp_path)
+    (export / "overlap.json").unlink()
+    (tmp_path / "sft.json").write_text("{}")
+    assert tr.main(["sft", "--config", str(tmp_path / "sft.json"), "--data", str(export), "--out", str(tmp_path / "run"), "--where", "laptop", "--check"]) == 2
+    assert "without the comparison" in capsys.readouterr().err
+    assert au.main(["--config", str(tmp_path / "sft.json"), "--data", str(export), "--out", str(tmp_path / "audit"), "--where", "laptop", "--check"]) == 2
+    assert "without the comparison" in capsys.readouterr().err
 
 
 def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
@@ -223,6 +235,8 @@ def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
     assert on_disk["seed"] == 5 and "split_seed" not in on_disk
     assert on_disk["config"] == tr.config_dict(cfg) and on_disk["config_hash"] == tr.config_hash(cfg)
     assert on_disk["data"]["manifest_sha256"] == ex.load_training_dir(export)[2]
+    assert on_disk["data"]["overlap_sha256"] == hashlib.sha256((export / "overlap.json").read_bytes()).hexdigest()
+    assert on_disk["data"]["overlap"]["items_compared"]["n"] == 1 and on_disk["data"]["overlap"]["removed"]["n"] == 0
     assert on_disk["data"]["n_train"] == 16 and on_disk["data"]["validation"]["weeks"] == 6 and len(on_disk["data"]["train_ids_sha256"]) == 64 and len(on_disk["data"]["val_ids_sha256"]) == 64
     assert on_disk["gpu_name"] == "Fake GPU 12GB" and on_disk["n_gpus"] == 2
     assert set(on_disk["versions"]) == {"torch", "transformers", "peft", "bitsandbytes", "accelerate"}

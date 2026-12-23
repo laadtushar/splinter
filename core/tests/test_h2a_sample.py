@@ -414,3 +414,24 @@ def test_the_fallback_refuses_another_arm_or_manifest_and_style_dev_rows(tmp_pat
         assert _sheets(env, path)[0] == 2, change
         assert "invented" not in capsys.readouterr().err
     assert not (env.tmp / "owner.jsonl").exists()
+
+
+def test_the_fallback_is_also_scored_without_the_items_the_training_export_flagged(tmp_path, capsys):
+    env, results, _ = _fallback(tmp_path)
+    _, paths = _sheets(env, results)
+    verdicts = [r | {"human_claims": [{"supported": r["reply_id"] != "manifest:1"}]} for r in rows(paths[2])]
+    write_rows(paths[2], verdicts)
+    flagged = env.tmp / "overlap_flagged_items.txt"
+    flagged.write_text("manifest:1\nmanifest:3\n")
+    given = [*env.flags(), "--flagged-items", str(flagged), "--expect-flagged-sha256", hashlib.sha256(flagged.read_bytes()).hexdigest()]
+    capsys.readouterr()
+    _score(paths, "--holm-alpha", "0.0125", *given)
+    out = json.loads(capsys.readouterr().out)
+    got = out["h2a_without_flagged_items_sensitivity"]
+    assert out["h2a"] == h2a.score_h2a([(1, 1)] + [(1, 0)] * 15, holm_alpha=0.0125)
+    assert got["sample"] == h2a.score_h2a([(1, 0)] * 14)["sample"] and (got["flagged_items"], got["replies_left_out"]) == (2, 2)
+    assert not any(k.startswith("primary_family_") for k in got)
+    assert _score(paths, *given[:-2]) == 2 and "go together" in capsys.readouterr().err
+    flagged.write_text("manifest:99\n")
+    given[-1] = hashlib.sha256(flagged.read_bytes()).hexdigest()
+    assert _score(paths, *given) == 2 and "not items of this frozen manifest" in capsys.readouterr().err

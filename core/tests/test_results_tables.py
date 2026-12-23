@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import re
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -63,6 +64,19 @@ def _rating(d):
     (d / "other.json").write_text(json.dumps(other))
     assert quiet(rating_score.main, [*argv, "--manifest", d / "other.json", "--expect-sha256", testset.manifest_hash(other), "--report-out", d / "no.json"])[0] == 2
     assert not (d / "no.json").exists()
+    # Amendment 2i item 5: H1 again without the items the export flagged
+    mine = [r for r in map(json.loads, key.decode().splitlines()) if r.get("task") == "style" and r["group"] == "grantee" and r["arm"] in ("A0", "A3")]
+    ids = sorted({r["item_id"] for r in mine})[:5]
+    (d / "flagged.txt").write_text("".join(i + "\n" for i in ids))
+    with_manifest = [*argv, "--manifest", frozen, "--expect-sha256", sha]
+    flagged = ["--flagged-items", d / "flagged.txt", "--expect-flagged-sha256", hashlib.sha256((d / "flagged.txt").read_bytes()).hexdigest()]
+    assert quiet(rating_score.main, [*with_manifest, *flagged, "--report-out", d / "rating_flagged.json"])[0] == 0
+    (d / "unknown.txt").write_text("manifest:99999\n")
+    unknown = ["--flagged-items", d / "unknown.txt", "--expect-flagged-sha256", hashlib.sha256(b"manifest:99999\n").hexdigest()]
+    for bad in (unknown, [*flagged[:3], "0" * 64], flagged[:2]):
+        assert quiet(rating_score.main, [*with_manifest, *bad, "--report-out", d / "no.json"])[0] == 2
+    assert quiet(rating_score.main, [*argv, *flagged, "--report-out", d / "no.json"])[0] == 2  # no manifest to check the ids against
+    assert not (d / "no.json").exists()
 
 
 def _rating_manifest(d, manifest):
@@ -116,6 +130,15 @@ def _grounding(d):
                  client_factory=tg.FakeClient)[0] == 2
     assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a.json", *with_class],
                  client_factory=tg.FakeClient)[0] in (0, 1)
+    (d / "flagged_h2a.txt").write_text("i0\n")
+    flagged = ["--flagged-items", d / "flagged_h2a.txt", "--expect-flagged-sha256", hashlib.sha256(b"i0\n").hexdigest()]
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a_flagged.json", *with_class, *flagged],
+                 client_factory=tg.FakeClient)[0] in (0, 1)
+    (d / "unknown.txt").write_text("i7\n")
+    for bad in ([*with_class, "--flagged-items", d / "unknown.txt", "--expect-flagged-sha256", hashlib.sha256(b"i7\n").hexdigest()],
+                [*with_class, *flagged[:2]], flagged):
+        assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "no.json", *bad],
+                     client_factory=tg.FakeClient)[0] == 2
     live = tg.write(d / "res_a3o.jsonl", [r | {"arm": "A3o"} for r in rows])
     assert quiet(s9_grader.main, ["h2a", "--results", live, "--extractions-out", d / "eo.jsonl", "--report-out", d / "h2a_a3o.json"],
                  client_factory=tg.FakeClient)[0] in (0, 1)
@@ -457,6 +480,32 @@ def test_the_recognition_sensitivity_answers_and_lookups_are_printed(tmp_path, r
     body["H1t_not_recognised_sensitivity"] |= {"p_one_sided": None, "raters": 0, "reason": "not run: no topic trial was answered no"}
     p.write_text(json.dumps(body))
     assert "| not run: no topic trial was answered no (0 raters) |" in make(tmp_path, {**reports, "rating": p}, "n.md")[1]
+
+
+def test_the_sensitivities_without_flagged_items_leave_out_their_trials_and_are_printed(tmp_path, reports):
+    d = reports["rating"].parent
+    plain, got = (json.loads((d / f).read_text()) for f in ("rating.json", "rating_flagged.json"))
+    s = got.pop("H1_without_flagged_items_sensitivity")
+    assert got == plain  # nothing else in the report moves
+    ids = set((d / "flagged.txt").read_text().split())
+    key = [json.loads(x) for x in (d / "key.jsonl").read_text().splitlines()]
+    rated = {json.loads(x).get("trial_id") for x in (d / "ratings.jsonl").read_text().splitlines()}
+    left = Counter(r["arm"] for r in key if r.get("task") == "style" and r["group"] == "grantee" and r["item_id"] in ids and r["trial_id"] in rated)
+    assert s["flagged_items"] == 5 and s["trials_left_out"] == {"A0": left["A0"], "A3": left["A3"]} and left["A0"] + left["A3"]
+    d2 = reports["h2a"].parent
+    plain2, got2 = (json.loads((d2 / f).read_text()) for f in ("h2a.json", "h2a_flagged.json"))
+    s2 = got2["h2a_without_flagged_items_sensitivity"]
+    assert got2["h2a"] == plain2["h2a"] and s2["replies_left_out"] == 1 and s2["sample"]["claims"] == plain2["h2a"]["sample"]["claims"] - 2
+    assert not any("family" in k for k in s2)
+    rc, text, err = make(tmp_path, {**reports, "rating": d / "rating_flagged.json", "h2a": d2 / "h2a_flagged.json"})
+    assert rc == 0, err
+    assert (f"| H1 sensitivity, without flagged test items (no family; never replaces H1) | A0 {s['accuracy_A0']:.4f}; A3 {s['accuracy_A3']:.4f}; ") in text
+    assert f"5 items flagged, trials left out: A0 {left['A0']}, A3 {left['A3']} |" in text
+    assert (f"| H2a sensitivity, without flagged test items (no family; never replaces H2a) | rate {s2['sample']['rate']:.4f}, "
+            f"95% upper bound {s2['upper_bound']:.4f}, {s2['sample']['claims']} claims; 1 items flagged, 1 replies left out |") in text
+    rc, text, err = make(tmp_path, reports, "without.md")
+    assert "never replaces H1) | not run: the rating report was made without --flagged-items |" in text
+    assert "never replaces H2a) | not run: the H2a report was made without --flagged-items |" in text
 
 
 def test_a_rating_report_without_the_2g_keys_says_so(tmp_path, reports):

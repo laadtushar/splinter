@@ -120,6 +120,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Model ids per arm: `____`
 - Prompt template hashes per arm: `____` (A1, A1o and A3/A3o carry the same sealed brief, `BRIEF_SHA`; each turn records it as `params.self_model_brief_sha256`; A0 and A0o carry the bio, `BIO_SHA`, and the instruction of §5a)
 - A3 training recipe and data rule (Amendment 1): `____`
+- A3 training text against the test set (Amendment 2i item 5; `voice_export/overlap.json`): its sha256 (the manifest's `overlap_sha256`) `____`; counts, targets compared `____`, test items compared `____`, removed `____`, short exact matches kept `____`, near pairs `____`, flagged items `____` (by relationship class `____`); `flagged_ids_sha256` `____`
 
 ## 8. Statement
 
