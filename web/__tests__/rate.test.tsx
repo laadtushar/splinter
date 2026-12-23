@@ -146,11 +146,11 @@ describe("the rating page", () => {
     expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
   });
 
-  it("asks a signed-out visitor to sign in and calls nothing", async () => {
+  it("asks a signed-out visitor to sign in and calls nothing but the wake-up", async () => {
     auth.getSession.mockResolvedValue({ data: { session: null } });
     render(<RateApp />);
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter(([url]) => url !== "https://twin.example.test/healthz")).toEqual([]);
   });
 
   it("is not for the Owner", async () => {

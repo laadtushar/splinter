@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeAuth, type AuthMock } from "./helpers";
 
@@ -8,7 +9,11 @@ vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
 
 import { App } from "../components/App";
 
+let fetched: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
+  fetched = vi.fn().mockResolvedValue(new Response(null));
+  vi.stubGlobal("fetch", fetched);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x");
   vi.stubEnv("NEXT_PUBLIC_TWIN_API_URL", "https://twin.example.test");
@@ -62,5 +67,39 @@ describe("sign-in", () => {
   it("labels its inputs", async () => {
     render(<App />);
     expect(await screen.findByLabelText("Email address")).toHaveAttribute("type", "email");
+  });
+});
+
+describe("waking the service", () => {
+  // `wake` remembers that it ran for the life of the page, so each test loads the app afresh.
+  async function freshApp() {
+    vi.resetModules();
+    return (await import("../components/App")).App;
+  }
+
+  it("asks /healthz once per page load, with no token, under strict mode and after the page is opened again", async () => {
+    const Page = await freshApp();
+    const first = render(<StrictMode><Page /></StrictMode>);
+    await screen.findByLabelText("Email address");
+    first.unmount();
+    render(<StrictMode><Page /></StrictMode>);
+    await screen.findByLabelText("Email address");
+    expect(fetched.mock.calls).toEqual([["https://twin.example.test/healthz", { mode: "no-cors", cache: "no-store" }]]);
+  });
+
+  it("shows nothing and breaks nothing when the request fails", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    fetched.mockRejectedValue(new TypeError("Failed to fetch"));
+    const Page = await freshApp();
+    const user = userEvent.setup();
+    render(<Page />);
+    await requestCode(user);
+    expect(await screen.findByLabelText("6-digit code")).toBeInTheDocument();
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0)); // let a rejection nobody handled be reported
+    expect(screen.queryByText(/failed/i)).not.toBeInTheDocument();
+    expect(unhandled).not.toHaveBeenCalled();
+    process.off("unhandledRejection", unhandled);
   });
 });

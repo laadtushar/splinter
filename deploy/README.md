@@ -1,10 +1,10 @@
 # Deploying one Owner's Twin stack
 
-From nothing to a running stack for one Owner: a Supabase project, a Cloud Run service from the one image, a Vercel web app, Resend for email. The same steps serve every Owner. **Nothing in the image, the migrations or the web app names an Owner** (`core/tests/test_owner_literals.py` fails the build if it does); what makes a stack one Owner's is its Owner id, its private config file, and its secrets.
+From nothing to a running stack for one Owner: a Supabase project, a Cloud Run service from the image, a Vercel web app, Resend for email. The same steps serve every Owner. **Nothing in the image, the migrations or the web app names an Owner** (`core/tests/test_owner_literals.py` fails the build if it does); what makes a stack one Owner's is its Owner id, its private config file, and its secrets.
 
 Each step ends with **Done when:**, a check you can run. Do not start the next step until it holds. Where a step is already written up in `docs/ops/supabase-setup.md` (the dashboard settings), this page links to it instead of copying it, so the two cannot drift.
 
-**What has been verified, and what has not.** Verified in CI and here: the migration files apply in order to an empty Postgres with Supabase's roles (the test harness), the service starts from these variables, `scripts/deploy_owner.sh` builds the right `gcloud` command (a stub records it), the Dockerfile follows its rules (`core/tests/test_image.py`), and CI builds the image on every pull request (job `image`). **Not verified: any step against a live Supabase, Google Cloud, Vercel or Resend account.** The first real deploy is the first run of steps 3 and 5 to 12 against real services; treat a failed check there as a bug in this page and fix the page.
+**What has been verified, and what has not.** Verified in CI and here: the migration files apply in order to an empty Postgres with Supabase's roles (the test harness), the service starts from these variables, `scripts/deploy_owner.sh` and `scripts/alert_on_errors.sh` build the right `gcloud` commands (a stub records them), the Dockerfile follows its rules (`core/tests/test_image.py`), and on every pull request CI builds the image with a tiny public search model and starts it with no network (job `image`). The memory the image needs with a real model is measured by hand (workflow "Measure image memory"), and has not been measured yet. **Not verified: any step against a live Supabase, Google Cloud, Vercel or Resend account.** The first real deploy is the first run of steps 3 and 5 to 12 against real services; treat a failed check there as a bug in this page and fix the page.
 
 ## Before you start
 
@@ -113,18 +113,27 @@ Create a runtime service account (`gcloud iam service-accounts create twin-core-
 
 **Done when:** `gcloud secrets list --filter="name~twin-<short>"` lists them, `gcloud secrets get-iam-policy twin-<short>-db-url` names the runtime service account, and no value file is left on disk.
 
-## Step 8. Build and push the one image
+## Step 8. Build and push the image
 
-The image is the same for every Owner (`core/Dockerfile`: pinned base image, non-root user, no secret and no Owner config inside). Build context is `core/`:
+One Dockerfile serves every Owner (`core/Dockerfile`: pinned base image, non-root user, no secret and no Owner config inside). The **search model is built into the image**, at the commit the Owner's config pins, so a start downloads nothing: Cloud Run keeps downloaded files in the instance's memory, and the model would not fit. Take both build arguments from the Owner's config, and build again whenever `[embedding] model` or `revision` changes. Build context is `core/`:
 
 ```
 gcloud artifacts repositories create twin --repository-format=docker --location=$GCP_REGION    # once per project
-IMAGE=$GCP_REGION-docker.pkg.dev/$GCP_PROJECT/twin/twin-core:$(git rev-parse --short HEAD)
-docker build -t "$IMAGE" core/ && docker push "$IMAGE"
-# no local Docker: gcloud builds submit core/ --tag "$IMAGE"
+embedding() { python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["embedding"][sys.argv[2]])' <private dir>/$OWNER_ID.toml "$1"; }
+export EMBED_MODEL="$(embedding model)" EMBED_REVISION="$(embedding revision)"
+IMAGE=$GCP_REGION-docker.pkg.dev/$GCP_PROJECT/twin/twin-core:$(git rev-parse --short HEAD)-${EMBED_REVISION:0:7}
+docker build --build-arg EMBED_MODEL --build-arg EMBED_REVISION -t "$IMAGE" core/ && docker push "$IMAGE"
 ```
 
-**Done when:** `docker run --rm --entrypoint python "$IMAGE" -c "import splinter.twin.serve"` exits 0, `docker run --rm --entrypoint id "$IMAGE" -u` prints `10001`, and `gcloud artifacts docker images list $GCP_REGION-docker.pkg.dev/$GCP_PROJECT/twin` shows the tag. (CI runs the first two on every pull request.)
+Giving one build argument without the other fails the build, as does a revision that is not a full 40-character commit id. Give neither and the image holds no model and downloads one at every start: do not deploy that image. The build needs a local Docker (`gcloud builds submit --tag` cannot pass build arguments) with enough memory to load the model once.
+
+**Done when:** `docker run --rm --entrypoint python "$IMAGE" -c "import splinter.twin.serve"` exits 0, `docker run --rm --entrypoint id "$IMAGE" -u` prints `10001`, this loads the model with no network and exits 0:
+
+```
+docker run --rm --network none -e EMBED_MODEL -e EMBED_REVISION --entrypoint python "$IMAGE" -c 'import os; from sentence_transformers import SentenceTransformer as S; S(os.environ["EMBED_MODEL"], revision=os.environ["EMBED_REVISION"], device="cpu")'
+```
+
+and `gcloud artifacts docker images list $GCP_REGION-docker.pkg.dev/$GCP_PROJECT/twin` shows the tag.
 
 ## Step 9. Deploy the service
 
@@ -138,15 +147,28 @@ DRY_RUN=1 scripts/deploy_owner.sh     # prints the command; read it
 scripts/deploy_owner.sh
 ```
 
-The service allows unauthenticated invocation on purpose: it verifies each caller's Supabase token itself.
+The service allows unauthenticated invocation on purpose: it verifies each caller's Supabase token itself. It gets 8 GiB of memory (the search model does not fit in 4) and a 180 second request timeout (which includes start-up).
 
-**Done when:** with `API=$(gcloud run services describe $SERVICE_NAME --region $GCP_REGION --format='value(status.url)')`, `curl -s $API/healthz` prints `{"status":"ok"}` (the first call after idle takes 10 to 30 seconds), and `curl -s -o /dev/null -w "%{http_code}" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'` prints `401`.
+**Done when:** with `API=$(gcloud run services describe $SERVICE_NAME --region $GCP_REGION --format='value(status.url)')`, `curl -s $API/healthz` prints `{"status":"ok"}` (the first call after idle waits for an instance to start and load the model from the image; how long that takes on Cloud Run is not measured yet), the service's logs hold one `service_started` line naming the model and revision, and `curl -s -o /dev/null -w "%{http_code}" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'` prints `401`.
+
+## Step 9b. Get an e-mail when the service errors
+
+`scripts/alert_on_errors.sh` creates one e-mail notification channel and one Cloud Monitoring alert policy for this service: any 5xx answer within 5 minutes opens an incident, which sends one mail; no further mail is sent while it is open, and it closes after a day without errors. Running it again updates both and adds neither. Cloud Monitoring [does not charge for alerting until at least 1 September 2027](https://cloud.google.com/stackdriver/pricing); from then USD 0.35 a month per metric a policy refers to (here one), plus USD 0.50 per million points its query returns (read 2026-12-23).
+
+```
+gcloud services enable monitoring.googleapis.com --project $GCP_PROJECT     # once per project
+export ALERT_EMAIL=<where the mail goes>
+DRY_RUN=1 scripts/alert_on_errors.sh   # prints the commands and the policy; read them
+scripts/alert_on_errors.sh
+```
+
+**Done when:** `gcloud monitoring policies list --project $GCP_PROJECT --filter="display_name=\"Twin server errors: $SERVICE_NAME\"" --format="value(name)"` prints one line. (No mail arrives until the first server error.)
 
 ## Step 10. Deploy the web app
 
 On Vercel import this repository with **Root Directory** `web`, set the three public variables from `web/README.md` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TWIN_API_URL` = the `$API` above), deploy. Never set a service-role or secret key there (`pnpm scan` in CI fails the build if one reaches the bundle). Vercel Hobby fits the closed study only; see `web/README.md`.
 
-**Done when:** the production URL loads the sign-in page. (The chat cannot call the API yet; that is step 11.)
+**Done when:** the production URL loads the sign-in page. (The chat cannot call the API yet; that is step 11. The sign-in page already sends one `GET /healthz` to wake the service.)
 
 ## Step 11. Let the web origin call the API, then finish the Auth URLs
 
@@ -224,4 +246,4 @@ curl -s $API/healthz                                                            
 
 ## Replicating for another Owner
 
-Repeat steps 1 to 15 with a new Owner id, a new Supabase project, a new service name and new secrets. What does not change: the image tag, the migration files, the web app's code (only its three public variables). If a step needs a code change to name the new Owner, that is a bug; the literal-scan test and the second synthetic Owner (`core/config/owners/`, `core/tests/test_two_owners.py`, CI job `core-db-owner-b`) are there to find it.
+Repeat steps 1 to 15 with a new Owner id, a new Supabase project, a new service name and new secrets. What does not change: the Dockerfile (and the image itself when two Owners use the same search model and revision), the migration files, the web app's code (only its three public variables). If a step needs a code change to name the new Owner, that is a bug; the literal-scan test and the second synthetic Owner (`core/config/owners/`, `core/tests/test_two_owners.py`, CI job `core-db-owner-b`) are there to find it.

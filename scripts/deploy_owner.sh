@@ -9,7 +9,7 @@
 #   GCP_REGION                  Cloud Run region (same region as the Supabase project, spec §10)
 #   OWNER_ID                    the Owner's UUID
 #   SERVICE_NAME                Cloud Run service name, e.g. twin-core-<short id>
-#   IMAGE                       container image, built from core/Dockerfile and pushed beforehand
+#   IMAGE                       container image, built from core/Dockerfile (with the search model in it) and pushed beforehand
 #   SERVICE_ACCOUNT             runtime service account email (needs Secret Manager accessor)
 #   SUPABASE_URL                the Supabase project URL (https://<ref>.supabase.co); public, not a secret.
 #                               Callers' tokens are checked against its signing keys (JWKS) and issuer
@@ -98,7 +98,9 @@ join() { local IFS="$1"; shift; echo "$*"; }
 cmd=(gcloud run deploy "$SERVICE_NAME"
   --project "$GCP_PROJECT" --region "$GCP_REGION" --image "$IMAGE"
   --service-account "$SERVICE_ACCOUNT"
-  --cpu 2 --memory 4Gi --cpu-boost --concurrency 4 --timeout 120
+  # 8Gi: the search model does not fit in 4 GiB (docs/design/2026-12-23/live-service.md, gap 1); 8 is the most 2 vCPU allows.
+  # 180 s: the request timeout includes start-up, on top of a turn's own 100 s deadline.
+  --cpu 2 --memory 8Gi --cpu-boost --concurrency 4 --timeout 180
   --min-instances "${MIN_INSTANCES:-0}" --max-instances "${MAX_INSTANCES:-2}"
   # The service verifies each caller's Supabase JWT itself; Cloud Run IAM is not the gate.
   --allow-unauthenticated

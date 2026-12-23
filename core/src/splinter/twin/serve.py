@@ -44,17 +44,20 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
 DATABASE_URL should name a login role that is a member of `authenticated` with NOINHERIT and no table
 privileges of its own (docs/ops/supabase-setup.md, "Connection role"): every statement runs after `set local role
 authenticated` with the caller's claims, never as the connection's own role.
-Nothing here is logged.
+
+Events (`telemetry.py`) go to standard output. One `service_started` line says which embedding model and revision are
+served, whether friend chat is on and how long the build took. No secret, Owner id or text is logged.
 """
 
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Mapping
 
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
-from ..store.embedding import embedder_for
+from ..store.embedding import embedder_for, served_pair
 from .app import create_app
 from .cors import web_origins_from_env
 from .ask import AskService
@@ -69,12 +72,15 @@ from .mail import mailer_from_env
 from .grantadmin import GrantAdminService
 from .rating import RatingService
 from .review import ReviewService
+from .telemetry import configure_logging, log_event
 from .vignettes import bank_from_env
 
 
 def build_app():
     import anthropic  # the `serve` extra; imported here so tests and the rest of the package do not need it
 
+    started = time.perf_counter()
+    configure_logging()
     config = OwnerConfig.load(os.environ["SPLINTER_OWNER_ID"])
     manifest = os.environ.get("SPLINTER_FROZEN_MANIFEST")
     frozen = FrozenTestSet.load(manifest) if manifest else None
@@ -91,4 +97,8 @@ def build_app():
     review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
     grants = GrantAdminService(service.database, service.config.owner_id)
     rating = RatingService(service.database, service.config)
-    return create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review, grants=grants, rating=rating)
+    app = create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review, grants=grants, rating=rating)
+    model, revision = served_pair(config, service.embedder)
+    log_event("service_started", embed_model=model, embed_revision=revision, friend_chat=frozen is not None,
+              startup_s=round(time.perf_counter() - started, 1))
+    return app

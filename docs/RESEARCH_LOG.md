@@ -1639,3 +1639,12 @@ Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing 
 - FOUND [Certain: read]: a turn has no deadline of its own, the weekly encrypted backup is a public download, and nothing alerts on errors.
 - FOUND [Certain: test], #212: an import can write a line that the freeze-day reader refuses as "not JSON" (U+2028, U+2029, U+0085 inside a message); a replay keeps old rows when a question changed under the same id; the import writes Records and the Vault readable by every account on the machine.
 - OPEN: the fixes wait for the Owner. Those on the live path must land before the freeze or after the last replay.
+
+## 2026-12-23: the service image holds its search model, writes its events, and reports errors
+
+- DECIDED: the search model is built into the image at the commit the Owner's config names (build arguments `EMBED_MODEL` and `EMBED_REVISION`), and an image that holds a model starts with the network to Hugging Face switched off. A config that names another model or commit then fails at start instead of downloading it. The instance gets 8 GiB, the most that 2 vCPU allows, and a request may take 180 seconds, start-up included (laadtushar/splinter#213, gap 1).
+- FOUND [Certain: run on a small public model]: loading a model that ships PyTorch weights only also downloads a second copy of the weights in another format, which doubled the size (18 to 35 MB). The build switches that off.
+- DECIDED: the service writes one line of JSON per event to standard output, with its severity, and one `service_started` line that names the model and commit it serves (gap 2). No message, reply, secret or Owner id is in any line.
+- DECIDED: `scripts/alert_on_errors.sh` creates one e-mail alert on any server error for one service, and a second run updates it. Every sign-in form sends one request without a token to wake the service while the visitor types the code (gap 6).
+- CHECKED [Certain: test]: the start command of the image writes each event once; the alert script against a recorded stand-in for `gcloud`; the web app's wake-up is sent once per page load and shows nothing when it fails. CI builds the image with a 17 MB model and starts it with no network.
+- OPEN: peak memory and start-up time with the chosen model, measured by the workflow "Measure image memory" and again on the first deployment. Nothing has run against a real Google Cloud project.
