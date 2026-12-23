@@ -15,6 +15,7 @@ import threading
 import urllib.error
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,11 +24,13 @@ import psycopg  # noqa: E402
 
 from splinter.eval.testset import FrozenTestSet  # noqa: E402
 from splinter.store.database import Database  # noqa: E402
+from splinter.store.session import as_caller  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.budget import Budget, month_bounds, month_of  # noqa: E402
 from splinter.twin.caller import GrantCaller, OwnerCaller  # noqa: E402
 from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
 from splinter.twin.config import OwnerConfig, OwnerConfigError  # noqa: E402
+from splinter.twin.errors import UpstreamError  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 from splinter.twin.mail import MailError, ResendMailer  # noqa: E402
@@ -455,3 +458,126 @@ def test_eval_view_leaves_out_step_down_and_paused_turns(db_url):  # acceptance 
         got = budget.store.eval_turn_ids(OWNER)
         assert total == 5 and len(got) == 2 and set(got) == expect and not set(got) & step_ids
         assert budget.store.eval_turn_ids(OwnerCaller(OWNER_B, claims(OWNER_B))) == []  # the view runs under the caller's RLS
+
+
+# --- a turn that fails after a paid call (laadtushar/splinter#213, gap 3) ----------------------------------------------
+
+def spent(db_url) -> float:
+    budget, c = budget_for(db_url)
+    with c:
+        return budget.spend(OWNER, month_of(NOW))
+
+
+def failed_turns(db_url):
+    with psycopg.connect(db_url, autocommit=True) as c:
+        return c.execute("select conversation_id::text, grant_id::text, (usage ->> 'cost_usd')::float8, usage from twin.failed_turn order by created_at").fetchall()
+
+
+EXPANSION = cost_usd("claude-haiku-5-5", Usage(input_tokens=100, output_tokens=20))
+GENERATION = cost_usd(GEN, Usage(1000, 4000, 500, 200))
+
+
+def test_five_failed_turns_are_five_costs_in_the_month_and_the_conversation(db_url):
+    svc = service(db_url, FakeAnthropic(gen=[contract("ok"), "not json"]))
+    first = svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    before = spent(db_url)
+    for _ in range(5):
+        with pytest.raises(UpstreamError):
+            svc.ask(OWNER, first.conversation_id, "again", None)
+    assert spent(db_url) == pytest.approx(before + 5 * (EXPANSION + GENERATION))
+    rows = failed_turns(db_url)
+    assert [(cid, grant) for cid, grant, _, _ in rows] == [(first.conversation_id, None)] * 5
+    assert [c["purpose"] for c in rows[0][3]["calls"]] == ["query expansion", "generation"]
+    assert "again" not in json.dumps(rows[0][3])  # counts only, never text
+    with svc.database.session() as conn:
+        assert svc.database.budget_store(conn, OWNER_A).conversation_spend(OWNER, first.conversation_id) == pytest.approx(spent(db_url))
+
+
+def test_a_turn_that_fails_in_the_claim_check_is_charged_for_the_reply_too(db_url):
+    def broken(claim, lines):
+        raise RuntimeError("no verdict")
+
+    svc = service(db_url, FakeAnthropic(gen=contract("x", claims=[{"text": "he moved", "record_ids": []}]), judge=broken))
+    svc.checker = SimpleNamespace(check=broken)
+    svc.extractor = SimpleNamespace(extract=broken)
+    with pytest.raises(RuntimeError, match="no verdict"):
+        svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    ((_, _, cost, _),) = failed_turns(db_url)
+    assert cost == pytest.approx(EXPANSION + GENERATION)
+
+
+def test_a_finished_turn_writes_no_failed_turn_even_when_what_follows_it_breaks(db_url, monkeypatch):
+    svc = service(db_url, mailer=FakeMailer())
+    svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    monkeypatch.setattr(Budget, "alert", lambda *a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    assert failed_turns(db_url) == [] and spent(db_url) == pytest.approx(2 * (EXPANSION + GENERATION))
+
+
+def test_failed_turns_alone_reach_the_alert_and_the_pause(db_url):
+    seed_grant(db_url)
+    mailer = FakeMailer()
+    cfg = dataclasses.replace(config(), monthly_ceiling_usd=EXPANSION + GENERATION)
+    svc = service(db_url, FakeAnthropic(gen="not json"), cfg=cfg, mailer=mailer)
+    first = svc.ask(GRANTEE, None, "hello", None)
+    with pytest.raises(UpstreamError):
+        svc.ask(GRANTEE, first.conversation_id, "hello", None, agree=True)
+    assert len(mailer.sent) == 2 and failed_turns(db_url)[0][:2] == (first.conversation_id, GRANT)
+    svc.ask(GRANTEE, first.conversation_id, "hello", None)
+    assert last_turn(db_url)[0] == "paused"
+
+
+def test_a_grantee_whose_grant_ends_during_the_turn_is_still_charged(db_url):
+    seed_grant(db_url)
+
+    def revoke(kw):
+        with psycopg.connect(db_url, autocommit=True) as c:
+            c.execute("update access.grant set status = 'revoked', revoked_at = now() where id = %s", [GRANT])
+        return "not json"
+
+    svc = service(db_url, FakeAnthropic(gen=revoke))
+    first = svc.ask(GRANTEE, None, "hello", None)
+    with pytest.raises(UpstreamError):
+        svc.ask(GRANTEE, first.conversation_id, "hello", None, agree=True)
+    assert spent(db_url) == pytest.approx(EXPANSION + GENERATION)
+
+
+def test_a_charge_that_cannot_be_written_is_logged_with_its_amount_and_never_hides_the_error(db_url, caplog):
+    svc = service(db_url, FakeAnthropic(gen="not json"))
+    real, sessions = svc.database.session, []
+
+    def session():
+        sessions.append(1)
+        if len(sessions) > 1:
+            raise psycopg.OperationalError("down")
+        return real()
+
+    svc.database.session = session
+    with caplog.at_level("INFO", logger="splinter.twin"), pytest.raises(UpstreamError):
+        svc.ask(OWNER, None, "hi", None, relationship=CLASS_1)
+    (lost,) = [r.fields for r in caplog.records if r.event == "failed_turn_not_charged"]
+    assert lost["cost_usd"] == pytest.approx(EXPANSION + GENERATION) and (lost["error"], lost["charging_error"]) == ("UpstreamError", "OperationalError")
+
+
+def test_only_the_callers_own_conversation_can_be_charged_and_nobody_writes_the_table_directly(db_url):
+    seed_grant(db_url)
+    svc = service(db_url)
+    mine = svc.ask(OWNER, None, "hi", None, relationship=CLASS_1).conversation_id
+    theirs = ledger(db_url, 0.0, owner=OWNER_B)
+    usage = {"cost_usd": 1.0}
+    with svc.database.session() as conn:
+        store = svc.database.budget_store(conn, OWNER_A)
+        assert not store.charge_failed_turn(OWNER, theirs, usage) and not store.charge_failed_turn(GRANTEE, mine, usage)
+        assert store.charge_failed_turn(OWNER, mine, usage)
+        assert store.conversation_spend(GRANTEE, mine) == 0  # a Grantee sees its own rows only
+        for caller in (OWNER, GRANTEE):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), as_caller(conn, caller):
+                conn.execute("insert into twin.failed_turn (conversation_id, owner_id, usage) values (%s, %s, '{}')", [mine, OWNER_A])
+
+
+def test_the_live_database_stops_a_statement_that_runs_too_long(db_url):
+    with Database(db_url, statement_seconds=0.2).session() as conn, pytest.raises(psycopg.errors.QueryCanceled):
+        conn.execute("select pg_sleep(5)")
+    with Database(db_url).session() as conn:
+        assert conn.execute("show statement_timeout").fetchone() == ("0",)  # imports and exports keep no limit

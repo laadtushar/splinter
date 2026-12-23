@@ -71,6 +71,9 @@ from .rating import RatingService
 from .review import ReviewService
 from .vignettes import bank_from_env
 
+TURN_SECONDS = 100.0  # the model calls of one request; Cloud Run drops the request later than this (scripts/deploy_owner.sh)
+STATEMENT_SECONDS = 15.0  # one database statement
+
 
 def build_app():
     import anthropic  # the `serve` extra; imported here so tests and the rest of the package do not need it
@@ -81,12 +84,12 @@ def build_app():
     vault = vault_from_env(os.environ, friend_chat=frozen is not None)
     mailer = mailer_from_env(os.environ, friend_chat=frozen is not None)
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
-    service = AskService(config=config, database=Database(os.environ["DATABASE_URL"]),
+    service = AskService(config=config, database=Database(os.environ["DATABASE_URL"], statement_seconds=STATEMENT_SECONDS),
                          embedder=embedder_for(config),  # CPU, in-process, self-hosted only (S9): loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
                          mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),  # re-read every turn
-                         brief=brief_from_env(os.environ))
+                         brief=brief_from_env(os.environ), turn_seconds=TURN_SECONDS)
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
     grants = GrantAdminService(service.database, service.config.owner_id)

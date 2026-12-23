@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,12 +18,12 @@ from starlette.testclient import TestClient  # noqa: E402
 from splinter.store.database import Database  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 
-from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, bearer, config  # noqa: E402
+from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, bearer, config, contract  # noqa: E402
 from twin_fixtures import OWNER_A, OWNER_B, FakeEmbedder, synthetic_records  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
@@ -199,6 +200,27 @@ def test_a_failing_model_call_is_a_502_and_writes_no_turn(db_url):
     r = ask(http, {"conversation_id": None, "message": "hi"})
     assert r.status_code == 502 and "sk-ant" not in r.text
     assert rows(db_url, "select count(*) from twin.twin_turn")[0][0] == 0
+
+
+def test_a_turn_that_runs_out_of_time_stops_calling_answers_502_and_writes_no_turn(db_url, monkeypatch):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr("splinter.twin.paid.time", SimpleNamespace(monotonic=lambda: clock.now, sleep=lambda s: None))
+    asked = []
+
+    def slow(kw):  # the first draft takes 90 seconds and holds a claim without a citation, which asks for a second one
+        clock.now += 90
+        return contract("x", claims=[{"text": "he moved", "record_ids": []}])
+
+    client = FakeAnthropic(gen=slow)
+    client.with_options = lambda **kw: asked.append(kw["timeout"]) or client
+    service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(),
+                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client),
+                         extractor=HaikuClaimExtractor(client), turn_seconds=91.0)
+    http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
+    r = ask(http, {"conversation_id": None, "message": "hi"})
+    assert (r.status_code, r.json()) == (502, {"error": "upstream_unavailable"})
+    assert asked == [91.0, 91.0] and len(client.of("generation")) == 1  # one second left: nothing more was started
+    assert rows(db_url, "select count(*) from twin.twin_turn") == [(0,)] and rows(db_url, "select count(*) from twin.failed_turn") == [(1,)]
 
 
 def test_an_unreachable_jwks_is_a_503_and_does_no_work(db_url):

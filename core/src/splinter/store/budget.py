@@ -12,6 +12,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
+from psycopg.types.json import Jsonb
+
 from ..twin.caller import Caller
 from .session import as_caller
 
@@ -24,7 +26,7 @@ class PostgresBudgetStore:
         self.conn, self.owner_id = conn, owner_id
 
     def month_spend(self, caller: Caller, start: datetime, end: datetime) -> float:
-        """Sum of `usage.cost_usd` over this Owner's turns created in [start, end), every caller's."""
+        """Sum of `usage.cost_usd` over this Owner's turns created in [start, end), every caller's, failed ones included."""
         with as_caller(self.conn, caller):
             (total,) = self.conn.execute("select twin.month_spend(%s, %s)", [start, end]).fetchone()
         return float(total)
@@ -32,9 +34,17 @@ class PostgresBudgetStore:
     def conversation_spend(self, caller: Caller, conversation_id: str) -> float:
         with as_caller(self.conn, caller):
             (total,) = self.conn.execute(
-                "select coalesce(sum((usage ->> 'cost_usd')::numeric), 0) from twin.twin_turn "
-                "where conversation_id = %s and owner_id = %s", [conversation_id, self.owner_id]).fetchone()
+                "select coalesce(sum((usage ->> 'cost_usd')::numeric), 0) from ("
+                "select usage from twin.twin_turn where conversation_id = %(c)s and owner_id = %(o)s union all "
+                "select usage from twin.failed_turn where conversation_id = %(c)s and owner_id = %(o)s) t",
+                {"c": conversation_id, "o": self.owner_id}).fetchone()
         return float(total)
+
+    def charge_failed_turn(self, caller: Caller, conversation_id: str, usage: dict) -> bool:
+        """Record what a request that failed had spent. False when the conversation is not the caller's."""
+        with as_caller(self.conn, caller):
+            (done,) = self.conn.execute("select twin.charge_failed_turn(%s, %s)", [conversation_id, Jsonb(usage)]).fetchone()
+        return bool(done)
 
     def claim_alert(self, caller: Caller, month: date, level: int) -> bool:
         """True when this call recorded the (Owner, month, level) alert, false when it already existed."""

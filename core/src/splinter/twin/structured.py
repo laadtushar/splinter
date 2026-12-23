@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from .errors import UpstreamError
+from .paid import send
 from .pricing import Usage
 
 
@@ -31,10 +32,7 @@ def create_structured(client: Any, *, model: str, system: Any, messages: Sequenc
                       what: str) -> tuple[dict, Usage]:
     """Send one request and return (parsed JSON object, usage). `params` carries `max_tokens` and
     `output_config`; `what` names the call in error messages."""
-    try:
-        r = client.messages.create(model=model, system=system, messages=list(messages), **params)
-    except Exception as e:  # SDK errors can echo request details; keep only the type
-        raise UpstreamError(f"{what} failed: {type(e).__name__}") from None
+    r = send(client, what=what, model=model, system=system, messages=list(messages), **params)
     stop = getattr(r, "stop_reason", None)
     if stop in ("max_tokens", "refusal"):
         raise UpstreamError(f"{what} returned no usable answer (stop_reason={stop})")
