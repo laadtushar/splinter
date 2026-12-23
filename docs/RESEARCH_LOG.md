@@ -1650,6 +1650,15 @@ Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing 
 - FOUND [Certain: test], #212: an import can write a line that the freeze-day reader refuses as "not JSON" (U+2028, U+2029, U+0085 inside a message); a replay keeps old rows when a question changed under the same id; the import writes Records and the Vault readable by every account on the machine.
 - OPEN: the fixes wait for the Owner. Those on the live path must land before the freeze or after the last replay.
 
+## 2026-12-23: the web app is tested against the service's own replies
+
+From the modularity review of the same day, issue 3.
+
+- DECIDED: one file, `web/__tests__/service-replies.json`, holds one example of each of the 39 reply shapes the web app reads. A core test takes them from the real service over a throwaway database and fails when the file is out of date. The web tests answer with these examples, and may change a value but never add a field.
+- CHECKED [Certain: test]: every example passes through `web/lib/twin-api.ts` and comes out as the page expects. A field renamed in the file stops the web type check. No reply the web app reads differs from what the service sends.
+- WHY: a rater answers each item once. Before this, a field renamed in the service left both test suites green, and the rating page would have failed for a real person.
+- OPEN: seven reasons for a refusal have no example, because each page shows a general sentence for a reason it does not know.
+
 ## 2026-12-23: what a failed reply costs is counted, and a turn has a time limit
 
 - FOUND [Certain: test]: money spent on a turn that failed was in no total. Five turns whose paid reply could not be used made five paid calls and added USD 0.00 to the month. The study's reply runners (replay, decisions, probes) left a failed item's cost out of `--max-cost-usd` in the same way (laadtushar/splinter#213, gap 3).

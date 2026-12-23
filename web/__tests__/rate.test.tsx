@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { json, makeAuth, NOTICE, SESSION, tokenSession, type AuthMock } from "./helpers";
+import { body, json, makeAuth, served, SESSION, tokenSession, type AuthMock } from "./helpers";
 
 let auth: AuthMock;
 vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
@@ -15,9 +15,13 @@ import { RateApp } from "../components/RateApp";
 const RATER = tokenSession({ grant_id: "g", grant_kind: "grantee" });
 const STRANGER = tokenSession({ grant_id: "s", grant_kind: "stranger" });
 const fetchMock = vi.fn();
-const TRIAL = { id: "g0-t001", kind: "trial", session: 1, question: "real", prompt: "dinner?", left: "haan chalo", right: "maybe later" };
-const POOL = { id: "g0-p001", kind: "pool", session: 1, prompt: "best season?", options: [{ option_id: "o1", text: "rain" }, { option_id: "o2", text: "winter" }] };
-const at = (item: unknown, extra: object = {}) => ({ state: "item", done: 0, total: 3, session_started: false, sessions: 4, item, ...extra });
+const TEXTS = { prompt: "dinner?", left: "haan chalo", right: "maybe later" };
+const trial = (item: object = {}, extra: object = {}) => served("rating_item_trial", { total: 3, ...extra, item: { ...TEXTS, ...item } });
+const pool = () => served("rating_item_pool", {
+  total: 3, item: { id: "g0-p001", prompt: "best season?", options: [{ option_id: "o1", text: "rain" }, { option_id: "o2", text: "winter" }] },
+});
+const done = (total: number) => served("rating_done", { done: total, total });
+const NOTICE = body("rating_notice").notice;
 
 function answer(...replies: Response[]) {
   replies.forEach((r) => fetchMock.mockResolvedValueOnce(r));
@@ -38,7 +42,7 @@ beforeEach(() => {
 
 describe("the rating page", () => {
   it("asks the two registered covariate questions first and needs both", async () => {
-    answer(json({ state: "covariates" }), json(at(TRIAL)));
+    answer(served("rating_covariates"), trial());
     render(<RateApp />);
     expect(await screen.findByRole("group", { name: "How often do you text with the Owner?" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "How familiar are you with AI chat assistants (ChatGPT, Claude...)?" })).toBeInTheDocument();
@@ -52,7 +56,7 @@ describe("the rating page", () => {
   });
 
   it("saves a trial only with a choice and a confidence, and says nothing about right or wrong", async () => {
-    answer(json(at(TRIAL)), json({ state: "done", done: 3, total: 3 }));
+    answer(trial(), done(3));
     const { container } = render(<RateApp />);
     expect(await screen.findByRole("group", { name: "Which is the real reply?" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: /Left.*haan chalo/s }));
@@ -65,9 +69,8 @@ describe("the rating page", () => {
   });
 
   it("asks whether a topic text was seen before only once the choice is saved, then the closing question", async () => {
-    const topic = { ...TRIAL, question: "writing" };
-    const { kind: _kind, question: _question, ...texts } = topic;
-    answer(json(at(topic)), json({ state: "seen", done: 1, total: 1, item: texts }), json({ state: "closing", done: 1, total: 1 }), json({ state: "done", done: 1, total: 1 }));
+    const seen = served("rating_seen", { done: 1, total: 1, item: { id: "g0-t001", ...TEXTS } });
+    answer(trial({ question: "writing" }), seen, served("rating_closing", { done: 1, total: 1 }), done(1));
     render(<RateApp />);
     await screen.findByRole("group", { name: "Which one did the Owner write?" });
     expect(screen.queryByText(/had you seen/)).not.toBeInTheDocument();
@@ -91,7 +94,7 @@ describe("the rating page", () => {
   });
 
   it("ranks a pool by tapping every reply in order", async () => {
-    answer(json(at(POOL)), json({ state: "done", done: 1, total: 1 }));
+    answer(pool(), done(1));
     render(<RateApp />);
     await userEvent.click(await screen.findByRole("button", { name: /winter/ }));
     expect(save()).toBeDisabled();
@@ -102,7 +105,7 @@ describe("the rating page", () => {
   });
 
   it("asks the style question and pauses before each later session", async () => {
-    answer(json(at({ ...TRIAL, session: 2, question: "style" })), json(at({ ...TRIAL, id: "g0-t002", session: 3 })));
+    answer(trial({ session: 2, question: "style" }), trial({ id: "g0-t002", session: 3 }));
     render(<RateApp />);
     expect(await screen.findByText(/Session 1 of 4 is done/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Start session 2 of 4" }));
@@ -116,16 +119,16 @@ describe("the rating page", () => {
   });
 
   it("does not pause a session already started, and asks who wrote a topic text", async () => {
-    answer(json(at({ ...TRIAL, session: 4, question: "writing" }, { session_started: true })));
+    answer(trial({ session: 4, question: "writing" }, { session_started: true }));
     render(<RateApp />);
     expect(await screen.findByRole("group", { name: "Which one did the Owner write?" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Start session/ })).not.toBeInTheDocument();
   });
 
   it("keeps the choice when the save does not get through, and reloads after a conflict", async () => {
-    answer(json(at(TRIAL)));
+    answer(trial());
     fetchMock.mockRejectedValueOnce(new Error("offline"));
-    answer(json({ error: "already_rated" }, 409), json(at({ ...TRIAL, id: "g0-t002", prompt: "next one" })));
+    answer(served("error_already_rated"), trial({ id: "g0-t002", prompt: "next one" }));
     render(<RateApp />);
     await userEvent.click(await screen.findByRole("radio", { name: /Right/ }));
     await userEvent.click(screen.getByRole("radio", { name: "2" }));
@@ -138,7 +141,7 @@ describe("the rating page", () => {
   });
 
   it("gives up on a request that never gets an answer, and points a Grantee to the chat page to withdraw", async () => {
-    answer(json(at(TRIAL)));
+    answer(trial());
     render(<RateApp />);
     await screen.findByText("dinner?");
     expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
@@ -162,18 +165,18 @@ describe("the rating page", () => {
 
   it("shows a stranger the rating notice first and sends the agreement to that version", async () => {
     auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
-    answer(json({ state: "notice", notice: NOTICE }), json(at(TRIAL)));
+    answer(served("rating_notice"), trial());
     render(<RateApp />);
-    expect(await screen.findByLabelText("Notice text")).toHaveTextContent(NOTICE.text);
+    expect(await screen.findByLabelText("Notice text")).toHaveTextContent(NOTICE.text.replace(/\s+/g, " "));
     expect(screen.queryByText("dinner?")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "I agree" }));
     await screen.findByText("dinner?");
-    expect(sent(1)).toEqual(["rating/agree", { version: "1" }]);
+    expect(sent(1)).toEqual(["rating/agree", { version: NOTICE.version }]);
   });
 
   it("lets a stranger withdraw after a confirm step", async () => {
     auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
-    answer(json(at(TRIAL)), json({ withdrawn: true }));
+    answer(trial(), served("withdrawn"));
     render(<RateApp />);
     await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
     await userEvent.click(screen.getByRole("button", { name: "Yes, withdraw and erase my answers" }));
@@ -190,7 +193,7 @@ describe("the rating page", () => {
   });
 
   it("does not load again over a save when the token is refreshed", async () => {
-    answer(json(at(TRIAL)));
+    answer(trial());
     render(<RateApp />);
     await screen.findByText("dinner?");
     const refreshed = tokenSession({ grant_id: "g", grant_kind: "grantee", n: 2 });
@@ -198,7 +201,7 @@ describe("the rating page", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each([["the first load", [json({}, 401)]], ["a save", [json(at(TRIAL)), json({}, 401)]]])(
+  it.each([["the first load", [json({}, 401)]], ["a save", [trial(), json({}, 401)]]])(
     "brings back the sign-in form when %s is refused as signed out", async (_name, replies) => {
       answer(...replies);
       render(<RateApp />);
@@ -214,7 +217,7 @@ describe("the rating page", () => {
 
   it("moves focus to each new screen and around the withdraw step", async () => {
     auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
-    answer(json({ state: "covariates" }), json(at(TRIAL)), json(at({ ...TRIAL, id: "g0-t002", session: 2 })));
+    answer(served("rating_covariates"), trial(), trial({ id: "g0-t002", session: 2 }));
     render(<RateApp />);
     await waitFor(() => expect(screen.getByText("Two questions before you start.")).toHaveFocus());
     await userEvent.click(screen.getByLabelText("1. Never"));
@@ -238,7 +241,7 @@ describe("the rating page", () => {
 
 describe("the rating page with a keyboard or a screen reader", () => {
   it("describes the message with the progress, and says each reply's rank", async () => {
-    answer(json(at(POOL)));
+    answer(pool());
     render(<RateApp />);
     const message = await screen.findByRole("group", { name: "Message" });
     expect(message).toHaveAccessibleDescription("1 of 3 · session 1 of 4 best season?");
@@ -247,7 +250,7 @@ describe("the rating page with a keyboard or a screen reader", () => {
   });
 
   it("gives the pressed button its focus back and announces the same failure again", async () => {
-    answer(json(at(TRIAL)));
+    answer(trial());
     render(<RateApp />);
     await userEvent.click(await screen.findByRole("radio", { name: /Left/ }));
     await userEvent.click(screen.getByRole("radio", { name: "1" }));
@@ -272,7 +275,7 @@ describe("the rating page with a keyboard or a screen reader", () => {
 
   it("describes the withdraw warning and closes it on Escape", async () => {
     auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
-    answer(json(at(TRIAL)));
+    answer(trial());
     render(<RateApp />);
     await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
     expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/your answers are erased/);

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { json, makeAuth, noticeBody, replyBody, NOTICE, type AuthMock } from "./helpers";
+import { body, json, makeAuth, served, type AuthMock } from "./helpers";
 
 let auth: AuthMock;
 vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
@@ -9,6 +9,8 @@ vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
 import { App } from "../components/App";
 
 const fetchMock = vi.fn();
+const NOTICE = body("ask_notice").notice;
+const CONVERSATION = body("ask_notice").conversation_id;
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -31,7 +33,7 @@ function lastBody(call = 0) {
 
 describe("notice and agree flow", () => {
   it("shows the notice with no reply, then resends with agree and shows the reply", async () => {
-    fetchMock.mockResolvedValueOnce(json(noticeBody)).mockResolvedValueOnce(json(replyBody));
+    fetchMock.mockResolvedValueOnce(served("ask_notice")).mockResolvedValueOnce(served("ask_reply"));
     const user = userEvent.setup();
     render(<App />);
     await sendFirst(user);
@@ -45,12 +47,12 @@ describe("notice and agree flow", () => {
 
     await user.click(screen.getByRole("button", { name: "I agree" }));
     expect(await screen.findByText("Hello from the Twin")).toBeInTheDocument();
-    expect(lastBody(1)).toEqual({ conversation_id: "c1", message: "hi there", agree: true });
+    expect(lastBody(1)).toEqual({ conversation_id: CONVERSATION, message: "hi there", agree: true });
     expect(screen.queryByText(NOTICE.text)).not.toBeInTheDocument();
   });
 
   it("labels Twin messages as AI and shows the AI disclosure", async () => {
-    fetchMock.mockResolvedValueOnce(json(replyBody));
+    fetchMock.mockResolvedValueOnce(served("ask_reply"));
     const user = userEvent.setup();
     render(<App />);
     await sendFirst(user);
@@ -60,7 +62,7 @@ describe("notice and agree flow", () => {
   });
 
   it("keeps the notice up when agreeing fails, so it can be retried", async () => {
-    fetchMock.mockResolvedValueOnce(json(noticeBody)).mockResolvedValueOnce(json({ error: "upstream_unavailable" }, 502)).mockResolvedValueOnce(json(replyBody));
+    fetchMock.mockResolvedValueOnce(served("ask_notice")).mockResolvedValueOnce(served("error_upstream_unavailable")).mockResolvedValueOnce(served("ask_reply"));
     const user = userEvent.setup();
     render(<App />);
     await sendFirst(user);
@@ -72,7 +74,7 @@ describe("notice and agree flow", () => {
   });
 
   it("'Not now' sends nothing more and gives the message back", async () => {
-    fetchMock.mockResolvedValueOnce(json(noticeBody));
+    fetchMock.mockResolvedValueOnce(served("ask_notice"));
     const user = userEvent.setup();
     render(<App />);
     await sendFirst(user);
@@ -92,18 +94,18 @@ describe("error statuses", () => {
   }
 
   it("403 grant_inactive shows that access ended", async () => {
-    await failWith(json({ error: "grant_inactive" }, 403));
+    await failWith(served("error_grant_inactive"));
     expect(await screen.findByRole("heading", { name: "Access ended" })).toBeInTheDocument();
     expect(screen.getByText("Your access to this chat has ended.")).toBeInTheDocument();
   });
 
   it("a plain 403 (a token minted after revocation) also shows that access ended", async () => {
-    await failWith(json({ error: "forbidden" }, 403));
+    await failWith(served("error_forbidden"));
     expect(await screen.findByRole("heading", { name: "Access ended" })).toBeInTheDocument();
   });
 
   it("403 friend_chat_closed says the chat is not open yet and keeps the message", async () => {
-    await failWith(json({ error: "friend_chat_closed" }, 403));
+    await failWith(served("error_friend_chat_closed"));
     expect(await screen.findByText(/not open yet/)).toBeInTheDocument();
     expect(screen.getByLabelText("Your message")).toHaveValue("my question");
   });
@@ -111,7 +113,7 @@ describe("error statuses", () => {
   it("429 asks to slow down, honours Retry-After and disables Send meanwhile", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const user = await failWith(json({ error: "rate_limited" }, 429, { "Retry-After": "7" }));
+      const user = await failWith(served("error_rate_limited", {}, { "Retry-After": "7" }));
       expect(await screen.findByText(/too quickly.*7 seconds/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
       expect(user).toBeTruthy();
@@ -137,7 +139,7 @@ describe("error statuses", () => {
   });
 
   it("401 signs the user out with a message", async () => {
-    await failWith(json({ error: "unauthenticated" }, 401));
+    await failWith(served("error_unauthenticated"));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(auth.signOut).toHaveBeenCalled();
     expect(screen.getByText(/session has ended/)).toBeInTheDocument();
@@ -159,7 +161,7 @@ describe("withdraw", () => {
   });
 
   it("posts /v1/withdraw with the bearer, signs out and shows a confirmation", async () => {
-    fetchMock.mockResolvedValueOnce(json({ withdrawn: true }));
+    fetchMock.mockResolvedValueOnce(served("withdrawn"));
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Withdraw" }));
@@ -172,7 +174,7 @@ describe("withdraw", () => {
   });
 
   it("stays signed in and says so when withdrawal fails", async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: "upstream_unavailable" }, 502));
+    fetchMock.mockResolvedValueOnce(served("error_upstream_unavailable"));
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Withdraw" }));

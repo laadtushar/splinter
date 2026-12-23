@@ -474,7 +474,7 @@
 <li>The rating page carries the most risk. Friends and strangers rate each item once, so a silent mismatch there loses study data that cannot be collected again.</li>
 </ul>
 <h3>Recommended Improvement</h3>
-<p>Make the contract one shared file. The Python tests already produce real replies for each route: let them save one example per reply shape to a JSON file, and fail when the file is out of date. The web tests then read those examples instead of invented ones. Do this before any rater is invited.</p>
+<p>Make the contract one shared file. The Python tests already produce real replies for each route: let them save one example per reply shape to a JSON file, and fail when the file is out of date. The web tests then read those examples instead of invented ones. Do this before any rater is invited. Closed on 2026-12-23, by <code>web/__tests__/service-replies.json</code>.</p>
 <p><strong>Trade-off.</strong> One generated file to keep in the repository. A full API description with generated TypeScript types would also check types, but needs a new tool and a rewrite of the routes, which four small pages do not justify yet.</p>
 </div>
 <div class="issue">

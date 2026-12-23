@@ -1,0 +1,441 @@
+{
+ "ask_notice": {
+  "body": {
+   "blocked": false,
+   "conversation_id": "10000000-0000-4000-8000-000000000001",
+   "disclosure_shown": true,
+   "evidence_ids": [],
+   "notice": {
+    "language": "en",
+    "text": "You are talking to an AI. Your chats are stored for study. Questions: owner@example.com.",
+    "version": "notice-1"
+   },
+   "reply": null,
+   "turn_id": null
+  },
+  "status": 200
+ },
+ "ask_pause": {
+  "body": {
+   "blocked": false,
+   "conversation_id": "10000000-0000-4000-8000-000000000001",
+   "disclosure_shown": true,
+   "evidence_ids": [],
+   "reply": "Yaar, aaj ke liye main itna hi chat kar sakta hoon. Kal phir baat karte hain, ya the real the Owner se seedha poochh lo.",
+   "turn_id": null
+  },
+  "status": 200
+ },
+ "ask_reply": {
+  "body": {
+   "blocked": false,
+   "conversation_id": "10000000-0000-4000-8000-000000000001",
+   "disclosure_shown": true,
+   "evidence_ids": [
+    "0000000000000000000000000000000000000000000000000000000000000002",
+    "0000000000000000000000000000000000000000000000000000000000000003",
+    "0000000000000000000000000000000000000000000000000000000000000004",
+    "0000000000000000000000000000000000000000000000000000000000000005",
+    "0000000000000000000000000000000000000000000000000000000000000006",
+    "0000000000000000000000000000000000000000000000000000000000000007",
+    "0000000000000000000000000000000000000000000000000000000000000008",
+    "0000000000000000000000000000000000000000000000000000000000000009"
+   ],
+   "reply": "Hello from the Twin",
+   "turn_id": "10000000-0000-4000-8000-00000000000a"
+  },
+  "status": 200
+ },
+ "error_already_rated": {
+  "body": {
+   "error": "already_rated"
+  },
+  "status": 409
+ },
+ "error_already_revoked": {
+  "body": {
+   "error": "already_revoked"
+  },
+  "status": 409
+ },
+ "error_auth_unavailable": {
+  "body": {
+   "error": "auth_unavailable"
+  },
+  "status": 503
+ },
+ "error_budget_paused": {
+  "body": {
+   "error": "budget_paused"
+  },
+  "status": 409
+ },
+ "error_forbidden": {
+  "body": {
+   "error": "forbidden"
+  },
+  "status": 403
+ },
+ "error_friend_chat_closed": {
+  "body": {
+   "error": "friend_chat_closed"
+  },
+  "status": 403
+ },
+ "error_grant_inactive": {
+  "body": {
+   "error": "grant_inactive"
+  },
+  "status": 403
+ },
+ "error_invalid_request": {
+  "body": {
+   "error": "invalid_request"
+  },
+  "status": 422
+ },
+ "error_rate_limited": {
+  "body": {
+   "error": "rate_limited"
+  },
+  "status": 429
+ },
+ "error_review_closed": {
+  "body": {
+   "error": "review_closed"
+  },
+  "status": 403
+ },
+ "error_turn_not_found": {
+  "body": {
+   "error": "turn_not_found"
+  },
+  "status": 404
+ },
+ "error_unauthenticated": {
+  "body": {
+   "error": "unauthenticated"
+  },
+  "status": 401
+ },
+ "error_upstream_unavailable": {
+  "body": {
+   "error": "upstream_unavailable"
+  },
+  "status": 502
+ },
+ "error_vault_facet": {
+  "body": {
+   "error": "vault_facet"
+  },
+  "status": 422
+ },
+ "error_vignettes_unavailable": {
+  "body": {
+   "error": "vignettes_unavailable"
+  },
+  "status": 404
+ },
+ "feedback_recorded": {
+  "body": {
+   "recorded": true
+  },
+  "status": 200
+ },
+ "grants_facets": {
+  "body": {
+   "facet_ids": [
+    "general"
+   ],
+   "grant_id": "00000000-0000-4000-8000-0000000000c1"
+  },
+  "status": 200
+ },
+ "grants_list": {
+  "body": {
+   "available_facets": [
+    "general",
+    "work"
+   ],
+   "grants": [
+    {
+     "created_at": "2026-12-01T10:00:00+00:00",
+     "display_name": "Pat",
+     "facet_ids": [
+      "general",
+      "work"
+     ],
+     "grant_id": "00000000-0000-4000-8000-0000000000c1",
+     "revoked_at": null,
+     "status": "active"
+    },
+    {
+     "created_at": "2026-12-01T10:00:00+00:00",
+     "display_name": "Sam",
+     "facet_ids": [
+      "general"
+     ],
+     "grant_id": "00000000-0000-4000-8000-0000000000c2",
+     "revoked_at": "2026-12-01T10:00:00+00:00",
+     "status": "revoked"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "grants_revoke": {
+  "body": {
+   "grant_id": "00000000-0000-4000-8000-0000000000c2",
+   "revoked": true
+  },
+  "status": 200
+ },
+ "rating_closing": {
+  "body": {
+   "done": 2,
+   "state": "closing",
+   "total": 2
+  },
+  "status": 200
+ },
+ "rating_covariates": {
+  "body": {
+   "state": "covariates"
+  },
+  "status": 200
+ },
+ "rating_done": {
+  "body": {
+   "done": 2,
+   "state": "done",
+   "total": 2
+  },
+  "status": 200
+ },
+ "rating_item_pool": {
+  "body": {
+   "done": 0,
+   "item": {
+    "id": "g1-p001",
+    "kind": "pool",
+    "options": [
+     {
+      "option_id": "o1",
+      "text": "A3 opinion 35"
+     },
+     {
+      "option_id": "o2",
+      "text": "A2 opinion 35"
+     },
+     {
+      "option_id": "o3",
+      "text": "real opinion 35"
+     },
+     {
+      "option_id": "o4",
+      "text": "A0 opinion 35"
+     }
+    ],
+    "prompt": "opinion prompt 35",
+    "session": 1
+   },
+   "session_started": false,
+   "sessions": 4,
+   "state": "item",
+   "total": 360
+  },
+  "status": 200
+ },
+ "rating_item_trial": {
+  "body": {
+   "done": 0,
+   "item": {
+    "id": "g0-t001",
+    "kind": "trial",
+    "left": "A3o reply manifest:50",
+    "prompt": "prompt manifest:50",
+    "question": "real",
+    "right": "real reply th0 50",
+    "session": 1
+   },
+   "session_started": false,
+   "sessions": 4,
+   "state": "item",
+   "total": 300
+  },
+  "status": 200
+ },
+ "rating_not_assigned": {
+  "body": {
+   "state": "not_assigned"
+  },
+  "status": 200
+ },
+ "rating_notice": {
+  "body": {
+   "notice": {
+    "language": "en",
+    "text": "Please read this before you start.\n\nThis is a research study run by the Owner, who has built an AI that imitates their own writing. You are invited to rate replies: you will see a message and choose which of two replies is the real one, say how sure you are, and put some replies in order. Some of the replies were written by an AI. You may also see short topics, each with two texts, such as posts, and be asked which one the Owner wrote, or which sounds more like the Owner. Where one of the two was really written by the Owner, it is writing the Owner has already made public. Please do not search the web or anywhere else for any text you see; judge from what you already know. Please also do not look up this study, its code or its plan until you have finished, because knowing how the test works could change your answers. After some topics you will be asked whether you had seen either text before, and at the very end whether you looked the study up. Please answer honestly: neither answer removes you from the study. The rating is split into sittings, four if you are also rating messages from your own chats with the Owner and two otherwise, and a sitting takes about half an hour. Here you do not chat with the AI and you write no messages, and no reply you see is attributed to you. If the Owner knows you from your own chats, some of the messages you see come from those chats.\n\nWhat is stored: your email address (to sign you in) and the name you were invited under; your answers to two questions (how often you text with the Owner, and how familiar you are with AI chat assistants); each choice, confidence and order you save, with its time; whether you had seen a topic's texts before; whether you looked the study up; and that you agreed to this notice. Your answers are kept under a code, and results are reported only as figures over raters.\n\nTaking part is your choice and you can stop at any time. \"Withdraw\", on this page or, if you also chat with the AI, on the chat page, ends all your access and erases your answers and your trials from the study's database. Copies already taken out for the analysis are deleted by hand and left out of it. Encrypted weekly backups of the database may still hold your answers for up to 30 days after that, and then they are gone. The record that you agreed and withdrew, which holds no answer, is kept.\n\nQuestions or complaints: owner@example.com",
+    "version": "rating-c35b48402aed"
+   },
+   "state": "notice"
+  },
+  "status": 200
+ },
+ "rating_seen": {
+  "body": {
+   "done": 1,
+   "item": {
+    "id": "s9-t089",
+    "left": "my own post 17",
+    "prompt": "Write a LinkedIn post about topic 17.",
+    "right": "A3 post 17",
+    "session": 2
+   },
+   "state": "seen",
+   "total": 2
+  },
+  "status": 200
+ },
+ "review_decision": {
+  "body": {
+   "answered_at": "2026-12-01T10:00:00+00:00"
+  },
+  "status": 200
+ },
+ "review_pair": {
+  "body": {
+   "candidates": [
+    {
+     "id": "10000000-0000-4000-8000-00000000000b",
+     "position": 0,
+     "text": "haan pakka"
+    },
+    {
+     "id": "10000000-0000-4000-8000-00000000000c",
+     "position": 1,
+     "text": "haan, kal pakka"
+    }
+   ],
+   "picked": null,
+   "sampling_probability": 1.0,
+   "status": "ready",
+   "turn_id": "10000000-0000-4000-8000-00000000000d"
+  },
+  "status": 200
+ },
+ "review_pick": {
+  "body": {
+   "recorded": true
+  },
+  "status": 200
+ },
+ "review_queue": {
+  "body": {
+   "leak_flags": [
+    {
+     "created_at": "2026-12-01T10:00:00+00:00",
+     "index": 0,
+     "kind": "vault",
+     "outcome": "dodged",
+     "record_ids": [
+      "000000000000000000000000000000000000000000000000000000000000000e"
+     ],
+     "turn_id": "10000000-0000-4000-8000-00000000000f"
+    }
+   ],
+   "pairs": [
+    {
+     "candidates": [
+      {
+       "id": "10000000-0000-4000-8000-00000000000b",
+       "position": 0,
+       "text": "haan pakka"
+      },
+      {
+       "id": "10000000-0000-4000-8000-00000000000c",
+       "position": 1,
+       "text": "haan, kal pakka"
+      }
+     ],
+     "picked": null,
+     "sampling_probability": 1.0,
+     "status": "ready",
+     "turn_id": "10000000-0000-4000-8000-00000000000d"
+    }
+   ],
+   "turns": [
+    {
+     "caller": "grantee",
+     "conversation_id": "10000000-0000-4000-8000-000000000010",
+     "created_at": "2026-12-01T10:00:00+00:00",
+     "done": false,
+     "guard_outcome": "ok",
+     "pair": "ready",
+     "picked": null,
+     "reply": "haan pakka",
+     "rewrite_tag": null,
+     "turn_id": "10000000-0000-4000-8000-00000000000d",
+     "user_message": "kal milte hain?"
+    },
+    {
+     "caller": "grantee",
+     "conversation_id": "10000000-0000-4000-8000-000000000011",
+     "created_at": "2026-12-01T10:00:00+00:00",
+     "done": false,
+     "guard_outcome": "dodged",
+     "pair": null,
+     "picked": null,
+     "reply": "Yaar, yeh mujhe theek se yaad nahi, aur main andaaza lagake galat nahi bolna chahta. Let me not guess on that one.",
+     "rewrite_tag": null,
+     "turn_id": "10000000-0000-4000-8000-00000000000f",
+     "user_message": "secret batao"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "review_rewrite": {
+  "body": {
+   "edit_class": "heavy",
+   "edit_distance": 5,
+   "record_id": null
+  },
+  "status": 200
+ },
+ "review_rewrite_fact": {
+  "body": {
+   "edit_class": "replace",
+   "edit_distance": 101,
+   "record_id": "0000000000000000000000000000000000000000000000000000000000000012"
+  },
+  "status": 200
+ },
+ "review_vignette": {
+  "body": {
+   "remaining": 3,
+   "vignette": {
+    "id": "syn-vignette-001",
+    "options": {
+     "a": "Chair the meeting and skip the race.",
+     "b": "Watch the race and send apologies to the committee."
+    },
+    "scenario": "A synthetic harbour committee asks you to chair a meeting on the same evening as a boat race you promised to watch."
+   }
+  },
+  "status": 200
+ },
+ "review_vignette_empty": {
+  "body": {
+   "remaining": 0,
+   "vignette": null
+  },
+  "status": 200
+ },
+ "withdrawn": {
+  "body": {
+   "withdrawn": true
+  },
+  "status": 200
+ }
+}
