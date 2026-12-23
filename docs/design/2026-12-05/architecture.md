@@ -63,6 +63,7 @@ The decisive choice is co-locating the three most volatile, most knowledge-shari
 8. **Floor-plus-decay recency kernels** replace pure exponential decay (research/consciousness.md).
 
 ## Unresolved Risks
+- **Now: the live service under failure.** Load, limits, recovery, growth past one Owner, and six gaps to close before the first deployment: [live service design](../2026-12-23/live-service.md).
 - **Web reads Transcripts directly (minor imbalance).** Now: the web already goes through the Twin API only. Revisit if the Transcript schema changes more than twice, or in v2 when Grantee UI grows; move behind `/v1/transcripts`.
 - **Vault operator-readable.** Revisit before a second Owner joins (v2): browser-side encryption or per-Owner keys in a KMS.
 - **Vault inference under Grants.** Release gate on the red-team leakage rate; fall back to "never under a Grant" if the rate cannot be pushed below threshold.

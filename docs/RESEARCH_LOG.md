@@ -1628,3 +1628,14 @@ Report: `docs/modularity-review/2026-12-23/`. The tests below used invented mess
 - FOUND [Certain: test]: with an empty frozen test set the live service opens friend chat, while the learning export and voice training refuse. The study is not affected: its set has items.
 - FOUND [Certain: read]: no test compares the service's replies with the web app's copy of their format. Every field name matches today.
 - RECOMMENDED, not built: one import route and a guard in `splinter.store.load` before the next import; shared example replies before any rater is invited; no change to the live path between the freeze and the last replay.
+
+## 2026-12-23: live service design, and faults found while writing it
+
+Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing ran on a real host. Tracked in #213 and #212.
+
+- FOUND [Certain: run on a stand-in]: loading `bge-m3` the way the service does at start, with its files held in memory as on Cloud Run and the image's library versions (torch 2.16.0, transformers 4.57.6, sentence-transformers 5.7.0), is killed at the 4 GiB the deploy script asks for. `multilingual-e5-large-instruct` peaked at 3.84 GiB and `Qwen3-Embedding-0.6B` at 3.83 GiB, before the web server. The benchmark of 2026-12-18 measured the process alone, not the files beside it.
+- FOUND [Certain: test]: a turn that fails after a paid call leaves no cost in the ledger (5 failed turns, 5 paid calls, USD 0.00). FOUND [Certain: read]: the replay, decision and probe runners also leave a failed item's cost out of their cap.
+- FOUND [Certain: test]: started the way the image starts it, the service writes none of its own log events.
+- FOUND [Certain: read]: a turn has no deadline of its own, the weekly encrypted backup is a public download, and nothing alerts on errors.
+- FOUND [Certain: test], #212: an import can write a line that the freeze-day reader refuses as "not JSON" (U+2028, U+2029, U+0085 inside a message); a replay keeps old rows when a question changed under the same id; the import writes Records and the Vault readable by every account on the machine.
+- OPEN: the fixes wait for the Owner. Those on the live path must land before the freeze or after the last replay.
