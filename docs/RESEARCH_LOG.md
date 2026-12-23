@@ -1705,3 +1705,15 @@ Tracked in #212. Invented text only.
 - DECIDED: an import writes its files only after all messages are processed, each in one step and the Vault first, so a run that fails leaves the earlier files whole.
 - DECIDED: a test reads the source and fails on a new hand-written reader or writer of private files; each exception is listed with its reason (`tests/test_private_files_rule.py`).
 - UNCHANGED: what the files hold. Only the order of the keys inside a line of the H2a runner's results changed, and none had been made.
+
+## 2026-12-23: the backup moves to the private repository and runs daily
+
+Gap 5 of laadtushar/splinter#213. The Owner agreed on 2026-12-23. Invented rows only.
+
+- DECIDED: this repository keeps the job, without a schedule, and each Owner's private data repository calls it once a day. The encrypted file is stored where the job runs, and the job stops with an error for a repository that is not private.
+- FOUND [Certain: run]: with its search vector one stored row adds about 4.5 KB to an encrypted dump, and about 0.1 KB without it. A private repository on GitHub Free has 500 MB for such files, so 30 daily copies fit only without the vectors.
+- DECIDED: the vectors of Records and their units are left out, and the embedding job computes them again after a restore. Everything else is kept, including Records the Owner added in the live app, which exist nowhere else.
+- CHECKED [Certain: test]: a dump restored into a new database gives back every row of every table, with text COPY has to escape and with a column added by a later migration; the embedding job then fills the vectors. When the rows cannot be read, nothing is written and the run fails. A database with short time limits, as Supabase has, is still dumped whole.
+- FOUND [Certain: read]: the deployment guide allowed the direct database address, which GitHub's machines cannot reach. It now asks for the session pooler. A run started from the private repository passed the privacy check, the checkout and the install, and stopped at the two missing secrets.
+- CHANGED: the rating notice says daily backups instead of weekly ones. Nobody had agreed to the earlier text. The 30 days stay the same.
+- OPEN: no dump of a live database has been made, because none exists yet. The schedule starts with the two secrets (`deploy/README.md`, step 13).

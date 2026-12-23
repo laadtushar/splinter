@@ -15,9 +15,9 @@ The data stores in scope:
 | Store | What it holds | Where the notice comes from |
 |---|---|---|
 | Supabase Postgres (one project per Owner) | pseudonymised Records, Grants, consent records, Transcripts, feedback | Supabase email (step 3) |
-| Cloud Run service and its secrets | the Supabase service key and the Anthropic key (the pseudonym key is never mounted: it lives only in the private data repo, and the Twin needs no key at reply time) | Google Cloud email (step 3) |
+| Cloud Run service and its secrets | the database address with the `twin_core` password, the Anthropic key and the Owner config; if set, the JWT secret, the Resend key, the frozen manifest, the Vault index with its key, and the vignette files. The Supabase service-role key and the pseudonym key are never mounted | Google Cloud email (step 3) |
 | Private data repo | real Records, labels, consent records, the pseudonym key | GitHub, or you notice it |
-| GitHub Actions artifact `splinter-db-dump` | encrypted weekly dump of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
+| Artifact `splinter-db-dump` of the private data repo | encrypted daily dump, 30 days, of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
 | Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
 | Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
 
@@ -31,7 +31,7 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 
 1. **Note the time.** Done when you have a line "aware at <UTC time>" in a private note (not in this repo).
 2. **Pause the service.** Set the Cloud Run service to zero traffic or delete its public access. Done when a request to the Twin URL from outside returns an error, not a reply.
-3. **Revoke keys.** Rotate, in this order: the Supabase service role key and JWT signing keys, the Cloud Run secrets, the Anthropic API key, the Resend API key, the `DUMP_PASSPHRASE` and `SUPABASE_DB_URL` GitHub secrets. Revoke any Grantee session you suspect. Done when each old key fails a test call and the new keys are stored only in the secret manager.
+3. **Revoke keys.** Rotate, in this order: the Supabase service role key and JWT signing keys, the Cloud Run secrets, the Anthropic API key, the Resend API key, the `DUMP_PASSPHRASE` and `SUPABASE_DB_URL` secrets of the private data repository. Revoke any Grantee session you suspect. Done when each old key fails a test call and the new keys are stored only in the secret manager.
 4. **Preserve logs.** Export Supabase, Cloud Run and GitHub Actions logs for the 30 days before the time of awareness. Store them in the private data repo, never in this repo. Done when the export exists and its file hashes are noted.
 5. **Do not delete evidence.** Do not drop tables, rewrite history or delete the artifact until the review in step 7. Done when nothing in the affected stores has been deleted since you noted the time.
 

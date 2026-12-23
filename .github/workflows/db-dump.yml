@@ -1,18 +1,35 @@
 name: DB dump
-# Weekly off-platform backup of the Twin's Supabase Postgres (spec §12 item 1).
-# Needs two repository secrets: SUPABASE_DB_URL and DUMP_PASSPHRASE. Without them the run fails
-# with a message saying which is missing, so a missing backup is never silent.
+# Backup of one Owner's Supabase Postgres (spec §12 item 1). This repository is public, so the job never runs here: it has
+# no schedule, and each Owner's PRIVATE data repository calls it once a day (deploy/README.md, step 13), which is also where
+# the encrypted file is stored. A missing secret fails the run with a message naming it, so a missing backup is never silent.
 on:
-  schedule:
-    - cron: "17 3 * * 0"  # Sundays 03:17 UTC
-  workflow_dispatch:
+  workflow_call:
+    secrets:
+      SUPABASE_DB_URL: {required: false}  # false: the "Check" step names what is missing
+      DUMP_PASSPHRASE: {required: false}
 permissions:
   contents: read
 jobs:
   dump:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - name: Refuse a public repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = "true" ] && exit 0
+          echo "::error::No dump was made: a dump is stored in the repository that runs it, and this one is not private."
+          exit 1
       - uses: actions/checkout@v4
+        with:  # this file's own repository and commit, not the caller's
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Install a pg_dump at least as new as the server (Supabase runs Postgres 17)
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null
       - name: Check secrets
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -25,18 +42,13 @@ jobs:
             echo "::error::No dump was made: repository secret(s) not set:$missing. See docs/ops/db-restore.md."
             exit 1
           fi
-      - name: Install a pg_dump at least as new as the server (Supabase runs Postgres 17)
-        run: |
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-          sudo apt-get install -y --no-install-recommends postgresql-client-17 >/dev/null
       - name: Dump and encrypt
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           DUMP_PASSPHRASE: ${{ secrets.DUMP_PASSPHRASE }}
           PATH: /usr/lib/postgresql/17/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: scripts/db_dump.sh dumps
-      # The repo is public and so are its artifacts: only the AES-256 encrypted file is uploaded.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4  # the encrypted file only
         with:
           name: splinter-db-dump
           path: dumps/*.gpg

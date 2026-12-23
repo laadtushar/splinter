@@ -67,12 +67,13 @@ done
 **Done when:** every file printed with no error, and
 
 ```
-psql "$DIRECT_DB_URL" -At -c "select count(*) from information_schema.tables where table_schema in ('records','access','twin') and table_type = 'BASE TABLE'"          # 16
+psql "$DIRECT_DB_URL" -At -c "select count(*) from information_schema.tables where table_schema in ('records','access','twin') and table_type = 'BASE TABLE'"
+cat supabase/migrations/*.sql | grep -c '^create table'          # the same number
 psql "$DIRECT_DB_URL" -At -c "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('records','access','twin') and c.relkind = 'r' and not c.relrowsecurity"   # 0
 psql "$DIRECT_DB_URL" -At -c "show hnsw.iterative_scan"          # relaxed_order  (in a new session)
 ```
 
-print 16, 0 and `relaxed_order` (the count is 16 for the migrations at the time of writing; a later migration that adds a table changes it, and then this line is the one to update).
+print the same number twice, then 0 and `relaxed_order`.
 
 ## Step 4. Create the core's connection role
 
@@ -212,11 +213,34 @@ It prints numbers only (the database, `records`, `access` and `twin` in bytes, t
 
 **Done when:** it exits 0 and `used_fraction` is under 0.7.
 
-## Step 13. Turn on the weekly off-platform dump
+## Step 13. Turn on the daily off-platform dump
 
-Supabase Free keeps no backups. Add the GitHub Actions secrets `SUPABASE_DB_URL` (direct or session-pooler string) and `DUMP_PASSPHRASE`, then run the workflow once by hand (`docs/ops/supabase-setup.md` step 5, `docs/runbooks/restore.md`).
+Supabase Free keeps no backups. The dump runs in your **private data repository** once a day and is stored there, encrypted, for 30 days. This repository only holds the job (`.github/workflows/db-dump.yml`), which refuses to run for a repository that is not private.
 
-**Done when:** the "DB dump" workflow run is green and its `splinter-db-dump` artifact holds one `.gpg` file; do the restore drill in `docs/runbooks/restore.md` once.
+1. In the private data repository, add the Actions secrets `SUPABASE_DB_URL` (the **session pooler** string, port 5432: the direct address is IPv6 only and [GitHub's machines have IPv4 only](https://supabase.com/docs/guides/troubleshooting/supabase--your-network-ipv4-and-ipv6-compatibility-cHe3BP)) and `DUMP_PASSPHRASE`. Keep your own copy of the passphrase outside GitHub: a secret cannot be read back, and without it no dump can be opened.
+2. Put this file there as `.github/workflows/twin-backup.yml`. The `schedule` lines go in only now, because without the two secrets every run fails:
+
+   ```yaml
+   name: Twin backup
+   on:
+     schedule:
+       - cron: "17 3 * * *"  # daily, 03:17 UTC
+     workflow_dispatch:
+   permissions:
+     contents: read
+   jobs:
+     dump:
+       uses: laadtushar/splinter/.github/workflows/db-dump.yml@main
+       secrets:
+         SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+         DUMP_PASSPHRASE: ${{ secrets.DUMP_PASSPHRASE }}
+   ```
+
+3. Run it once by hand from the Actions page.
+
+The dump leaves the search vectors out (they are computed again after a restore), so 30 of them fit the 500 MB of storage a private repository has on GitHub Free. That allowance is shared by all private repositories of the account.
+
+**Done when:** the "Twin backup" run is green, its `splinter-db-dump` artifact holds one `.gpg` file, your own copy of the passphrase opens it, and the next day shows a scheduled run. Do the restore drill in `docs/runbooks/restore.md` once.
 
 ## Step 14. Open friend chat and invite the first Grantee
 
