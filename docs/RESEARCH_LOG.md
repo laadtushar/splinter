@@ -1599,3 +1599,23 @@ The laptop runbook's reference run (`scripts/modal_verify_voice.py --where lapto
 - FOUND [Certain: run and release notes]: `power_h3b.py` matches byte for byte on numpy 2.4.6, the project's version; on 2.5.5, 6 of its 69 lines differ. numpy 2.5.0 [corrected its binomial sampler](https://numpy.org/doc/stable/release/2.5.0-notes.html): "may now return different samples for the same seed". The largest change is .0033 in an error rate and .0087 in a power, and every figure the plan quotes stays the same after rounding. The plan is unchanged.
 - MEANS: no scorer draws with numpy (`core/src` holds no numpy sampler; the intervals use Python's `random`), so no result of the study depends on it.
 - FIXED: the script names the version of its saved output, and freeze day now records every package version in step 2, which nothing did.
+
+## 2026-12-23: coverage reports for every imported source, and names two people share
+
+Counts on the private Records, from the coverage reports freeze day reads in step 28:
+
+| Source kind | Parsed | Written | Vault | Dropped, no consent | Dropped by rule | First to last month |
+|---|---|---|---|---|---|---|
+| whatsapp | 15,509 | 15,056 | 209 | 0 | 244 | 2018-06 to 2026-02 |
+| instagram | 13,015 | 11,934 | 555 | 0 | 526 | 2021-02 to 2026-01 |
+| document | 2,681 | 2,656 | 25 | 0 | 0 | 2017-05 to 2026-09 |
+| call | 2,403 | 2,372 | 16 | 0 | 15 | 2026-03 |
+| linkedin_message | 1,653 | 1,598 | 14 | 40 | 1 | 2021-02 to 2026-03 |
+| linkedin_comment | 122 | 122 | 0 | 0 | 0 | 2021-04 to 2026-03 |
+| linkedin_post | 24 | 24 | 0 | 0 | 0 | 2022-04 to 2026-03 |
+
+- CHECKED [Certain: run]: all 13 sources were rebuilt from their raw files and labels already paid for; Records and Vault came out byte for byte as stored, and `data_counts.source_counts` accepts the reports against the 33,762 Records. No request was sent. Before this, the private import script wrote no coverage report, so step 28 would have had nothing to read.
+- FOUND [Certain: run]: 64 first or full names are claimed by two or more known people, and `Detector` gives a shared name to the last contact listed. Adding the work calls on 2026-12-22 had therefore changed whom one name in one older LinkedIn message meant. The stored Record was not touched, but a re-import would have been.
+- FIXED: in the private script, the people of a source added later no longer take over a name already in use. The rule keeps the stored Pseudonyms stable; it does not make them right.
+- LIMITATION [Certain]: a mention by a shared first name can carry the wrong person's Pseudonym. It never shows a real name. For 25 of the 64 only the Owner can say who is meant; that has to be settled before freeze day, because it changes Record text and hashes.
+- ALSO: a fresh export of a chat already imported is judged only for its new messages, and refused if it would lose or repeat old ones. Tested on invented chats.
