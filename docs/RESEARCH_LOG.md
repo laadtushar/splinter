@@ -1728,6 +1728,16 @@ Follows the limitation recorded earlier the same day in "coverage reports". No n
 - CHECKED [Certain: run]: the import was run again over all 13 sources with no key for the paid judge. 81 of the 34,581 stored rows changed (Records and Vault together), and only in the Pseudonyms inside the text and the hash made from it. No row was added, lost or moved, every author kept their Pseudonym, and no message was judged again. A first trial had counted 88 changes: the other 7 are messages of Counterparts that the import leaves out as sensitive.
 - LIMITATION: the answers rest on the Owner's memory. Names shared only within the LinkedIn data were not asked about, and each new export needs its own questions.
 
+## 2026-12-23: every document checked against the code; what raters would have seen
+
+Two readers compared all public documents with the code, the amendments and this log. Each finding was checked again before anything was changed. The filing form was read whole.
+
+- FIXED [Certain: read]: about 50 statements that were no longer true. The paper still said that the check for other friends' words was not built and that short rating lists were undecided. The filing form still named two human graders as the fallback of H2a (the Owner alone since Amendment 2h) and counted 33 amendments.
+- FOUND [Certain: code]: the plan says that third-party text is never shown across Grantees, but the replies raters were to read would have been written as the Owner: with the Owner's full access, work calls included, and without the check for sensitive details about other people. DECIDED by the Owner: such replies follow the rules of a friend's live chat (Amendment 2i item 3). The code for it is in work.
+- FOUND [Certain: code, counts on the private Records]: raters would have seen the Owner's real replies with the codes that stand for hidden names, and no arm's reply ever holds one, so the code gave the real reply away. In most conversations 1.6 to 2.4% of the Owner's replies hold one, and 2.3 to 5.7% of the pairs of prompt and reply do; in one Instagram conversation 47.6% of the pairs, on LinkedIn 39.9%. Such prompts are no longer given to raters (Amendment 2i item 4).
+- FOUND [Certain: code]: the training protocol describes a comparison of the training text with the frozen test set that does not exist (issue #224). It has to be built before any training.
+- DECIDED by the Owner: the plan is posted before the December exports are opened, counted or imported (Amendment 2i item 1). Until then the files stay in the Owner's Drive.
+
 ## 2026-12-23: people the name search had missed are now hidden
 
 Found while applying the answers in the entry above. No name is given here.

@@ -104,7 +104,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Replay instruction sha256 (`arm_a0.INSTRUCTION_SHA256`, the same bytes for A0 and A0o; recorded on every A0 and A0o row): `____`
 - Draws made (at most 5) and each draw's outcome (`draw_outcomes`; `ok` or the limit it broke): `____`; builds the Owner rejected (reason category each; Amendment 1q allows no second draw for quality, so each is a deviation): `____`
 - Cost, USD: `____`; cap used (`--max-cost-usd`): `____`
-- A0 (`replay run --arm A0 --generator local`, adapter sha256 null) and A0o (`replay run --arm A0o`): both on the style items only, one results file each, `bio_sha256` and `instruction_sha256` on every row: `____` (confirm)
+- A0 (`replay run --arm A0 --generator local`, adapter sha256 null) and A0o (`replay run --arm A0o`): A0 on its assigned style items and on the opinion items, A0o on its assigned style items only (Amendment 1y), one results file for each run, `bio_sha256` and `instruction_sha256` on every row: `____` (confirm)
 
 ## 6. Seeds
 
