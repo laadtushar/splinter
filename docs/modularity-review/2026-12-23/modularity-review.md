@@ -2,6 +2,7 @@
 
 **Scope**: the whole of Splinter at commit `9d44589`: the Python packages under `core/src/splinter`, the database migrations, the web app, the scripts, and the import script kept in the private data repository
 **Date**: 2026-12-23
+**Since then (same day)**: issue 3 is closed (the web app's tests read the service's own replies), and of issue 1 the import now refuses a conversation already stored under another name; the rest is open in [issue 126](https://github.com/laadtushar/splinter/issues/126). The text below describes the commit above.
 
 ## Executive Summary
 

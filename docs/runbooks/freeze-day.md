@@ -138,7 +138,7 @@ export SDEV_SEED=20261225   # step 17c: the draw of the pre-T style dev set
 export H2A_SEED=20261226    # step 17c: the shuffle of the annotation sheets and the draw of the replies marked twice
 export SDEV_SHA=PASTE_THE_STYLE_DEV_SHA256_FROM_STEP_17C
 export CQA_SEED=20261224   # step 24b, the second memory-QA sample (Amendment 2c): its own draw
-export CQA_SIZE=150        # step 24b: the sample's target size, the drafter's default, open to the Owner
+export CQA_SIZE=150        # step 24b: the sample's target size (Amendment 2c, accepted in 2g)
 export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
 export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_13
@@ -189,7 +189,7 @@ python -m splinter.eval.testset --records "$PRIV/records.jsonl" --counts-only --
 
 Before running it, write the roster, `$PRIV/roster.jsonl`: one line per rater, `{"rater_id": "g1", "group": "grantee", "threads": ["Person-…"]}`, the `threads` being the `thread` values of that Grantee's own conversation with the Owner in `records.jsonl`, and `{"rater_id": "s1", "group": "stranger"}` for a stranger. `rater_id` is a code, never a name: the counts print it. Step 27 reads the same file. After the frame line the command prints, for every T the rule considers (the chosen one is marked `(D7)`) and every Grantee: `eligible` (their prompts after T that the rating trials could use, at most), `distinct_prompts` (the different messages those reply to) and `expected_in_sample` (how many of them a sample of `--total` takes on average). The rating trials use 240 per Grantee. The freeze (step 5) tops each Grantee up to 240 from their own conversation, outside the sample, so `distinct_prompts` is what counts: a Grantee with fewer is allocated fewer trials, not dropped (Amendment 1y). Copy the table into the private note and the counts, under the rater codes, into `docs/RESEARCH_LOG.md`. T comes from the rule, not from this table.
 
-Add one `--require` per registered conversation class beyond the two shown, and use the same list in step 5. Look at the table: if it prints `T = none`, stop; the rule says no T qualifies and the registration needs a decision, not a different flag. The last line, `frame {...}`, counts the Records in the frame by kind and what was left out by rule (`not_owner`: a Counterpart's message; `no_prompt`: an Owner message with no earlier message by someone else in its thread). Copy the month by stratum table and the frame line into the private note: the addendum publishes counts.
+If a later amendment adds a required class, add one `--require` for it, and use the same list in step 5. Look at the table: if it prints `T = none`, stop; the rule says no T qualifies and the registration needs a decision, not a different flag. The last line, `frame {...}`, counts the Records in the frame by kind and what was left out by rule (`not_owner`: a Counterpart's message; `no_prompt`: an Owner message with no earlier message by someone else in its thread). Copy the month by stratum table and the frame line into the private note: the addendum publishes counts.
 
 **Done when:** the output ends in `T = YYYY-MM`, the table is in the private note, and you have not looked at any Record text.
 

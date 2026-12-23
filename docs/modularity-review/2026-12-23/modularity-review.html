@@ -292,7 +292,7 @@
 <div class="container">
   <h1>Modularity Review</h1>
 <div class="meta"><strong>Scope</strong>: the whole of Splinter at commit <code>9d44589</code>: the Python packages under <code>core/src/splinter</code>, the database migrations, the web app, the scripts, and the import script kept in the private data repository<br>
-<strong>Date</strong>: 2026-12-23</div>
+<strong>Date</strong>: 2026-12-23<br><strong>Since then (same day)</strong>: issue 3 is closed (the web app's tests read the service's own replies), and of issue 1 the import now refuses a conversation already stored under another name; the rest is open in <a href="https://github.com/laadtushar/splinter/issues/126">issue 126</a>. The text below describes the commit above.</div>
 <h2>Executive Summary</h2>
 <p>Splinter builds a Twin that answers as one real person at a given date, and runs a pre-registered study of how well it does so. Its <a href="https://coupling.dev/posts/core-concepts/modularity/">modularity</a> needs attention in three places; the live core itself is in good shape. The most important finding is that two separate programs do the same import job and give the same message different ids, so mixing them stores every message twice. The live service also depends on the study's code and on the study's test set, and the web app copies the service's reply format by hand with nothing checking the copy. Only the import finding is urgent, because the December exports are about to be imported and freeze day fixes the message ids for good.</p>
 <p><strong>How to read the claims.</strong> <code>[Certain]</code> means a check was run for this review and its result read. <code>[Likely]</code> and <code>[Guessing]</code> mean what they say. The tests used invented messages.</p>

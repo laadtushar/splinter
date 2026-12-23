@@ -1,5 +1,7 @@
 # Research synthesis — 2026-12-05
 
+> A dated summary. What was decided or built since is in `docs/RESEARCH_LOG.md` and the amendments of `preregistration-draft.md`; where they differ, they win.
+
 Merges the six research tracks in this folder. Tags: [Certain] checked against
 the primary source by us; [Likely] cited by a research agent, not re-checked;
 [Guessing] estimate. Each line links the track file holding the evidence.

@@ -1,6 +1,6 @@
 # EXP-001: Hinglish register retention by base model
 
-Status: **pre-registered 2026-12-05**, not run. Registered before any output was seen; changes after this date are listed under Deviations.
+Status: **pre-registered 2026-12-05, partly run 2026-12-22.** Qwen3 and Qwen3.5 have run, Gemma 4 is excluded, Gemma 3 waits for access; no score is read before that ([run sheet](EXP-001-run-sheet.md)). Registered before any output was seen; changes after this date are listed under Deviations.
 
 ## Question
 Which candidate base model keeps romanised Hinglish register when continuing a casual chat, before and after a small style LoRA? (FR-5.5; SYNTHESIS "Open technical risks".)

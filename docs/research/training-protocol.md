@@ -36,7 +36,7 @@ EXP-001 (pre-registered; partly run on 2026-12-22, no decision yet) tests Qwen3-
 
 `decisions-drift-language.md` cites Indi-RomCoM (arXiv:2606.30790): most open models answer in English rather than the code-mixed register, Indic-pretrained ones hold it. I did not re-read the paper [Likely].
 
-**Adopted default (2026-12-18, the Owner did not object).** EXP-001 runs three arms: Qwen3-4B-Base, Qwen3.5-4B-Base and Gemma-4-E4B. Adding the two new arms is logged as a Deviation *before* the run. The registered decision rule is kept, and treat Qwen3-4B-Base as the default if the CIs overlap (dense architecture, mature LoRA and vLLM paths, Apache). A Sarvam-30B arm is out of reach on a 12 GB card (section 4). [Likely]
+**Adopted default (2026-12-18, the Owner did not object).** EXP-001 runs three arms: Qwen3-4B-Base, Qwen3.5-4B-Base and Gemma-4-E4B. (2026-12-22: the registered Gemma 3 4B stayed as well, which made four; Gemma-4-E4B then did not fit 12 GiB and is excluded.) Adding the two new arms is logged as a Deviation *before* the run. The registered decision rule is kept, and treat Qwen3-4B-Base as the default if the CIs overlap (dense architecture, mature LoRA and vLLM paths, Apache). A Sarvam-30B arm is out of reach on a 12 GB card (section 4). [Likely]
 
 **Open model, not a hosted API.**
 - OpenAI: "The self-serve fine-tuning API and the Fine-tuning tab in the dashboard shut down on December 15, 2026" ([deprecations](https://developers.openai.com/api/docs/deprecations)). [Certain] This is the deprecation risk that pinned weights avoid.
@@ -76,7 +76,7 @@ Open weights on the Owner's own GPU give pinned artefacts and per-Owner replicat
 - **Seeds.** ≥5 seeds (LoRA init, data order, dropout) for the final SFT and DPO configs. Report mean ± SD and a paired bootstrap (10,000 resamples) over test prompts, as EXP-001 does, on the same seeds for every arm. Three seeds is the floor. [Likely]
 - **Search budget.** ≤12 configurations per method (e.g. rank {16, 64} × LR {1e-4, 2e-4, 4e-4} × epochs {2, 3}), fixed before training and equal for every baseline. Report all runs, via expected validation performance ([Dodge et al. 1909.03004](https://arxiv.org/abs/1909.03004): "test-set performance scores alone are insufficient"). [Certain]
 - **Splits.** Train < validation window < T < test. Validation is the most recent 4–8 weeks before T. Early-stop on validation loss (patience 3) and also track the register metric, since loss can fall while CMI error rises. The post-T set stays frozen and is scored once per registered arm. [Likely]
-- **Leakage audit** (script run before every training, output stored with the manifest):
+- **Leakage audit** (to run before every training, output stored with the manifest; **not built yet**, [issue 224](https://github.com/laadtushar/splinter/issues/224): today the export leaves out frozen items and their neighbours by id and drops exact duplicates inside the training set):
   1. Exact: `content_hash` and normalised-text duplicates within train and between train and post-T. Drop from train, never from test.
   2. N-gram: MinHash on character 5-grams, Jaccard ≥ 0.5 flagged; report by message length, since short replies ("haan", "ok") collide by nature.
   3. Embedding: BGE-M3 (or ticket 36's model) cosine ≥ 0.9 between each test item and its nearest train item; report the distribution and re-score on the clean subset.
@@ -114,7 +114,7 @@ Other paid GPU clouds (RunPod, Lambda, Together's managed tuning) are not used. 
 
 ## 5. Logging and model card
 
-Per run, in the model registry row (`voice.model`) and a run JSON:
+Per run, in a run JSON (the model registry `voice.model` and the database function `records.export_training_set` are not built; the export's own `manifest.json` stands in for them):
 - `config_hash` (sha256 of the canonical config incl. LoRA, optimiser, decoding), `data_manifest_hash` (the manifest of `records.export_training_set`: Record-id hash, Pseudonyms present, filter versions), `seed`, `git_sha` (and dirty flag), base model id **and revision sha**, library versions (torch, transformers, peft, trl, vllm), hardware and wall-clock GPU-h, train/val/test split hashes, leakage-audit output, early-stop step, metrics with CIs, adapter file sha256.
 
 **Model card (Mitchell et al., [1810.03993](https://arxiv.org/abs/1810.03993): "documentation detailing their performance characteristics")** [Certain]. Fields: model details; intended use (Owner, or Grantees, style only) and out-of-scope (impersonating the Owner to third parties, factual claims); factors (relationship, era, channel, language mix); metrics (CMI error, English-drift, blind ratings) with CIs; evaluation data (frozen post-T, hash); training data (aggregates only); sliced quantitative analyses; ethical considerations (Counterpart data, consent scope, extraction risk); caveats (N=1, one language pair). The public repo carries the empty template and aggregates only.
@@ -144,7 +144,7 @@ Per run, in the model registry row (`voice.model`) and a run JSON:
 ## Decisions (Owner, 2026-12-18)
 
 1. **Adaption and real text, decided.** Adaption receives only what FR-5.3 of `voice/design.md` permits: the Owner's own pseudonymised outgoing text, never Counterparts' words, Vault content or the pseudonym key.
-2. **Base model, adopted default.** EXP-001 with three arms (Qwen3-4B-Base, Qwen3.5-4B-Base, Gemma-4-E4B), logged as a Deviation before the run; Qwen3-4B-Base on a tie.
+2. **Base model, adopted default.** EXP-001 with Qwen3-4B-Base, Qwen3.5-4B-Base, Gemma-4-E4B and the registered Gemma 3 4B, logged as a Deviation before the run; Qwen3-4B-Base on a tie. (2026-12-22: Gemma-4-E4B is excluded, it does not fit 12 GiB.)
 3. **Where real text is trained, decided.** Only on the Owner's own 12 GB Blackwell-generation laptop GPU; nothing goes to a cloud GPU. Kaggle free tier for synthetic sweeps only. (2026-12-22: measured too slow for sweeps; short checks only.) **Changed 2026-12-20 (Owner):** Modal may also run real-text training and A3's generation, within pre-registration Amendment 1l (A3) and Amendment 1m (W1's adapter, 2026-12-21).
 4. **Preference method, adopted default.** DPO for pairs, KTO for thumbs; ORPO and SimPO only as ablations.
 5. **Seeds and search budget, adopted default.** 5 seeds and at most 12 search configurations per method, all reported.

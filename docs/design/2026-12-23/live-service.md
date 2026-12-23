@@ -7,7 +7,7 @@ Tags: **[Certain]** checked by running it or by reading the code or the vendor's
 ## In short
 
 - The design has far more capacity than the study needs. No queue, cache or second region is worth adding.
-- It is weak when something goes wrong. Six gaps should be closed before the first deployment. The first one would stop the service from starting at all. They are tracked in [issue 213](https://github.com/laadtushar/splinter/issues/213).
+- It is weak when something goes wrong. It had six gaps, and the first one would have stopped the service from starting at all. They were tracked in [issue 213](https://github.com/laadtushar/splinter/issues/213).
 - All six gaps were closed in code on 2026-12-23. The daily backup (gap 5) starts once the live database exists and the Owner has set its two secrets. All three candidate search models fit the 8 GiB instance.
 
 ## What it must do
@@ -46,7 +46,7 @@ Reply
 
 Each was found by running the code or by comparing it with the vendor's documentation.
 
-| # | What happens today | Evidence | Rule that closes it |
+| # | What was found | Evidence | Rule that closes it |
 |---|---|---|---|
 | 1 | **The service cannot start with its default search model.** It downloads the model at every start. On Cloud Run, files a container writes [use its memory](https://docs.cloud.google.com/run/docs/container-contract#filesystem). | [Certain on a stand-in] The same download and load, capped at 4 GiB with the library versions the image installs, was killed for lack of memory with `bge-m3`. The other two candidates loaded but used 3.8 of the 4 GiB before the web server. With newer libraries and 8 GiB, `bge-m3` peaked at 5.3 GiB. One further run failed because the download itself did. | The model is built into the image at its pinned revision, and the instance has 8 GiB. **Closed in code, 2026-12-23.** CI starts the image with no network and a tiny model. Measured in the real image with the web server running and one text embedded: 2.8 GiB that must stay in memory for `multilingual-e5-large-instruct` and `Qwen3-Embedding-0.6B` (peak with files 4.3 GiB), 0.7 GiB plus up to 2.1 GiB of weights used straight from their file for `bge-m3`. |
 | 2 | **None of the service's own log lines are written.** Turn times, costs, pauses and failed alerts all go through `log_event`, and no code switches that logger on. | [Certain] Started the way the image starts it, a test service handled a request and wrote 0 event lines. | Events go to standard output, which Cloud Run [collects](https://docs.cloud.google.com/run/docs/logging). **Closed in code, 2026-12-23.** One JSON line per event. Nobody has read one in Cloud Logging yet. |
@@ -62,7 +62,7 @@ Each was found by running the code or by comparing it with the vendor's document
 | Lost | Comes back from | Work lost |
 |---|---|---|
 | Twin core or web app | The same image and settings, redeployed | None |
-| Records and embeddings | The private repository, loaded and embedded again | None |
+| Records and embeddings | The private repository, loaded and embedded again; Records added in the live app come back from the last backup | None from the repository; up to 1 day of Records added in the app |
 | Transcripts, Grants, consent, ratings | The last backup (`docs/runbooks/restore.md`) | Up to 1 day |
 
 Ratings matter most: they decide the main hypothesis, and a friend's first reaction to a reply cannot be collected twice.

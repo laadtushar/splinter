@@ -38,7 +38,7 @@ Revisit it now:
 1. Ask each Grantee, in the message that tells them a new notice is coming, which language they would like the notice in. Done when every Grantee has been asked.
 2. Offer every language a Grantee asks for, if it is in the Eighth Schedule or English. If a language is requested, have the translation checked by a second person who reads it. Done when each translation has a named checker in the private note.
 3. Decide: either the notice is offered in each requested language, or the Owner records in `docs/RESEARCH_LOG.md` why not. Done when the log entry exists.
-4. The app stores the language on each agreement already (`access.consent_record.language`). Done when a Grantee's chosen language is that value on their new row.
+4. The app stores the language on each agreement already (`access.consent_record.language`). Today it can only store `en` (`twin/notice.py`), so a notice in another language first needs that changed; until then the choice is kept in the private note. Done when a Grantee's chosen language is that value on their new row.
 
 ## How agreement is recorded
 

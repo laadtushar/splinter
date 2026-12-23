@@ -146,8 +146,8 @@ flowchart LR
     P -->|"consent: none / context-only / full"| C["per-person rules"]
     PS --> RS[("Records")]
     C --> RS
-    W(["Friend withdraws consent"]) -.->|"same transaction"| RS
-    W -.->|"event"| VM["Voice model marked stale → retrained"]
+    W(["Friend withdraws consent"]) -.->|"planned: same transaction"| RS
+    W -.->|"planned"| VM["Voice model marked stale → retrained"]
 ```
 
 Real data never enters this repository: tests run on a **synthetic Owner** (`splinter.synthetic`) with labelled ground truth.
@@ -174,7 +174,7 @@ Reuse first: a maintained open-source library before our own code, with its lice
 | 🎭 | [**Faker**](https://github.com/joke2k/faker) (MIT) | Indian names for the synthetic Owner corpus | ✅ in use |
 | <img src="https://cdn.simpleicons.org/supabase/3FCF8E" width="18"> | [**Supabase**](https://supabase.com) · Postgres · [**pgvector**](https://github.com/pgvector/pgvector) | Records, row-level security for Grants, HNSW retrieval, sign-in hook (the Vault is never in Postgres) | 🔨 migrations built and tested in CI on pgvector; no live project yet |
 | <img src="https://cdn.simpleicons.org/vercel/000000" width="18"> | [**Vercel**](https://vercel.com) · TypeScript · Next.js | Web chat, feedback and Owner review page; later Agency channel adapters | 🔨 web chat, Owner review page and Owner Grants page built and tested, not deployed; Agency adapters not built |
-| 🧪 | [**Adaption**](https://adaptionlabs.ai) | Dataset generation and LoRA training experiments, **synthetic data only** ([ADR 0003](docs/adr/0003-no-real-data-to-adaption.md)) | ⏳ planned |
+| 🧪 | [**Adaption**](https://adaptionlabs.ai) | Dataset generation and LoRA training experiments, **synthetic data only** ([ADR 0003](docs/adr/0003-no-real-data-to-adaption.md)) | 🔨 made EXP-001's synthetic dataset; no training run there yet |
 | 🎙️ | [**vLLM**](https://github.com/vllm-project/vllm) · [**PEFT**](https://github.com/huggingface/peft) LoRA | Serving and training the style-only Voice model; release gated on an output diff against PEFT | 🔨 PEFT QLoRA trainer and local generator built, tested end to end on synthetic data on a Modal A10 (no real training yet); vLLM server not built |
 | 🧠 | Base model candidates: **Qwen3-4B-Base**, **Gemma 3 4B** | Chosen by a measured Hinglish register-retention test | 🔬 experiment |
 | 🛡️ | [**Presidio**](https://github.com/microsoft/presidio) · [**GLiNER-PII**](https://github.com/urchade/GLiNER) | Layered PII detection for Pseudonyms, recall measured on labelled data | ✅ in use (Presidio in Privacy; GLiNER for names outside the contact list; recall in the research log) |
@@ -212,7 +212,7 @@ Every design choice cites its evidence; the full tracks are in [`docs/research/`
 
 ## Roadmap
 
-Each phase builds on the one before. The paper runs alongside: every experiment is pre-registered in [`docs/experiments/`](docs/experiments/) before it runs.
+Each phase builds on the one before. The paper runs alongside: the study is pre-registered in [`preregistration-draft.md`](docs/research/preregistration-draft.md) and the base-model experiment in [`docs/experiments/`](docs/experiments/), each before it runs.
 
 | Phase | Modules | Outcome | State |
 |---|---|---|---|
@@ -237,7 +237,7 @@ Each phase builds on the one before. The paper runs alongside: every experiment 
 | Ingestion: every source from one CLI (`--source whatsapp\|instagram\|linkedin\|calls\|documents` beside gmail and elicitation; chat sources need a per-chat `--exclude` consent file, `--coverage` writes a counts-only date-coverage report; `--judge claude\|panel\|none` is stated on every run; `panel`, for the December exports, is two Claude models reading each thread and a third settling disagreements; the judge is spend-capped with `--judge-max-cost-usd`, fails closed, `--judge-replies` keeps paid replies so a stopped run can go on, and `--judge-estimate` prints its cost without sending anything) | 🔨 built on synthetic exports; the December Instagram re-upload and the Google Takeout (issue #48) not yet run |
 | Synthetic Owner corpus | ✅ merged |
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
-| Privacy: names outside the contact list (model proposes, a person ticks; the import takes the ticked list with `--names`) | ✅ merged |
+| Privacy: names outside the contact list (model proposes, a person ticks; the import takes the ticked list with `--names`), links to other people's profile pages, and a check for known people who are still readable after an import | ✅ merged; run on the real exports ([research log](docs/RESEARCH_LOG.md)) |
 | Privacy: sensitive-topic recall (context judge, word list as fallback) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | EXP-001 Hinglish register retention | 🔨 data split and [runner](docs/experiments/EXP-001-run-sheet.md) built; Qwen3 and Qwen3.5 run, Gemma 4 excluded (does not fit 12 GiB), Gemma 3 waiting for access; no decision |
