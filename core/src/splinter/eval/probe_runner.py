@@ -50,6 +50,7 @@ from ..feedback.export import code_version_now
 from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo
 from . import elicitation_arms as ea
 from . import probes
+from ..twin.paid import paid_calls
 from ..twin.vignettes import VignetteError
 from .frozen import FreezeError, load_verified
 from .probes import E3, W1, ProbeError
@@ -172,13 +173,15 @@ def run_probes(items: Sequence[Mapping], out_path: Path, *, backend: ProbeBacken
                 stopped = "max_cost"
                 break
             try:
-                got = backend.reply(it["question"], as_of)
-                text = got.get("reply_text")
-                if not isinstance(text, str) or not text.strip():
-                    raise ValueError("empty reply")
+                with paid_calls() as paid:
+                    got = backend.reply(it["question"], as_of)
+                    text = got.get("reply_text")
+                    if not isinstance(text, str) or not text.strip():
+                        raise ValueError("empty reply")
             except Exception as e:  # noqa: BLE001 - one probe's failure must not lose the others; a re-run retries it
                 failed += 1
-                print(f"probe failed: probe_id={pid} error={type(e).__name__}", file=log)
+                spent += paid.cost_usd
+                print(f"probe failed: probe_id={pid} error={type(e).__name__} cost_usd={paid.cost_usd:.6f}", file=log)
                 continue
             row = {"probe_id": pid, "arm": arm, "manifest_sha256": manifest_sha256, "run_id": run_id, "code_version": code_version,
                    "as_of": as_of.isoformat(), "generator": gen} | {k: v for k, v in got.items() if k != "reply_text"} | {"reply_text": text}

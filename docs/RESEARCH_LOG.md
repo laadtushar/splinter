@@ -1639,3 +1639,26 @@ Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing 
 - FOUND [Certain: read]: a turn has no deadline of its own, the weekly encrypted backup is a public download, and nothing alerts on errors.
 - FOUND [Certain: test], #212: an import can write a line that the freeze-day reader refuses as "not JSON" (U+2028, U+2029, U+0085 inside a message); a replay keeps old rows when a question changed under the same id; the import writes Records and the Vault readable by every account on the machine.
 - OPEN: the fixes wait for the Owner. Those on the live path must land before the freeze or after the last replay.
+
+## 2026-12-23: what a failed reply costs is counted, and a turn has a time limit
+
+- FOUND [Certain: test]: money spent on a turn that failed was in no total. Five turns whose paid reply could not be used made five paid calls and added USD 0.00 to the month. The study's reply runners (replay, decisions, probes) left a failed item's cost out of `--max-cost-usd` in the same way (laadtushar/splinter#213, gap 3).
+- FOUND [Certain: read]: one call to Claude could wait 600 seconds and be tried three times inside a request its host closes at 120, and connecting to the database had no limit (gap 4).
+- DECIDED: every model call of a turn goes through one function, `twin/paid.py` `send`. It notes the call's cost as the answer arrives, before anything can reject the answer. A call whose answer never came is noted at its worst case (every byte sent billed as a token, and the full answer allowance), because it may be billed. A call the vendor refused with an error is noted at nothing.
+- DECIDED: a failed turn's cost is a row in its own table, `twin.failed_turn`: token counts and dollars, never text. It is not a turn with a new outcome, because every reader of `twin.twin_turn` (scores, exports, the review list, daily limits) would then have to leave such rows out, and one that forgot would change a result. `twin.month_spend` and the limit for one conversation add these rows. A Grantee whose Grant ends during the turn is still charged.
+- DECIDED: in the live service the model calls of one request share 100 seconds, and a call gets only what is left. A database statement may take 15 seconds and connecting 10. The study's runs keep no time limit: a slow reply there is a reply, and cutting it off would lose data.
+- CHECKED [Certain: test]: the real Anthropic library against a server that never answers stops at the limit and sends the request once. Five failed turns are five costs in the month. Failures alone reach the alert, the pause and a runner's cost cap. Finished replies, their prompts and their recorded usage are unchanged.
+- OPEN: a runner started again on the same results file counts the finished items' cost and not the failures of the earlier run. The printed line of each failed item holds its cost.
+- OPEN: the vendor's invoice is still the truth; section 5 of `docs/runbooks/cost-pause.md` compares the two.
+
+## 2026-12-23: private files are written and read in one place, and three faults are fixed
+
+Tracked in #212. Invented text only.
+
+- DECIDED: every private file (Records, Vault items, study items, replies, ratings, training data) goes through one module, `splinter/private_files.py`, with four rules: never inside a checkout of the public repository, readable by the Owner's account only, a line ends at a newline and nowhere else, and an error names a file and a line number but never what a row holds. Before this, 26 functions in 24 files each split rows in their own way, and all 26 also cut a row at three rare characters.
+- FOUND and fixed [Certain: test fails on the old code]: a message holding U+2028, U+2029 or U+0085 made the freeze-day converter refuse the whole file as "not JSON". Such characters are kept as they are and no longer end a line.
+- FOUND and fixed [Certain: test fails on the old code]: the import wrote Records and the Vault with mode 644, readable by every account on the machine. They are 600 now, and so is every other private file, also when an older file with a wider mode is replaced.
+- FOUND and fixed [Certain: test]: a replay started again on a results file kept the old reply when the question, its As-of date or its Records had changed under the same item id, and said nothing. It now stops before any paid call.
+- DECIDED: an import writes its files only after all messages are processed, each in one step and the Vault first, so a run that fails leaves the earlier files whole.
+- DECIDED: a test reads the source and fails on a new hand-written reader or writer of private files; each exception is listed with its reason (`tests/test_private_files_rule.py`).
+- UNCHANGED: what the files hold. Only the order of the keys inside a line of the H2a runner's results changed, and none had been made.

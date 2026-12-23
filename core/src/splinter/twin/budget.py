@@ -1,6 +1,7 @@
 """The monthly cost ceiling and the model step-down (spec #65 S5, §9).
 
-`Budget.spend` is the sum of `twin_turn.usage.cost_usd` for the Owner and one UTC calendar month, read as
+`Budget.spend` is the sum of `usage.cost_usd` over the Owner's turns, second candidates and failed turns (`twin.failed_turn`, what a
+request that failed had already spent) in one UTC calendar month, read as
 the caller (the store runs every statement under the caller's JWT). A month is the UTC calendar month of the
 turn's `created_at`: UTC because the database clock is UTC and the Owner and friends may sit in different
 zones; the month rolls over at 00:00 UTC on the 1st, and from that instant spend is zero again.

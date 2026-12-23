@@ -111,7 +111,7 @@ import json
 import os
 import sys
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
@@ -120,6 +120,7 @@ from typing import Any, Protocol, TextIO
 
 from ..feedback.export import code_version_now
 from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo, write_private
+from ..twin.paid import paid_calls
 from .counterpart_qa import guarded, on_modal, sample_of
 from .frozen import FreezeError, is_sha256, load_verified
 from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, FrozenTestSet, nearest_prompt
@@ -408,29 +409,38 @@ def load_results(source: Path | bytes, *, style_dev: bool = False) -> list[dict]
     return rows
 
 
-def _replay_one(backend, item: ReplayItem) -> dict[str, Any] | Exception:
-    try:
-        return backend.replay(item)
-    except Exception as e:  # noqa: BLE001 - the caller logs its class and goes on
-        return e
+@dataclass(frozen=True)
+class _Failed:
+    error: str
+    cost_usd: float  # what its model calls had cost before it failed
 
 
-def _replay_chunk(backend, items: Sequence[ReplayItem]) -> list[dict[str, Any] | Exception]:
-    """One chunk, its turns at once: each item's result (or the exception it failed with), in item order."""
+def _attempt(replay: Callable[[], dict[str, Any]]) -> dict[str, Any] | _Failed:
+    with paid_calls() as paid:
+        try:
+            return replay()
+        except Exception as e:  # noqa: BLE001 - the caller logs its class and goes on
+            return _Failed(type(e).__name__, paid.cost_usd)
+
+
+def _replay_chunk(backend, items: Sequence[ReplayItem]) -> list[dict[str, Any] | _Failed]:
+    """One chunk, its turns at once: each item's result (or how it failed), in item order."""
     batch = backend.ordered_batch(len(items))
 
-    def one(i: int) -> dict[str, Any]:
+    def slot(i: int) -> dict[str, Any]:
         with batch.slot(i):
             return backend.replay(items[i])
 
+    def one(i: int) -> dict[str, Any] | _Failed:
+        return _attempt(lambda: slot(i))
+
     with ThreadPoolExecutor(len(items), thread_name_prefix="replay") as pool:
         futures = [pool.submit(one, i) for i in range(len(items))]
-    out: list[dict[str, Any] | Exception] = []
+    out: list[dict[str, Any] | _Failed] = []
     for i, future in enumerate(futures):
-        error = future.exception()
-        if error is not None and not isinstance(error, Exception):
-            raise error
-        out.append(error or future.result() | {"generator_batches": [[items[j].item_id for j in call] for call in batch.calls if i in call]})
+        got = future.result()
+        out.append(got if isinstance(got, _Failed) else
+                   got | {"generator_batches": [[items[j].item_id for j in call] for call in batch.calls if i in call]})
     return out
 
 
@@ -488,10 +498,11 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
             if max_cost_usd is not None and spent >= max_cost_usd:
                 stopped = "max_cost"
                 break
-            for item, result in zip(chunk, _replay_chunk(backend, chunk) if size > 1 else [_replay_one(backend, chunk[0])]):
-                if isinstance(result, Exception):  # one item's failure must not lose the others; re-run retries it
+            for item, result in zip(chunk, _replay_chunk(backend, chunk) if size > 1 else [_attempt(lambda: backend.replay(chunk[0]))]):
+                if isinstance(result, _Failed):  # one item's failure must not lose the others; re-run retries it
                     failed += 1
-                    print(f"replay failed: item_id={item.item_id} error={type(result).__name__}", file=log)
+                    spent += result.cost_usd
+                    print(f"replay failed: item_id={item.item_id} error={result.error} cost_usd={result.cost_usd:.6f}", file=log)
                     continue
                 row = {"item_id": item.item_id, "arm": arm, "run_id": run_id, "manifest_sha256": manifest_sha256, "code_version": code_version,
                        "as_of": item.as_of.isoformat(), "record_ids": list(item.record_ids), "prompt_message": item.prompt_message} | result | fixed

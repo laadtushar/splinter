@@ -70,7 +70,7 @@ from ..private_files import PublicRepoError, appending, read_rows, refuse_public
 from ..twin.claimcheck import CHECK_SCHEMA, CHECK_SYSTEM, SUPPORTED, HaikuClaimChecker
 from ..twin.errors import UpstreamError
 from ..twin.guard import NO_VERDICT
-from ..twin.pricing import Usage, cost_usd
+from ..twin.pricing import cost_usd, worst_case_usage
 from . import h2a, h2a_runner
 from .arm_a1 import check_same_model
 from .by_class import ByClassError, breakdown, counterparts, items_of, people_of
@@ -238,10 +238,7 @@ def _posthoc_prompts_sha256(extractor: BlindedExtractor, checker: HaikuClaimChec
 
 
 def _worst_case_usd(model: str, params: dict, *texts: str) -> float:
-    """An upper bound on one call: a token is at least one byte, plus room for the schema and framing, and every output
-    token the cap allows (thinking counts toward it)."""
-    size = sum(len(t.encode("utf-8")) for t in texts) + 2000
-    return cost_usd(model, Usage(input_tokens=size, output_tokens=params["max_tokens"]))
+    return cost_usd(model, worst_case_usage(params["max_tokens"], *texts))
 
 
 class _CapReached(Exception):

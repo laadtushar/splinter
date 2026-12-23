@@ -18,6 +18,7 @@ from splinter.eval import probes
 from splinter.twin.errors import UpstreamError
 from splinter.voice import generate as vg
 
+from paid_fixtures import PRICE, pay
 from test_probes import _built
 from test_replay import manifest_file
 
@@ -158,6 +159,20 @@ def test_max_cost_stops_the_run_and_the_next_one_resumes(tmp_path, built):
     assert (s.written, s.stopped) == (3, "max_cost")
     s = pr.run_probes(items, out, backend=Priced(), manifest_sha256=sha, as_of=AS_OF, max_cost_usd=1.0, code_version="v")
     assert s.written == 0 and s.stopped == "max_cost"  # already spent 1.2
+
+
+def test_a_failed_probe_counts_what_its_calls_had_cost_toward_the_cap(tmp_path, built):
+    _, sha, _, items = built
+
+    class PaysThenFails:
+        arm = "W1"
+
+        def reply(self, question, as_of):
+            pay()
+            raise RuntimeError("synthetic")
+
+    s = pr.run_probes(items, tmp_path / "w1.jsonl", backend=PaysThenFails(), manifest_sha256=sha, as_of=AS_OF, max_cost_usd=1.5 * PRICE, code_version="v")
+    assert (s.stopped, s.failed) == ("max_cost", 2) and s.cost_usd == pytest.approx(2 * PRICE)
 
 
 # --- refusals --------------------------------------------------------------------------------------------------------------

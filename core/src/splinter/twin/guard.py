@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from ..store.retrieval import Line
 from .claimcheck import SUPPORTED, ClaimChecker, ClaimExtractor
 from .contract import ReplyContract
-from .pricing import Usage
+from .pricing import CallRecord
 
 NO_CITATION, NOT_IN_EVIDENCE, UNAVAILABLE, NO_VERDICT, UNTAGGED = (
     "no_citation", "not_in_evidence", "record_unavailable", "no_verdict", "untagged")
@@ -38,13 +38,6 @@ class ClaimResult:
     passed: bool
     reason: str  # a verdict, or one of the codes above
     source: str = "model"  # "model" (tagged by the reply) or "extractor" (found untagged)
-
-
-@dataclass(frozen=True)
-class CallRecord:
-    purpose: str  # generation | claim_check | extraction
-    model: str
-    usage: Usage
 
 
 @dataclass

@@ -61,6 +61,19 @@ class Usage:
         )
 
 
+@dataclass(frozen=True)
+class CallRecord:
+    purpose: str  # generation | claim_check | extraction
+    model: str
+    usage: Usage
+
+
+def worst_case_usage(max_tokens: int, *texts: str) -> Usage:
+    """An upper bound on one call's tokens: a token is at least one byte, plus room for the schema and framing, and every
+    output token the cap allows (thinking counts toward it)."""
+    return Usage(input_tokens=sum(len(t.encode("utf-8")) for t in texts) + 2000, output_tokens=max_tokens)
+
+
 def cost_usd(model: str, usage: Usage) -> float:
     if model.startswith(LOCAL_MODEL_PREFIX):
         return 0.0

@@ -142,10 +142,10 @@ class ReviewService:
         `TurnNotRatable`, `ReviewInvalid('not_sampled')` for a turn the sampling did not pick or whose reply is a fixed
         line, and `ReviewConflict` (`budget_paused`, `pair_pending` while another request generates it,
         `pair_unavailable` when the alternative had to be discarded). `UpstreamError` if the model call fails
-        (nothing is kept, so a retry is clean)."""
+        (only its cost is kept, so a retry is clean)."""
         self._owner(caller)
         cfg, ask = self.cfg, self.ask
-        with ask.database.session() as conn:
+        with ask.paid(caller) as paid, ask.database.session() as conn:
             st = ask.database.review_store(conn, cfg.owner_id)
             turn = self._turn(st, caller, turn_id)
             if turn.candidate_ids:
@@ -167,6 +167,7 @@ class ReviewService:
             claim = st.claim_alternative(caller, turn.id)
             if claim is None:
                 raise ReviewConflict("pair_pending")
+            paid.conversation_id = turn.conversation_id
             try:
                 gen = ask.generator.generate(prompt["system"], prompt["messages"], model=model)
                 label = st.grant_label(caller, turn.grant_id) if turn.grant_id else None
@@ -181,8 +182,9 @@ class ReviewService:
                                             text=None if unusable else swap.text, model_id=gen.model, usage=usage, meta=meta,
                                             shown_position=shown_position(cfg.owner_id, turn.id), probability=self.rate)
             except BaseException:
-                st.release_claim(caller, claim)  # a failed call keeps nothing and costs nothing: retry cleanly
+                st.release_claim(caller, claim)  # a failed call keeps nothing but its cost: retry cleanly
                 raise
+            paid.conversation_id = None  # the candidate holds its cost now
             alerts = budget.alert(caller, ask.clock(), bs)  # the alternative's cost is in the ledger now
             log_event("review_pair", turn_id=turn.id, model=gen.model, cost_usd=usage["total_cost_usd"], discarded=unusable,
                       alerts_sent=alerts)

@@ -3,15 +3,19 @@ append-only results file, the cost and step-down stops, and the CLI's fail-close
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from splinter.eval import replay as rp
 from splinter.eval.frozen import FreezeError
 from splinter.eval.testset import FrozenTestSet, manifest_hash
+
+from paid_fixtures import PRICE, pay
 
 A, B, C = "aa" * 32, "bb" * 32, "cc" * 32
 FROZEN = FrozenTestSet([A, B], sha256="0" * 64, context_ids=[C])
@@ -197,3 +201,32 @@ def test_items_built_by_the_cli_never_overwrite_a_file(tmp_path, capsys):
 def test_replay_items_are_timezone_aware():
     (it,) = rp.load_items(jsonl(item_line("x", as_of="2026-03-01T15:30:00+05:30")), FROZEN)
     assert it.as_of == datetime(2026, 3, 1, 10, 0, tzinfo=timezone.utc)
+
+
+# --- what a failed item had cost ------------------------------------------------------------------------------------
+
+class PaysThenFails(FakeBackend):
+    def replay(self, item):
+        pay()
+        return super().replay(item)
+
+
+class InChunks(PaysThenFails):
+    batch_size = 4
+
+    def ordered_batch(self, n):
+        return SimpleNamespace(slot=lambda i: contextlib.nullcontext(), calls=[])
+
+
+@pytest.mark.parametrize("backend", [PaysThenFails, InChunks])
+def test_a_failed_item_counts_what_its_calls_had_cost_toward_the_cap(tmp_path, backend):
+    log = io.StringIO()
+    s = rp.replay_all(items(4), tmp_path / "out.jsonl", backend=backend(cost=0.3, fail=("i0", "i2")), manifest_sha256=SHA, log=log)
+    assert (s.replayed, s.failed) == (2, 2) and s.cost_usd == pytest.approx(2 * 0.3 + 2 * PRICE)
+    assert f"item_id=i0 error=RuntimeError cost_usd={PRICE:.6f}" in log.getvalue()
+
+
+def test_failures_alone_reach_the_cost_cap(tmp_path):
+    every = PaysThenFails(fail=[f"i{k}" for k in range(9)])
+    s = rp.replay_all(items(9), tmp_path / "out.jsonl", backend=every, manifest_sha256=SHA, max_cost_usd=2.5 * PRICE, log=io.StringIO())
+    assert (s.stopped, s.failed, len(every.calls)) == ("max_cost", 3, 3)
