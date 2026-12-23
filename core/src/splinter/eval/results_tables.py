@@ -861,6 +861,31 @@ def power_rows(rep: Reports) -> list[list[str]]:
     return out
 
 
+def flagged_rows(rep: Reports) -> list[list[str]]:
+    """Amendment 2i, item 5: H1 and H2a again without the test items near the training text (no family)."""
+    rating, h2a = rep.get("rating"), rep.get("h2a")
+    names = ("H1 sensitivity, without flagged test items (no family; never replaces H1)",
+             "H2a sensitivity, without flagged test items (no family; never replaces H2a)")
+    if rating is None:
+        h1 = f"not run: {rep.why['rating']}"
+    elif (r := rating.get("H1_without_flagged_items_sensitivity")) is None:
+        h1 = "not run: the rating report was made without --flagged-items"
+    else:
+        left = ", ".join(f"{a} {count(r['trials_left_out'][a])}" for a in ("A0", "A3"))
+        head = f"not run: {reason(r.get('reason')).removeprefix('not run: ')}" if r["p_one_sided"] is None else (
+            f"A0 {fmt(r['accuracy_A0'])}; A3 {fmt(r['accuracy_A3'])}; A0 - A3 {fmt(r['mean_difference_A0_minus_A3'])}, "
+            f"{interval(r['ci95_two_sided'], '95%')}")
+        h1 = f"{head}; {raters(r['raters'])}; {count(r['flagged_items'])} items flagged, trials left out: {left}"
+    if h2a is None:
+        h2 = f"not run: {rep.why['h2a']}"
+    elif (r := h2a.get("h2a_without_flagged_items_sensitivity")) is None:
+        h2 = "not run: the H2a report was made without --flagged-items"
+    else:
+        h2 = (f"rate {fmt(r['sample']['rate'])}, 95% upper bound {fmt(r['upper_bound'])}, {fmt(r['sample']['claims'])} claims; "
+              f"{count(r['flagged_items'])} items flagged, {count(r['replies_left_out'])} replies left out")
+    return [[names[0], h1], [names[1], h2]]
+
+
 def descriptives(rep: Reports) -> list[str]:
     """What the plan asks to be reported beside a test."""
     rating, h2a, dec = rep.get("rating"), rep.get("h2a"), rep.get("decisions")
@@ -876,6 +901,7 @@ def descriptives(rep: Reports) -> list[str]:
     else:
         rows.append(["Confidence means, strangers below 50%, H1t by group", f"not run: {rep.why['rating']}"])
     rows += recognition_rows(rep)
+    rows += flagged_rows(rep)
     if h2a is not None:
         b = h2a["h2a"]["sensitivity_cluster_bootstrap"]
         rows.append(["H2a sensitivity: cluster-bootstrap upper bound", f"{fmt(b['upper_bound'])} at {fmt(b['confidence'])}" if b["reported"] is True

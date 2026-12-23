@@ -15,6 +15,7 @@ Imports no database driver.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -54,6 +55,22 @@ def items_of(path: str | Path, sha256: str) -> tuple[dict[str, Item], str]:
         out[str(it.get("item_id", f"manifest:{n}"))] = Item(cell[0] or UNKNOWN, pools.pop() if len(pools) == 1 else MIXED if pools else UNKNOWN,
                                                             tuple(it["record_ids"]))
     return out, v.sha256
+
+
+def flagged_ids(path: str | Path, sha256: str, items: Mapping[str, Item]) -> frozenset[str]:
+    """The test items the training export flagged (`overlap_flagged_items.txt`, Amendment 2i item 5), refused when the file does not
+    hash to the report's `flagged_ids_sha256` or names an item the frozen manifest (`items_of`) does not hold."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError as e:
+        raise ByClassError(f"--flagged-items: cannot be read ({type(e).__name__})") from None
+    got = hashlib.sha256(data).hexdigest()
+    if got != sha256:
+        raise ByClassError(f"--flagged-items hashes to {got[:12]}..., not the expected {str(sha256)[:12]}...: refusing to run")
+    ids = frozenset(data.decode("utf-8").split("\n")) - {""}
+    if unknown := len(ids - set(items)):
+        raise ByClassError(f"--flagged-items: {unknown} id(s) are not items of this frozen manifest")
+    return ids
 
 
 def counterparts(path: str | Path) -> dict[str, frozenset[str]]:

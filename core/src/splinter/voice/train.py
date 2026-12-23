@@ -32,7 +32,7 @@ KTO is not built here.
 new one trains and is saved, the run JSON has stage `w1` and A3's sha256 as `init_adapter_sha256`, and the run fails if A3's file changed.
 
 **The run JSON** (`<out>/run.json`, mode 600; Amendment 1l item 3 and training-protocol section 5): the resolved config and its sha256, `seed`,
-the data manifest sha256, train and validation id hashes, `template_sha256`, `where`, GPU name and count, library versions
+the data manifest sha256, train and validation id hashes, the sha256 and counts of the export's comparison with the test set (SFT), `template_sha256`, `where`, GPU name and count, library versions
 (torch, transformers, peft, bitsandbytes, accelerate; read from package metadata), the code version, wall time, GPU-hours (wall time x
 GPUs), train and validation loss per epoch, the base model id and revision, and the adapter's sha256. A run that fails writes the same
 file with `status: "failed"` and the error's class name only. Heavy imports (torch, transformers, peft) happen inside `TorchBackend`, so
@@ -58,14 +58,13 @@ from ..eval.testset import canonical_bytes, manifest_hash
 from ..feedback.export import code_version_now, sha256_file
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from . import stack
-from .export import ExportError, load_training_dir
+from .export import ELICITATION_SOURCE, ExportError, load_overlap_report, load_training_dir
 from .generate import UNPINNED, base_revision
 from .render import IGNORE, TEMPLATE_SHA256, RenderError, drop_oldest_context, render_example, token_labels
 
 RUN_FORMAT = "voice_run/1"
 WHERE = ("laptop", "modal")
 STAGES = ("sft", "dpo", "w1")
-ELICITATION_SOURCE = "elicitation_package"  # the manifest of `voice.elicitation_export`, W1's training set
 W1_MAX_RANK, W1_MAX_EPOCHS = 16, 3  # Amendment 1g item 8
 LIBRARIES = ("torch", "transformers", "peft", "bitsandbytes", "accelerate")
 ADAPTER_FILE = "adapter_model.safetensors"
@@ -412,7 +411,10 @@ def plan_sft(cfg: SftConfig, data_dir: Path) -> tuple[list[dict], list[dict], di
     manifest, examples, sha = load_training_dir(data_dir)
     if manifest.get("source") == ELICITATION_SOURCE:
         raise TrainError("this is W1's elicitation export: A3 is not trained on elicited answers (use the w1 stage)")
-    return _plan_examples("sft", manifest, examples, sha)
+    train, val, data = _plan_examples("sft", manifest, examples, sha)
+    if "canary_audit" not in manifest:
+        data |= {"overlap_sha256": manifest["overlap_sha256"], "overlap": load_overlap_report(data_dir, manifest)["counts"]}
+    return train, val, data
 
 
 def plan_w1(data_dir: Path, adapter: Path) -> tuple[list[dict], list[dict], dict]:

@@ -296,8 +296,11 @@ def test_each_example_carries_its_split_and_target_date():
 
 # --- the CLI --------------------------------------------------------------------------------------------------------------
 
-def cli_inputs(tmp_path, records=None, gs=G, frozen_ids=("sentinel",)):
-    write_records(tmp_path / "records.jsonl", records or sample_records())
+def cli_inputs(tmp_path, records=None, gs=G, frozen_ids=("sentinel",), extra=()):
+    records = list(records or sample_records()) + list(extra)
+    have = {r.content_hash for r in records}
+    records += [rec(i, thread="Test-thread", when=T + timedelta(days=9), text=f"the reply of test item {i}") for i in frozen_ids if rid(i) not in have]
+    write_records(tmp_path / "records.jsonl", records)
     write_grants(tmp_path / "grants.json", gs)
     sha = write_frozen(tmp_path / "frozen.json", ids=frozen_ids)
     return ["--frozen", str(tmp_path / "frozen.json"), "--expect-sha256", sha, "--records", str(tmp_path / "records.jsonl"),
@@ -342,6 +345,87 @@ def test_the_loader_refuses_a_tampered_training_file(tmp_path, capsys):
     assert ex.main(["--out", str(out), *cli_inputs(tmp_path)]) == 0
     (out / "train.jsonl").write_bytes((out / "train.jsonl").read_bytes() + b"\n")
     with pytest.raises(ex.ExportError, match="examples_sha256"):
+        ex.load_training_dir(out)
+
+
+# --- the test set's text (Amendment 2i item 5; the rule itself is in test_voice_overlap.py) ------------------------------------
+
+REPLY = "we can meet near the old bridge at noon"
+
+
+def overlap_inputs(tmp_path, **kw):
+    """Three targets against three test items: one repeats item `a` (removed), one repeats the short item `b` (kept), one is nearly
+    item `c` (kept, the item flagged)."""
+    test = [rec("a", thread="Test-a", when=T + timedelta(days=1), text=REPLY.upper()),
+            rec("b", thread="Test-b", when=T + timedelta(days=2), text="ok haan"),
+            rec("c", thread="Test-c", when=T + timedelta(days=3), text="please bring the green umbrella to the station tomorrow")]
+    mine = [rec("o1", 1), rec("same", thread="t-same", text=f"  {REPLY}  "), rec("short", thread="t-short", text="Ok   Haan"),
+            rec("near", thread="t-near", text="please bring the green umbrella to the station tonight"),
+            rec("feb", thread="Feb-thread", when=T - timedelta(days=3))]
+    return cli_inputs(tmp_path, records=mine, frozen_ids=("a", "b", "c"), extra=test, **kw)
+
+
+def test_cli_removes_the_repeated_reply_keeps_the_short_one_and_flags_the_near_one(tmp_path, capsys):
+    out = tmp_path / "out"
+    assert ex.main(["--out", str(out), *overlap_inputs(tmp_path)]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    manifest, examples, _ = ex.load_training_dir(out)
+    assert {e["id"] for e in examples} == {rid("o1"), rid("short"), rid("near"), rid("feb")}
+    assert manifest["excluded_by_reason"]["same_text_as_test_item"] == 1 and manifest["n_examples"] == 4
+    assert manifest["record_ids_sha256"] == ex.ids_sha256([e["id"] for e in examples])
+    data = (out / "overlap.json").read_bytes()
+    flagged = (out / "overlap_flagged_items.txt").read_bytes()
+    report = json.loads(data)
+    assert manifest["overlap_sha256"] == hashlib.sha256(data).hexdigest() == summary["overlap_sha256"]
+    assert report["frozen_manifest_sha256"] == manifest["frozen_manifest_sha256"] and report["train_sha256"] == manifest["examples_sha256"]
+    assert flagged == b"manifest:2\n" and report["flagged_ids_sha256"] == hashlib.sha256(flagged).hexdigest() == summary["flagged_ids_sha256"]
+    assert {k: v["n"] for k, v in report["counts"].items()} == {"targets_compared": 5, "items_compared": 3, "removed": 1,
+                                                              "short_exact_kept": 1, "near_pairs": 1, "flagged_items": 1}
+    assert report["counts"]["flagged_items"]["by_kind"] == {"style_pairwise": 1}
+    assert b"umbrella" not in data and b"manifest:" not in data
+    for f in ("overlap.json", "overlap_flagged_items.txt"):
+        assert stat.S_IMODE((out / f).stat().st_mode) == 0o600
+    again = tmp_path / "again"
+    assert ex.main(["--out", str(again), *overlap_inputs(tmp_path)]) == 0
+    assert all((out / f.name).read_bytes() == f.read_bytes() for f in again.iterdir())
+
+
+def test_cli_refuses_a_style_item_whose_record_is_not_in_the_corpus(tmp_path, capsys):
+    args = cli_inputs(tmp_path)
+    args[3] = write_frozen(tmp_path / "frozen.json", ids=("sentinel", "gone-1", "gone-2"))
+    assert ex.main(["--out", str(tmp_path / "out"), *args]) == 2
+    assert "2 Record(s) of frozen style items" in capsys.readouterr().err and not (tmp_path / "out").exists()
+
+
+def test_only_style_items_are_compared_top_ups_included():
+    records = [rec("a"), rec("b"), rec("c")]
+    items = [{"kind": "style_pairwise", "record_ids": [rid("a")], "top_up": True, "strata": {"relationship_class": "friend"}},
+             {"kind": "memory_qa", "record_ids": [rid("gone")]},
+             {"kind": "style_topic", "item_id": "mine", "record_ids": [rid("c")]}]
+    got = ex.style_test_items({"items": items}, records)
+    assert [(i.item_id, i.relationship, i.kind) for i in got] == [("manifest:0", "friend", "style_pairwise"), ("mine", "unknown", "style_topic")]
+
+
+def test_the_loader_refuses_an_export_without_its_report_an_edited_one_or_another_manifests(tmp_path, capsys):
+    out = tmp_path / "out"
+    assert ex.main(["--out", str(out), *cli_inputs(tmp_path)]) == 0
+    report = (out / "overlap.json").read_bytes()
+    manifest = json.loads((out / "manifest.json").read_text())
+    (out / "overlap.json").unlink()
+    with pytest.raises(ex.ExportError, match="without the comparison"):
+        ex.load_training_dir(out)
+    (out / "overlap.json").write_bytes(report + b" ")
+    with pytest.raises(ex.ExportError, match="overlap_sha256"):
+        ex.load_training_dir(out)
+    for key in ("frozen_manifest_sha256", "train_sha256"):  # a report that is named by the manifest but made for something else
+        other = json.dumps(json.loads(report) | {key: "0" * 64}).encode()
+        (out / "overlap.json").write_bytes(other)
+        (out / "manifest.json").write_text(json.dumps(manifest | {"overlap_sha256": hashlib.sha256(other).hexdigest()}))
+        with pytest.raises(ex.ExportError, match="not the report of"):
+            ex.load_training_dir(out)
+    (out / "overlap.json").write_bytes(report)
+    (out / "manifest.json").write_text(json.dumps({k: v for k, v in manifest.items() if k != "overlap_sha256"}))  # an export from before
+    with pytest.raises(ex.ExportError, match="overlap_sha256"):
         ex.load_training_dir(out)
 
 
