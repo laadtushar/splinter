@@ -1,0 +1,28 @@
+# Run by hand: build the Twin core image with a real search model, start it with 8 GiB and no network, and print the
+# container's peak memory (docs/design/2026-12-23/live-service.md, gap 1). Nothing is pushed or deployed.
+name: Measure image memory
+on:
+  workflow_dispatch:
+    inputs:
+      embed_model:
+        description: Hugging Face model id, the Owner's [embedding] model
+        required: true
+      embed_revision:
+        description: its full 40-character commit id
+        required: true
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: twin-core:measure
+      EMBED_MODEL: ${{ inputs.embed_model }}
+      EMBED_REVISION: ${{ inputs.embed_revision }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg EMBED_MODEL --build-arg EMBED_REVISION -t "$IMAGE" core/
+      - run: docker images "$IMAGE"
+      - run: scripts/start_image.sh
+        env:
+          MEASURE: "1"
