@@ -59,6 +59,7 @@ from typing import Any
 from ..feedback.export import code_version_now
 from ..privacy.pseudonyms import PSEUDONYM
 from ..private_files import PublicRepoError, refuse_public_repo, write_private
+from ..store.facets import KEPT_APART
 from ..twin.brief import FORMAT, BriefError, load_brief, meta_path, text_sha256
 from ..twin.errors import UpstreamError
 from ..twin.leak import contains_pseudonym
@@ -76,7 +77,7 @@ MAX_WORDS = 700  # the brief's length cap (the Twin's cached prefix, so it stays
 MAP_MAX_TOKENS = 2048
 REDUCE_MAX_TOKENS = 4096  # headroom for adaptive thinking, which counts toward the cap
 MAP_EFFORT, REDUCE_EFFORT = "low", "medium"
-EXCLUSIONS = ("not_owner", "not_quotable", "vault", "at_or_after_t", "frozen_test_item_or_exchange", "denylisted", "empty",
+EXCLUSIONS = ("not_owner", "not_quotable", "vault", "kept_apart", "at_or_after_t", "frozen_test_item_or_exchange", "denylisted", "empty",
               "duplicate")
 _CONTACT = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|https?://|www\.|(?<!\d)\+?\d[\d ()-]{7,}\d", re.I)
 
@@ -154,6 +155,8 @@ def refusal(c: Candidate, t: str) -> str | None:
         return "not_quotable"
     if c.vault_kinds:
         return "vault"
+    if c.channel in KEPT_APART:  # the brief is in every friend's chat, and no friend's Grant holds these
+        return "kept_apart"
     return None
 
 

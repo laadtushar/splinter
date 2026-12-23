@@ -513,20 +513,22 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
                   total: int, floor: int, sampled: Collection[str] = ()) -> list[dict]:
     """Per T of `ts` and Grantee of `roster` (`rating_trials.load_roster`), counts only:
 
+    * `not_showable`: those left out below because the prompt or the reply holds a hidden-name code or a placeholder.
     * `eligible`: the frame's `style_pairwise` Records at or after T in the Grantee's own threads, the items the rating
       trials may use (`rating_trials.own_items`). An upper bound: an item an arm does not answer is left out later.
     * `distinct_prompts`: the different prompts among them, the most trials they can give (`rating_trials.one_per_prompt`).
     * `expected_in_sample`: how many of `eligible` the sample of `total` takes on average over seeds.
     * `sampled`: the different prompts among those in the Record ids `sampled`."""
-    from .rating_trials import own_items, prompt_key
+    from .rating_trials import own_items, prompt_key, thread_items
 
     threads: dict[str, list[Candidate]] = defaultdict(list)
     for c in candidates:
         if c.thread:
             threads[c.thread].append(c)
-    pairwise = {c.content_hash: {"thread": c.thread, "c": c} for c in frame.items if frame.kinds[c.content_hash] == KIND}
+    pairwise = _rated_items(frame.items, frame, roster, threads)
+    theirs = {r["rater_id"]: thread_items(pairwise, r) for r in roster if r["group"] == "grantee"}
     own = {r["rater_id"]: own_items(pairwise, r) for r in roster if r["group"] == "grantee"}
-    prompt = {h: prompt_key(nearest_prompt(v["c"].order, threads[v["thread"]]).text) for items in own.values() for h, v in items.items()}
+    prompt = {h: prompt_key(v["prompt"]) for items in own.values() for h, v in items.items()}
     sampled, rows = set(sampled), []
     for t in ts:
         sizes: dict[Cell, int] = defaultdict(int)
@@ -542,8 +544,18 @@ def grantee_pools(candidates: Sequence[Candidate], frame: StyleFrame, roster: Se
             after = [(h, v["c"]) for h, v in items.items() if month_of(v["c"]) >= t]
             rows.append({"t": t, "rater_id": rid, "eligible": len(after), "distinct_prompts": len({prompt[h] for h, _ in after}),
                          "expected_in_sample": round(sum(wants[dest[_cell(c)]] / groups[dest[_cell(c)]] for _, c in after)),
-                         "sampled": len({prompt[h] for h, _ in after if h in sampled})})
+                         "sampled": len({prompt[h] for h, _ in after if h in sampled}),
+                         "not_showable": sum(month_of(v["c"]) >= t and h not in items for h, v in theirs[rid].items())})
     return rows
+
+
+def _rated_items(candidates: Iterable[Candidate], frame: StyleFrame, roster: Sequence[Mapping],
+                 threads: Mapping[str, Sequence[Candidate]]) -> dict[str, dict]:
+    """{content hash: {thread, c, prompt, real}} of the `style_pairwise` Records of the roster's conversations, as
+    `rating_trials.own_items` reads them."""
+    listed = {t for r in roster if r["group"] == "grantee" for t in r["threads"]}
+    return {c.content_hash: {"thread": c.thread, "c": c, "prompt": nearest_prompt(c.order, threads[c.thread]).text, "real": c.text}
+            for c in candidates if c.thread in listed and frame.kinds[c.content_hash] == KIND}
 
 
 def rating_top_ups(candidates: Sequence[Candidate], frame: StyleFrame, post: Sequence[Candidate], sampled: Collection[str],
@@ -558,13 +570,13 @@ def rating_top_ups(candidates: Sequence[Candidate], frame: StyleFrame, post: Seq
     for c in candidates:
         if c.thread:
             threads[c.thread].append(c)
-    pairwise = {c.content_hash: {"thread": c.thread, "c": c} for c in post if frame.kinds[c.content_hash] == KIND}
+    pairwise = _rated_items(post, frame, roster, threads)
     held, added = set(sampled), []
     for r in sorted((r for r in roster if r["group"] == "grantee"), key=lambda r: r["rater_id"]):
         same: dict[str, list[str]] = defaultdict(list)
         have = set()
         for h, v in sorted(own_items(pairwise, r).items()):
-            key = prompt_key(nearest_prompt(v["c"].order, threads[v["thread"]]).text)
+            key = prompt_key(v["prompt"])
             same[key].append(h)
             if h in held:
                 have.add(key)
@@ -694,7 +706,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if roster:
             ts = t_boundaries(list(table), min_months_after=args.min_months_after, last_month_complete=args.last_month_complete)
             rows = grantee_pools(everything, frame, roster, ts, total=args.total, floor=args.floor)
-            print(format_pools(rows, ("eligible", "distinct_prompts", "expected_in_sample"), prompts_needed(), tr.t))
+            print(format_pools(rows, ("eligible", "distinct_prompts", "expected_in_sample", "not_showable"), prompts_needed(), tr.t))
         return
     if args.out is None or args.seed is None or roster is None:
         ap.error("--out, --seed and --roster are required unless --counts-only")
@@ -712,7 +724,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     rows = pools([i for it in items if not it.get("top_up") for i in it["record_ids"]])
     for r, all_items in zip(rows, pools([i for it in items for i in it["record_ids"]]), strict=True):
         r["top_up"], r["rated"] = all_items["sampled"] - r["sampled"], min(needed, all_items["sampled"])
-    print(format_pools(rows, ("eligible", "distinct_prompts", "sampled", "top_up", "rated"), needed))
+    print(format_pools(rows, ("eligible", "distinct_prompts", "sampled", "top_up", "rated", "not_showable"), needed))
     for r in rows:
         print(f"allocation {r['rater_id']}: " + " ".join(f"{a} {n}" for a, n in allocation(r["rated"]).items()))
     write_private(args.out, canonical_bytes(frozen.manifest), replace=True)

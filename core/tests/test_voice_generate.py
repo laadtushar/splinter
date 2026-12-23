@@ -431,7 +431,7 @@ class StubService:
         self.frozen = FROZEN
         self.database = SimpleNamespace(session=lambda: contextlib.nullcontext(None), owner_stores=lambda conn, owner, emb, fz: (stores, stores))
 
-    def ask(self, caller, conv, prompt, as_of, *, relationship=None, replay=False):
+    def ask(self, caller, conv, prompt, as_of, *, relationship=None, replay=False, reader=None):
         g = self.generator.generate(SYSTEM, [{"role": "user", "content": prompt}])
         return SimpleNamespace(turn_id="t1", conversation_id="c1", reply=g.reply, evidence_ids=(), blocked=False, claim_checks=())
 
@@ -475,7 +475,7 @@ class RegeneratingService(StubService):
         super().__init__(generator)
         self.broken = set(broken)
 
-    def ask(self, caller, conv, prompt, as_of, *, relationship=None, replay=False):
+    def ask(self, caller, conv, prompt, as_of, *, relationship=None, replay=False, reader=None):
         time.sleep(random.random() * 0.01)
         if prompt in self.broken:
             raise RuntimeError("SECRET-WORDS")

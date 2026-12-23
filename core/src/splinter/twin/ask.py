@@ -8,7 +8,11 @@ Callers: the Owner, or a Grantee whose Grant row
 is read, as the Grantee, before anything in `records.*` (`GrantInactive` otherwise) and who needs a
 frozen test set to be loaded (`FriendChatClosed` otherwise).
 
-One regeneration in total per turn (spec §12 item 11), shared by the claim check and the leak checks (Grantees only, `leak.py`):
+A replayed reply that somebody else will read (`reader`, `seams.Reader`) is written under a Grantee's content rules although the
+caller is the Owner: no guidance, the default Facet alone, the Vault, sensitive and verbatim checks, and the friend's name and
+style pool when the reader is one. Grant, notice, caps and disclosure belong to a real Grantee only.
+
+One regeneration in total per turn (spec §12 item 11), shared by the claim check and the leak checks (a Grantee or a reader, `leak.py`):
   * a failed claim, a Pseudonym that cannot be swapped for a role, or something sensitive about a third person -> regenerate once, naming what
     failed; the retry is checked the same way and nothing else gets a second chance;
   * a Vault flag -> the dodge line at once, no regeneration (`guard_outcome` 'dodged');
@@ -30,8 +34,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from ..store.database import Database
+from ..store.facets import DEFAULT_FACET
 from ..store.twin_log import ConversationRow, FailureRow, TurnRecord
-from .caller import Caller, GrantCaller
+from .caller import Caller, GrantCaller, OwnerCaller
 from .budget import Budget, BudgetState
 from .claimcheck import ClaimChecker, ClaimExtractor
 from .config import BudgetSettings, OwnerConfig, OwnerConfigError
@@ -50,7 +55,7 @@ from .pricing import Usage, cost_usd
 from .brief import SelfModelBrief, brief_for, with_brief_params
 from .prompts import (BundledPromptTemplates, fill, render_brief, render_evidence, render_record_line, render_style,
                       system_blocks, user_block, without_answer_format)
-from .seams import PromptTemplates
+from .seams import PromptTemplates, Reader
 from .stylepool import RecordStylePool, relationship_of
 from .telemetry import log_event
 
@@ -204,19 +209,24 @@ class AskService:
         return True
 
     def ask(self, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
-            relationship: str | None = None, agree: bool = False, replay: bool = False) -> AskResult:
+            relationship: str | None = None, agree: bool = False, replay: bool = False, reader: Reader | None = None) -> AskResult:
         """`relationship` is an Owner chat's chosen relationship class (a value of the config's
         `relationship_classes`); a continued conversation keeps the one its pool id names. `agree` is a
         Grantee's "I agree" to the notice of an existing conversation. `replay` marks the turn as an S9 eval
         replay of a frozen-set item (`twin_turn.replay`): the Owner only, never set from HTTP; the turn runs the
-        same path and its cost counts, but the review queue, the preference export and the daily caps skip it."""
+        same path and its cost counts, but the review queue, the preference export and the daily caps skip it.
+        `reader` (a replay in a new conversation only, never set from HTTP) says who else will read the reply."""
         if replay and isinstance(caller, GrantCaller):
             raise ValueError("an eval replay runs as the Owner, never as a Grantee")
+        if reader is not None and not (replay and isinstance(caller, OwnerCaller)):
+            raise ValueError("a reader is for an eval replay run as the Owner")
+        if reader is not None and conversation_id is not None:  # earlier turns may have been written with the Owner's full access
+            raise ValueError("a reply with a reader starts a new conversation")
         with self.paid(caller) as paid:
-            return self._turn(paid, caller, conversation_id, message, as_of, relationship, agree, replay)
+            return self._turn(paid, caller, conversation_id, message, as_of, relationship, agree, replay, reader)
 
     def _turn(self, paid: PaidCalls, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
-              relationship: str | None, agree: bool, replay: bool) -> AskResult:
+              relationship: str | None, agree: bool, replay: bool, reader: Reader | None) -> AskResult:
         t0 = time.perf_counter()
         stages: dict[str, float] = {}
         cfg = self.config
@@ -228,19 +238,22 @@ class AskService:
 
         bs = self._budget_settings()
         grantee = isinstance(caller, GrantCaller)
+        friend = grantee or reader is not None  # a Grantee's content rules: somebody other than the Owner reads the reply
         if grantee and self.frozen is None:
             raise FriendChatClosed("no frozen test set is loaded")  # before any database work
 
         with self.database.session() as conn:
             access = self.database.access_store(conn, cfg.owner_id)
             budget = Budget(self.database.budget_store(conn, cfg.owner_id), self.mailer)
-            label = None
+            label = reader.label if reader else None
             if grantee:  # the first statement of a Grantee's turn, and nothing in records.* has run yet
                 grant = access.get(caller)
                 if grant is None or grant.status != "active":
                     raise GrantInactive(caller.grant_id)
                 label = grant.label
             records, turns = self.database.owner_stores(conn, cfg.owner_id, self.embedder, self.frozen)
+            if reader is not None:  # a real Grantee is limited by row-level security; this narrows the Owner's own replay
+                records = records.limited_to({DEFAULT_FACET})
             pools = RecordStylePool(records, cfg)
             if conversation_id is None:
                 effective = as_of or self.clock()
@@ -250,7 +263,8 @@ class AskService:
                     history: list = []
                     pool = None
                 else:
-                    pool = pools.choose(caller, effective, relationship=relationship)
+                    pool = (pools.choose(caller, effective, grantee=label) if label
+                            else pools.choose(caller, effective, relationship=relationship))
                     cid = turns.create_conversation(caller, as_of=effective, notice_version=cfg.notice_version,
                                                     style_pool_id=pool.pool_id)
                     conv, history = None, []
@@ -303,7 +317,7 @@ class AskService:
             used_brief = brief_for(self.brief, effective)
             brief_text = render_brief(used_brief, self.templates.get(cfg.owner_id, "brief"), cfg) if used_brief else None
             used_guidance = None
-            if self.guidance is not None and not grantee:  # the Owner's own decisions never reach a Grantee's prompt
+            if self.guidance is not None and not friend:  # the Owner's own decisions never reach a Grantee's prompt, or a reader's
                 used_guidance = self.guidance.render(cfg.owner_id, effective, message, self.templates.get(cfg.owner_id, "guidance"),
                                                      cfg.display_name)
             system = system_blocks(template, cfg, style_text, brief_text, used_guidance.text if used_guidance else None)
@@ -318,7 +332,7 @@ class AskService:
                 draft = sum(1 for c in calls if c.purpose == "generation")
                 gen = self.generator.generate(system, msgs, model=model)
                 calls.append(CallRecord("generation", gen.model, gen.usage))
-                vault = self.vault.find(gen.reply) if grantee and self.vault is not None else ()
+                vault = self.vault.find(gen.reply) if friend and self.vault is not None else ()
                 if vault:  # dodged at once: no claim check is spent on a draft that will not be shown
                     return _Draft(gen, None, SwapResult(gen.reply, 0, 0, 0), vault)
                 ev = evaluate(gen.contract, labels=evidence_block.labels, load=lambda ids: records.load_records(caller, ids, effective),
@@ -327,7 +341,7 @@ class AskService:
                 checks.extend({"draft": draft, "text": c.text, "record_ids": [bytes(i).hex() for i in c.record_ids],
                                "passed": c.passed, "reason": c.reason, "source": c.source} for c in ev.claims)
                 return _Draft(gen, ev, swap_names(gen.reply, label, cfg),
-                              sensitive=sensitive_third_party(gen.reply, label, shown) if grantee else None)
+                              sensitive=sensitive_third_party(gen.reply, label, shown) if friend else None)
 
             d = attempt(messages)
             failures: list[FailureRow] = []
@@ -383,7 +397,7 @@ class AskService:
                     leaks.append(LeakFlag("name", (), "regenerated"))
                 elif d.swap.roles:
                     leaks.append(LeakFlag("name", (), "role_swapped"))
-                if copied := verbatim_other_friend(d.gen.reply, label, shown) if grantee else ():
+                if copied := verbatim_other_friend(d.gen.reply, label, shown) if friend else ():
                     failures.append(FailureRow("verbatim_other_friend", "allowed", copied))
                     leaks.append(LeakFlag("verbatim_other_friend", copied, "allowed"))
             if sensitive_flagged is not None and d.sensitive is None:

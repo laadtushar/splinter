@@ -137,10 +137,15 @@ def replay_world(tmp_path, capsys, monkeypatch):
     assert rp.main(["items", *base, *sealed, "--out", str(items)]) == 0
     assert json.loads(capsys.readouterr().out) == {"items": 60, "by_kind": {"opinion": 60}, "opinion_manifest_sha256": sha}
     (tmp_path / "claims.json").write_text("{}")
+    jsonl(tmp_path / "roster.jsonl", [{"rater_id": "s1", "group": "stranger"}])  # opinion replies are read by others (`--roster`)
+    monkeypatch.setenv("SPLINTER_VAULT_INDEX", "none")
+    monkeypatch.delenv("SPLINTER_VAULT_INDEX_KEY", raising=False)
 
     def run(arm, out, *, items=items, sealed=sealed, flags=None):
         flags = ARM_FLAGS.get(arm, ("--arm", arm)) if flags is None else flags
         local = ("--base-model", str(tmp_path)) if "local" in flags else ()
+        if arm in rp.READER_ARMS:
+            local += ("--roster", str(tmp_path / "roster.jsonl"))
         rc = rp.main(["run", *base, *sealed, "--items", str(items), "--owner-id", "00000000-0000-4000-8000-00000000000a", "--claims-json",
                       str(tmp_path / "claims.json"), "--out", str(tmp_path / out), *flags, *local], backend_factory=lambda: Backend(arm))
         return rc, capsys.readouterr()

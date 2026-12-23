@@ -222,14 +222,15 @@ def _sensitive_kinds(text: str) -> set[str]:
     return ({"health", "intimate"} & set(classify(text))) | {k for k, p in _MORE_SENSITIVE.items() if p.search(text)}
 
 
-def _is_other(author: str, grantee: GranteeLabel) -> bool:
-    return author != "owner" and canonical(author) != canonical(grantee.pseudonym)
+def _is_other(author: str, grantee: GranteeLabel | None) -> bool:
+    return author != "owner" and (grantee is None or canonical(author) != canonical(grantee.pseudonym))
 
 
-def sensitive_third_party(draft: str, grantee: GranteeLabel, evidence: Iterable[tuple[bytes, str, str]] = ()) -> tuple[bytes, ...] | None:
+def sensitive_third_party(draft: str, grantee: GranteeLabel | None, evidence: Iterable[tuple[bytes, str, str]] = ()) -> tuple[bytes, ...] | None:
     """None when the draft has no such passage; else the ids of the evidence Records with the same categories (may be empty).
-    A sentence counts with the one before it, so "met my cousin. depressed these days" is found. `evidence`: (id, author, text)."""
-    own = canonical(grantee.pseudonym)
+    A sentence counts with the one before it, so "met my cousin. depressed these days" is found. `evidence`: (id, author, text).
+    `grantee` None: nobody in the draft but the Owner is the reader, so every named person is someone else."""
+    own = canonical(grantee.pseudonym) if grantee else None
     parts = [s for s in _SENTENCE.split(draft) if s.strip()]
     kinds: set[str] = set()
     for i, part in enumerate(parts):
@@ -241,9 +242,9 @@ def sensitive_third_party(draft: str, grantee: GranteeLabel, evidence: Iterable[
     return tuple(dict.fromkeys(i for i, _, text in evidence if kinds & _sensitive_kinds(text)))
 
 
-def verbatim_other_friend(draft: str, grantee: GranteeLabel, evidence: Iterable[tuple[bytes, str, str]]) -> tuple[bytes, ...]:
+def verbatim_other_friend(draft: str, grantee: GranteeLabel | None, evidence: Iterable[tuple[bytes, str, str]]) -> tuple[bytes, ...]:
     """The evidence Records by someone other than the Owner and the Grantee whose wording the draft repeats for
-    `VERBATIM_WORDS` words or more. `evidence` is what the model was shown this turn: (id, author, text)."""
+    `VERBATIM_WORDS` words or more (`grantee` None: anyone other than the Owner). `evidence` is what the model was shown this turn: (id, author, text)."""
     def runs(text: str) -> set[tuple[str, ...]]:
         w = _words(text)
         return {tuple(w[i:i + VERBATIM_WORDS]) for i in range(len(w) - VERBATIM_WORDS + 1)}

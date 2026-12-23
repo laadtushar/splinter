@@ -7,8 +7,9 @@ Needs the `db` extra (psycopg).
 
 from __future__ import annotations
 
+import copy
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,11 @@ SLACK = 3  # fetch k * SLACK fused candidates so dropping empty-media exchanges 
 _BEFORE_AS_OF = """u.owner_id = %(owner)s and u.start_date < %(as_of)s and not exists (
     select 1 from records.record r where r.owner_id = u.owner_id and r.id = any (u.record_ids)
       and r.event_date >= %(as_of)s)"""
+# A limited view (`limited_to`): an exchange is read only when every member lies in the view's Facets, as
+# `records.unit_visible_to_grantee` rules for a Grantee. records.unit has no facet_id of its own.
+_IN_FACETS = """ and not exists (
+    select 1 from records.record r where r.owner_id = u.owner_id and r.id = any (u.record_ids)
+      and not (r.facet_id = any (%(facets)s)))"""
 
 
 def unit_id(record_ids: Sequence[bytes]) -> bytes:
@@ -51,6 +57,25 @@ class PostgresRecordStore:
         `frozen`, when given, is the frozen test set: `retrieve` never returns an exchange holding a
         Record it blocks, whichever search leg found it (the index build only clears its vector)."""
         self.conn, self.owner_id, self.embedder, self.frozen = conn, owner_id, embedder, frozen
+        self.facets: list[str] | None = None  # None: every Facet the caller's row-level security allows
+
+    def limited_to(self, facets: Iterable[str]) -> PostgresRecordStore:
+        """A copy of this store that reads only Records of these Facets (every read of Record content; writes are unchanged).
+        It narrows what the caller may see and never widens it: a Grantee stays bound by row-level security."""
+        view = copy.copy(self)
+        view.facets = sorted(facets)
+        return view
+
+    def _facet_clause(self) -> str:
+        """The limit for a query with positional parameters on records.record; `_facet_args` is its parameter."""
+        return "" if self.facets is None else " and facet_id = any(%s)"
+
+    def _facet_args(self) -> list:
+        return [] if self.facets is None else [self.facets]
+
+    def _eligible(self) -> str:
+        """Which exchange units `u` a search may return: before As-of, and inside the view's Facets."""
+        return _BEFORE_AS_OF if self.facets is None else _BEFORE_AS_OF + _IN_FACETS
 
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = DEFAULT_FACET) -> int:
         """Load Records; the id is `content_hash`, so loading twice changes nothing. Returns how
@@ -118,8 +143,8 @@ class PostgresRecordStore:
         with as_caller(self.conn, caller):
             rows = self.conn.execute(
                 "select id, event_date, author, text from records.record "
-                "where owner_id = %s and id = any(%s) and event_date < %s order by event_date, id",
-                [self.owner_id, ids, as_of]).fetchall()
+                f"where owner_id = %s and id = any(%s) and event_date < %s{self._facet_clause()} order by event_date, id",
+                [self.owner_id, ids, as_of, *self._facet_args()]).fetchall()
         return [Line(bytes(i), d, a, t) for i, d, a, t in rows]
 
     def retrieve(self, caller: Caller, query: str, as_of: datetime, k: int) -> list[RetrievedUnit]:
@@ -136,7 +161,7 @@ class PostgresRecordStore:
             raise ValueError("as_of must be timezone-aware")
         if k < 1:
             return []
-        params = {"owner": self.owner_id, "as_of": as_of, "n": LEG_DEPTH, "q": query}
+        params = {"owner": self.owner_id, "as_of": as_of, "n": LEG_DEPTH, "q": query, "facets": self.facets}
         tokens = query_tokens(query)
         qvec = self.embedder.embed([query], query=True)[0] if self.embedder is not None else None
         legs: list[list[bytes]] = []
@@ -144,13 +169,13 @@ class PostgresRecordStore:
             if tokens:
                 legs.append([bytes(i) for (i,) in self.conn.execute(
                     f"""select u.id from records.unit u, to_tsquery('simple', %(tsq)s) tsq
-                        where {_BEFORE_AS_OF} and u.fts @@ tsq
+                        where {self._eligible()} and u.fts @@ tsq
                         order by ts_rank_cd(u.fts, tsq) desc, u.id limit %(n)s""",
                     params | {"tsq": " | ".join(tokens)})])
                 self.conn.execute("select set_config('pg_trgm.word_similarity_threshold', %s, true)", [str(TRGM_WORD_SIMILARITY)])
                 legs.append([bytes(i) for (i,) in self.conn.execute(
                     f"""select u.id from records.unit u
-                        where {_BEFORE_AS_OF} and %(q)s <%% u.text
+                        where {self._eligible()} and %(q)s <%% u.text
                         order by word_similarity(%(q)s, u.text) desc, u.id limit %(n)s""", params)])
             if qvec is not None:
                 legs.append(self._dense_leg(params, qvec))
@@ -172,8 +197,8 @@ class PostgresRecordStore:
                                      depth=LEG_DEPTH)
             wanted = [(candidates[n], score) for n, score in ranked[: k * SLACK]]
             members = {bytes(i): (d, a, t) for i, d, a, t in self.conn.execute(
-                "select id, event_date, author, text from records.record where owner_id = %s and id = any(%s)",
-                [self.owner_id, [bytes(r) for uid, _ in wanted for r in rows[uid][0]]])}
+                f"select id, event_date, author, text from records.record where owner_id = %s and id = any(%s){self._facet_clause()}",
+                [self.owner_id, [bytes(r) for uid, _ in wanted for r in rows[uid][0]], *self._facet_args()])}
         out: list[RetrievedUnit] = []
         for uid, score in wanted:
             ids, start, thread = rows[uid]
@@ -196,7 +221,7 @@ class PostgresRecordStore:
         Runs inside `retrieve`'s caller transaction."""
         return [bytes(i) for (i,) in self.conn.execute(
             f"""select u.id from records.unit u
-                where {_BEFORE_AS_OF} and u.embedding is not null and u.embed_model = %(model)s
+                where {self._eligible()} and u.embedding is not null and u.embed_model = %(model)s
                 order by u.embedding <=> %(vec)s::extensions.halfvec limit %(n)s""",
             params | {"model": self.embedder.name, "vec": _literal(qvec)})]
 
@@ -218,12 +243,13 @@ class PostgresRecordStore:
         if not pseudonyms:
             return []
         with as_caller(self.conn, caller):
+            facet = "" if self.facets is None else " and facet_id = any(%(facets)s)"
             rows = self.conn.execute(
-                """select thread from records.record where owner_id = %(o)s and event_date < %(as_of)s
+                f"""select thread from records.record where owner_id = %(o)s and event_date < %(as_of)s{facet}
                    group by thread
                    having bool_and(author = 'owner' or author = any(%(ps)s))
                       and (bool_or(author = any(%(ps)s)) or thread = any(%(ps)s))
-                   order by thread""", {"o": self.owner_id, "as_of": as_of, "ps": list(pseudonyms)}).fetchall()
+                   order by thread""", {"o": self.owner_id, "as_of": as_of, "ps": list(pseudonyms), "facets": self.facets}).fetchall()
         return [t for (t,) in rows]
 
     def style_candidates(self, caller: Caller, as_of: datetime, *, kinds: Sequence[str], limit: int,
@@ -238,6 +264,9 @@ class PostgresRecordStore:
         where = ("owner_id = %(o)s and author = 'owner' and event_date < %(as_of)s and quotable and source_kind = any(%(kinds)s) "
                  "and char_length(text) between 1 and %(maxc)s")
         params: dict = {"o": self.owner_id, "as_of": as_of, "kinds": list(kinds), "maxc": STYLE_MAX_CHARS, "n": STYLE_PAGE}
+        if self.facets is not None:
+            where += " and facet_id = any(%(facets)s)"
+            params["facets"] = self.facets
         if threads is not None:
             where += " and thread = any(%(threads)s)"
             params["threads"] = list(threads)
@@ -263,6 +292,18 @@ class PostgresRecordStore:
                     break
                 after = (page[-1][1], bytes(page[-1][0]))
         return out
+
+    def conversations(self, caller: Caller, record_ids: Sequence[bytes]) -> dict[bytes, tuple[str, tuple[str, ...]]]:
+        """{record id: (its thread, everyone but the Owner who wrote in that thread)}, as `caller`. No text, and the frozen set
+        is not hidden: the replay asks whose conversation a test item is from."""
+        if caller.owner_id != self.owner_id:
+            raise PermissionError("caller belongs to a different Owner than this store")
+        with as_caller(self.conn, caller):
+            rows = self.conn.execute(
+                "select r.id, r.thread, array(select distinct o.author from records.record o where o.owner_id = r.owner_id "
+                f"and o.thread = r.thread and o.author <> 'owner') from records.record r where r.owner_id = %s and r.id = any(%s){self._facet_clause()}",
+                [self.owner_id, [bytes(i) for i in record_ids], *self._facet_args()]).fetchall()
+        return {bytes(i): (t, tuple(sorted(a))) for i, t, a in rows}
 
     def _check_caller(self, caller: Caller, as_of: datetime) -> None:
         if caller.owner_id != self.owner_id:

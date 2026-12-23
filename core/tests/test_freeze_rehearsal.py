@@ -744,7 +744,8 @@ def test_select_refuses_the_wrong_dev_sha_another_freezes_dev_set_and_an_overlap
     assert rc == 2
 
 
-def test_replay_items_refuses_a_wrong_sha_and_run_refuses_another_freezes_results_file(early, tmp_path):
+def test_replay_items_refuses_a_wrong_sha_and_run_refuses_another_freezes_results_file(early, tmp_path, monkeypatch):
+    monkeypatch.setenv("SPLINTER_VAULT_INDEX", "none")
     rc, _, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", "0" * 64, "--records", early.records, "--out", tmp_path / "i.jsonl"])
     assert rc == 2 and "refusing to run" in err
     items = tmp_path / "items.jsonl"
@@ -758,7 +759,7 @@ def test_replay_items_refuses_a_wrong_sha_and_run_refuses_another_freezes_result
                      encoding="utf-8")
     claims_json = jsonl(tmp_path / "claims.json", [{"role": "authenticated"}])
     rc, _, err = run(rp.main, ["run", "--manifest", early.manifest, "--expect-sha256", early.sha, "--items", items, "--owner-id", OWNER_A,
-                               "--claims-json", claims_json, "--out", prior],
+                               "--claims-json", claims_json, "--roster", early.roster, "--out", prior],
                      backend_factory=lambda: SimpleNamespace(replay=lambda item: {}))
     assert rc == 2 and "another frozen manifest" in err
     ids = {i["item_id"] for i in read_jsonl(items)}
@@ -895,12 +896,16 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     monkeypatch.setattr("anthropic.Anthropic", lambda *a, **k: client)
     monkeypatch.setattr(emb, "embedder_for", lambda config: _served(config))
     monkeypatch.setenv("SPLINTER_ALERT_FROM", "none")
+    monkeypatch.setenv("SPLINTER_VAULT_INDEX", "none")
+    reads = ["--roster", early.roster]  # the style and opinion replies of arms A2, A3 and A3o are read by others
     claims_json = priv / "owner_claims.json"
     claims_json.write_text(json.dumps(claims(OWNER_A)), encoding="utf-8")
     results = priv / "results.jsonl"
     run_args = ["run", "--manifest", early.manifest, "--expect-sha256", early.sha, "--items", items, "--owner-id", OWNER_A,
                 "--claims-json", claims_json, "--out", results, "--max-cost-usd", 20]
-    rc, out, err = run(rp.main, run_args)
+    rc, _, err = run(rp.main, run_args)
+    assert rc == 2 and "--roster" in err and not results.exists()
+    rc, out, err = run(rp.main, [*run_args, *reads])
     assert rc == 0, err
     summary = last_json(out)
     assert summary["replayed"] == n_items and summary["failed"] == 0 and summary["stopped"] is None and summary["cost_usd"] > 0
@@ -910,7 +915,9 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert all(set(r["record_ids"]) <= frozen.ids for r in rows)
     assert all(not (set(r["evidence_ids"]) & {h for h in frozen.ids | frozen.context_ids}) for r in rows)  # no test item or neighbour was retrieved
     assert all(r["evidence_lines"] and r["claim_checks"] for r in rows) and any(r["guard_outcome"] == "regenerated" for r in rows)
-    rc, out, _ = run(rp.main, run_args)  # resumable: a re-run skips every finished item and spends nothing
+    assert {r["reader"] for r in rows} == {"friend", "anyone"}  # both Grantees' conversations, and the own-writing items
+    assert all(r["facets"] == ["general"] for r in rows)
+    rc, out, _ = run(rp.main, [*run_args, *reads])  # resumable: a re-run skips every finished item and spends nothing
     assert rc == 0 and last_json(out)["replayed"] == 0 and last_json(out)["skipped"] == n_items
     other_items = jsonl(tmp_path / "items-other.jsonl", [dict(read_jsonl(items)[0], record_ids=["ab" * 32])])
     rc, _, err = run(rp.main, [*run_args[:6], other_items, *run_args[7:]])  # an item naming a Record outside the manifest
@@ -1086,7 +1093,10 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     adapter_sha = hashlib.sha256(b"synthetic adapter weights").hexdigest()
 
     def replay_cmd(items_file, extra, out, *flags):
-        return [*run_args[:6], items_file, *run_args[7:-4], *flags, *extra, "--out", out, "--max-cost-usd", 20]
+        rated = not extra or "--opinion-manifest" in extra
+        arm = flags[flags.index("--arm") + 1] if "--arm" in flags else "A3"  # `--generator local` alone is arm A3
+        roster_flags = reads if rated and arm in rp.READER_ARMS else []
+        return [*run_args[:6], items_file, *run_args[7:-4], *flags, *extra, *roster_flags, "--out", out, "--max-cost-usd", 20]
 
     a3_flags = ("--generator", "local", "--base-model", base_dir, "--adapter", adapter_dir)
     a3_style, a3_qa, a3_ab = priv / "results_a3.jsonl", priv / "qa_results_a3.jsonl", priv / "abstain_results_a3.jsonl"
@@ -1765,7 +1775,8 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     key_file = tmp_path / "pseudonym.key"
     key_file.write_bytes(b"synthetic-pseudonym-key-0123456789")
     for name, value in {"SPLINTER_OWNER_CONFIG_DIR": cfg, "DATABASE_URL": db_url, "SPLINTER_ADMIN_DATABASE_URL": db_url,
-                        "SPLINTER_ALERT_FROM": "none", "SPLINTER_PSEUDONYM_KEY_FILE": key_file}.items():
+                        "SPLINTER_ALERT_FROM": "none", "SPLINTER_PSEUDONYM_KEY_FILE": key_file,
+                        "SPLINTER_VAULT_INDEX": "none"}.items():
         monkeypatch.setenv(name, str(value))
     monkeypatch.setattr(h2a_runner, "_make_client", FakeClient)  # step 17c's `h2a extract`
     client = FakeAnthropic(gen=contract("synthetic reply", claims=[("I sailed across the bay on a paper boat", [])]), judge=lambda claim, lines: "unsupported", extracted=["I sailed across the bay on a paper boat"],

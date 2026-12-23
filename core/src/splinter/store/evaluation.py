@@ -112,6 +112,9 @@ class EvaluationRecordStore(PostgresRecordStore):
         super().__init__(conn, owner_id, embedder=embedder, frozen=frozen)
         self.vectors = vectors
 
+    def limited_to(self, facets):
+        raise EvaluationIndexRefused("the evaluation index writes no reply that somebody else reads: it shows the frozen set")
+
     def _hidden(self, record_id: bytes) -> bool:
         return False  # the frozen set is what this index exists to show; As-of and row-level security still apply
 

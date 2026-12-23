@@ -124,3 +124,15 @@ def test_the_load_command_refuses_a_stored_chat_under_another_name_and_loads_not
     assert conn.execute("select count(*), count(distinct thread) from records.record").fetchone() == (10, 1)  # `other` was not loaded either
     code, printed = load(*other)
     assert code == 0 and json.loads(printed.out)["new"] == 20
+
+
+def test_the_load_command_refuses_work_calls_in_the_facet_every_grant_holds(conn, db_url, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SPLINTER_ADMIN_DATABASE_URL", db_url)
+    path = tmp_path / "records.jsonl"
+    path.write_text("".join(json.dumps({**asdict(r), "source_kind": kind, "event_date": r.event_date.isoformat(), "content_hash": r.content_hash.hex()}) + "\n"
+                            for r, kind in ((make_record(1), "whatsapp"), (make_record(2, thread="Person-bbbbbbbb"), "call"))), encoding="utf-8")
+    argv = ["--records", str(path), "--owner-id", OWNER_A]
+    assert load_main(argv) == 2 and "never join 'general'" in capsys.readouterr().err
+    assert conn.execute("select count(*) from records.record").fetchone()[0] == 0
+    assert load_main([*argv, "--facet", "work"]) == 0
+    assert conn.execute("select distinct facet_id from records.record").fetchall() == [("work",)]
