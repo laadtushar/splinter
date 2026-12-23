@@ -179,7 +179,7 @@ def test_contact_surname_hidden_with_its_own_identity():
 
 @pytest.mark.parametrize("text, end", [
     ("Neha  verma ko bol diya", 11),                   # lowercase, two spaces
-    ("linkedin.com/in/neha-verma-4a5b6c7d", 26),      # profile slug
+    ("neha-verma-4a5b6c7d.vcf", 10),                   # file name
     ("Thanks,\nNeha\nVerma\nMobile", 18),              # contact card, one word a line
     ("Partners: Neha\n- Verma, Director", 22),          # list layout
 ])
@@ -188,6 +188,26 @@ def test_contacts_own_surname_next_to_them_is_hidden(text, end):
     spans = [s for s in det.find(text) if s.kind == "name"]
     assert [s.end for s in spans] == [end]
     assert spans[0].identity == Contact("Neha Verma").identity
+
+
+@pytest.mark.parametrize("link, page, who", [
+    ("https://www.linkedin.com/in/neha-verma-4a5b6c7d/", "neha-verma-4a5b6c7d", "contact:neha verma"),
+    ("see linkedin.com/in/neha-kapoor-12.", "neha-kapoor-12", "name:neha-kapoor-12"),     # another Neha, the full stop stays
+    ("(https://uk.linkedin.com/in/zubi%C3%A9?trk=x)", "zubi%C3%A9", "name:zubi%c3%a9"),
+    ("https://instagram.com/nehaverma_x?igsh=1", "nehaverma_x", "contact:neha verma"),      # a known username
+    ("https://www.instagram.com/some.body/", "some.body", "name:some.body"),
+])
+def test_a_link_to_a_persons_page_is_hidden_whole(link, page, who):
+    det = Detector([Contact("Neha Verma", ("nehaverma_x",))], own_profiles=["Owner-A"])
+    [span] = det.find(link)
+    assert (link[span.start:span.end], span.kind, span.identity) == (page, "name", who)
+
+
+def test_links_to_posts_companies_and_the_owners_own_page_stay():
+    det = Detector([Contact("Neha Verma")], own_profiles=["Owner-A"])
+    for text in ("linkedin.com/in/owner-a/", "linkedin.com/company/acme", "instagram.com/p/Cxyz1/", "instagram.com/reel/Cxyz1",
+                 "instagram.com/stories/", "linkedin.com/in/"):
+        assert det.find(text) == [], text
 
 
 def test_full_name_without_the_nickname_in_the_handle_is_found():

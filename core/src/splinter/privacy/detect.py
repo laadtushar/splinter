@@ -1,6 +1,6 @@
 """Layered identifier detection on Presidio (MIT): contact dictionary, phone and email
-recognisers, postal addresses by postcode or PIN (`address.py`), and optionally spaCy NER
-for names outside the dictionary.
+recognisers, postal addresses by postcode or PIN (`address.py`), links to a person's LinkedIn
+or Instagram page, and optionally spaCy NER for names outside the dictionary.
 
 spaCy's English NER mislabels common Hinglish words ("kal", "haan pakka") as PERSON,
 so NER is off by default and switched on only where measurement shows it pays."""
@@ -8,6 +8,7 @@ so NER is off by default and switched on only where measurement shows it pays.""
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -25,15 +26,19 @@ CONTACT = "CONTACT"
 _SURNAME = re.compile(r" ([A-Z][a-z]{2,})\b")
 _NOT_SURNAMES = frozenset({"Bhai", "Bhaiya", "Sir", "Ji", "Bro", "Didi", "Uncle", "Aunty", "Ka", "Ko", "Ke", "Ki", "Se", "Ne"})
 # A contact's own name word joined to their mention by spaces, a line break, a hyphen,
-# "_" or "." ("Neha\nVerma", "neha-verma-4a5b" in a profile URL) is part of the mention.
+# "_" or "." ("Neha\nVerma", "neha-verma-4a5b" in a file name) is part of the mention.
 _JOINED_WORD = re.compile(r"[ \t\n\-_.]{1,3}([^\W\d_]+)")
+# A link to somebody's own page names them as surely as their name does, so the whole page name is hidden. The
+# Instagram paths left out lead to a post or a feature, not to a person.
+_PROFILE = re.compile(r"(?:linkedin\.com/(?:in|pub)|instagram\.com(?!/(?:p|reels?|tv|stories|explore|accounts|direct)\b))"
+                      r"/([^\s/?#&\"'<>()\[\],;]*[^\s/?#&\"'<>()\[\],;.])", re.IGNORECASE)
 # A contact name that is also an everyday word is that word when written in lowercase
 # ("I will come", "sara din"), unless the contact's own surname follows it. Capitalised,
 # it is still taken as the name, sentence starts included: over-hiding, not a leak.
 _COMMON_WORDS = frozenset({
     "will", "may", "june", "april", "august", "mark", "bill", "hope", "faith", "grace", "joy",
     "rose", "dawn", "sunny", "rich", "frank", "guy", "ray", "max", "art", "buddy", "chase",
-    "summer", "sky", "pat", "sara", "sona", "chanda", "raja", "rani", "pyaar", "khushi",
+    "summer", "sky", "pat", "sara", "sona", "chanda", "raja", "rani", "pyaar", "khushi", "bharat", "dee",
 })
 _DATE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
 
@@ -76,8 +81,10 @@ class Span:
 
 class Detector:
     def __init__(self, contacts: list[Contact], *, use_ner: bool = False, ner_threshold: float = 0.85,
-                 phone_regions: tuple[str, ...] = ("IN", "GB")):
+                 phone_regions: tuple[str, ...] = ("IN", "GB"), own_profiles: Iterable[str] = ()):
+        """`own_profiles`: the page names in links to the Owner's own profiles, which stay readable."""
         self.contacts = contacts
+        self._own_profiles = {p.lower() for p in own_profiles}
         self.use_ner = use_ner
         self.ner_threshold = ner_threshold
         self._phone_regions = phone_regions
@@ -107,12 +114,23 @@ class Detector:
             }).create_engine()
         return AnalyzerEngine(registry=registry, nlp_engine=nlp, supported_languages=["en"])
 
+    def _whose_page(self, page: str) -> str:
+        """The contact a page name is made of ("neha-verma-4a5b"), else a person of its own."""
+        words = [normalise_name(w) for w in re.split(r"[-_.]", page) if w and not any(ch.isdigit() for ch in w)]
+        for name in (normalise_name(page), " ".join(words)):
+            if name in self._by_name:
+                return self._by_name[name]
+        return "name:" + normalise_name(page)
+
     def find(self, text: str) -> list[Span]:
         kinds = {"EMAIL_ADDRESS": "email", "PHONE_NUMBER": "phone", CONTACT: "name", "PERSON": "name"}
         wanted = [k for k in kinds if k != "PERSON" or self.use_ner]
         results = self._engine.analyze(text, language="en", entities=wanted)
         # a postal address is replaced whole, names and numbers inside it included
         spans: list[Span] = [Span("address", a, b, None) for a, b in find_addresses(text)]
+        for m in _PROFILE.finditer(text):
+            if m.group(1).lower() not in self._own_profiles and not any(m.start(1) < s.end and s.start < m.end(1) for s in spans):
+                spans.append(Span("name", m.start(1), m.end(1), self._whose_page(m.group(1))))
         # strongest first: dictionary and pattern hits beat NER; then longer beats shorter
         rank = {CONTACT: 0, "EMAIL_ADDRESS": 0, "PHONE_NUMBER": 1, "PERSON": 2}
         for r in sorted(results, key=lambda r: (rank[r.entity_type], -(r.end - r.start))):
