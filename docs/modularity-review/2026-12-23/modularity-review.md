@@ -124,7 +124,7 @@ No mismatch exists today: every field name the web app uses is one the service w
 
 ### Recommended Improvement
 
-Make the contract one shared file. The Python tests already produce real replies for each route: let them save one example per reply shape to a JSON file, and fail when the file is out of date. The web tests then read those examples instead of invented ones. Do this before any rater is invited.
+Make the contract one shared file. The Python tests already produce real replies for each route: let them save one example per reply shape to a JSON file, and fail when the file is out of date. The web tests then read those examples instead of invented ones. Do this before any rater is invited. Closed on 2026-12-23, by `web/__tests__/service-replies.json`.
 
 **Trade-off.** One generated file to keep in the repository. A full API description with generated TypeScript types would also check types, but needs a new tool and a rewrite of the routes, which four small pages do not justify yet.
 

@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { json, makeAuth, SESSION, type AuthMock, tokenSession } from "./helpers";
+import { body, json, makeAuth, served, type AuthMock, tokenSession } from "./helpers";
 
 let auth: AuthMock;
 vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
@@ -9,14 +9,13 @@ vi.mock("../lib/supabase", () => ({ getSupabase: () => ({ auth }) }));
 import { GrantsApp } from "../components/GrantsApp";
 
 const fetchMock = vi.fn();
-const PAT = { grant_id: "g1", display_name: "Pat", status: "active", created_at: "2026-12-01T10:00:00+00:00", revoked_at: null, facet_ids: ["general", "work"] };
-const OLD = { grant_id: "g2", display_name: "Olly", status: "revoked", created_at: "2026-11-01T10:00:00+00:00", revoked_at: "2026-12-05T10:00:00+00:00", facet_ids: ["general"] };
-const LIST = { grants: [PAT, OLD], available_facets: ["general", "work", "family"] };
+const PAT = body("grants_list").grants[0];
+const FACETS = ["general", "work", "family"]; // one more than the example's, so there is a Facet Pat does not hold
 
 function route(extra: Record<string, () => Response> = {}) {
   fetchMock.mockImplementation(async (url: string) => {
     const name = url.split("/v1/grants/")[1];
-    return (extra[name] ?? ({ list: () => json(LIST) } as Record<string, () => Response>)[name] ?? (() => json({}, 404)))();
+    return (extra[name] ?? ({ list: () => served("grants_list", { available_facets: FACETS }) } as Record<string, () => Response>)[name] ?? (() => json({}, 404)))();
   });
 }
 const bodies = (name: string) => fetchMock.mock.calls.filter((c) => String(c[0]).endsWith(`/v1/grants/${name}`)).map((c) => JSON.parse(c[1].body));
@@ -41,10 +40,10 @@ describe("the Owner's Grant page", () => {
     expect(pat.getByLabelText("general")).toBeChecked();
     expect(pat.getByLabelText("work")).toBeChecked();
     expect(pat.getByLabelText("family")).not.toBeChecked();
-    const olly = within(screen.getByRole("listitem", { name: "Grant Olly" }));
-    expect(olly.getByText(/Olly · revoked/)).toBeInTheDocument();
-    expect(olly.queryByRole("button")).toBeNull(); // a revoked Grant has nothing to press
-    expect(olly.getByLabelText("general")).toBeDisabled();
+    const sam = within(screen.getByRole("listitem", { name: "Grant Sam" }));
+    expect(sam.getByText(/Sam · revoked/)).toBeInTheDocument();
+    expect(sam.queryByRole("button")).toBeNull(); // a revoked Grant has nothing to press
+    expect(sam.getByLabelText("general")).toBeDisabled();
     expect(screen.queryByText(/export|download/i)).toBeNull();
     expect(container.querySelector("a[download]")).toBeNull();
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer tok-1");
@@ -52,7 +51,7 @@ describe("the Owner's Grant page", () => {
   });
 
   it("saves the checked Facets", async () => {
-    route({ facets: () => json({ grant_id: "g1", facet_ids: ["general"] }) });
+    route({ facets: () => served("grants_facets") });
     const user = userEvent.setup();
     render(<GrantsApp />);
     const pat = within(await patItem());
@@ -60,17 +59,17 @@ describe("the Owner's Grant page", () => {
     await user.click(pat.getByLabelText("work"));
     await user.click(pat.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
-    expect(bodies("facets")).toEqual([{ grant_id: "g1", facet_ids: ["general"] }]);
+    expect(bodies("facets")).toEqual([{ grant_id: PAT.grant_id, facet_ids: ["general"] }]);
   });
 
   it("can widen a Grant back to a Facet it does not hold", async () => {
-    route({ facets: () => json({ grant_id: "g1", facet_ids: ["general", "work", "family"] }) });
+    route({ facets: () => served("grants_facets", { facet_ids: FACETS }) });
     const user = userEvent.setup();
     render(<GrantsApp />);
     const pat = within(await patItem());
     await user.click(pat.getByLabelText("family"));
     await user.click(pat.getByRole("button", { name: "Save" }));
-    expect(bodies("facets")).toEqual([{ grant_id: "g1", facet_ids: ["general", "work", "family"] }]);
+    expect(bodies("facets")).toEqual([{ grant_id: PAT.grant_id, facet_ids: ["general", "work", "family"] }]);
   });
 
   it("will not save an empty set, and says why", async () => {
@@ -86,7 +85,7 @@ describe("the Owner's Grant page", () => {
   });
 
   it("asks before revoking, and sends nothing until confirmed", async () => {
-    route({ revoke: () => json({ revoked: true, grant_id: "g1" }) });
+    route({ revoke: () => served("grants_revoke", { grant_id: PAT.grant_id }) });
     const user = userEvent.setup();
     render(<GrantsApp />);
     const pat = within(await patItem());
@@ -99,11 +98,11 @@ describe("the Owner's Grant page", () => {
     await user.click(pat.getByRole("button", { name: "Revoke" }));
     await user.click(pat.getByRole("button", { name: "Yes, revoke" }));
     expect(await screen.findByText("Revoked.")).toBeInTheDocument();
-    expect(bodies("revoke")).toEqual([{ grant_id: "g1" }]);
+    expect(bodies("revoke")).toEqual([{ grant_id: PAT.grant_id }]);
   });
 
   it("shows the server's refusal in words", async () => {
-    route({ facets: () => json({ error: "vault_facet" }, 422) });
+    route({ facets: () => served("error_vault_facet") });
     const user = userEvent.setup();
     render(<GrantsApp />);
     const pat = within(await patItem());
@@ -120,7 +119,7 @@ describe("the Owner's Grant page", () => {
   });
 
   it("shows the server's 403 as the Owner-only message", async () => {
-    route({ list: () => json({ error: "forbidden" }, 403) });
+    route({ list: () => served("error_forbidden") });
     render(<GrantsApp />);
     expect(await screen.findByText("This page is for the Owner only.")).toBeInTheDocument();
   });

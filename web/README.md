@@ -32,6 +32,10 @@ pnpm typecheck && pnpm test && pnpm build && pnpm scan
 
 For sign-in against a local Supabase stack, add `http://localhost:3000` to the stack's `site_url` / `additional_redirect_urls` and read codes from its Inbucket mail viewer. The Twin API must also answer the browser's cross-origin requests from the site's origin (see "Cross-origin calls" below).
 
+## Tests
+
+The web tests answer `fetch` with the service's own replies, from `__tests__/service-replies.json`: one example of each shape, taken from the real app by `core/tests/test_web_replies.py`. Never edit the file by hand. When that test fails, renew it from `core/` with `UPDATE_WEB_REPLIES=1` set on the pytest run (database needed), then run `pnpm typecheck && pnpm test` here.
+
 ## Deploy to Vercel Hobby
 
 1. Import the repository in Vercel and set **Root Directory** to `web`. Framework preset: Next.js. Build command and output are the defaults.

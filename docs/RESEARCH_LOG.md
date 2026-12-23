@@ -1659,3 +1659,12 @@ Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing 
 - DECIDED: `scripts/alert_on_errors.sh` creates one e-mail alert on any server error for one service, and a second run updates it. Every sign-in form sends one request without a token to wake the service while the visitor types the code (gap 6).
 - CHECKED [Certain: test]: the start command of the image writes each event once; the alert script against a recorded stand-in for `gcloud`; the web app's wake-up is sent once per page load and shows nothing when it fails. CI builds the image with a 17 MB model and starts it with no network.
 - OPEN: peak memory and start-up time with the chosen model, measured by the workflow "Measure image memory" and again on the first deployment. Nothing has run against a real Google Cloud project.
+
+## 2026-12-23: the web app is tested against the service's own replies
+
+From the modularity review of the same day, issue 3.
+
+- DECIDED: one file, `web/__tests__/service-replies.json`, holds one example of each of the 39 reply shapes the web app reads. A core test takes them from the real service over a throwaway database and fails when the file is out of date. The web tests answer with these examples, and may change a value but never add a field.
+- CHECKED [Certain: test]: every example passes through `web/lib/twin-api.ts` and comes out as the page expects. A field renamed in the file stops the web type check. No reply the web app reads differs from what the service sends.
+- WHY: a rater answers each item once. Before this, a field renamed in the service left both test suites green, and the rating page would have failed for a real person.
+- OPEN: seven reasons for a refusal have no example, because each page shows a general sentence for a reason it does not know.
