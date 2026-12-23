@@ -36,8 +36,8 @@ class PostgresGrantAdmin:
     def __init__(self, conn: Connection, owner_id: str):
         self.conn, self.owner_id = conn, owner_id
 
-    def default_facets(self) -> list[str]:
-        """Every Facet the Owner's Records use, except the reserved Vault name."""
+    def facets_in_use(self) -> list[str]:
+        """Every Facet the Owner's Records use, except the reserved Vault name: what a Grant may name."""
         rows = self.conn.execute("select distinct facet_id from records.record where owner_id = %s and lower(facet_id) <> %s order by 1",
                                  [self.owner_id, RESERVED_VAULT_FACET]).fetchall()
         return [r[0] for r in rows]

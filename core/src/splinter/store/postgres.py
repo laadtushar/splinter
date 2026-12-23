@@ -18,13 +18,13 @@ from ..eval.testset import FrozenTestSet
 from ..privacy.process import RecordOut
 from ..twin.caller import Caller
 from .embedding import _literal
+from .facets import DEFAULT_FACET
 from .retrieval import Line, RetrievedUnit, StyleCandidate, is_empty_media, query_tokens, rank_candidates
 from .session import as_caller
 
 if TYPE_CHECKING:
     from psycopg import Connection
 
-DEFAULT_FACET = "general"  # the Facet a Record gets when none is given; the review service reuses it
 LEG_DEPTH = 50  # candidates each search leg (FTS, trigram, dense) contributes to the fusion
 TRGM_WORD_SIMILARITY = 0.3
 STYLE_PAGE = 200  # style candidates fetched per page; pages continue until enough survive the filters

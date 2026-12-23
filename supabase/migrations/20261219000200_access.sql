@@ -28,7 +28,7 @@ create table access.grant (
   grantee_email_hash text not null,           -- the email itself lives in Supabase Auth
   grantee_pseudonym text not null,            -- so the name swap needs no key (#40)
   grantee_display_name text not null,
-  facet_ids text[] not null,                  -- default at creation: every non-Vault Facet (#39)
+  facet_ids text[] not null,                  -- default at creation: the default Facet alone (`twin/grants.py`)
   status text not null default 'invited' check (status in ('invited', 'active', 'revoked')),
   created_at timestamptz not null default now(),
   revoked_at timestamptz,

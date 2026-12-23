@@ -40,7 +40,7 @@ class FakeAuth:
 def world(db_url, tmp_path, monkeypatch):
     with psycopg.connect(db_url, autocommit=True) as c:
         store = PostgresRecordStore(c, OWNER_A)
-        store.write_records([make_record(1, text="friends note")], facet_id="friends")
+        store.write_records([make_record(1, text="friends note")])  # the default Facet
         store.write_records([make_record(2, text="work note")], facet_id="work")
         store.write_records([make_record(3, text="vault canary")], facet_id="Vault")
         PostgresRecordStore(c, OWNER_B).write_records([make_record(4, text="other owner")], facet_id="other")
@@ -64,17 +64,24 @@ def grants(db_url):
                          "from access.grant order by created_at").fetchall()
 
 
-def test_create_inserts_an_invited_grant_over_every_non_vault_facet_and_creates_the_auth_user(world):
+def test_create_inserts_an_invited_grant_over_the_default_facet_alone_and_creates_the_auth_user(world):
     code, out, http = run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
     (row,) = grants(world[0])
-    assert code == 0 and out == f"created {row[0]} facets=2\n"
-    assert (str(row[1]), row[2], row[4], sorted(row[5]), row[6]) == (OWNER_A, email_hash(EMAIL), "Pat", ["friends", "work"], "invited")
+    assert code == 0 and out == f"created {row[0]} facets=1\nnot included: work (name a Facet with --facets to include it)\n"
+    assert (str(row[1]), row[2], row[4], sorted(row[5]), row[6]) == (OWNER_A, email_hash(EMAIL), "Pat", ["general"], "invited")
     assert row[3] == Pseudonymiser(KEY).for_identity("contact:" + normalise_name("Pat")) and PSEUDONYM.fullmatch(row[3])
     (method, url, headers, body), = http.calls
     assert (method, url) == ("POST", "https://example.supabase.test/auth/v1/admin/users")
     assert body == {"email": EMAIL, "email_confirm": True, "app_metadata": {"grantee_of": OWNER_A}}
     assert "owner_id" not in body["app_metadata"]  # that claim is the hook's to add, and only for an active Grant
     assert headers["Authorization"] == f"Bearer {SERVICE_KEY}" and headers["apikey"] == SERVICE_KEY
+
+
+def test_an_owner_with_nothing_in_the_default_facet_has_to_name_one(world, capsys):
+    db_url, keyfile, env = world
+    code, out, http = run((db_url, keyfile, env | {"SPLINTER_OWNER_ID": OWNER_B}), ["create", "--email", EMAIL, "--display-name", "Pat"])
+    assert code == 1 and out == "" and http.calls == [] and grants(db_url) == []
+    assert "load Records or pass --facets" in capsys.readouterr().err
 
 
 def test_a_rating_only_grant_has_no_facet_and_the_same_auth_user(world, capsys):
@@ -127,7 +134,7 @@ def test_list_shows_ids_status_and_counts_only(world):
     ids = [str(r[0]) for r in grants(world[0])]
     lines = out.splitlines()
     assert code == 0 and lines[-1] == "2 grants" and [l.split()[0] for l in lines[:-1]] == ids
-    assert [l.split()[1:3] for l in lines[:-1]] == [["invited", "facets=2"], ["invited", "facets=1"]]
+    assert [l.split()[1:3] for l in lines[:-1]] == [["invited", "facets=1"], ["invited", "facets=1"]]
 
 
 def test_revoke_sets_the_status_once_and_only_for_this_owner(world, capsys):
