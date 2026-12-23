@@ -35,6 +35,7 @@ from pathlib import Path
 
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
 from ..store.database import Database
+from ..store.facets import DEFAULT_FACET
 from ..store.grants import GrantExists, PostgresGrantAdmin
 
 TRIM = " \t\r\n"
@@ -118,9 +119,11 @@ def create(admin: PostgresGrantAdmin, conn, auth: SupabaseAdmin, pseudonyms: Pse
         raise CliError("--display-name is required")
     if rating_only and facets:
         raise CliError("a rating-only Grant has no Facets: leave out --facets")
-    facet_ids = [] if rating_only else list(dict.fromkeys(facets)) if facets else admin.default_facets()
-    if not facet_ids and not rating_only:
-        raise CliError("the Owner has no non-Vault Facet yet: load Records or pass --facets")
+    # Records are loaded under another Facet than the default one to keep them apart (work calls: `store.load --facet work`),
+    # so a Grant holds such a Facet only when the Owner names it
+    facet_ids = [] if rating_only else list(dict.fromkeys(facets)) if facets else [DEFAULT_FACET]
+    if facet_ids == [DEFAULT_FACET] and not facets and DEFAULT_FACET not in admin.facets_in_use():
+        raise CliError(f"the Owner has no Record in the Facet {DEFAULT_FACET!r} yet: load Records or pass --facets")
     pseudonym = pseudonyms.for_identity("contact:" + normalise_name(handle or display_name))
     with conn.transaction():
         try:
@@ -140,7 +143,7 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--email", required=True)
     c.add_argument("--display-name", required=True)
     c.add_argument("--handle", help="the name the Grantee has in the exports (default: the display name); fixes their Pseudonym")
-    c.add_argument("--facets", nargs="+", help="Facet ids (default: every non-Vault Facet the Owner has)")
+    c.add_argument("--facets", nargs="+", help=f"Facet ids (default: {DEFAULT_FACET} alone; a Facet Records were loaded under apart from it has to be named)")
     c.add_argument("--rating-only", action="store_true",
                    help="a stranger rater (preregistration H8): the invite opens the rating page and nothing else")
     c.add_argument("--key-file")
@@ -188,6 +191,8 @@ def main(argv: Sequence[str] | None = None, *, env: dict[str, str] | None = None
                                      _pseudonymiser(args.key_file or env.get("SPLINTER_PSEUDONYM_KEY_FILE")), email=args.email, display_name=args.display_name,
                                      handle=args.handle, facets=args.facets, rating_only=args.rating_only)
                 print(f"created {grant_id} facets={n}", file=out)
+                if not args.facets and not args.rating_only and (apart := [f for f in admin.facets_in_use() if f != DEFAULT_FACET]):
+                    print(f"not included: {' '.join(apart)} (name a Facet with --facets to include it)", file=out)
     except CliError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

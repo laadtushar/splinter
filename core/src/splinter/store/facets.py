@@ -5,3 +5,7 @@ from __future__ import annotations
 
 RESERVED_VAULT_FACET = "vault"
 """The Vault is no Facet (ADR 0002); a Records Facet that carries this name is treated as Vault-like and never granted by default."""
+
+DEFAULT_FACET = "general"
+"""The Facet a Record gets when none is given, a new Grant holds when none is named, and Voice trains on when no Grant is counted.
+Records loaded under any other Facet were put apart on purpose, so they reach a friend or a model only when the Owner names it."""

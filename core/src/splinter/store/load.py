@@ -17,7 +17,8 @@ from pathlib import Path
 
 from ..eval.freeze_input import RecordsError, load_ingested, refuse_doubled
 from ..privacy.process import RecordOut
-from .postgres import DEFAULT_FACET, PostgresRecordStore
+from .facets import DEFAULT_FACET
+from .postgres import PostgresRecordStore
 
 
 def records_of(path: Path) -> list[RecordOut]:

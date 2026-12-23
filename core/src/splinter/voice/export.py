@@ -64,7 +64,7 @@ from ..eval.retrieval_bench import approx_tokens
 from ..eval.strata import OWNER
 from ..eval.testset import Candidate, FrozenTestSet, canonical_bytes, exchange_context, manifest_hash
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
-from ..store.facets import RESERVED_VAULT_FACET
+from ..store.facets import DEFAULT_FACET, RESERVED_VAULT_FACET
 from ..store.retrieval import is_empty_media
 from .render import TEMPLATE_SHA256, TEMPLATE_VERSION
 
@@ -122,26 +122,26 @@ def is_vault_facet(facet_id: str) -> bool:
 
 @dataclass(frozen=True)
 class Scope:
-    """The Facets every counted Grant holds, the Vault always removed. `facets` is None only when no Grant was counted and the
-    caller allowed that (then every non-Vault Facet is in scope)."""
+    """The Facets every counted Grant holds, the Vault always removed. When no Grant was counted and the caller allowed that, it is
+    the default Facet alone: Records put in another Facet stay apart until a Grant names it."""
 
-    facets: frozenset[str] | None
+    facets: frozenset[str]
     n_grants: int
 
     def allows(self, facet_id: str) -> bool:
-        return not is_vault_facet(facet_id) and (self.facets is None or facet_id in self.facets)
+        return not is_vault_facet(facet_id) and facet_id in self.facets
 
 
 def scope_of(grants: Iterable[GrantScope], *, include_revoked: bool = False, allow_no_grants: bool = False) -> Scope:
     """The intersection of the Facets of every Grant that can still be used (not revoked; a revoked Grantee can no longer chat, so
     cannot rate anything). No Grant counted refuses unless `allow_no_grants`: an empty list is far more likely a missing file than
-    a deliberate choice, and it would put every non-Vault Facet in scope."""
+    a deliberate choice."""
     counted = [g for g in grants if include_revoked or g.status != REVOKED]
     if not counted:
         if not allow_no_grants:
             raise ExportError("no Grant to take the scope from (every Grant is revoked, or none was given); pass --allow-no-grants "
-                              "to train on every non-Vault Facet")
-        return Scope(None, 0)
+                              f"to train on the Facet {DEFAULT_FACET!r} alone")
+        return Scope(frozenset({DEFAULT_FACET}), 0)
     common = frozenset.intersection(*(frozenset(g.facet_ids) for g in counted))
     return Scope(frozenset(f for f in common if not is_vault_facet(f)), len(counted))
 
@@ -323,7 +323,7 @@ def build_manifest(ts: TrainingSet, *, frozen_sha256: str, cutoff: datetime, set
         "template_sha256": TEMPLATE_SHA256,
         "settings": {"context_turns": settings.context_turns, "min_context": settings.min_context, "validation_weeks": settings.validation_weeks,
                      "n_grants": ts.scope.n_grants, "include_revoked_grants": settings.include_revoked_grants,
-                     "facets_in_scope": None if ts.scope.facets is None else sorted(ts.scope.facets),
+                     "facets_in_scope": sorted(ts.scope.facets),
                      "loss": "target only", "roles": "owner=assistant, other=user"},
         "validation": {"weeks": settings.validation_weeks, "window_start": ts.window_start.astimezone(timezone.utc).isoformat(),
                        "n_train": sum(e["split"] == SPLITS[0] for e in ts.examples),
@@ -433,7 +433,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--data-version", help="a label for this set; default sft-<first 12 hex of record_ids_sha256>")
     ap.add_argument("--validation-weeks", type=int, default=6, help="W: the last W weeks before T are validation, whole sessions (4 to 8, default 6)")
     ap.add_argument("--include-revoked-grants", action="store_true", help="also intersect the Facets of revoked Grants (narrower, safer)")
-    ap.add_argument("--allow-no-grants", action="store_true", help="accept that no Grant is counted: every non-Vault Facet is then in scope")
+    ap.add_argument("--allow-no-grants", action="store_true", help=f"accept that no Grant is counted: the Facet {DEFAULT_FACET!r} alone is then in scope")
     a = ap.parse_args(argv)
     try:
         if bool(a.records) != bool(a.grants) or bool(a.owner_id) == bool(a.records):

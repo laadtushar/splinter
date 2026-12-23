@@ -36,7 +36,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from ..eval.testset import FrozenTestSet
-from ..store.postgres import DEFAULT_FACET
+from ..store.facets import DEFAULT_FACET
 from ..store.review import Correction, TurnRow
 from .budget import Budget
 from .caller import Caller, OwnerCaller

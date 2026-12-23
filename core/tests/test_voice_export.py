@@ -79,7 +79,7 @@ def test_no_grant_refuses_unless_allowed():
     with pytest.raises(ex.ExportError, match="no Grant"):
         build([rec("a", 0)], grants(("general",), status="revoked"))
     ts = build([rec("a", 0), rec("v", 1, facet="vault"), rec("w", 2, facet="work")], [], allow_no_grants=True)
-    assert target_ids(ts) == [rid("a"), rid("w")] and ts.scope.n_grants == 0
+    assert target_ids(ts) == [rid("a")] and ts.scope.n_grants == 0  # a Facet kept apart is not trained on because nobody has a Grant
 
 
 def test_event_date_at_T_is_excluded_and_before_T_is_in():
