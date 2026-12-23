@@ -23,7 +23,7 @@ from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_RAW  # noqa: E402
 
 CORE = Path(__file__).resolve().parents[1]
 CMD = json.loads(re.search(r"^CMD (\[.*\])$", (CORE / "Dockerfile").read_text(), re.M).group(1))
-SECRETS = ("sk-ant-not-a-key", "postgresql://twin_core:not-a-password@db.invalid/postgres", JWT_SECRET)
+SECRETS = ("not-a-real-anthropic-key", "postgresql://twin_core:not-a-password@db/postgres", JWT_SECRET)
 
 
 @pytest.fixture()
