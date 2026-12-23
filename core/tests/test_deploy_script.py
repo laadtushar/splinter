@@ -40,6 +40,7 @@ def test_runs_gcloud_run_deploy_with_secrets_by_reference(run):
     assert args[:3] == ["run", "deploy", "twin-core-test"]
     joined = " ".join(args)
     assert "--image " + ENV["IMAGE"] in joined and "--min-instances 0" in joined
+    assert "--memory 8Gi" in joined and "--timeout 180" in joined  # the search model's memory; start-up counts in the timeout
     assert "DATABASE_URL=twin-db-url:latest" in joined and "ANTHROPIC_API_KEY=twin-anthropic-key:latest" in joined
     assert "/etc/splinter/owners/00000000-0000-4000-8000-00000000000a.toml=twin-owner-config:latest" in joined
     assert "SUPABASE_URL=https://example-ref.supabase.co" in joined

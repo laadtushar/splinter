@@ -8,7 +8,10 @@ a non-root user, a pinned base, and a deploy README that names every variable th
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = (REPO / "core" / "Dockerfile").read_text()
@@ -53,6 +56,46 @@ def test_no_secret_no_owner_config_and_no_data_is_copied_or_set_in_the_image():
             assert all(s in ("pyproject.toml", "src", "/install") for s in sources), rest  # the code and its dependencies, nothing else
             assert not re.search(r"config|owners|\.toml\.local|data|\.env", " ".join(s for s in sources if s != "pyproject.toml")), rest
     assert "http" not in " ".join(rest for head, rest in instructions() if head in ("COPY", "ADD"))  # no remote ADD
+
+
+def _model_step(tmp_path, **args) -> tuple[subprocess.CompletedProcess, str]:
+    """Run the Dockerfile's model-download step with `sh`, as `docker build` does, with a stub `python` that records its call."""
+    (run,) = [rest for head, rest in instructions() if head == "RUN" and "EMBED_REVISION" in rest]
+    log = tmp_path / "python.log"
+    stub = tmp_path / "python"
+    stub.write_text(f'#!/bin/sh\necho "$DISABLE_SAFETENSORS_CONVERSION $EMBED_MODEL $EMBED_REVISION" >> {log}\nexit ${{PY_EXIT:-0}}\n')
+    stub.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "HF_HOME": str(tmp_path / "hf")} | args
+    p = subprocess.run(["sh", "-c", run], env=env, capture_output=True, text=True)
+    return p, log.read_text() if log.exists() else ""
+
+
+def test_without_a_model_the_build_downloads_nothing_and_stays_online(tmp_path):
+    p, called = _model_step(tmp_path)
+    assert p.returncode == 0 and called == ""
+    assert ("ENV", "HF_HUB_OFFLINE=${EMBED_MODEL:+1}") in instructions()
+
+
+def test_with_a_model_and_a_commit_the_build_downloads_that_commit(tmp_path):
+    p, called = _model_step(tmp_path, EMBED_MODEL="example/model", EMBED_REVISION="a" * 40)
+    assert p.returncode == 0, p.stderr
+    assert called == f"true example/model {'a' * 40}\n"
+
+
+@pytest.mark.parametrize("args, says", [
+    ({"EMBED_MODEL": "example/model"}, "both"),
+    ({"EMBED_REVISION": "a" * 40}, "both"),
+    ({"EMBED_MODEL": "example/model", "EMBED_REVISION": "main"}, "40-character"),
+    ({"EMBED_MODEL": "example/model", "EMBED_REVISION": "a" * 7}, "40-character"),
+])
+def test_one_build_arg_without_the_other_or_a_revision_that_is_no_commit_fails_the_build(tmp_path, args, says):
+    p, called = _model_step(tmp_path, **args)
+    assert p.returncode != 0 and says in p.stderr and called == ""
+
+
+def test_a_download_that_fails_fails_the_build(tmp_path):
+    p, _ = _model_step(tmp_path, EMBED_MODEL="example/model", EMBED_REVISION="a" * 40, PY_EXIT="1")
+    assert p.returncode != 0
 
 
 def test_the_entrypoint_is_the_serve_factory_on_the_platforms_port():

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { getSupabase } from "../lib/supabase";
+import { wake } from "../lib/twin-api";
 
 // The same words whatever the answer: an unknown email must not be told apart from an invited one.
 const SENT = "If this email address has been invited, a 6-digit code is on its way. It can take a minute.";
@@ -15,6 +16,8 @@ export function SignIn({ notice }: { notice?: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => void wake(), []); // the service starts while the visitor types the code
 
   async function sendCode(e: FormEvent) {
     e.preventDefault();
