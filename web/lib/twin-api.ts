@@ -45,7 +45,7 @@ async function errorFor(res: Response): Promise<ApiError> {
   return { code: "unavailable" };
 }
 
-// A rating answer is a short database write; a cold start of the service takes up to 30 seconds (deploy/README.md).
+// A rating answer is a short database write; the rest is for a service starting from idle (not yet measured on Cloud Run).
 const RATING_TIMEOUT_MS = 45_000;
 
 async function post(path: string, token: string, body?: unknown, timeoutMs?: number): Promise<Response | null> {
@@ -60,6 +60,23 @@ async function post(path: string, token: string, body?: unknown, timeoutMs?: num
     });
   } catch {
     return null;
+  }
+}
+
+let woken = false;
+
+/**
+ * The service sleeps when idle and takes a while to start, so the sign-in page asks it to start while the caller signs in
+ * (spec S1, section 12, item 4). Once per page load. No token; the answer and any failure are ignored.
+ */
+export async function wake(): Promise<void> {
+  const config = readConfig();
+  if (woken || !config) return;
+  woken = true;
+  try {
+    await fetch(`${config.twinApiUrl}/healthz`, { mode: "no-cors", cache: "no-store" });
+  } catch {
+    // nothing to tell the visitor: the first real request says what is wrong
   }
 }
 

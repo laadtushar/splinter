@@ -81,18 +81,26 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv && uv pip install -e '.[dev,db,serve]'
       - run: uv run --no-sync pytest -q -rs
-  # S10: the one image that serves every Owner builds, runs as a non-root user, and holds no Owner config or secret.
-  # Build only: nothing is pushed. The first build downloads the CPU torch wheel (several minutes; layers are not cached
-  # between runs), about 6 to 10 minutes of runner time. This proves the image builds; it is not a deployment.
+  # S10: the image, one recipe for every Owner, builds, runs as a non-root user, holds no Owner config or secret, and
+  # starts with no network on the search model built into it. Nothing is pushed. The first build downloads the CPU torch
+  # wheel (several minutes; layers are not cached between runs), about 6 to 10 minutes of runner time. This proves the
+  # image builds and starts; it is not a deployment. The model here is a tiny public one (17 MB, 128 dimensions), so no
+  # turn could run on it; measure-image.yml does the same with a real one.
   image:
     runs-on: ubuntu-latest
+    env:
+      IMAGE: twin-core:ci
+      EMBED_MODEL: sentence-transformers-testing/stsb-bert-tiny-safetensors
+      EMBED_REVISION: f3cb857cba53019a20df283396bcca179cf051a4
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t twin-core:ci core/
+      - run: docker build --build-arg EMBED_MODEL --build-arg EMBED_REVISION -t "$IMAGE" core/
       - name: The service imports and runs as a non-root user
         run: |
           docker run --rm --entrypoint python twin-core:ci -c "import splinter.twin.serve"
           test "$(docker run --rm --entrypoint id twin-core:ci -u)" != "0"
+      - name: The image starts with no network and writes its events
+        run: scripts/start_image.sh
       - name: No Owner config, test or secret file in the image
         run: |
           docker run --rm --entrypoint sh twin-core:ci -c 'test -z "$(ls /etc/splinter/owners 2>/dev/null)" && ! find / -xdev \( -name "*.toml" -path "*owners*" -o -name ".env*" -o -name "*.dump*" \) 2>/dev/null | grep -q .'
