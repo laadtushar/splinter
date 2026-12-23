@@ -334,6 +334,17 @@ def test_the_second_candidates_cost_is_in_the_monthly_spend(world):
         ("pair_alternative", STEPPED)]
 
 
+def test_a_second_candidate_that_fails_after_it_was_paid_for_is_in_the_monthly_spend(world):
+    client = FakeAnthropic(gen=[contract("ok"), "not json"])
+    c = api(world, client)
+    turn = owner_turn(c)["turn_id"]
+    spent = month_spend(world)
+    assert owner_post(c, "/v1/review/pair", {"turn_id": turn}).status_code == 502
+    ((cost, purpose),) = rows(world, "select (usage ->> 'cost_usd')::float8, usage -> 'calls' -> 0 ->> 'purpose' from twin.failed_turn")
+    assert cost > 0 and purpose == "generation" and month_spend(world) == pytest.approx(spent + cost)
+    assert rows(world, "select count(*) from twin.candidate") == [(0,)]
+
+
 def test_a_pair_at_the_ceiling_is_not_generated(world):
     client = FakeAnthropic(gen=by_model())
     cfg = dataclasses.replace(config(), monthly_ceiling_usd=0.0001)  # one turn is already past it

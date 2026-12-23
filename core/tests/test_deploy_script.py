@@ -132,3 +132,9 @@ def test_vault_index_none_is_the_deliberate_opt_out(run):
     p, args = run(ENV | {"VAULT_INDEX": "none", "ALERT_FROM": "none", "FROZEN_MANIFEST_SECRET": "twin-frozen"})
     assert p.returncode == 0, p.stderr
     assert "SPLINTER_VAULT_INDEX=none" in _flag(args, "--set-env-vars") and "SPLINTER_ALERT_FROM=none" in _flag(args, "--set-env-vars")
+
+
+def test_a_turn_ends_before_cloud_run_drops_its_request(run):
+    serve = pytest.importorskip("splinter.twin.serve", reason="needs the `serve` and `db` extras")
+    _, args = run(ENV)
+    assert serve.TURN_SECONDS + serve.STATEMENT_SECONDS < int(args[args.index("--timeout") + 1])

@@ -2,7 +2,8 @@
 
 `Database.session()` yields a connection for one request; `owner_stores` builds the two stores on
 it. Per-request connections suit a service that scales to zero (spec §10); a pool is a later
-change behind this class. The URL is a secret and is never logged.
+change behind this class. The URL is a secret and is never logged. Connecting gives up after `CONNECT_SECONDS`; with
+`statement_seconds` (the live service) Postgres also stops a statement that runs longer.
 """
 
 from __future__ import annotations
@@ -29,16 +30,22 @@ if TYPE_CHECKING:
     from psycopg import Connection
 
 
+CONNECT_SECONDS = 10
+
+
 class Database:
-    def __init__(self, dsn: str | None = None, *, connect: Callable[[], Connection] | None = None):
+    def __init__(self, dsn: str | None = None, *, connect: Callable[[], Connection] | None = None, statement_seconds: float | None = None):
         if (dsn is None) == (connect is None):
             raise ValueError("pass exactly one of dsn or connect")
-        self._connect = connect or (lambda: psycopg.connect(dsn, autocommit=True))
+        self._connect = connect or (lambda: psycopg.connect(dsn, autocommit=True, connect_timeout=CONNECT_SECONDS))
+        self.statement_seconds = statement_seconds
 
     @contextmanager
     def session(self) -> Iterator[Connection]:
         conn = self._connect()
         try:
+            if self.statement_seconds is not None:  # set here, not as a start-up option, which a pooler may refuse
+                conn.execute("select set_config('statement_timeout', %s, false)", [f"{int(self.statement_seconds * 1000)}ms"])
             yield conn
         finally:
             conn.close()

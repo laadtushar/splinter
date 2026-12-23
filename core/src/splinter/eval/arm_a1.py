@@ -128,13 +128,14 @@ class PersonaReplayBackend:
         svc, cfg, caller = self.ask, self.ask.config, self.caller
         bs = svc._budget_settings()  # the Twin's per-turn read: a raised ceiling applies on the next item
         template, system, messages, used_brief = self.prompt(item)
-        with svc.database.session() as conn:
+        with svc.paid(caller) as paid, svc.database.session() as conn:
             budget = Budget(svc.database.budget_store(conn, cfg.owner_id), svc.mailer)
             turns = svc.database.twin_store(conn, cfg.owner_id)
             now = svc.clock()
             state = budget.state(caller, now, bs)
             model = bs.step_down_model if state.step_down else bs.generation_model
             cid = turns.create_conversation(caller, as_of=item.as_of, notice_version=cfg.notice_version, style_pool_id=self.pool)
+            paid.conversation_id = cid
             gen = svc.generator.generate(system, messages, model=model)
             swap = swap_names(gen.reply, None, cfg)
             reply, guard, blocked = swap.text, "ok", False
@@ -146,6 +147,7 @@ class PersonaReplayBackend:
                 template_sha=template.sha256, evidence_ids=(), expanded_query="", reply_text=reply, model_id=gen.model,
                 step_down=state.step_down, params=self.turn_params(gen, used_brief), usage=usage, style_pool_id=self.pool, guard_outcome=guard,
                 replay=True))
+            paid.conversation_id = None  # the turn holds its cost now
             budget.alert(caller, now, bs)  # after the turn's own cost is in the ledger, as the Twin does
         answer = {}
         if item.kind in EVALUATION_KINDS:  # these arms read no index: the answer is never shown and never reachable

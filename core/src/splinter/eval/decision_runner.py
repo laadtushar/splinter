@@ -67,6 +67,7 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..twin.paid import paid_calls
 from ..twin.prompts import BundledPromptTemplates
 from ..twin.vignettes import MAX_FIELD_CHARS, CHOICES as OPTION_KEYS, HeldOutSet, VignetteError
 from . import arm_a0
@@ -336,13 +337,15 @@ def run_decisions(items: Sequence[HeldOutItem], out_path: Path, *, backend: Deci
                 stopped = "max_cost"
                 break
             try:
-                got = backend.reply(it, as_of)
-                text = got.get("reply_text")
-                if not isinstance(text, str) or not text.strip():
-                    raise ValueError("empty reply")
+                with paid_calls() as paid:
+                    got = backend.reply(it, as_of)
+                    text = got.get("reply_text")
+                    if not isinstance(text, str) or not text.strip():
+                        raise ValueError("empty reply")
             except Exception as e:  # noqa: BLE001 - one item's failure must not lose the others; a re-run retries it
                 failed += 1
-                print(f"decision failed: id={it.id} error={type(e).__name__}", file=log)
+                spent += paid.cost_usd
+                print(f"decision failed: id={it.id} error={type(e).__name__} cost_usd={paid.cost_usd:.6f}", file=log)
                 continue
             choice = parse_choice(text)
             breaks += choice is None

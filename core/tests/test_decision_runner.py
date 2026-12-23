@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from elicitation_fixtures import HELDOUT_ROWS, bank_files, write_jsonl
+from paid_fixtures import PRICE, pay
 from splinter.eval import decision_runner as dr
 from splinter.eval import decisions as dec
 from splinter.eval import elicitation_arms as ea
@@ -105,6 +106,20 @@ def items_of(tmp_path):
 def run(tmp_path, backend, **kw):
     items, sha = items_of(tmp_path)
     return dr.run_decisions(items, tmp_path / "out.jsonl", backend=backend, items_sha256=sha, as_of=AS_OF, run_id="r", code_version="c", **kw)
+
+
+def test_a_failed_item_counts_what_its_calls_had_cost_toward_the_cap(tmp_path):
+    class PaysThenFails(Stub):
+        def reply(self, item, as_of):
+            pay()
+            return super().reply(item, as_of)
+
+    s = run(tmp_path, PaysThenFails(fail=("h1",)))
+    assert (s.written, s.failed) == (2, 1) and s.cost_usd == pytest.approx(2 * 0.5 + PRICE)
+    (tmp_path / "out.jsonl").unlink()
+    blank = PaysThenFails(replies=dict.fromkeys(("h1", "h2", "h3"), " "))  # an empty reply is a failure that was paid for
+    s = run(tmp_path, blank, max_cost_usd=1.5 * PRICE)
+    assert (s.stopped, s.failed, len(blank.asked)) == ("max_cost", 2, 2)
 
 
 def test_one_row_per_item_and_a_format_break_is_kept_as_null(tmp_path):

@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .errors import UpstreamError
+from .paid import send
 from .pricing import Usage
 
 HAIKU_MODEL = "claude-haiku-5-5"
@@ -49,10 +49,7 @@ class HaikuQueryExpander:
         self.client, self.model, self.max_tokens = client, model, max_tokens
 
     def expand(self, query: str) -> Expansion:
-        try:
-            r = self.client.messages.create(model=self.model, max_tokens=self.max_tokens, system=SYSTEM,
-                                            messages=[{"role": "user", "content": query}])
-        except Exception as e:  # SDK errors can echo request details; keep only the type
-            raise UpstreamError(f"query expansion failed: {type(e).__name__}") from None
+        r = send(self.client, what="query expansion", model=self.model, max_tokens=self.max_tokens, system=SYSTEM,
+                 messages=[{"role": "user", "content": query}])
         text = next((b.text for b in r.content if getattr(b, "type", "") == "text"), "")
         return Expansion(clean_expansion(text), Usage.from_api(r.usage), self.model)
