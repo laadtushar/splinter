@@ -9,12 +9,12 @@ set -euo pipefail
 : "${IMAGE:?}" "${EMBED_MODEL:?}" "${EMBED_REVISION:?}"
 [[ "$EMBED_MODEL" =~ ^[A-Za-z0-9._/-]+$ && "$EMBED_REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "start_image.sh: bad model or revision" >&2; exit 2; }
 
-owner=00000000-0000-4000-8000-00000000000a
+configs=("$(dirname "$0")"/../core/config/owners/*.toml)  # invented Owners only: any of them will do
+owner=$(basename "${configs[0]}" .toml)
 name=twin-start
 dir=$(mktemp -d)
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
-sed "s|^model = \"BAAI/bge-m3\".*|model = \"$EMBED_MODEL\"\nrevision = \"$EMBED_REVISION\"|" \
-  "$(dirname "$0")/../core/config/owners/$owner.toml" > "$dir/$owner.toml"
+sed "/^\[embedding\]/,/^model = /s|^model = .*|model = \"$EMBED_MODEL\"\nrevision = \"$EMBED_REVISION\"|" "${configs[0]}" > "$dir/$owner.toml"
 chmod 755 "$dir" && chmod 644 "$dir/$owner.toml"  # read by the image's `twin` user
 
 cmd=()  # empty: the image's own CMD
