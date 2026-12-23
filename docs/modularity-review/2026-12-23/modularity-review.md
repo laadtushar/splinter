@@ -149,7 +149,7 @@ Few. Both helpers are small and their rules are settled, so their [volatility](h
 
 ### Recommended Improvement
 
-Move both into one small module, for example `splinter/private_files.py`, the next time either needs a change. **Trade-off**: about fifty import lines change for tidiness alone, so it is not worth a change of its own before the freeze.
+Move both into one small module, for example `splinter/private_files.py`, the next time either needs a change. **Trade-off**: about fifty import lines change for tidiness alone, so it is not worth a change of its own before the freeze. *Done on 2026-12-23* (`splinter/private_files.py`): three faults in these helpers gave the reason.
 
 ## Checked and left alone
 

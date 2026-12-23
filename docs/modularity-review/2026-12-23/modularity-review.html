@@ -489,7 +489,7 @@
 <h3>Cascading Changes</h3>
 <p>Few. Both helpers are small and their rules are settled, so their <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">volatility</a> is low and the imbalance is tolerable.</p>
 <h3>Recommended Improvement</h3>
-<p>Move both into one small module, for example <code>splinter/private_files.py</code>, the next time either needs a change. <strong>Trade-off</strong>: about fifty import lines change for tidiness alone, so it is not worth a change of its own before the freeze.</p>
+<p>Move both into one small module, for example <code>splinter/private_files.py</code>, the next time either needs a change. <strong>Trade-off</strong>: about fifty import lines change for tidiness alone, so it is not worth a change of its own before the freeze. <em>Done on 2026-12-23</em> (<code>splinter/private_files.py</code>): three faults in these helpers gave the reason.</p>
 </div>
 <h2>Checked and left alone</h2>
 <ul>

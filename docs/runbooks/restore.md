@@ -1,14 +1,15 @@
 # Restore runbook
 
-Follow this when the Twin's database is lost, corrupted or must be rebuilt (a deleted project, a bad migration, a breach clean-up). It builds a new database from the weekly dump and points the service at it. Each step ends with a "done when". The dump mechanics are in `docs/ops/db-restore.md`; this runbook is the whole recovery around it.
+Follow this when the Twin's database is lost, corrupted or must be rebuilt (a deleted project, a bad migration, a breach clean-up). It builds a new database from the latest daily dump and points the service at it. Each step ends with a "done when". The dump mechanics are in `docs/ops/db-restore.md`; this runbook is the whole recovery around it.
 
-Expect data loss up to one week: the dump is weekly (`.github/workflows/db-dump.yml`, Sundays). Anything written after the dump (Transcripts, Grants, consent records, withdrawals) is gone unless you have a private log. Say so to affected Grantees (see `breach.md`, step 6, if personal data was exposed).
+Expect data loss up to one day: the dump runs daily in your private data repository. Anything written after the dump (Transcripts, Grants, consent records, withdrawals) is gone unless you have a private log. Say so to affected Grantees (see `breach.md`, step 6, if personal data was exposed).
 
 ## 0. What is and is not in a dump
 
 | In the dump | Not in the dump: redo it |
 |---|---|
-| schemas `records`, `access`, `twin`: Records, embeddings, Grants, consent records, tombstones, Transcripts, feedback, budget alerts | Supabase Auth users and the Auth settings (hook registration, sign-in rate limits, redirect URLs, email template) |
+| schemas `records`, `access`, `twin`: Records, Grants, consent records, tombstones, Transcripts, feedback, ratings, budget alerts | Supabase Auth users and the Auth settings (hook registration, sign-in rate limits, redirect URLs, email template) |
+| | the search vectors: computed again in step 7 |
 | | the database setting `hnsw.iterative_scan` and the `twin_core` role password |
 | | the Vault and the pseudonym key (they live in the private data repo, never in Postgres) |
 | | Cloud Run secrets and Vercel variables |
@@ -21,12 +22,12 @@ Expect data loss up to one week: the dump is weekly (`.github/workflows/db-dump.
 ## 2. Get the latest dump
 
 ```
-gh api repos/<REPO>/actions/artifacts --jq '.artifacts[] | select(.name=="splinter-db-dump" and (.expired|not)) | [.id, .created_at] | @tsv' | head -3
-gh run download <RUN_ID> -R <REPO> -n splinter-db-dump -D restore-work   # or download the artifact zip from the Actions page
-gpg --output restore-work/x.dump --decrypt restore-work/splinter-*.dump.gpg    # passphrase: the DUMP_PASSPHRASE secret
+gh api repos/<PRIVATE_REPO>/actions/artifacts --jq '.artifacts[] | select(.name=="splinter-db-dump" and (.expired|not)) | [.id, .created_at] | @tsv' | head -3
+gh run download <RUN_ID> -R <PRIVATE_REPO> -n splinter-db-dump -D restore-work   # or download the artifact zip from the Actions page
+gpg --decrypt restore-work/splinter-*.tar.gz.gpg | tar -xz -C restore-work    # passphrase: your copy of DUMP_PASSPHRASE
 ```
 
-Done when `pg_restore --list restore-work/x.dump | grep -c "TABLE DATA"` prints a number above 0 and the dump's date (in the file name) is the newest you expected. Write the date in the private note: that is your data-loss window.
+Done when `pg_restore --list restore-work/db.dump | grep -c "TABLE DATA"` prints a number above 0, `tail -n 1 restore-work/records.sql` prints `-- end of records`, and the dump's date (in the file name) is the newest you expected. Write the date in the private note: that is your data-loss window.
 
 ## 3. Make the new database
 
@@ -36,13 +37,14 @@ Do **not** run the migration loop of step 3 in `deploy/README.md` now: the dump 
 
 ## 4. Restore
 
-Use pg_restore 17 or newer (`pg_restore --version`). An older client or server rejects the settings a version 17 dump writes.
+Use pg_restore and psql 17 or newer (`pg_restore --version`). An older client or server rejects the settings a version 17 dump writes.
 
 ```
-pg_restore --no-owner --dbname "$NEW_DB_URL" --clean --if-exists restore-work/x.dump
+pg_restore --no-owner --dbname "$NEW_DB_URL" --clean --if-exists restore-work/db.dump
+psql "$NEW_DB_URL" -X -q -1 -v ON_ERROR_STOP=1 -f restore-work/records.sql
 ```
 
-Done when it exits 0 (a few "does not exist, skipping" notices from `--if-exists` are normal) and these queries return the dump-era counts you expect: `select count(*) from records.record;`, `select count(*) from access.grant;`, `select count(*) from twin.twin_turn;`.
+Done when both exit 0 (a few "does not exist, skipping" notices from `--if-exists` are normal) and these queries return the dump-era counts you expect: `select count(*) from records.record;`, `select count(*) from access.grant;`, `select count(*) from twin.twin_turn;`.
 
 ## 5. Apply migrations newer than the dump
 
@@ -69,14 +71,16 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
 
 Check the stored vectors match the model in the Owner's config: `psql "$DIRECT_DB_URL" -At -c "select count(*) filter (where embedding is null), count(*) from records.unit"`.
 
-- **No test set is frozen yet.** If the dump predates a model swap, or the first number is not 0, run `deploy/README.md` step 12's embedding command. Done when the first number is 0.
+A dump holds no search vectors, so after a restore both numbers are the same.
+
+- **No test set is frozen yet.** Run `deploy/README.md` step 12's embedding command. Done when the first number is 0.
 - **A test set is frozen.** The held-out units have no vector on purpose, so the first number is above 0. Never fill them. Run the job with the frozen manifest: `DATABASE_URL="$DIRECT_DB_URL" python -m splinter.store.embedding --owner-id <OWNER_ID> --frozen <frozen.json> --expect-sha256 <SHA>` (add `--swap` if it prints `staged` above 0). Done when it prints `"embedded": 0` and `"staged": 0` on a second run, and the first number equals its `blocked`.
 
 ## 8. Point everything at the new database
 
 1. Update the Cloud Run secrets `DATABASE_URL` and the service's `SUPABASE_URL` if the project changed, then `gcloud run services update <SERVICE_NAME> --region <REGION> --update-env-vars SUPABASE_URL=<NEW_URL>` or redeploy with `scripts/deploy_owner.sh`. Done when `curl -s $API/healthz` prints `{"status":"ok"}` on the new revision.
 2. Update the Vercel variables `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and redeploy the web app. Done when the sign-in page loads from the new project.
-3. Update the GitHub secret `SUPABASE_DB_URL` so the weekly dump reads the new database (and `DUMP_PASSPHRASE` if you rotated it). Done when a manual run of the `db-dump` workflow succeeds.
+3. Update the secret `SUPABASE_DB_URL` of your private data repository so the daily dump reads the new database (and `DUMP_PASSPHRASE` if you rotated it). Done when a manual run of its "Twin backup" workflow succeeds.
 4. Re-allow traffic: `gcloud run services add-iam-policy-binding <SERVICE_NAME> --region <REGION> --member=allUsers --role=roles/run.invoker`. Done when `curl -s -o /dev/null -w "%{http_code}" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'` prints `401` (the service answers, and refuses an unsigned request).
 
 ## 9. Check it works as a user
@@ -92,5 +96,4 @@ Add an entry to `docs/incidents.md` (date, what failed, the data-loss window in 
 ## Open items
 
 - A `grants relink` subcommand that recreates an Auth user for an existing Grant (the CLI only creates Auth users together with a new Grant), so step 6.4 is one command.
-- The dump is weekly. If a week of loss is too much, run the workflow more often (edit the cron in `.github/workflows/db-dump.yml`) before the study starts.
 - This runbook has not been exercised against a live project. The restore of a dump into a throwaway cluster is tested (`core/tests/test_db_dump.py`); steps 1, 6.3 and 8 are not.
