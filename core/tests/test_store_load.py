@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+
 import pytest
 
 pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
 
+from splinter.store.load import main as load_main  # noqa: E402
 from splinter.store.postgres import PostgresRecordStore, unit_id  # noqa: E402
 
 from twin_fixtures import OWNER_A, OWNER_B, make_record, synthetic_records  # noqa: E402
@@ -97,3 +101,26 @@ def test_late_records_recut_units_without_leaving_stale_ones(conn):
     ids = [bytes(i) for (i,) in conn.execute("select id from records.unit")]
     for (rids, uid) in conn.execute("select record_ids, id from records.unit"):
         assert bytes(uid) == unit_id([bytes(r) for r in rids])
+
+
+def test_the_load_command_refuses_a_stored_chat_under_another_name_and_loads_nothing(conn, db_url, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SPLINTER_ADMIN_DATABASE_URL", db_url)
+
+    def load(*records):
+        path = tmp_path / "records.jsonl"
+        path.write_text("".join(json.dumps({**asdict(r), "event_date": r.event_date.isoformat(), "content_hash": r.content_hash.hex()}) + "\n"
+                                for r in records), encoding="utf-8")
+        code = load_main(["--records", str(path), "--owner-id", OWNER_A])
+        return code, capsys.readouterr()
+
+    stored = [make_record(n, thread="Person-aaaaaaaa") for n in range(10)]
+    code, printed = load(*stored)
+    assert code == 0 and json.loads(printed.out)["new"] == 10
+    assert load(*stored)[0] == 0  # the same names again: nothing new, nothing refused
+    other = [make_record(n, thread="Person-bbbbbbbb") for n in range(100, 120)]
+    code, printed = load(*other, *(make_record(n, thread="whatsapp-7") for n in range(15)))
+    assert code == 2 and "twice under two names" in printed.err and printed.out == ""
+    assert "synthetic message" not in printed.err and "whatsapp-7" not in printed.err
+    assert conn.execute("select count(*), count(distinct thread) from records.record").fetchone() == (10, 1)  # `other` was not loaded either
+    code, printed = load(*other)
+    assert code == 0 and json.loads(printed.out)["new"] == 20

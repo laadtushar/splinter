@@ -2,7 +2,8 @@
 
 The input is what `python -m splinter.ingestion` writes with `--out` (pseudonymised, mode 600); the Vault file has another shape
 and is refused. Reads `SPLINTER_ADMIN_DATABASE_URL` (the Owner's own admin connection). Loading twice changes nothing: a
-Record's id is its content hash. New units carry no vector until `python -m splinter.store.embedding` runs. Prints counts only."""
+Record's id is its content hash. A file that holds a stored conversation under another name is refused and nothing is
+loaded (`freeze_input.refuse_doubled`). New units carry no vector until `python -m splinter.store.embedding` runs. Prints counts only."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from ..eval.freeze_input import RecordsError, load_ingested
+from ..eval.freeze_input import RecordsError, load_ingested, refuse_doubled
 from ..privacy.process import RecordOut
 from .postgres import DEFAULT_FACET, PostgresRecordStore
 
@@ -44,8 +45,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     import psycopg  # the `db` extra
 
-    with psycopg.connect(url, autocommit=True) as conn:
-        new = PostgresRecordStore(conn, args.owner_id).write_records(records, facet_id=args.facet)
+    try:
+        with psycopg.connect(url, autocommit=True) as conn, conn.transaction():
+            new = PostgresRecordStore(conn, args.owner_id).write_records(records, facet_id=args.facet)
+            refuse_doubled(conn.execute("select thread, event_date, author, text from records.record where owner_id = %s", [args.owner_id]))
+    except RecordsError as e:  # raised inside the transaction, so nothing was loaded
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     print(json.dumps({"records": len(records), "new": new, "facet": args.facet}, sort_keys=True))
     return 0
 

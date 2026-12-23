@@ -37,6 +37,11 @@ Rules, all deterministic and stated here so the freeze addendum can cite them:
   (`PostgresRecordStore._rebuild_units`), so the manifest's `context_ids` name the units the index really holds.
 * `ts` is the event_date's epoch seconds, as the store's units use it.
 
+One conversation, one name: the conversation's name is part of every `content_hash`, so a chat imported by two programs
+that name conversations differently has no id in common and would enter the test set and the store twice. `refuse_doubled`
+stops that here and in `splinter.store.load`. It compares whole conversations, because a short reply such as "ok" can
+honestly appear in two chats in the same minute.
+
 Both outputs hold Record text, so they go outside the public repo (`refuse_public_repo`) and are never overwritten.
 Standard library only, besides the Owner's config.
 """
@@ -46,9 +51,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 
 from ..feedback.export import PublicRepoError, refuse_public_repo
@@ -56,10 +62,28 @@ from .strata import OWN_WRITING, OWNER, is_own_writing, style_pool_of
 
 UNCLASSIFIED = "unclassified"
 REQUIRED = ("content_hash", "event_date", "source_kind", "author", "thread", "text", "quotable")
+SHARED_MIN = 3  # fewer equal messages than this can be a coincidence, such as one greeting sent to two people
 
 
 class RecordsError(ValueError):
     """A malformed ingestion line; names the line number only, never its content."""
+
+
+def refuse_doubled(messages: Iterable[tuple[str, datetime, str, str]]) -> None:
+    """`messages` are (thread, event_date, author, text). RecordsError when two threads share at least `SHARED_MIN`
+    messages and more than half of the shorter one, so a longer, fresh export of a stored chat is caught too."""
+    size, where = Counter(), defaultdict(Counter)
+    for thread, when, author, text in messages:
+        size[thread] += 1
+        where[when.timestamp(), author, text][thread] += 1
+    shared = Counter()
+    for threads in where.values():
+        for a, b in combinations(sorted(threads), 2):
+            shared[a, b] += min(threads[a], threads[b])
+    doubled = [n for (a, b), n in shared.items() if n >= SHARED_MIN and 2 * n > min(size[a], size[b])]
+    if doubled:
+        raise RecordsError(f"{len(doubled)} conversation(s) are there twice under two names (the largest shares {max(doubled)} messages). "
+                           "Two import programs name conversations differently: import the chat again with the one that made the first copy")
 
 
 def load_ingested(path: Path) -> list[dict]:
@@ -86,6 +110,7 @@ def load_ingested(path: Path) -> list[dict]:
         rows.append(r)
     if not rows:
         raise RecordsError("no Records")
+    refuse_doubled((r["thread"], datetime.fromisoformat(r["event_date"]), r["author"], r["text"]) for r in rows)
     return rows
 
 

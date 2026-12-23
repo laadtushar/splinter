@@ -62,7 +62,7 @@ A person importing a chat has to know which program made the stored copy. Nothin
 
 Do this in two steps, because the freeze is close.
 
-1. **Before the next import: one route and a guard.** Say in issue #48 and the runbook that the private script is the only route for this Owner until the freeze. Make `splinter.store.load` refuse a file when most of a conversation's messages are already stored under another conversation name. It should look at whole conversations, because a short reply such as "ok" can honestly appear in two chats in the same minute.
+1. **Before the next import: one route and a guard.** Say in issue #48 and the runbook that the private script is the only route for this Owner until the freeze. Make `splinter.store.load` refuse a file when most of a conversation's messages are already stored under another conversation name. It should look at whole conversations, because a short reply such as "ok" can honestly appear in two chats in the same minute. *Done on 2026-12-23* (`freeze_input.refuse_doubled`).
 2. **Before a second Owner: one program.** Move the missing rules (names from all sources, label reuse, the Owner's name answers, conversation naming) into the public package behind one entry point. The private repository then keeps only settings and lists. The conversation name must stay a setting, so stored ids do not change. Done when importing every stored source again adds 0 messages.
 
 **Trade-off.** Two programs live side by side for longer. In return, no newly moved import code touches data the study can collect only once. Merging them now would be cleaner but riskier.
@@ -93,7 +93,7 @@ One condition, "is a test set loaded?", carries three meanings: the study is pro
 
 ### Recommended Improvement
 
-1. **Now, with no change in behaviour:** add a test that lists today's imports from live packages into `eval` and `voice`, and fails when a new one appears. The dependency can then only shrink.
+1. **Now, with no change in behaviour:** add a test that lists today's imports from live packages into `eval` and `voice`, and fails when a new one appears. The dependency can then only shrink. *Done on 2026-12-23* (`core/tests/test_live_imports.py`).
 2. **After the analysis is recorded, or before the first Owner without a study:**
    - Move the cutting and merging code into the Record store, and let the benchmark import it. There is still one copy, so the study still measures the real search.
    - Give the live side a small [contract](https://coupling.dev/posts/dimensions-of-coupling/integration-strength/) of its own, "may this message be used?", which the study's test set fulfils.
