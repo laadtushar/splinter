@@ -224,6 +224,9 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
                     help="the Owner's own address (required for gmail)")
     ap.add_argument("--owner-handle", action="append", default=[], dest="handles", metavar="NAME",
                     help="the Owner's own name as the export writes it (whatsapp, instagram, linkedin, calls; optional for documents)")
+    ap.add_argument("--owner-profile", action="append", default=[], metavar="PAGE",
+                    help="the page name in a link to the Owner's own LinkedIn or Instagram profile (linkedin.com/in/PAGE); "
+                         "repeatable. Every other profile link is hidden like a name")
     ap.add_argument("--tz", help="IANA zone of the export's times (whatsapp, instagram, calls)")
     ap.add_argument("--exclude", type=Path, help="gmail: file of domains and addresses never imported; whatsapp, instagram, "
                     "linkedin, calls: JSON file of chats left out (required; an empty file means none)")
@@ -380,7 +383,7 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
                 if gmail else [Contact(h) for h in counterparts])
     consent = {c.identity: args.counterpart_consent for c in contacts} if chat else {}
     contacts = with_ticked(contacts, ticked)
-    detector = Detector(contacts)
+    detector = Detector(contacts, own_profiles=args.owner_profile)
     identity = {c.handle: c.identity for c in contacts}
     if args.judge_estimate:
         turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent)

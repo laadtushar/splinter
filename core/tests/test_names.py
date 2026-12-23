@@ -1,7 +1,7 @@
 """Name proposals: whole-chat aggregation, the tick list, and feeding ticked names to the
 Detector. The finder is a stub; names are invented."""
 
-from splinter.privacy import Detector, propose_names, read_review, write_review
+from splinter.privacy import Detector, propose_names, read_review, readable_names, write_review
 
 
 def stub(table):
@@ -45,3 +45,20 @@ def test_only_ticked_names_reach_the_detector(tmp_path):
     assert [(p.handle, p.aliases) for p in people] == [("ravi", ("ravindra",))]
     spans = Detector(people).find("Ravi aur Ravindra kal aayenge")
     assert [(s.start, s.end, s.identity) for s in spans] == [(0, 4, "contact:ravi"), (9, 17, "contact:ravi")]
+
+
+def test_a_known_person_who_is_still_readable_is_found():
+    texts = ["Best,\nZubin\nRao", "Dear Zubin,", "Person-abcd2345 told Person-bcde2345", "will zubi come? Will ko bolo",
+             "I will", "zubin, rao aur main"]
+    got = {c.text: (c.flagged, c.occurrences) for c in readable_names(texts, ["Zubin Rao", "Will Smith", "Al", "Person", ""])}
+    assert got.pop("person") == (2, 2)  # only because somebody is called that here
+    assert got == {"zubin rao": (1, 2), "zubin": (1, 1), "will": (1, 3)}
+
+
+def test_a_hidden_person_is_not_reported():
+    from splinter.privacy import Pseudonymiser
+    from splinter.privacy.detect import Contact
+    from splinter.privacy.process import PrivacyReport, pseudonymise
+    det, key = Detector([Contact("Zubin Rao")]), Pseudonymiser(b"k" * 32)
+    texts = [pseudonymise(t, det, key, PrivacyReport()) for t in ("Best,\nZubin\nRao", "zubin aaya?", "linkedin.com/in/zubin-rao-1a2b")]
+    assert readable_names(texts, ["Zubin Rao"]) == []

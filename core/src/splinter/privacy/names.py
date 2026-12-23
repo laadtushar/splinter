@@ -12,7 +12,7 @@ survive any automatic filter, so the result is a ranked list a person ticks once
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,7 +28,7 @@ Finder = Callable[[str], list[tuple[str, float]]]
 @dataclass(frozen=True)
 class NameCandidate:
     text: str  # lower-cased
-    flagged: int  # times the model marked it as a name
+    flagged: int  # times the model marked it as a name (`readable_names`: times written with a capital)
     occurrences: int  # times it appears as a whole word in the chat
     mean_score: float
 
@@ -54,6 +54,37 @@ def propose_names(texts: Iterable[str], find: Finder, *, min_rate: float = 0.3,
         mean = sum(s) / len(s)
         if len(s) / occurrences >= min_rate and mean >= min_score:
             out.append(NameCandidate(key, len(s), occurrences, mean))
+    return sorted(out, key=lambda c: (-c.mean_score, -c.flagged, c.text))
+
+
+_WORD = re.compile(r"[^\W\d_]+")
+
+
+def readable_names(texts: Iterable[str], people: Iterable[str]) -> list[NameCandidate]:
+    """Names of `people` that can still be read in `texts`, which Privacy has already gone over: the check after an import.
+
+    `people` are the names an export gives by itself (its correspondents, an address book). A name model reads the messages
+    and misses some of them. Each candidate is a person's full name, or their first word where the rest does not follow.
+    `flagged` counts the mentions written with a capital, because many first names are also ordinary words: a person ticks
+    the real ones (`write_review`)."""
+    by_first: dict[str, set[tuple[str, ...]]] = defaultdict(set)
+    for name in people:
+        words = tuple(_WORD.findall(name.lower()))
+        if words and len(words[0]) >= 3:
+            by_first[words[0]].add(words)
+    seen, capital = Counter(), Counter()
+    for text in texts:
+        found = [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text)]
+        lower = [w.lower() for w, _, _ in found]
+        for i, word in enumerate(lower):
+            if word not in by_first:
+                continue
+            fits = [n for n in by_first[word] if tuple(lower[i:i + len(n)]) == n
+                    and all(found[j + 1][1] - found[j][2] <= 3 for j in range(i, i + len(n) - 1))]
+            key = " ".join(max(fits, key=len, default=(word,)))
+            seen[key] += 1
+            capital[key] += found[i][0][0].isupper()
+    out = [NameCandidate(k, capital[k], n, capital[k] / n) for k, n in seen.items()]
     return sorted(out, key=lambda c: (-c.mean_score, -c.flagged, c.text))
 
 
