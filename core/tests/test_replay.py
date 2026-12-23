@@ -230,3 +230,38 @@ def test_failures_alone_reach_the_cost_cap(tmp_path):
     every = PaysThenFails(fail=[f"i{k}" for k in range(9)])
     s = rp.replay_all(items(9), tmp_path / "out.jsonl", backend=every, manifest_sha256=SHA, max_cost_usd=2.5 * PRICE, log=io.StringIO())
     assert (s.stopped, s.failed, len(every.calls)) == ("max_cost", 3, 3)
+
+
+# --- who else reads the reply ----------------------------------------------------------------------------------------
+
+def test_a_run_of_rated_items_needs_the_roster_with_names_and_the_vault_setting(tmp_path, capsys, monkeypatch):
+    m, sha = manifest_file(tmp_path)
+    its = tmp_path / "items.jsonl"
+    its.write_text(item_line("x", ids=(A,), kind="style_pairwise") + "\n")
+    claims = tmp_path / "claims.json"
+    claims.write_text("{}")
+    roster = tmp_path / "roster.jsonl"
+    friend = {"rater_id": "g1", "group": "grantee", "threads": ["Person-zzzzzzzz"]}
+    built = []
+
+    def run(*extra, out="o.jsonl"):
+        argv = ["run", "--manifest", str(m), "--expect-sha256", sha, "--items", str(its), "--owner-id", "00000000-0000-4000-8000-00000000000a",
+                "--claims-json", str(claims), "--out", str(tmp_path / out), *extra]
+        rc = rp.main(argv, backend_factory=lambda: built.append(1) or FakeBackend())
+        return rc, capsys.readouterr().err
+
+    monkeypatch.delenv("SPLINTER_VAULT_INDEX", raising=False)
+    monkeypatch.delenv("SPLINTER_VAULT_INDEX_KEY", raising=False)
+    rc, err = run()
+    assert rc == 2 and "--roster" in err
+    roster.write_text(json.dumps(friend) + "\n")
+    rc, err = run("--roster", str(roster))
+    assert rc == 2 and "SPLINTER_VAULT_INDEX" in err and built == []
+    monkeypatch.setenv("SPLINTER_VAULT_INDEX", "none")
+    assert run("--roster", str(roster))[0] == 0 and built == [1]
+    monkeypatch.setenv("MODAL_TASK_ID", "ta-1")
+    rc, err = run("--roster", str(roster), out="m.jsonl")
+    assert rc == 2 and "not on Modal" in err and built == [1]
+    monkeypatch.delenv("MODAL_TASK_ID")
+    rc, err = run("--roster", str(roster), "--arm", "A0o", out="p.jsonl")
+    assert rc == 2 and "--roster goes with arms" in err

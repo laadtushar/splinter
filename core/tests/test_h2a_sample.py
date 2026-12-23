@@ -228,7 +228,9 @@ def test_replay_refuses_what_is_not_the_manifests_own_item(env, capsys):
     assert not (env.tmp / "r.jsonl").exists() and not (env.tmp / "i.jsonl").exists()
 
 
-def test_rows_are_marked_and_a_results_file_never_mixes_them_with_frozen_ones(env, capsys):
+def test_rows_are_marked_and_a_results_file_never_mixes_them_with_frozen_ones(env, capsys, monkeypatch):
+    monkeypatch.setenv("SPLINTER_VAULT_INDEX", "none")  # the frozen style items are read by raters: a roster and the Vault setting
+    write_rows(env.tmp / "roster.jsonl", [{"rater_id": "s1", "group": "stranger"}])
     a3, _ = env.replay_both()
     assert {(r["manifest_sha256"], r["style_dev_manifest_sha256"], r["arm"]) for r in rows(a3)} == {(env.sha, env.sdev_sha, "A3")}
     assert env.run("A3", env.items("A3", "again.jsonl"), a3) == 0  # its own file resumes
@@ -241,7 +243,8 @@ def test_rows_are_marked_and_a_results_file_never_mixes_them_with_frozen_ones(en
 
 
 def env_run_frozen(env, items, out, arm="A3o"):
-    return rp.main(["run", *env.flags(), "--items", str(items), "--owner-id", OWNER_A, "--claims-json", str(env.claims), "--out", str(out)],
+    return rp.main(["run", *env.flags(), "--items", str(items), "--owner-id", OWNER_A, "--claims-json", str(env.claims), "--out", str(out),
+                    "--roster", str(env.tmp / "roster.jsonl")],
                    backend_factory=lambda: Backend(arm))
 
 

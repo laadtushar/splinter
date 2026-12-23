@@ -44,11 +44,19 @@ prompt, one is drawn; style, H4 and opinion trials draw from disjoint prompts). 
 randomisation: the prompts are drawn proportionally from the relationship strata, and the arm labels are laid along the strata in
 an evenly spread (systematic) order, so each stratum holds each arm within about one trial of its proportional share. A trial
 whose assigned arm (either, for an H4 pair) has no usable reply (the grader's `select` rule: empty, paused or step-down) is lost,
-counted and not replaced; nothing else about a reply changes which trials a rater gets. A Twin dodge or refusal is the arm's
+counted and not replaced, and so is one whose reply may not be shown (below); nothing else about a reply changes which trials a rater gets. A Twin dodge or refusal is the arm's
 reply (intention to treat) and is flagged `dodge` in the key. The real reply is on the left in half of each rater x arm block of
 the trials built (exactly, or one apart when the count is odd). Strangers get no third-party text: Owner-written opinion prompts
 and the Owner's own public writing only. Every rater (Grantee and stranger) gets the ranking pool of the 60 opinion prompts: the real
 answer and the A0, A2 and A3 replies, shuffled (A3o and A0o are not in it).
+
+**What a rater may be shown.** No text written to a trial file holds a hidden-name code (`Person-xxxxxxxx`) or a placeholder
+(`<phone>` and the like): `showable`. A style item whose prompt or real reply holds one is assigned to nobody and does not count
+towards a Grantee's 240 (it stays in the frozen sample); `topic-candidates` leaves such a piece out, and a listed one refuses the
+build, as does an opinion prompt or answer. The same rule holds for an arm's reply, so that a name or a number tells a rater
+nothing: it is lost (`<arm>:not_showable` in `lost`, a ranking pool that would show it `ranking:not_showable`, an own-writing item
+`topic_not_showable` in `left_out`). A reply that names the friend it was written for is one of these: the replay keeps their
+Pseudonym. Any other text that is not showable refuses the build. A reply of A2, A3 or A3o is shown only if `replay run` wrote it for who reads it (`reader`).
 
 **Sittings** (Owner decision of 2026-12-21). A Grantee rates over four sittings and a stranger over two (`SITTINGS`). The rows,
 in the order the page shows them (every ranking pool, then the trials by position), are cut into consecutive runs whose lengths
@@ -100,11 +108,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..feedback.export import code_version_now
+from ..privacy.process import PLACEHOLDERS
 from ..private_files import PublicRepoError, read_rows, write_private
+from ..twin.leak import contains_pseudonym
 from .arm_a1 import check_same_model
 from .frozen import FreezeError, load_verified
 from .replay import OPINION_ARMS as RANKING_ARMS
-from .replay import OPINION_KIND, ReplayInputError, arm_of, build_items, load_results
+from .replay import OPINION_KIND, READER_ARMS, ReplayInputError, arm_of, build_items, load_results
 from .testset import KIND as STYLE_KIND
 from .testset import STYLE_KINDS, STYLE_TOPIC_KIND
 
@@ -150,6 +160,18 @@ def load_roster(data: bytes) -> list[dict]:
     if not out:
         raise RatingTrialError("the roster is empty")
     return out
+
+
+def showable(*texts: str) -> bool:
+    """Whether a rater may be shown these: none holds a hidden-name code (a Pseudonym) or a placeholder. A code is
+    some person's, and a text of one side only that holds one, real or generated, tells a rater which side it is."""
+    return not any(contains_pseudonym(t) or any(p in t for p in PLACEHOLDERS) for t in texts)
+
+
+def check_reader(arm: str, row: Mapping, wanted: str) -> None:
+    """A reply of an arm that reads Records is shown only if it was written for who reads it (`replay run --roster`)."""
+    if arm in READER_ARMS and row.get("reader") != wanted:
+        raise RatingTrialError(f"item {row.get('item_id')}: the {arm} reply was not written for reader {wanted!r}; replay it with --roster")
 
 
 def usable(row: Mapping) -> bool:
@@ -237,10 +259,16 @@ def allocation(n: int, h4_pairs: int = H4_PAIRS) -> dict[str, int]:
     return {a: out[a] for a in full}
 
 
-def own_items(style: Mapping[str, Mapping], rater: Mapping) -> dict[str, Mapping]:
+def thread_items(style: Mapping[str, Mapping], rater: Mapping) -> dict[str, Mapping]:
     """The items of `style` (each with its `thread`) in the rater's own conversations (D4)."""
     threads = set(rater["threads"])
     return {i: v for i, v in style.items() if v["thread"] in threads}
+
+
+def own_items(style: Mapping[str, Mapping], rater: Mapping) -> dict[str, Mapping]:
+    """The rater's items they may be shown (each with its `prompt` and `real` reply): what is assigned, and what the freeze counts and
+    tops up (`testset`). An item that is not showable stays in the frozen sample and is rated by nobody."""
+    return {i: v for i, v in thread_items(style, rater).items() if showable(v["prompt"], v["real"])}
 
 
 def prompt_key(text: str) -> str:
@@ -258,7 +286,7 @@ def one_per_prompt(items: Mapping[str, Mapping], rng: random.Random) -> dict[str
 
 
 def style_items(manifest: Mapping, records: Sequence[dict]) -> dict[str, dict]:
-    """{item_id: {thread, stratum, prompt, record_id, top_up, replay}} of the frozen manifest's `style_pairwise` items, top-ups
+    """{item_id: {thread, stratum, prompt, real, record_id, top_up, replay}} of the frozen manifest's `style_pairwise` items, top-ups
     included: what arms are assigned to. `replay` is the item line `replay run` takes (`replay.build_items`)."""
     by_id = {r["content_hash"]: r for r in records}
     built, _ = build_items(dict(manifest), records, top_ups=True)
@@ -268,7 +296,7 @@ def style_items(manifest: Mapping, records: Sequence[dict]) -> dict[str, dict]:
         if it["kind"] == STYLE_KIND:
             rid = it["record_ids"][0]
             out[it["item_id"]] = {"thread": str(by_id[rid].get("thread") or ""), "stratum": it["relationship"] or "unknown",
-                                  "prompt": it["prompt_message"], "record_id": rid, "top_up": rid in top, "replay": it}
+                                  "prompt": it["prompt_message"], "real": str(by_id[rid].get("text") or ""), "record_id": rid, "top_up": rid in top, "replay": it}
     return out
 
 
@@ -301,6 +329,8 @@ def candidate_list(manifest: Mapping, records: Sequence[Mapping]) -> bytes:
              "# A draft, a private note, a message or a document shared with a few people is not public: leave it."]
     for rid in topic_items(manifest).values():
         r = by_id.get(rid, {})
+        if not showable(str(r.get("text", ""))):
+            continue
         preview = " ".join(str(r.get("text", "")).split())[:200]
         lines += ["", f"# {r.get('source_kind', '?')} {str(r.get('event_date', ''))[:10]}: {preview}", f"#{rid}"]
     return ("\n".join(lines) + "\n").encode("utf-8")
@@ -331,6 +361,11 @@ def topic_replies(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str,
         if any(r is None or not usable(r) for r in rows.values()):
             left["topic_incomplete"] += 1
             continue
+        if any(not showable(r["reply_text"]) for r in rows.values()):
+            left["topic_not_showable"] += 1
+            continue
+        for a, r in rows.items():
+            check_reader(a, r, "anyone")
         if (any(r.get("kind") != STYLE_TOPIC_KIND or r.get("record_ids") != [record_id] for r in rows.values())
                 or len({r["prompt_message"] for r in rows.values()}) != 1):
             raise RatingTrialError(f"item {item}: a reply is to another Record or prompt than the manifest's")
@@ -423,6 +458,11 @@ def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, 
         if any(row is None or not usable(row) for row in rows):
             lost[label] += 1
             continue
+        if any(not showable(row["reply_text"]) for row in rows):
+            lost[f"{label}:not_showable"] += 1
+            continue
+        for x, row in zip(_arms_of(label), rows):
+            check_reader(x, row, "friend")
         if any(row.get("kind") != STYLE_KIND or row.get("record_ids") != [a["record_id"]] or row["prompt_message"] != a["prompt"] for row in rows):
             raise RatingTrialError(f"item {item}: a reply is to another Record or prompt than the assignment's")
         if a["record_id"] not in texts:
@@ -453,7 +493,11 @@ def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, 
     for arm, c in OPINION_TRIALS.items():
         picked += [(arm, i) for i in ids[k:k + c]]
         k += c
-    opinion_sides = {a: sides(c, orng) for a, c in OPINION_TRIALS.items()}
+    for arm, item in picked:
+        if not showable(opinion[item]["replies"][arm][0]):
+            lost[f"opinion_{arm}:not_showable"] += 1
+    picked = [(a, i) for a, i in picked if showable(opinion[i]["replies"][a][0])]
+    opinion_sides = {a: sides(c, orng) for a, c in sorted(Counter(a for a, _ in picked).items())}
     for arm, item in picked:
         v, side = opinion[item], opinion_sides[arm].pop()
         text = v["replies"][arm][0]
@@ -466,6 +510,9 @@ def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, 
     prng = _rng(seed, rid, "ranking")
     for item in sorted(opinion):
         v = opinion[item]
+        if any(not showable(v["replies"][a][0]) for a in RANKING_ARMS):
+            lost["ranking:not_showable"] += 1
+            continue
         opts = [("real", v["real"])] + [(a, v["replies"][a][0]) for a in RANKING_ARMS]
         prng.shuffle(opts)
         pools.append({"prompt": v["prompt"], "options": [{"option_id": f"o{n}", "text": t} for n, (_, t) in enumerate(opts, start=1)],
@@ -488,6 +535,8 @@ def opinion_items(arms: Mapping[str, Mapping[str, Mapping]], answers: Mapping[st
         elif item not in answers:
             left["opinion_no_answer"] += 1
         else:
+            for a, r in rows.items():
+                check_reader(a, r, "anyone")
             out[item] = {"prompt": row["prompt_message"], "real": answers[item],
                          "replies": {a: (r["reply_text"], r.get("guard_outcome") in ("dodged", "refused") or bool(r.get("blocked")))
                                      for a, r in rows.items()}}
@@ -503,12 +552,21 @@ def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], o
     (`read_allowlist`); no other writing is shown."""
     opinion, left_out = opinion_items(arms, opinion_answers)
     public = dict(public_topics or {})
+    if not all(showable(v["prompt"], v["real"]) for v in opinion.values()):
+        raise RatingTrialError("an opinion prompt or the Owner's answer to one holds a hidden-name code or a placeholder: no rater may see it")
+    hidden = sum(r in texts and not showable(texts[r]) for r in public.values())
+    if hidden:
+        raise RatingTrialError(f"public allowlist: {hidden} listed piece(s) hold a hidden-name code or a placeholder: comment them out again")
     topics, topic_left, missing = topic_replies(arms, texts, public)
     left_out |= topic_left
     built = {r["rater_id"]: build_rater(r, [a for a in assigned if a["rater_id"] == r["rater_id"]], arms, texts, opinion, topics, seed=seed)
              for r in roster}
-    for *_, m in built.values():
+    for rid, (trials, pools, _, m) in built.items():
         missing.update(m)
+        for t in [*trials, *pools]:  # the last check before anything is written: refused, never silently dropped
+            texts_shown = [t["prompt"], *([t["left"], t["right"]] if "left" in t else [o["text"] for o in t["options"]])]
+            if not showable(*texts_shown):
+                raise RatingTrialError(f"rater {rid}, item {t['_key']['item_id']}: a text to be shown holds a hidden-name code or a placeholder")
     if missing and not accept_missing:
         raise RatingTrialError("assigned prompts or public topic items with no reply in the arm's results files (finish the replay, or pass --accept-missing to "
                                f"lose those trials): {', '.join(f'{a} {n}' for a, n in sorted(missing.items()))}")
@@ -564,7 +622,8 @@ def _assign(args, verified, records: Sequence[dict], roster: Sequence[Mapping], 
         write_private(args.out_dir / name, data)
     allocations = {r["rater_id"]: dict.fromkeys((*STYLE_ARMS, "H4"), 0) | dict(Counter(x["arm"] for x in rows if x["rater_id"] == r["rater_id"]))
                    for r in roster if r["group"] == "grantee"}
-    print(json.dumps({"allocation": allocations, "items_per_arm": {a: len(v) for a, v in lists.items()},
+    left_out = {r["rater_id"]: len(thread_items(style, r)) - len(own_items(style, r)) for r in roster if r["group"] == "grantee"}
+    print(json.dumps({"allocation": allocations, "items_per_arm": {a: len(v) for a, v in lists.items()}, "not_showable": left_out,
                       "outputs_sha256": {n: sha256_bytes(d) for n, d in sorted(files.items())}}, sort_keys=True))
     return 0
 
@@ -600,9 +659,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         from . import opinions
         verified = load_verified(args.manifest, args.expect_sha256)
         if args.cmd == "topic-candidates":
-            data = candidate_list(verified.manifest, _jsonl(args.records.read_bytes(), "records"))
+            held = _jsonl(args.records.read_bytes(), "records")
+            data = candidate_list(verified.manifest, held)
             write_private(args.out, data)
-            print(json.dumps({"topic_items": len(topic_items(verified.manifest)), "out_sha256": sha256_bytes(data)}, sort_keys=True))
+            text_of = {r.get("content_hash"): str(r.get("text", "")) for r in held}
+            hidden = sum(not showable(text_of.get(r, "")) for r in topic_items(verified.manifest).values())
+            print(json.dumps({"topic_items": len(topic_items(verified.manifest)), "not_showable": hidden, "out_sha256": sha256_bytes(data)},
+                             sort_keys=True))
             return 0
         records, roster_bytes = Path(args.records).read_bytes(), Path(args.roster).read_bytes()
         source = {"manifest_sha256": verified.sha256, "records_sha256": sha256_bytes(records), "roster_sha256": sha256_bytes(roster_bytes)}

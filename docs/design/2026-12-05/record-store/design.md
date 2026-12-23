@@ -10,7 +10,7 @@
 - Route count, duration and "last time" questions to SQL over Episodes rather than to retrieval (TimelineQA: 11.1% on aggregates even with perfect retrieval). Now: not built.
 - Chunking: a Record per message; retrieval unit an exchange of ~256 tokens plus topic segments (Now: retrieval units are exchanges only; no topic segments); results returned in time order with the speaker named.
 - Hinglish: `simple` text-search config plus trigram matching and an English-gloss key per chunk. Now: trigram is built; the gloss key is not.
-- Assign Facets to Records (rules + a classifier; Owner can relabel). Now: every Record gets the one Facet passed to `write_records` (`DEFAULT_FACET = "general"`); a classifier and relabelling are not built.
+- Assign Facets to Records (rules + a classifier; Owner can relabel). Now: every Record gets the one Facet passed to `write_records` (`DEFAULT_FACET = "general"`), and the loader refuses work calls there (`facets.KEPT_APART`); a classifier and relabelling are not built.
 - Check a draft reply for leaks: `leak_check(caller, draft) -> LeakReport{flags: list[LeakFlag{kind: 'out_of_scope'|'non_quotable'|'vault'|'name', span}], record_ids_hashed}`. Runs as a narrowly privileged SQL function (`security definer`, n-gram index over all of the Owner's Records and Vault canary/hash index); returns flags and spans of the draft only, never Record text. Now: no such function; Twin conversation runs the Vault hash-index and Pseudonym-name checks in-process (twin/leak.py) and the claim check in twin/claimcheck.py.
 - Expose `delete_by_pseudonym(pseudonym)` for Privacy to call inside its consent transaction (the only delete path). Now: not built; withdrawal today is Grantee-side (`access.withdraw_grant()`).
 

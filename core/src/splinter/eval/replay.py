@@ -14,12 +14,19 @@ evaluation index (`store.evaluation`):
       --expect-qa-sha256 <qa sha> --items qa_items.jsonl --owner-id <uuid> --claims-json owner_claims.json \
       --out qa_results.jsonl [--max-cost-usd 20]
 
-Each item goes through `AskService.ask` exactly as an Owner chat does (expansion, retrieval with the frozen set
+Each item goes through `AskService.ask` as an Owner chat does (except as said below: expansion, retrieval with the frozen set
 loaded, style pool, generation, claim check, name swap, one `twin_turn`), as the Owner, As-of the item's date, in a
 new conversation of its own, with `replay=True`. That marks the turn (`twin_turn.replay`), so:
   * it is not Grantee traffic: the caller is the Owner (`grant_id` null), and the daily caps skip it;
   * it never enters the Owner's review queue (S7) or the preference export (S8);
   * its cost is real and counts toward the Owner's monthly budget like any turn.
+
+**Who else reads the reply.** Raters read the replies to style and opinion items, so arms A2, A3 and A3o write them under a
+friend's rules (`AskService.ask(..., reader=)`), and `run` needs `--roster` (and SPLINTER_VAULT_INDEX) for such items: a style
+item of a roster Grantee's conversation is written for that friend, an opinion or own-writing item for anybody, both from the
+default Facet alone. Memory-QA, must-abstain, dev items and style items of conversations nobody rates have no reader. Each row of
+those arms carries `reader` ("friend", "anyone" or null) and, with a reader, `facets`; a results file written for another reader
+is refused. The A0, A0o, A1 and A1o rows carry neither: they read no Records.
 
 Items (JSON Lines, private): {item_id, prompt_message, as_of (ISO 8601 with a zone), record_ids: [manifest test-item
 ids], relationship?, kind?}. Every item but an opinion item must name test items of the verified frozen manifest, or nothing runs.
@@ -123,6 +130,7 @@ from ..private_files import PublicRepoError, appending, read_rows, refuse_public
 from ..twin.paid import paid_calls
 from .counterpart_qa import guarded, on_modal, sample_of
 from .frozen import FreezeError, is_sha256, load_verified
+from .testset import KIND as STYLE_KIND
 from .testset import MEMORY_QA_KIND, STYLE_TOPIC_KIND, FrozenTestSet, nearest_prompt
 
 TWIN_ARM = "A3o"  # the live path, `s9_grader.LIVE_ARM`; a results row without `arm` is this one
@@ -138,6 +146,9 @@ MUST_ABSTAIN_KIND = "must_abstain"  # `must_abstain.MUST_ABSTAIN_KIND`: H3a's it
 EVALUATION_KINDS = (MEMORY_QA_KIND, MUST_ABSTAIN_KIND)
 OPINION_KIND = "opinion"  # `opinions`: the Owner-written prompts, replayed on the live index (no Record holds their answer)
 OPINION_ARMS = (ARM_A0, ARM_A2, ARM_A3)  # the registered ranking pool's arms (preregistration §3)
+READER_ARMS = (TWIN_ARM, ARM_A3, ARM_A2)  # the arms that read Records: what others read of theirs is written under a friend's rules
+FRIEND_MARK = "<friend>"  # stands for the friend's name while a reply is written: no real name is on this path
+RATED_KINDS = (STYLE_KIND, STYLE_TOPIC_KIND, OPINION_KIND)  # the kinds raters are shown (memory questions and must-abstain are not)
 
 
 class ReplayInputError(ValueError):
@@ -307,8 +318,10 @@ class TwinReplayBackend:
 
     arm = TWIN_ARM
 
-    def __init__(self, ask_service, caller, *, arm: str = TWIN_ARM):
-        """`arm` A3o (the service's Claude generator), A3 (its generator must be a `LocalGenerator`: it has `provenance()`) or A2
+    def __init__(self, ask_service, caller, *, arm: str = TWIN_ARM, roster: Sequence[Mapping] | None = None):
+        """`roster` (`rating_trials.load_roster`): with it `plan` decides who else reads each
+        item's reply; without it nobody does.
+        `arm` A3o (the service's Claude generator), A3 (its generator must be a `LocalGenerator`: it has `provenance()`) or A2
         (a `LocalGenerator` with no adapter, and a service built with `style_layer=False`; A3 needs the style layer on)."""
         if getattr(caller, "grant_id", None) is not None:
             raise ValueError("the replay runs as the Owner")
@@ -320,6 +333,7 @@ class TwinReplayBackend:
         if (arm == ARM_A2) == bool(getattr(ask_service, "style_layer", True)):
             raise ValueError("arm A2 needs a service with the style layer off, and the other arms need it on")
         self.ask, self.caller, self.arm = ask_service, caller, arm
+        self.roster, self.readers = roster, {}
 
     @property
     def batch_size(self) -> int:
@@ -346,14 +360,58 @@ class TwinReplayBackend:
         if other:
             raise IndexNotReady(f"the index holds vectors from {other}, not only {svc.embedder.name!r}: finish the re-embed and swap first")
 
+    def plan(self, items: Sequence[ReplayItem]) -> dict[str, dict]:
+        """Decide each item's reader (`seams.Reader`) and return the fields its results row will carry. An opinion or own-writing
+        item: anybody. A style item of a roster Grantee's conversation: that friend. Every other item: the Owner alone."""
+        from ..twin.seams import GranteeLabel, Reader
+
+        self.readers = {}
+        if self.roster is not None:
+            friends = [r for r in self.roster if r["group"] == "grantee"]
+            pairwise = [i for i in items if i.kind == STYLE_KIND]
+            svc = self.ask
+            with svc.database.session() as conn:
+                records, _ = svc.database.owner_stores(conn, svc.config.owner_id, svc.embedder, svc.frozen)
+                held = records.conversations(self.caller, [bytes.fromhex(x) for i in pairwise for x in i.record_ids[:1]])
+            for item in items:
+                if item.kind in (STYLE_TOPIC_KIND, OPINION_KIND):
+                    self.readers[item.item_id] = Reader(None)
+            for item in pairwise:
+                found = held.get(bytes.fromhex(item.record_ids[0]))
+                if found is None:
+                    raise ReplayInputError(f"item {item.item_id}: its Record is not in the store, so whose conversation it is is unknown")
+                thread, writers = found
+                whose = [r for r in friends if thread in r["threads"]]
+                if not whose:
+                    continue
+                # the friend's Pseudonym is who wrote there: a thread's label is a Pseudonym of the thread, not of the person
+                pseudonyms = writers if len(writers) == 1 else tuple(w for w in writers if w == thread)
+                if len(whose) > 1 or len(pseudonyms) != 1:
+                    raise ReplayInputError(f"roster: a conversation of {', '.join(r['rater_id'] for r in whose)} is not one friend's "
+                                           "one-to-one chat with the Owner")
+                self.readers[item.item_id] = Reader(GranteeLabel(pseudonyms[0], FRIEND_MARK))
+        return {i.item_id: self._reader_fields(i.item_id) for i in items}
+
+    def _reader_fields(self, item_id: str) -> dict:
+        """What a row says about who reads the reply; never who the friend is."""
+        from ..store.facets import DEFAULT_FACET
+
+        reader = self.readers.get(item_id)
+        if reader is None:
+            return {"reader": None}
+        return {"reader": "friend" if reader.label else "anyone", "facets": [DEFAULT_FACET]}
+
     def replay(self, item: ReplayItem) -> dict[str, Any]:
         from ..twin.leak import label_roles
         from ..twin.prompts import render_record_line
 
         svc, cfg = self.ask, self.ask.config
         rel = item.relationship if item.relationship in set(cfg.relationship_classes.values()) else None
-        res = svc.ask(self.caller, None, item.prompt_message, item.as_of, relationship=rel, replay=True)
-        answer: dict[str, Any] = {}
+        reader = self.readers.get(item.item_id)
+        res = svc.ask(self.caller, None, item.prompt_message, item.as_of, relationship=rel, replay=True, reader=reader)
+        # a live chat shows the friend their own name; a row holds their Pseudonym, as the evidence lines beside it do
+        reply = res.reply.replace(FRIEND_MARK, reader.label.pseudonym) if reader is not None and reader.label else res.reply
+        answer: dict[str, Any] = self._reader_fields(item.item_id)
         with svc.database.session() as conn:
             records, turns = svc.database.owner_stores(conn, cfg.owner_id, svc.embedder, svc.frozen)
             turn = turns.replayed_turn(self.caller, res.turn_id) if res.turn_id else None
@@ -361,11 +419,11 @@ class TwinReplayBackend:
             evaluation = hasattr(records, "reachable")  # the evaluation index (`store.evaluation`), memory-QA runs only
             if item.kind in EVALUATION_KINDS:  # memory QA (the answer should be reachable) and must-abstain (it must not be)
                 wanted = sorted({bytes.fromhex(i) for i in item.record_ids})
-                answer = {"index": "evaluation" if evaluation else "live",
-                          # the pipeline showed the generator the answer Record ...
-                          "answer_retrieved": bool(set(wanted) & {bytes(i) for i in res.evidence_ids}),
-                          # ... and could have: its exchange is wholly before As-of and visible on this index
-                          "answer_reachable": bool(records.reachable(self.caller, wanted, item.as_of)) if evaluation else False}
+                answer |= {"index": "evaluation" if evaluation else "live",
+                           # the pipeline showed the generator the answer Record ...
+                           "answer_retrieved": bool(set(wanted) & {bytes(i) for i in res.evidence_ids}),
+                           # ... and could have: its exchange is wholly before As-of and visible on this index
+                           "answer_reachable": bool(records.reachable(self.caller, wanted, item.as_of)) if evaluation else False}
         if res.turn_id is None or turn is None or not turn.replay:
             raise RuntimeError("the replayed turn was not written as a replay")
         final_draft = max((c["draft"] for c in res.claim_checks), default=0)
@@ -375,7 +433,7 @@ class TwinReplayBackend:
         gen = self.provenance()
         answer = answer | ({"generator": gen} if gen is not None else {}) | ({"style_layer": False} if self.arm == ARM_A2 else {})
         return answer | {"embed_model": embed_model, "embed_revision": embed_revision, "turn_id": res.turn_id, "conversation_id": res.conversation_id, "model_id": turn.model_id, "step_down": turn.step_down,
-                "guard_outcome": turn.guard_outcome, "blocked": res.blocked, "cost_usd": turn.cost_usd, "reply_text": res.reply,
+                "guard_outcome": turn.guard_outcome, "blocked": res.blocked, "cost_usd": turn.cost_usd, "reply_text": reply,
                 "evidence_ids": [bytes(i).hex() for i in res.evidence_ids], "evidence_lines": [render_record_line(replace(ln, text=label_roles(ln.text, cfg)), cfg) for ln in lines],
                 "claims": [c for c in res.claim_checks if c["draft"] == final_draft], "claim_checks": list(res.claim_checks)}
 
@@ -484,6 +542,11 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     done = {r["item_id"] for r in existing}
     if hasattr(backend, "preflight"):
         backend.preflight()
+    if hasattr(backend, "plan"):
+        planned = backend.plan(items)
+        other = sum(any(r.get(k) != planned[r["item_id"]].get(k) for k in ("reader", "facets")) for r in existing if r["item_id"] in planned)
+        if other:
+            raise ReplayMismatch(f"the results file holds {other} of these replies written for another reader; use a new --out file")
     run_id, code_version = run_id or str(uuid.uuid4()), code_version or code_version_now()
     spent = sum(float(r.get("cost_usd", 0)) for r in existing)
     skipped = replayed = failed = 0
@@ -576,11 +639,12 @@ def check_style_dev_items(items: Sequence[ReplayItem], manifest: Mapping, arm: s
 
 # --- CLI ---------------------------------------------------------------------------------------------------------
 
-def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=None, style_layer: bool = True):
+def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=None, style_layer: bool = True, vault=None):
     """The Owner's AskService exactly as `twin.serve.build_app` builds it (needs the db, serve and bench extras). With
     `evaluation_caller` (the memory-QA run) its database is the evaluation index (`store.evaluation`), for that Owner. With
     `generator` (arm A3: a `voice.generate.LocalGenerator`) it generates instead of the Claude generator; the query expansion
-    and the claim check stay Claude's. `style_layer` False (arm A2) leaves the style block out of the prompt."""
+    and the claim check stay Claude's. `style_layer` False (arm A2) leaves the style block out of the prompt. `vault` is the Vault
+    index, for a run whose replies others read (`leak.vault_from_env`)."""
     import anthropic
 
     from ..store.database import Database
@@ -603,10 +667,32 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
         database = EvaluationDatabase(os.environ["DATABASE_URL"], caller=evaluation_caller)
     return AskService(config=config, database=database, embedder=embedder_for(config),
                       expander=HaikuQueryExpander(client), generator=generator or ClaudeGenerator(client, model=config.generation_model),
-                      checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen,
+                      checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
                       mailer=mailer_from_env(os.environ, friend_chat=False),  # replays are real spend: the alerts apply
                       budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),
                       brief=brief_from_env(os.environ), style_layer=style_layer)  # SPLINTER_SELF_MODEL_BRIEF(+_SHA256): the sealed brief, as `serve` reads it
+
+
+def _readers_of(path: Path | None) -> tuple[list[dict], Any]:
+    """(the rating roster, the Vault index or None for its deliberate opt-out): what a run needs whose replies others read.
+    Refused on Modal: the check needs the Vault index, which never leaves the Owner's machine."""
+    from ..twin.leak import vault_from_env
+    from .rating_trials import load_roster  # here: rating_trials imports this module
+
+    if on_modal():
+        raise ReplayInputError("raters read this run's style and opinion replies, which are checked against the Vault index: it never "
+                               "leaves the Owner's machine, so replay these items there, not on Modal")
+    if path is None:
+        raise ReplayInputError("raters read this run's style and opinion replies, which are written under a friend's rules: give "
+                               "--roster, the rating roster")
+    try:
+        roster = load_roster(Path(path).read_bytes())
+    except ValueError as e:
+        raise ReplayInputError(str(e)) from None
+    try:
+        return roster, vault_from_env(os.environ, friend_chat=True)
+    except RuntimeError as e:
+        raise ReplayInputError(f"a reply that others read is checked against the Vault: {e}") from None
 
 
 def _load_decoding(arg: str | None) -> dict | None:
@@ -652,6 +738,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
     run.add_argument("--items", required=True)
     run.add_argument("--owner-id", required=True)
     run.add_argument("--claims-json", required=True, help="the Owner's verified JWT claims (row-level security sees the Owner)")
+    run.add_argument("--roster", type=Path, help="the rating roster (private; `rating_trials`): arms A2, "
+                     "A3 and A3o need it for style and opinion items, whose replies raters read; SPLINTER_VAULT_INDEX must be set with it")
     run.add_argument("--max-cost-usd", type=float, help="stop once this run's replays have cost this much")
     run.add_argument("--arm", choices=ARMS, help="A2: A3's pipeline with the base model, no adapter and no style block (needs --generator local; "
                                                 "no --adapter); A3o: the live Twin with Claude generating (default); A3: the Twin with the "
@@ -783,6 +871,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             args.arm = ARM_A3 if local else TWIN_ARM
         if (args.arm in LOCAL_ARMS) != local:
             raise ReplayInputError("arms A3, A2, A1 and A0 need --generator local (and --generator local runs those arms only)")
+        if args.roster is not None and args.arm not in READER_ARMS:
+            raise ReplayInputError(f"--roster goes with arms {', '.join(READER_ARMS)}: the other arms read no Records")
         if op is not None and args.arm not in OPINION_ARMS:
             raise ReplayInputError(f"opinion items are replayed by arms {', '.join(OPINION_ARMS)} only, not {args.arm}")
         if args.arm in (ARM_A2, ARM_A0) and args.adapter is not None:
@@ -800,6 +890,9 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             raise ReplayInputError("--bio and --expect-bio-sha256 go with arms A0 and A0o, and those arms need both")
         if sdev is not None:
             check_style_dev_items(items, sdev.manifest, args.arm)
+        roster = vault = None
+        if sdev is None and args.arm in READER_ARMS and any(i.kind in RATED_KINDS for i in items):  # the dev set is never rated
+            roster, vault = _readers_of(args.roster)
         generator = None
         if local:
             from ..voice.generate import LocalGenerator
@@ -826,7 +919,8 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         else:
             evaluation_caller = caller if qa is not None or ab is not None else None
             default = lambda: TwinReplayBackend(_build_service(args.owner_id, v.frozen, evaluation_caller=evaluation_caller,  # noqa: E731
-                                                               generator=generator, style_layer=args.arm != ARM_A2), caller, arm=args.arm)
+                                                               generator=generator, style_layer=args.arm != ARM_A2, vault=vault),
+                                                caller, arm=args.arm, roster=roster)
         backend = (backend_factory or default)()
         if getattr(backend, "arm", TWIN_ARM) != args.arm:
             raise ReplayInputError(f"the backend is arm {getattr(backend, 'arm', TWIN_ARM)}, not --arm {args.arm}")

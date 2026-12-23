@@ -35,6 +35,14 @@ class GranteeLabel:
 
 
 @dataclass(frozen=True)
+class Reader:
+    """Who besides the Owner will read a replayed reply (`AskService.ask(..., replay=True, reader=)`), which is then written
+    under a friend's rules: `label` is the friend whose own conversation the item is from, None means anybody."""
+
+    label: GranteeLabel | None = None
+
+
+@dataclass(frozen=True)
 class GrantRecord:
     grant_id: str
     owner_id: OwnerId

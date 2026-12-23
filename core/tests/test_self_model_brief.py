@@ -103,7 +103,7 @@ def test_selection_keeps_only_the_owners_own_quotable_non_vault_pre_t_text_outsi
     frozen = FrozenTestSet([cand(40).content_hash], context_ids=[cand(41).content_hash])
     sel = smb.select_inputs(world.cands, t=T, frozen=frozen)
     assert {c.content_hash for c in sel.records} == {c.content_hash for c in world.pre}
-    assert sel.excluded == {"not_owner": 1, "not_quotable": 1, "vault": 1, "at_or_after_t": 2, "frozen_test_item_or_exchange": 2,
+    assert sel.excluded == {"not_owner": 1, "not_quotable": 1, "vault": 1, "kept_apart": 0, "at_or_after_t": 2, "frozen_test_item_or_exchange": 2,
                             "denylisted": 0, "empty": 0, "duplicate": 0}
     assert sel.total == len(world.cands) and [c.event_date for c in sel.records] == sorted(c.event_date for c in sel.records)
 
@@ -113,6 +113,15 @@ def test_selection_drops_empty_duplicate_and_denylisted_records():
     sel = smb.select_inputs([a, dup, cand(2, text="   "), cand(3, text="lunch with Kavita on friday")], t=T, names=["kavita"])
     assert [c.content_hash for c in sel.records] == [a.content_hash]
     assert (sel.excluded["duplicate"], sel.excluded["empty"], sel.excluded["denylisted"]) == (1, 1, 1)
+
+
+def test_the_brief_reads_no_work_call(world):
+    """Every friend's chat carries the brief, and no friend's Grant holds the work calls (Amendment 2i, item 2)."""
+    call = cand(5, text="spoken at work", channel="call")
+    sel = smb.select_inputs([cand(1), call], t=T)
+    assert [c.content_hash for c in sel.records] == [cand(1).content_hash] and sel.excluded["kept_apart"] == 1
+    with pytest.raises(smb.BriefBuildError):
+        smb.build_brief(None, [call], t=T, max_cost_usd=1)
 
 
 def test_batches_are_dated_by_month_only_ordered_capped_and_sampled_evenly():

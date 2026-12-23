@@ -45,7 +45,7 @@ def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None 
                 continue
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "style_pairwise", "record_ids": [rec], "relationship": rel,
                              "prompt_message": f"prompt {item}", "reply_text": f"{a} reply {item}", "evidence_lines": [], "claim_checks": [],
-                             "guard_outcome": "dodged" if (a == "A3" and item.endswith("7")) else "ok"} | generator(a)
+                             "guard_outcome": "dodged" if (a == "A3" and item.endswith("7")) else "ok"} | generator(a) | reader(a, "friend")
     om, om_sha = opinion_manifest(opinion)
     answers = {}
     for k in range(opinion):
@@ -54,13 +54,18 @@ def make_world(threads: dict[str, int], *, opinion: int = 60, skip: dict | None 
         for a in ("A0", "A2", "A3"):
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "opinion", "record_ids": [], "relationship": None,
                              "prompt_message": f"opinion prompt {k}", "reply_text": f"{a} opinion {k}", "evidence_lines": [], "claim_checks": [],
-                             "as_of": AS_OF, "opinion_manifest_sha256": om_sha} | generator(a)
+                             "as_of": AS_OF, "opinion_manifest_sha256": om_sha} | generator(a) | reader(a, "anyone")
     return arms, texts, thread_of, answers, manifest, msha
 
 
 def generator(arm: str) -> dict:
     """A3 and A1 are one local model and adapter (Amendment 2e): `build` refuses their rows otherwise."""
     return {"generator": {"model_id": "local:synthetic+lora", "adapter_sha256": "ad" * 32, "seed": 7}} if arm in ("A3", "A1") else {}
+
+
+def reader(arm: str, who: str) -> dict:
+    """What `replay run --roster` puts on a row of the arms that read Records."""
+    return {"reader": who} if arm in ("A2", "A3", "A3o") else {}
 
 
 def opinion_manifest(n: int = 60):
@@ -71,7 +76,7 @@ def opinion_manifest(n: int = 60):
 def plan(arms: dict, thread_of: dict, roster_rows, *, seed: int, h4_pairs: int = 20):
     """The assignment `rating_trials assign` would make over the made world's style items."""
     style = {i: {"thread": thread_of[r["record_ids"][0]], "stratum": r["relationship"], "prompt": r["prompt_message"],
-                 "record_id": r["record_ids"][0], "top_up": False, "replay": {"item_id": i}}
+                 "real": f"real reply {i}", "record_id": r["record_ids"][0], "top_up": False, "replay": {"item_id": i}}
              for i, r in arms["A0"].items() if r["kind"] == "style_pairwise"}
     return rt.assign(style, roster_rows, seed=seed, h4_pairs=h4_pairs)
 
@@ -233,6 +238,74 @@ def test_a_prompt_several_items_share_is_used_once():
     assert sum(a["arm"] != "" for a in plan(w[0], w[2], roster(1, 0), seed=1)) == 239
 
 
+# --- what a rater may be shown -----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", ["ask Person-abcdefgh", "ask person_ABCDEFGH", "ring <phone>", "write <email>", "at <address>",
+                                  "pin <password removed>"])
+def test_a_hidden_name_code_or_a_placeholder_is_not_showable(text):
+    assert not rt.showable("a prompt", text) and not rt.showable(text, "a reply")
+    assert rt.showable("a prompt", "a reply about a person-to-person call")
+
+
+def test_an_item_that_is_not_showable_is_assigned_to_nobody():
+    style = {f"i{n}": {"thread": "th0", "stratum": "s", "prompt": f"prompt {n}", "real": f"reply {n}", "record_id": f"r{n}", "top_up": False}
+             for n in range(6)}
+    style["i0"]["prompt"], style["i1"]["real"] = "ask Person-abcdefgh", "ring <phone>"
+    assert {r["item_id"] for r in rt.assign(style, roster(1, 0), seed=1)} == {"i2", "i3", "i4", "i5"}
+
+
+@pytest.mark.parametrize("arm, row", [("A3", "friend"), ("A2", "friend"), ("A3o", "friend"), ("A3", "opinion"), ("A2", "opinion")])
+def test_a_reply_written_with_the_owners_full_access_is_refused(arm, row):
+    w = make_world({"th0": 250})
+    assigned = plan(w[0], w[2], roster(1, 0), seed=5)
+    if row == "friend":
+        item = next(a["item_id"] for a in assigned if arm in (a["arm"], *(("A3", "A2") if a["arm"] == "H4" else ())))
+    else:
+        item = next(i for i, r in w[0][arm].items() if r["kind"] == "opinion")
+    for wrong in (None, "anyone" if row == "friend" else "friend"):
+        w[0][arm][item]["reader"] = wrong
+        with pytest.raises(rt.RatingTrialError, match=f"the {arm} reply was not written for reader"):
+            rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5)
+
+
+def test_a_reply_with_a_placeholder_or_the_friends_own_code_is_lost_and_counted():
+    w = make_world({"th0": 250})
+    assigned = plan(w[0], w[2], roster(1, 0), seed=5)
+    a1 = next(a["item_id"] for a in assigned if a["arm"] == "A1")
+    w[0]["A1"][a1]["reply_text"] = "call <phone>"
+    a3 = next(a["item_id"] for a in assigned if a["arm"] == "A3")
+    w[0]["A3"][a3]["reply_text"] = "haan Person-abcdefgh"  # the replay keeps the friend's Pseudonym: no real reply shown names them either
+    op = opinions.item_id("opinion prompt 3")
+    w[0]["A2"][op]["reply_text"] = "write to <email>"  # no forced-choice trial shows A2: only the ranking pool is lost
+    w[0]["A3"][opinions.item_id("opinion prompt 4")]["reply_text"] = "at <address>"
+    key, files, counts = rt.build(w[0], w[1], w[3], roster(1, 1), assigned, seed=5)
+    lost = counts["lost"]["g0"]
+    assert lost["A1:not_showable"] == lost["A3:not_showable"] == 1 and lost["ranking:not_showable"] == 2 and counts["lost"]["s0"]["ranking:not_showable"] == 2
+    assert all(json.loads(d.decode().splitlines()[0])["pools"] == 58 for d in files.values())
+    assert not any(p in d.decode() for d in files.values() for p in ("<phone>", "<email>", "<address>", "abcdefgh"))
+    assert not {a1, a3} & {r["item_id"] for r in key_rows(key) if r.get("type") == "trial"}
+
+
+@pytest.mark.parametrize("change", ["real", "prompt", "opinion_answer", "opinion_prompt"])
+def test_a_code_or_placeholder_anywhere_a_rater_would_see_it_refuses_the_build(change):
+    w = make_world({"th0": 250})
+    assigned = plan(w[0], w[2], roster(1, 0), seed=5)
+    a = next(a for a in assigned if a["arm"] == "A1")
+    opinion = next(iter(w[3]))
+    if change == "real":
+        w[1][a["record_id"]] = "ring <phone>"
+    elif change == "prompt":
+        a["prompt"] = w[0]["A1"][a["item_id"]]["prompt_message"] = "ask Person-abcdefgh"
+    elif change == "opinion_answer":
+        w[3][opinion] = "ask Person-abcdefgh"
+    else:
+        for arm in ("A0", "A2", "A3"):
+            w[0][arm][opinion]["prompt_message"] = "at <address>"
+    with pytest.raises(rt.RatingTrialError, match="hidden-name code or a placeholder") as e:
+        rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5)
+    assert "abcdefgh" not in str(e.value)
+
+
 def test_cli_assign_then_build_never_overwrites_and_keeps_the_key_apart(tmp_path, capsys):
     arms, texts, thread_of, answers, manifest, msha = make_world({"th0": 250})
     d = tmp_path / "in"
@@ -250,7 +323,7 @@ def test_cli_assign_then_build_never_overwrites_and_keeps_the_key_apart(tmp_path
     assign = [str(x) for x in ["assign", *common, "--out-dir", tmp_path / "assignment"]]
     assert rt.main(assign) == 0
     printed = capsys.readouterr().out
-    assert json.loads(printed)["allocation"]["g0"] == rt.allocation(240)
+    assert json.loads(printed)["allocation"]["g0"] == rt.allocation(240) and json.loads(printed)["not_showable"] == {"g0": 0}
     assert not any(w in printed for w in ("prompt manifest", "real reply", "th0", "manifest:"))
     made = {p.name: p for p in (tmp_path / "assignment").iterdir()}
     # no top-up in this manifest: the arms that answered the whole sample need no items file

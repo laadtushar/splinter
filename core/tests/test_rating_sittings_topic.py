@@ -14,7 +14,7 @@ from splinter.eval import rating_site
 from splinter.eval import rating_trials as rt
 from splinter.eval.testset import canonical_bytes, manifest_hash
 
-from test_rating_trials import make_world, plan, roster, sha
+from test_rating_trials import make_world, plan, reader, roster, sha
 
 N_TOPIC = 40
 
@@ -32,7 +32,7 @@ def topic_world(n: int = N_TOPIC, threads: int = 2):
         for a in ("A0", "A2", "A3"):
             arms[a][item] = {"item_id": item, "arm": a, "manifest_sha256": msha, "kind": "style_topic", "record_ids": [rec], "relationship": "own_writing",
                              "prompt_message": f"Write a LinkedIn post about topic {k}.", "reply_text": f"{a} post {k}", "evidence_lines": [],
-                             "claim_checks": [], "guard_outcome": "ok"}
+                             "claim_checks": [], "guard_outcome": "ok"} | reader(a, "anyone")
     return (arms, texts, thread_of, answers, manifest, msha), public
 
 
@@ -203,7 +203,7 @@ def test_the_owners_candidate_list_lists_nothing_until_a_line_is_uncommented(tmp
             "--out", out]
     assert rt.main([str(a) for a in args]) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert printed == {"topic_items": 3, "out_sha256": sha(out.read_bytes())} and oct(out.stat().st_mode)[-3:] == "600"
+    assert printed == {"topic_items": 3, "not_showable": 0, "out_sha256": sha(out.read_bytes())} and oct(out.stat().st_mode)[-3:] == "600"
     assert rt.read_allowlist(out.read_bytes(), manifest) == {}
     lines = out.read_text().splitlines()
     assert any("linkedin_post 2026-11-03: my own post second line own-000" in x for x in lines)
@@ -285,3 +285,25 @@ def test_covariate_correlations_take_no_topic_trial(built):
     answers = {rid: {"texting_frequency": n + 1, "ai_familiarity": 7 - n} for n, rid in enumerate(sorted(files))}
     got = rs.covariate_correlations(joined["trials"], answers, reps=10, min_trials=5)
     assert got and not any("/topic" in k for k in got)
+
+
+def test_listed_writing_with_a_code_refuses_and_the_candidate_list_leaves_it_out():
+    world, public = topic_world(3, threads=1)
+    first = sorted(public)[0]
+    world[1][public[first]] = "notes for Person-abcdefgh"
+    with pytest.raises(rt.RatingTrialError, match="1 listed piece"):
+        build(world, roster(1, 1), public_topics=public)
+    records = [{"content_hash": r, "text": world[1][r]} for r in public.values()]
+    listed = rt.candidate_list(world[4], records).decode()
+    assert public[first] not in listed and all(public[i] in listed for i in sorted(public)[1:])
+
+
+def test_a_topic_reply_is_left_out_on_a_placeholder_and_refused_without_its_reader():
+    world, public = topic_world(3, threads=1)
+    first, second = sorted(public)[:2]
+    world[0]["A2"][first]["reply_text"] = "call <phone>"
+    _, _, counts = build(world, roster(1, 1), public_topics=public)
+    assert counts["left_out"]["topic_not_showable"] == 1 and counts["topic_items"] == {"public": 3, "usable": 2}
+    del world[0]["A3"][second]["reader"]
+    with pytest.raises(rt.RatingTrialError, match="not written for reader 'anyone'"):
+        build(world, roster(1, 1), public_topics=public)

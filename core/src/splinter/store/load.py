@@ -3,7 +3,7 @@
 The input is what `python -m splinter.ingestion` writes with `--out` (pseudonymised, mode 600); the Vault file has another shape
 and is refused. Reads `SPLINTER_ADMIN_DATABASE_URL` (the Owner's own admin connection). Loading twice changes nothing: a
 Record's id is its content hash. A file that holds a stored conversation under another name is refused and nothing is
-loaded (`freeze_input.refuse_doubled`). New units carry no vector until `python -m splinter.store.embedding` runs. Prints counts only."""
+loaded (`freeze_input.refuse_doubled`). Work calls need a Facet of their own (`facets.KEPT_APART`). New units carry no vector until `python -m splinter.store.embedding` runs. Prints counts only."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ..eval.freeze_input import RecordsError, load_ingested, refuse_doubled
 from ..privacy.process import RecordOut
-from .facets import DEFAULT_FACET
+from .facets import DEFAULT_FACET, KEPT_APART
 from .postgres import PostgresRecordStore
 
 
@@ -37,6 +37,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         records = records_of(args.records)
+        apart = sorted({r.source_kind for r in records} & KEPT_APART)
+        if apart and args.facet == DEFAULT_FACET:
+            raise RecordsError(f"Records of kind {', '.join(apart)} never join {DEFAULT_FACET!r}, which every new Grant holds: load them from "
+                               "a file of their own with --facet work")
     except (RecordsError, OSError) as e:
         print(f"error: {e if isinstance(e, RecordsError) else 'the records file cannot be read'}", file=sys.stderr)
         return 2

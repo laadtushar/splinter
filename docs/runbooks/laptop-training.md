@@ -208,7 +208,7 @@ If it fails, A3 does not go to step 6: that is a deviation under pre-registratio
 
 ## Step 6. Generate A3's and A2's replies
 
-**Only after step 5a passed for the adapter you use.** A3 is the full Twin pipeline with the fine-tuned 4B model generating; A2 is the same pipeline with the **base model and no adapter** and no style pool (Amendment 1n), generated offline on the frozen post-T prompts. Both run through `splinter.eval.replay run` (`freeze-day.md` step 17 has the full argument list and its "Done when"; the commands below only add the local generator). They need the same database, claims file and manifests as step 17 and the same environment variables, including the sealed Self-model brief (`SPLINTER_SELF_MODEL_BRIEF`, `SPLINTER_SELF_MODEL_BRIEF_SHA256`).
+**Only after step 5a passed for the adapter you use.** A3 is the full Twin pipeline with the fine-tuned 4B model generating; A2 is the same pipeline with the **base model and no adapter** and no style pool (Amendment 1n), generated offline on the frozen post-T prompts. Both run through `splinter.eval.replay run` (`freeze-day.md` step 17 has the full argument list and its "Done when"; the commands below only add the local generator). They need the same database, claims file and manifests as step 17 and the same environment variables, including the sealed Self-model brief (`SPLINTER_SELF_MODEL_BRIEF`, `SPLINTER_SELF_MODEL_BRIEF_SHA256`) and, for the style items, `SPLINTER_VAULT_INDEX` and `--roster` (`freeze-day.md` step 17: raters read those replies).
 
 **A2 and A3 must use identical generator settings** (Amendment 1n item 2: the same base model and revision, decoding settings and seed; the A3 addendum records them once for both arms). So write the decoding file once, and pass the same `--base-model` and the same `--decoding` file to both. The decoding keys are `temperature`, `top_p`, `max_new_tokens` and `seed`; the shipped defaults (0.7, 0.9, 512, 20261221) are placeholders that nothing was tuned on, and the A3 addendum registers the real ones before any post-T prompt is generated, so write the registered ones here.
 
@@ -220,7 +220,7 @@ A3, with the adapter you chose (the best-validation seed's SFT adapter, or its D
 
 ```bash
 export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # freeze-day.md step 2 sets it too; PowerShell: $A3_ADAPTER = "$PRIV/sft/seed0/adapter"
-python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
+python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --roster "$PRIV/roster.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
 ```
 
 Repeat it with `--qa-manifest ... --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl"` for the memory-QA items and with `--abstain-manifest ... --expect-abstain-sha256 "$ABSTAIN_SHA" --items "$PRIV/abstain_items.jsonl"` for the must-abstain items, each to its own `--out`, exactly as `freeze-day.md` step 17 does for the live Twin.

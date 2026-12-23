@@ -296,6 +296,28 @@ def _freeze(tmp_path, src, roster, total, name="m.json"):
     return json.loads(out.read_text())
 
 
+def test_top_ups_draw_until_240_showable_prompts_and_the_report_counts_the_rest(tmp_path, capsys):
+    src, roster, _ = _pool_world(tmp_path, {"g1": 100})  # 300 prompts after T
+    lines = [json.loads(x) for x in src.read_text().splitlines()]
+    hidden = 0
+    for n, r in enumerate(lines):
+        if r["author"] == "owner" and r["event_date"] >= "2026-10" and hidden < 40:
+            if hidden % 2:
+                r["text"] += " <phone>"
+            else:
+                lines[n - 1]["text"] += " Person-abcdefgh"  # the message it answers
+            hidden += 1
+    src.write_text("".join(json.dumps(r) + "\n" for r in lines))
+    m = _freeze(tmp_path, src, roster, 100)
+    eligible, distinct, sampled, top_up, rated, left = _pool_rows(capsys.readouterr().out.split("allocation")[0])[("2026-10", "g1")]
+    assert (eligible, distinct, rated, left) == (260, 260, 240, 40) and sampled + top_up == 240
+    records = {r["content_hash"]: r for r in lines}
+    top = {i for it in m["items"] if it.get("top_up") for i in it["record_ids"]}
+    assert not any("<phone>" in records[i]["text"] for i in top)
+    sample = [it for it in m["items"] if not it.get("top_up")]  # a sample item that cannot be shown stays in the sample
+    assert sample == build_manifest(testset.load_candidates(src), seed=1, floor=3, total=100, last_month_complete=True).manifest["items"]
+
+
 def test_the_freeze_adds_top_ups_after_an_unchanged_sample_and_reports_the_allocation(tmp_path, capsys):
     src, roster, cands = _pool_world(tmp_path, {"g1": 100, "g2": 20})  # 300 and 60 prompts after T
     m = _freeze(tmp_path, src, roster, 100)
@@ -306,8 +328,8 @@ def test_the_freeze_adds_top_ups_after_an_unchanged_sample_and_reports_the_alloc
     top = m["items"][len(sample):]
     assert m["rating_top_up"] == {"items": len(top)} and all(it["top_up"] and it["kind"] == KIND and it["context_ids"] for it in top)
     rows = _pool_rows(out.split("allocation")[0])
-    (e1, d1, s1, t1, r1), (e2, d2, s2, t2, r2) = rows[("2026-10", "g1")], rows[("2026-10", "g2")]
-    assert (e1, d1, t1, r1) == (300, 300, 240 - s1, 240) and (e2, d2, t2, r2) == (60, 60, 60 - s2, 60) and s1 + s2 == 100
+    (e1, d1, s1, t1, r1, h1), (e2, d2, s2, t2, r2, h2) = rows[("2026-10", "g1")], rows[("2026-10", "g2")]
+    assert h1 == h2 == 0 and (e1, d1, t1, r1) == (300, 300, 240 - s1, 240) and (e2, d2, t2, r2) == (60, 60, 60 - s2, 60) and s1 + s2 == 100
     assert "allocation g1: A0 50 A3 50 A1 30 A2 30 A3o 30 A0o 30 H4 20" in out and "allocation g2: A0 30 A3 30 A1 0" in out
     assert f"rating top-ups {len(top)}" in out and "thread-" not in out and not any(c.text in out or c.content_hash in out for c in cands[:200])
     assert _freeze(tmp_path, src, roster, 100, "again.json") == m  # seeded

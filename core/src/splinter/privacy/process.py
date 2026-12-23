@@ -13,6 +13,8 @@ from .sensitive import KINDS_ORDER, Kind, classify, looks_like_credential
 
 ConsentStatus = Literal["none", "context-only", "full"]
 _PLACEHOLDER = {"phone": "<phone>", "email": "<email>", "address": "<address>"}
+# every placeholder a Record's text may hold; `process` drops a message with a credential, so the last one is another importer's
+PLACEHOLDERS = (*_PLACEHOLDER.values(), "<password removed>")
 
 
 @dataclass(frozen=True)
