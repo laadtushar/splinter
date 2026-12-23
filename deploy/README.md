@@ -217,7 +217,7 @@ It prints numbers only (the database, `records`, `access` and `twin` in bytes, t
 
 Supabase Free keeps no backups. The dump runs in your **private data repository** once a day and is stored there, encrypted, for 30 days. This repository only holds the job (`.github/workflows/db-dump.yml`), which refuses to run for a repository that is not private.
 
-1. In the private data repository, add the Actions secrets `SUPABASE_DB_URL` (direct or session-pooler string) and `DUMP_PASSPHRASE`. Keep your own copy of the passphrase outside GitHub: a secret cannot be read back, and without it no dump can be opened.
+1. In the private data repository, add the Actions secrets `SUPABASE_DB_URL` (the **session pooler** string, port 5432: the direct address is IPv6 only and [GitHub's machines have IPv4 only](https://supabase.com/docs/guides/troubleshooting/supabase--your-network-ipv4-and-ipv6-compatibility-cHe3BP)) and `DUMP_PASSPHRASE`. Keep your own copy of the passphrase outside GitHub: a secret cannot be read back, and without it no dump can be opened.
 2. Put this file there as `.github/workflows/twin-backup.yml`. The `schedule` lines go in only now, because without the two secrets every run fails:
 
    ```yaml

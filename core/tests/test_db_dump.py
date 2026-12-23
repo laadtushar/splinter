@@ -103,6 +103,9 @@ def test_dump_then_restore_into_a_fresh_database_reproduces_the_data(tmp_path, p
         # text that COPY has to escape, and a column a later migration adds
         c.execute("alter table records.record add column added_later text")
         c.execute("update records.record set added_later = %s where owner_id = %s", ["tab\there, line\nbreak, back\\slash, \\. and 🙂", OWNER_A])
+        # limits a hosted database may set for every session: shorter than one pg_dump
+        for limit in ("statement_timeout", "idle_in_transaction_session_timeout"):
+            c.execute(sql.SQL("alter database {} set {} = '40ms'").format(sql.Identifier(pg_harness.db_name(src)), sql.Identifier(limit)))
         before = snapshot(c)
         assert before["records.unit"] and c.execute("select count(*) from records.unit where embedding is null").fetchone()[0] == 0
 

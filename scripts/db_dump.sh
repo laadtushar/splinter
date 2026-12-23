@@ -16,7 +16,7 @@ set -euo pipefail
 umask 077
 
 if [[ -z "${SUPABASE_DB_URL:-}" ]]; then
-  echo "db_dump: SUPABASE_DB_URL is not set. Add the Supabase direct or session-pooler connection string as that secret; no dump was made." >&2
+  echo "db_dump: SUPABASE_DB_URL is not set. Add the Supabase session-pooler connection string as that secret; no dump was made." >&2
   exit 2
 fi
 export SUPABASE_DB_URL
@@ -33,6 +33,8 @@ trap 'rm -rf "$WORK"' EXIT
 psql -X -q -At -v ON_ERROR_STOP=1 -v records="$WORK/records.sql" --dbname="$SUPABASE_DB_URL" >/dev/null 2>"$WORK/err" <<'SQL' || true
 begin isolation level repeatable read read only;
 set local row_security = off;
+set local statement_timeout = 0;  -- as pg_dump does for itself; Supabase's default is 2 minutes
+set local idle_in_transaction_session_timeout = 0;
 select pg_export_snapshot() as snapshot \gset
 \setenv SNAPSHOT :snapshot
 \! pg_dump --snapshot="$SNAPSHOT" --format=custom --no-owner --schema=records --schema=access --schema=twin --exclude-table-data=records.record --exclude-table-data=records.unit --exclude-table-data=records.embedding_stage --dbname="$SUPABASE_DB_URL" --file="$WORK/db.dump" 2>>"$WORK/err" && touch "$WORK/dumped"
