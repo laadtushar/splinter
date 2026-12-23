@@ -30,6 +30,8 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 **Experiment.** Evaluation registers (hash, cutoff T) → calls Twin conversation / Self-model / Record store in-process with As-of T and a read-only identity → writes `eval.result`, docs/experiments, RESEARCH_LOG. Now: there is no `eval` schema; results are written as files next to the frozen manifest, then docs/experiments and RESEARCH_LOG.
 
 ## Coupling Assessment
+> Now: the built code was reviewed on 2026-12-23 ([modularity review](../../modularity-review/2026-12-23/modularity-review.md)). The three rows marked "Now" at the end of the table come from it.
+
 | Integration | Strength | Distance | Volatility | Balanced? |
 |---|---|---|---|---|
 | Web → Twin core (`/v1/ask`, `/v1/feedback`, `/v1/withdraw`, `/v1/review/*`, `/v1/grants/*`, `/v1/rating/*`; `/v1/decide-action` and `/v1/decisions` are not built) | Contract | High | High | Yes |
@@ -44,6 +46,9 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 | Evaluation → Twin core modules | Functional, in-process | Low | High | Yes |
 | Twin conversation → Record store (`leak_check`) | Contract (flags only) | Low | High | Yes, after review (was intrusive: needed a privileged connection). Now: no `leak_check` exists; the leak scan runs in-process in Twin conversation (`twin/leak.py`) and the Record store is not involved. |
 | Web → Transcripts (table via RLS) | Model | Medium | Medium | Minor imbalance (see risks). Now: the web reaches Transcripts only through the Twin API (`/v1/ask`, `/v1/review/*`), with no direct table read; the tables are `twin.conversation` and `twin.twin_turn`. |
+| Now: private import script → Ingestion, Privacy (the same import steps written twice, in two repositories) | Functional | High | High until the December imports are done | No: the two name conversations differently, so message ids differ |
+| Now: Twin core → Evaluation (`FrozenTestSet`, and the search code in `eval/retrieval_bench.py`) | Functional and model | Low until the study closes | High | Not for long: the product depends on the study |
+| Now: Web → Twin core reply shapes (typed again by hand in `web/lib/twin-api.ts`) | Contract, unchecked | High | High | No: no test compares the two sides |
 
 The decisive choice is co-locating the three most volatile, most knowledge-sharing core modules in one Python service (ADR 0004). Everything that crosses a language or deployment line is a contract.
 

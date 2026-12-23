@@ -256,7 +256,7 @@ Real data never enters this public repository: it lives in a private one, and th
 
 - 📖 Glossary: [CONTEXT.md](CONTEXT.md)
 - 📋 Requirements: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
-- 🏗️ Architecture and modules: [docs/design/2026-12-05/](docs/design/2026-12-05/architecture.md), one folder per module with `design.md` and `tests.md`
+- 🏗️ Architecture and modules: [docs/design/2026-12-05/](docs/design/2026-12-05/architecture.md), one folder per module with `design.md` and `tests.md`; [review of the built code, 2026-12-23](docs/modularity-review/2026-12-23/modularity-review.md)
 - 🧾 Decisions: [docs/adr/](docs/adr/)
 - 🔬 Research: [docs/research/SYNTHESIS.md](docs/research/SYNTHESIS.md) and the track files beside it
 
