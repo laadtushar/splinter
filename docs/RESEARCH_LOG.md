@@ -1629,6 +1629,16 @@ Report: `docs/modularity-review/2026-12-23/`. The tests below used invented mess
 - FOUND [Certain: read]: no test compares the service's replies with the web app's copy of their format. Every field name matches today.
 - RECOMMENDED, not built: one import route and a guard in `splinter.store.load` before the next import; shared example replies before any rater is invited; no change to the live path between the freeze and the last replay.
 
+## 2026-12-23: a chat cannot be stored twice under two names
+
+From the modularity review of the same day, issue 1 step 1 and issue 2 step 1.
+
+- DECIDED: a file is refused when two of its conversations share at least three messages (same moment, author and text) and more than half of the shorter one. The freeze-day converter checks the file, so the test set is covered, and `splinter.store.load` also checks it against what is stored, then loads nothing. Before this, a chat imported by two programs had no id in common and entered twice (`freeze_input.refuse_doubled`).
+- DECIDED: the rule compares whole conversations, so a fresh, longer export of a stored chat is caught, and one greeting sent to two people is not.
+- CHECKED [Certain: run]: no two conversations among the private Records come near the limit. The closest pair shares four messages, far under half of either.
+- DECIDED: a test lists the 17 places where the live packages import the study's (`eval`, `voice`). A new one fails the test, and so does a line that is no longer true, so the list can only shrink (`tests/test_live_imports.py`).
+- OPEN: one import program instead of two, before a second Owner (issue 1 step 2).
+
 ## 2026-12-23: live service design, and faults found while writing it
 
 Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing ran on a real host. Tracked in #213 and #212.
