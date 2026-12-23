@@ -69,6 +69,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
     manifest_counts,
@@ -413,14 +414,8 @@ def load_verified_style_dev(path: str | Path | None, expected_sha256: str | None
 def load_queries(path: Path) -> dict[str, str]:
     """JSON Lines {record_id, query}; names the line number only on error, never its content."""
     out: dict[str, str] = {}
-    for no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not raw.strip():
-            continue
-        try:
-            r = json.loads(raw)
-        except ValueError:
-            raise ValueError(f"queries line {no}: not JSON") from None
-        if not (isinstance(r, dict) and isinstance(r.get("record_id"), str) and isinstance(r.get("query"), str)):
+    for no, r in read_rows(path, "queries", ValueError):
+        if not (isinstance(r.get("record_id"), str) and isinstance(r.get("query"), str)):
             raise ValueError(f"queries line {no}: need record_id and query")
         if r["record_id"] in out:
             raise ValueError(f"queries line {no}: a second question for the same Record")
@@ -429,8 +424,6 @@ def load_queries(path: Path) -> dict[str, str]:
 
 
 def _write_new(path: Path, data: bytes) -> None:
-    from .questions import write_private  # outside the public repo, mode 600, never overwrites
-
     write_private(path, data)
 
 
@@ -445,8 +438,6 @@ def write_manifest(dev: Frozen, path: Path) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from ..feedback.export import PublicRepoError
-
     ap = argparse.ArgumentParser(prog="splinter.eval.devset", description="Draw the pre-T development set for S9's embedding-model selection.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     common = argparse.ArgumentParser(add_help=False)
@@ -469,9 +460,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     y.add_argument("--out", type=Path, required=True, help="output file, outside the public repo; never overwritten")
     args = ap.parse_args(argv)
     try:
-        from ..feedback.export import refuse_public_repo
-
-        refuse_public_repo(args.out.parent)
+        for path in (args.out, getattr(args, "counts_out", None)):
+            if path is not None:
+                refuse_public_repo(path.parent)
         freeze = load_verified(args.manifest, args.expect_sha256)
         if args.cmd == "style-build":
             style = build_style_dev(load_candidates(args.records), freeze, seed=args.seed, size=args.size)

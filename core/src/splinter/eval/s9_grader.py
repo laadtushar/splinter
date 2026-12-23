@@ -58,7 +58,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import random
 import sys
 from collections import Counter
@@ -67,7 +66,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TextIO
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo, write_private
 from ..twin.claimcheck import CHECK_SCHEMA, CHECK_SYSTEM, SUPPORTED, HaikuClaimChecker
 from ..twin.errors import UpstreamError
 from ..twin.guard import NO_VERDICT
@@ -205,7 +204,7 @@ def grade_h2a(results: Sequence[dict], extractions_out: Path, *, extractor: Blin
         _check_strata(graded, *strata)
     summary = h2a_runner.extract_all(h2a_items(graded), extractions_out, extractor=extractor, judge=judge, log=log)
     wanted = {r["item_id"] for r in graded}
-    rows = [e for e in h2a_runner.load_extractions(extractions_out.read_text(encoding="utf-8").splitlines()) if e["reply_id"] in wanted]
+    rows = [e for e in h2a_runner.load_extractions(extractions_out) if e["reply_id"] in wanted]
     report = h2a.score_h2a(h2a_runner.extraction_clusters(rows), holm_alpha=holm_alpha)
     complete = len(rows) == len(wanted)
     if not complete:  # H2a enters its family only when every graded reply was extracted
@@ -251,7 +250,7 @@ def make_h2b_flags(data: bytes, out_path: Path, *, extractor: BlindedExtractor, 
     """`data` is the saved results file, `out_path` the new file (appended per reply, mode 600, resumable). A failed or
     refused call writes nothing for that reply; a later run does it again. Returns counts only."""
     log = log if log is not None else sys.stderr
-    results = load_results(data.decode("utf-8").splitlines())
+    results = load_results(data)
     if not results:
         raise GraderInputError("no replies in the results file")
     _twin_only(results)
@@ -264,7 +263,7 @@ def make_h2b_flags(data: bytes, out_path: Path, *, extractor: BlindedExtractor, 
             "checker_model": checker.model}
     done: dict[str, dict] = {}
     if out_path.exists():
-        for r in load_results(out_path.read_text(encoding="utf-8").splitlines()):
+        for r in load_results(out_path):
             if not isinstance(r.get("posthoc"), dict) or any(r["posthoc"].get(k) != v for k, v in head.items()):
                 raise GraderInputError("the --out file was made from another input or other prompts; use a new one")
             done[r["item_id"]] = r
@@ -275,8 +274,7 @@ def make_h2b_flags(data: bytes, out_path: Path, *, extractor: BlindedExtractor, 
         if spent + usd > max_cost_usd:
             raise _CapReached
 
-    with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
-        os.fchmod(f.fileno(), 0o600)
+    with appending(out_path) as add:
         for r in results:
             if r["item_id"] in done:
                 continue
@@ -310,9 +308,7 @@ def make_h2b_flags(data: bytes, out_path: Path, *, extractor: BlindedExtractor, 
                 print(f"h2b-flags failed: item_id={r['item_id']} error={type(e).__name__}", file=log)
                 continue
             row = r | {"claim_checks": claims, "posthoc": head | {"cost_usd": round(cost, 8)}}
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+            add(row)
             done[r["item_id"]] = row
     checks = [c for row in done.values() for c in row["claim_checks"]]
     return {**_arm(results), "input_sha256": head["input_sha256"], "replies": len(results), "replies_done": len(done),
@@ -361,22 +357,11 @@ def h2b_sheets(results: Sequence[dict], *, include_step_down: bool = False, seed
     return sheet, key, counts
 
 
-def _rows(lines: Iterable[str], what: str) -> list[dict]:
-    out = []
-    for no, raw in enumerate(lines, start=1):
-        if raw.strip():
-            try:
-                out.append(json.loads(raw))
-            except ValueError:
-                raise GraderInputError(f"{what} line {no}: not JSON") from None
-    return out
-
-
-def score_h2b_sheet(sheet_lines: Sequence[str], key_lines: Sequence[str]) -> dict:
+def score_h2b_sheet(sheet_source: Path | bytes, key_source: Path | bytes) -> dict:
     """H2b from a filled blind sheet. Every flagged claim must carry a boolean `confirmed` (h2a.load_scored refuses
     otherwise) and the sheet must hold exactly the key's claims."""
-    clusters = h2a.load_scored(sheet_lines, "h2b")
-    sheet, key = _rows(sheet_lines, "sheet"), _rows(key_lines, "key")
+    clusters = h2a.load_scored(sheet_source, "h2b")
+    sheet, key = ([r for _, r in read_rows(s, what, GraderInputError)] for s, what in ((sheet_source, "sheet"), (key_source, "key")))
     by_id = {k["claim_id"]: k for k in key}
     got = [(row["reply_id"], c.get("claim_id"), c["confirmed"]) for row in sheet for c in row["claims"]]
     if sorted(c for _, c, _ in got) != sorted(by_id) or any(by_id[c]["reply_id"] != rid for rid, c, _ in got):
@@ -397,11 +382,11 @@ def score_h2b_sheet(sheet_lines: Sequence[str], key_lines: Sequence[str]) -> dic
 
 # --- memory QA: the blind grading sheet (labelled by the Owner, Amendment 1h) --------------------------------------
 
-def load_reference_texts(lines: Iterable[str]) -> dict[str, str]:
+def load_reference_texts(source: Path | bytes) -> dict[str, str]:
     """{content_hash: text} from the freeze builder's Records file (JSON Lines); names line numbers only."""
     out = {}
-    for no, r in enumerate(_rows(lines, "records"), start=1):
-        if not (isinstance(r, dict) and isinstance(r.get("content_hash"), str) and isinstance(r.get("text"), str)):
+    for no, r in read_rows(source, "records", GraderInputError):
+        if not (isinstance(r.get("content_hash"), str) and isinstance(r.get("text"), str)):
             raise GraderInputError(f"records line {no}: need content_hash and text")
         out[r["content_hash"]] = r["text"]
     return out
@@ -457,13 +442,11 @@ def mqa_sheets(results: Sequence[dict], texts: dict[str, str], *, include_step_d
 # --- CLI -----------------------------------------------------------------------------------------------------------
 
 def _write_new(path: Path, rows: Iterable[dict]) -> None:
-    with path.open("x", encoding="utf-8") as f:
-        for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    write_private(path, "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows).encode("utf-8"))
 
 
 def _results(path: str) -> list[dict]:
-    return load_results(Path(path).read_text(encoding="utf-8").splitlines())
+    return load_results(Path(path))
 
 
 def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
@@ -537,7 +520,7 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
             if args.cmd == "h2b-sheet":
                 sheet, key, report = h2b_sheets(_results(args.results), include_step_down=args.include_step_down)
             else:
-                texts = load_reference_texts(Path(args.records).read_text(encoding="utf-8").splitlines())
+                texts = load_reference_texts(Path(args.records))
                 sealed, rows = {}, []
                 for path in args.results:  # the replies as graded: hashed before any label exists
                     got = _results(path)
@@ -552,8 +535,7 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
             _write_new(args.key_out, key)
             ok = True
         else:
-            report = score_h2b_sheet(Path(args.sheet).read_text(encoding="utf-8").splitlines(),
-                                     Path(args.key).read_text(encoding="utf-8").splitlines())
+            report = score_h2b_sheet(Path(args.sheet), Path(args.key))
             ok = report["h2b"]["passed"]
         if getattr(args, "report_out", None) is not None:
             _write_new(args.report_out, [report])

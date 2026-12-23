@@ -20,13 +20,13 @@ def a2_backend(**kw):
 
 
 def items():
-    return rp.load_items([json.dumps({"item_id": "i0", "prompt_message": "synthetic?", "as_of": AS_OF.isoformat(), "record_ids": [A]})], FROZEN)
+    return rp.load_items(json.dumps({"item_id": "i0", "prompt_message": "synthetic?", "as_of": AS_OF.isoformat(), "record_ids": [A]}).encode(), FROZEN)
 
 
 def test_a2_rows_are_labelled_a2_carry_the_generator_block_with_no_adapter_and_record_the_style_switch(tmp_path):
     out = tmp_path / "r.jsonl"
     rp.replay_all(items(), out, backend=a2_backend(), manifest_sha256="1" * 64, code_version="v")
-    (row,) = rp.load_results(out.read_text().splitlines())
+    (row,) = rp.load_results(out)
     assert row["arm"] == "A2" and row["style_layer"] is False
     assert row["generator"]["adapter_sha256"] is None and row["generator"]["style_layer"] is False
     assert row["generator"]["model_id"] == "local:Qwen3-4B-Base" and row["generator"]["template_sha256"]
@@ -78,7 +78,7 @@ def test_the_cli_runs_a2_with_the_local_generator_and_refuses_it_without_or_with
 
     assert rp.main([*base, "--arm", "A2", "--generator", "local", "--base-model", "/m/Qwen3-4B-Base"], backend_factory=lambda: A2Backend()) == 0
     capsys.readouterr()
-    assert {rp.arm_of(r) for r in rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())} == {"A2"}
+    assert {rp.arm_of(r) for r in rp.load_results(tmp_path / "o.jsonl")} == {"A2"}
 
 
 def qa_rows(arm, n=3):
@@ -117,7 +117,7 @@ def test_the_scorer_computes_h3b_from_a3_and_a2_rows(tmp_path):
         p = tmp_path / f"{arm}.jsonl"
         p.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
         files[arm] = p
-    results = [r for p in files.values() for r in rp.load_results(p.read_text(encoding="utf-8").splitlines())]
+    results = [r for p in files.values() for r in rp.load_results(p)]
     sealed = {a: sha256_file(p) for a, p in files.items()}
     sheet, key, _ = g.mqa_sheets(results, TEXTS, sealed=sealed)
     by_row = {k["row_id"]: k["arm"] for k in key}

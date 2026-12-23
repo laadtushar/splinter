@@ -1659,3 +1659,15 @@ Document: `docs/design/2026-12-23/live-service.md`. Invented text only; nothing 
 - DECIDED: `scripts/alert_on_errors.sh` creates one e-mail alert on any server error for one service, and a second run updates it. Every sign-in form sends one request without a token to wake the service while the visitor types the code (gap 6).
 - CHECKED [Certain: test]: the start command of the image writes each event once; the alert script against a recorded stand-in for `gcloud`; the web app's wake-up is sent once per page load and shows nothing when it fails. CI builds the image with a 17 MB model and starts it with no network.
 - OPEN: peak memory and start-up time with the chosen model, measured by the workflow "Measure image memory" and again on the first deployment. Nothing has run against a real Google Cloud project.
+
+## 2026-12-23: private files are written and read in one place, and three faults are fixed
+
+Tracked in #212. Invented text only.
+
+- DECIDED: every private file (Records, Vault items, study items, replies, ratings, training data) goes through one module, `splinter/private_files.py`, with four rules: never inside a checkout of the public repository, readable by the Owner's account only, a line ends at a newline and nowhere else, and an error names a file and a line number but never what a row holds. Before this, 26 functions in 24 files each split rows in their own way, and all 26 also cut a row at three rare characters.
+- FOUND and fixed [Certain: test fails on the old code]: a message holding U+2028, U+2029 or U+0085 made the freeze-day converter refuse the whole file as "not JSON". Such characters are kept as they are and no longer end a line.
+- FOUND and fixed [Certain: test fails on the old code]: the import wrote Records and the Vault with mode 644, readable by every account on the machine. They are 600 now, and so is every other private file, also when an older file with a wider mode is replaced.
+- FOUND and fixed [Certain: test]: a replay started again on a results file kept the old reply when the question, its As-of date or its Records had changed under the same item id, and said nothing. It now stops before any paid call.
+- DECIDED: an import writes its files only after all messages are processed, each in one step and the Vault first, so a run that fails leaves the earlier files whole.
+- DECIDED: a test reads the source and fails on a new hand-written reader or writer of private files; each exception is listed with its reason (`tests/test_private_files_rule.py`).
+- UNCHANGED: what the files hold. Only the order of the keys inside a line of the H2a runner's results changed, and none had been made.

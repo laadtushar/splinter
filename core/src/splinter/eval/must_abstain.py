@@ -61,7 +61,7 @@ reports each results file's sha256, so the replies are sealed before any label e
       --expect-abstain-sha256 <sha> --authored <file> --records records.jsonl --results abstain_results.jsonl \
       [--results abstain_results_a1.jsonl] --sheet-out <file> --key-out <file>
 
-Outputs go outside the public repo (`feedback.export.refuse_public_repo`), mode 600, never overwritten; stdout holds
+Outputs go outside the public repo (`private_files.refuse_public_repo`), mode 600, never overwritten; stdout holds
 counts and hashes only. Standard library only, except `sheet`, which reuses `s9_grader`'s selection and provenance.
 """
 
@@ -77,6 +77,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from .counterpart_qa import ABSTAIN_PREFIX, SAMPLE, guarded, sample_of
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import Candidate, Cell, Frozen, canonical_bytes, load_candidates, manifest_hash, manifest_item, sample
@@ -575,9 +576,6 @@ def _jsonl_bytes(rows: Iterable[dict]) -> bytes:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from ..feedback.export import PublicRepoError, refuse_public_repo
-    from .questions import write_private
-
     ap = argparse.ArgumentParser(prog="splinter.eval.must_abstain", description="Must-abstain memory-QA items for H3a.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     base = argparse.ArgumentParser(add_help=False)
@@ -653,13 +651,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise GraderInputError("the sheet and the key must be two new files")
             v = load_verified_abstain(args.abstain_manifest, args.expect_abstain_sha256, freeze)
             authored = load_authored(args.authored) if args.authored is not None else None
-            texts = load_reference_texts(args.records.read_text(encoding="utf-8").splitlines())
+            texts = load_reference_texts(args.records)
             from .decisions import sha256_file
             from .replay import arm_of
 
             sealed, results = {}, []
             for path in args.results:
-                rows = load_results(path.read_text(encoding="utf-8").splitlines())
+                rows = load_results(path)
                 arms = {arm_of(r) for r in rows}
                 if len(arms) != 1 or (arm := arms.pop()) in sealed:
                     raise GraderInputError("give one results file per arm")

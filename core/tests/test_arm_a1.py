@@ -48,7 +48,7 @@ LINES = [item_line("i0"), item_line("i1", ids=(B,), as_of="2026-04-02T08:00:00+0
 
 
 def items(lines=LINES):
-    return rp.load_items(lines, FROZEN)
+    return rp.load_items("\n".join(lines).encode(), FROZEN)
 
 
 # --- fakes ---------------------------------------------------------------------------------------------------------
@@ -135,7 +135,7 @@ def run_both(tmp_path, a1_lines=LINES, twin_lines=LINES):
     db = FakeDatabase()
     rp.replay_all(items(a1_lines), a1_out, backend=arm_a1.PersonaReplayBackend(service(db=db), CALLER, arm="A1o"), manifest_sha256=SHA,
                   abstain_manifest_sha256=AB_SHA)
-    read = lambda p: rp.load_results(p.read_text().splitlines())  # noqa: E731
+    read = lambda p: rp.load_results(p)  # noqa: E731
     return read(twin_out), read(a1_out), db, (twin_out, a1_out)
 
 
@@ -242,7 +242,7 @@ def test_past_the_step_down_level_a1_uses_the_step_down_model_and_the_run_stops(
     out = tmp_path / "a1.jsonl"
     s = rp.replay_all(items(), out, backend=arm_a1.PersonaReplayBackend(service(db=db), CALLER, arm="A1o"), manifest_sha256=SHA,
                       abstain_manifest_sha256=AB_SHA, log=io.StringIO())
-    (row,) = rp.load_results(out.read_text().splitlines())
+    (row,) = rp.load_results(out)
     assert s.stopped == "step_down" and row["step_down"] and row["model_id"] == cfg.step_down_model
 
 
@@ -268,7 +268,7 @@ def test_a1_results_are_mode_600_and_refused_in_the_public_repo(tmp_path, capsys
     assert "public repo" in capsys.readouterr().err and not repo_out.exists() and built == []
     assert rp.main(base + ["--out", str(tmp_path / "o.jsonl")], backend_factory=factory) == 0
     assert json.loads(capsys.readouterr().out)["replayed"] == 1
-    assert rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())[0]["arm"] == "A1"
+    assert rp.load_results(tmp_path / "o.jsonl")[0]["arm"] == "A1"
     # a backend of the other arm is refused, and so is resuming a results file of the other arm
     assert rp.main(base + ["--out", str(tmp_path / "p.jsonl")], backend_factory=TwinBackend) == 2
     assert "not --arm A1" in capsys.readouterr().err
@@ -428,7 +428,7 @@ def _local_rows(tmp_path, name, arm, **kw):
     svc = local_service(ad, **kw)
     out = tmp_path / f"{name}.jsonl"
     rp.replay_all(items(), out, backend=arm_a1.PersonaReplayBackend(svc, CALLER, arm="A1"), manifest_sha256=SHA, abstain_manifest_sha256=AB_SHA)
-    return [r | {"arm": arm} for r in rp.load_results(out.read_text().splitlines())]
+    return [r | {"arm": arm} for r in rp.load_results(out)]
 
 
 def test_a3_and_a1_rows_of_one_generator_pair_and_any_difference_is_refused(tmp_path):

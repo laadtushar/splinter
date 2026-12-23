@@ -70,7 +70,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .devset import frozen_t, load_verified_dev
 from .frozen import FreezeError, is_sha256, load_verified
 from .retrieval_bench import HYBRID, Item, Record, run, smoke_dataset
@@ -124,22 +125,9 @@ class BenchInputs:
 
 # --- inputs ----------------------------------------------------------------------------------------------------
 
-def _jsonl(path: Path, what: str):
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as e:
-        raise InputError(f"{what}: cannot be read ({type(e).__name__})") from None
-    for no, raw in enumerate(lines, start=1):
-        if raw.strip():
-            try:
-                yield no, json.loads(raw)
-            except ValueError:
-                raise InputError(f"{what} line {no}: not JSON") from None
-
-
 def load_corpus(path: Path) -> list[Record]:
     out, seen = [], set()
-    for no, r in _jsonl(path, "corpus"):
+    for no, r in read_rows(path, "corpus", InputError):
         try:
             rec = Record(str(r["id"]), str(r["thread"]), str(r["author"]), str(r["text"]), int(r["order"]), r.get("ts"))
         except (KeyError, TypeError, ValueError):
@@ -156,7 +144,7 @@ def frozen_items(manifest: dict, frozen, items_path: Path | None) -> tuple[list[
     ids: list[str] = []
     items: list[Item] = []
     if items_path is not None:
-        for no, r in _jsonl(items_path, "items"):
+        for no, r in read_rows(items_path, "items", InputError):
             rel = r.get("relevant") if isinstance(r, dict) else None
             if not (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("query"), str)
                     and isinstance(rel, list) and rel and all(isinstance(x, str) for x in rel)):
@@ -206,7 +194,7 @@ def _before_t(row: dict, t: str, no: int) -> bool:
 def load_dev_corpus(path: Path, t: str, frozen) -> tuple[list[Record], dict[str, int]]:
     """The corpus cut to Records dated before T that the frozen set does not block, and how many were cut, by reason."""
     keep, seen, dropped = [], set(), {"at_or_after_t": 0, "blocked": 0}
-    for no, r in _jsonl(path, "corpus"):
+    for no, r in read_rows(path, "corpus", InputError):
         try:
             rec = Record(str(r["id"]), str(r["thread"]), str(r["author"]), str(r["text"]), int(r["order"]), r.get("ts"))
         except (KeyError, TypeError, ValueError):
@@ -518,10 +506,8 @@ def write_report(report: dict, out_dir: Path) -> tuple[Path, Path]:
     paths = out_dir / names[0], out_dir / names[1]
     if any(p.exists() for p in paths):
         raise FileExistsError(f"{out_dir} already holds this report; use a new --out directory")
-    with paths[0].open("x", encoding="utf-8") as f:
-        f.write(json.dumps(report, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
-    with paths[1].open("x", encoding="utf-8") as f:
-        f.write(markdown(report))
+    write_private(paths[0], (json.dumps(report, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"))
+    write_private(paths[1], markdown(report).encode("utf-8"))
     return paths
 
 

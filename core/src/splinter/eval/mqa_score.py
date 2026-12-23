@@ -51,7 +51,7 @@ a fresh blind sheet with new row ids and blank labels, plus a map back to the fi
 scored. `kappa` is Cohen's kappa between the two passes of one sheet, for `label` and, on a must-abstain sheet, for `leaked`.
 
 Reports hold counts, rates and intervals only (no item id, text or row id). They go to new files outside the public repo
-(`questions.write_private`), and a refusal exits 2 with `error:` on stderr, as every eval CLI does.
+(`private_files.write_private`), and a refusal exits 2 with `error:` on stderr, as every eval CLI does.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError
+from ..private_files import PublicRepoError, read_rows, write_private
 from .counterpart_qa import SAMPLE, sample_of
 from .decisions import mcnemar_one_sided
 from .intervals import studentised_bootstrap
@@ -95,18 +95,7 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def read_jsonl(data: bytes, what: str) -> list[dict]:
-    rows = []
-    for no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise ScoreError(f"{what} line {no}: not JSON") from None
-        if not isinstance(row, dict):
-            raise ScoreError(f"{what} line {no}: not an object")
-        rows.append(row)
-    return rows
+    return [r for _, r in read_rows(data, what, ScoreError)]
 
 
 def check_labels(rows: Sequence[Mapping], what: str) -> None:
@@ -561,8 +550,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         from .frozen import FreezeError
-        from .questions import write_private
-
         if args.cmd == "relabel-sample":
             if args.sheet_out.resolve() == args.key_out.resolve() or args.sheet_out.exists() or args.key_out.exists():
                 raise ScoreError("the sample sheet and its key must be two new files")

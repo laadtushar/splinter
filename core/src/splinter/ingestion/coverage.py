@@ -7,12 +7,11 @@ into an issue. `write_report` refuses a path inside the public repo and writes t
 from __future__ import annotations
 
 import json
-import os
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from ..feedback.export import refuse_public_repo
+from ..private_files import refuse_public_repo, write_private
 
 
 class Coverage:
@@ -79,9 +78,4 @@ def check_path(path: Path) -> None:
 
 
 def write_report(path: Path, coverage: Coverage) -> None:
-    check_path(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        os.fchmod(fh.fileno(), 0o600)
-        json.dump(coverage.as_dict(), fh, indent=2, sort_keys=True)
-        fh.write("\n")
+    write_private(path, (json.dumps(coverage.as_dict(), indent=2, sort_keys=True) + "\n").encode("utf-8"), replace=True)

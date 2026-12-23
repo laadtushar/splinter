@@ -181,14 +181,14 @@ def test_a_memory_qa_replay_on_the_evaluation_index_retrieves_its_answer_and_the
     as_of = answerable_as_of(answer.event_date, [reaction.event_date])
     item = {"item_id": "mqa:0001", "prompt_message": f"where was the {CANARY} meeting point", "as_of": as_of.isoformat(),
             "record_ids": [answer.content_hash.hex()], "kind": "memory_qa"}
-    items = rp.load_items([json.dumps(item)], frozen)
+    items = rp.load_items(json.dumps(item).encode(), frozen)
     results = {}
     for name, database in (("evaluation", EvaluationDatabase(caller=CALLER, connect=connect)), ("live", Database(connect=connect))):
         backend = rp.TwinReplayBackend(_service(db_url, database, FakeAnthropic(), frozen), CALLER)
         out = tmp_path / f"{name}.jsonl"
         s = rp.replay_all(items, out, backend=backend, manifest_sha256="e" * 64, qa_manifest_sha256="f" * 64)
         assert (s.replayed, s.failed) == (1, 0)
-        (results[name],) = rp.load_results(out.read_text().splitlines())
+        (results[name],) = rp.load_results(out)
     ev, live = results["evaluation"], results["live"]
     assert ev["index"] == "evaluation" and ev["answer_retrieved"] is True and ev["answer_reachable"] is True
     assert answer.content_hash.hex() in ev["evidence_ids"] and ev["qa_manifest_sha256"] == "f" * 64

@@ -15,12 +15,12 @@ Imports no database driver.
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..private_files import read_rows
 from .data_counts import MIN_GROUP
 from .frozen import load_verified
 from .strata import OWNER
@@ -59,13 +59,10 @@ def items_of(path: str | Path, sha256: str) -> tuple[dict[str, Item], str]:
 def counterparts(path: str | Path) -> dict[str, frozenset[str]]:
     """{Record id: every author but the Owner in its thread} from the freeze builder's Records file. Counted, never printed."""
     rows, authors = [], defaultdict(set)
-    for no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
+    for no, r in read_rows(Path(path), "records", ByClassError):
         try:
-            r = json.loads(line)
             rid, thread, author = r["content_hash"], str(r.get("thread") or ""), str(r.get("author") or "")
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (KeyError, TypeError):
             raise ByClassError(f"records line {no}: need content_hash, thread and author") from None
         rows.append((rid, thread))
         if thread and author and author != OWNER:

@@ -16,13 +16,13 @@ Exit status of `extract`: 0 when every item has an extraction, 1 when some call 
 from __future__ import annotations
 
 import json
-import os
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, TextIO
 
+from ..private_files import PublicRepoError, appending, read_rows, write_private
 from ..twin.errors import UpstreamError
 from ..twin.pricing import Usage
 from .h2a_instrument import BlindedExtractor, EvidenceJudge, instrument_sha256, score_reply
@@ -46,20 +46,10 @@ class Item:
     evidence_lines: tuple[str, ...]
 
 
-def _jsonl(lines: Iterable[str], what: str):
-    for no, raw in enumerate(lines, start=1):
-        if not raw.strip():
-            continue
-        try:
-            yield no, json.loads(raw)
-        except ValueError:
-            raise ItemsError(f"{what} line {no}: not JSON") from None
-
-
-def load_items(lines: Iterable[str]) -> list[Item]:
+def load_items(source: Path | bytes) -> list[Item]:
     items, seen = [], set()
-    for no, row in _jsonl(lines, "items"):
-        ok = (isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("reply_id", "prompt_message", "reply_text"))
+    for no, row in read_rows(source, "items", ItemsError):
+        ok = (all(isinstance(row.get(k), str) for k in ("reply_id", "prompt_message", "reply_text"))
               and isinstance(row.get("evidence_lines"), list) and all(isinstance(e, str) for e in row["evidence_lines"]))
         if not ok:
             raise ItemsError(f"items line {no}: need reply_id, prompt_message, reply_text (strings) and evidence_lines (list of strings)")
@@ -70,10 +60,10 @@ def load_items(lines: Iterable[str]) -> list[Item]:
     return items
 
 
-def load_extractions(lines: Iterable[str]) -> list[dict]:
+def load_extractions(source: Path | bytes) -> list[dict]:
     rows, seen = [], set()
-    for no, row in _jsonl(lines, "extractions"):
-        ok = (isinstance(row, dict) and isinstance(row.get("reply_id"), str) and isinstance(row.get("instrument_sha256"), str)
+    for no, row in read_rows(source, "extractions", ItemsError):
+        ok = (isinstance(row.get("reply_id"), str) and isinstance(row.get("instrument_sha256"), str)
               and isinstance(row.get("claims"), list) and all(isinstance(c, str) for c in row["claims"])
               and isinstance(row.get("supported"), list) and all(isinstance(s, bool) for s in row["supported"])
               and len(row["claims"]) == len(row["supported"]))
@@ -128,11 +118,11 @@ def extract_all(items: Sequence[Item], out_path: Path, *, extractor: BlindedExtr
     A later run retries it. Raises InstrumentMismatch before any call when the file has another instrument's lines."""
     log = log if log is not None else sys.stderr
     sha = instrument_sha256()
-    existing = load_extractions(out_path.read_text(encoding="utf-8").splitlines()) if out_path.exists() else []
+    existing = load_extractions(out_path) if out_path.exists() else []
     _check_sha(existing, sha)
     done = {r["reply_id"] for r in existing}
     skipped = extracted = failed = 0
-    with out_path.open("a", encoding="utf-8") as f:
+    with appending(out_path) as add:
         for item in items:
             if item.reply_id in done:
                 skipped += 1
@@ -144,9 +134,7 @@ def extract_all(items: Sequence[Item], out_path: Path, *, extractor: BlindedExtr
                 failed += 1
                 print(f"extract failed: reply_id={item.reply_id} error={type(e).__name__}", file=log)
                 continue
-            f.write(json.dumps(_record(item, sha, extractor.model, s.claim_texts, s.supported, s.usage), ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+            add(_record(item, sha, extractor.model, s.claim_texts, s.supported, s.usage))
             extracted += 1
     return ExtractSummary(len(items), skipped, extracted, failed)
 
@@ -155,9 +143,7 @@ def _write_new(path: Path, rows: Iterable[dict]) -> None:
     """Write JSONL to a path that must not exist yet: a sheet is never silently overwritten."""
     if path.exists():
         raise ItemsError(f"{path.name}: already exists; refusing to overwrite")
-    with path.open("x", encoding="utf-8") as f:
-        for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    write_private(path, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8"))
 
 
 def human_sheet_rows(items: Sequence[Item]) -> list[dict]:
@@ -199,10 +185,10 @@ def _make_client():
 
 def cli_extract(items_path: str, out_path: str) -> int:
     try:
-        items = load_items(Path(items_path).read_text(encoding="utf-8").splitlines())
+        items = load_items(Path(items_path))
         client = _make_client()
         summary = extract_all(items, Path(out_path), extractor=BlindedExtractor(client), judge=EvidenceJudge(client))
-    except (ItemsError, InstrumentMismatch, OSError) as e:
+    except (ItemsError, InstrumentMismatch, PublicRepoError, OSError) as e:
         print(f"error: {e if not isinstance(e, OSError) else type(e).__name__}", file=sys.stderr)
         return 2
     print(json.dumps(asdict(summary), sort_keys=True))
@@ -211,10 +197,10 @@ def cli_extract(items_path: str, out_path: str) -> int:
 
 def cli_annotation_sheets(items_path: str, extractions_path: str | None, human_out: str, adjudication_out: str) -> int:
     try:
-        items = load_items(Path(items_path).read_text(encoding="utf-8").splitlines())
-        ext = load_extractions(Path(extractions_path).read_text(encoding="utf-8").splitlines()) if extractions_path else None
+        items = load_items(Path(items_path))
+        ext = load_extractions(Path(extractions_path)) if extractions_path else None
         write_annotation_sheets(items, ext, Path(human_out), Path(adjudication_out))
-    except (ItemsError, OSError) as e:
+    except (ItemsError, PublicRepoError, OSError) as e:
         print(f"error: {e if not isinstance(e, OSError) else type(e).__name__}", file=sys.stderr)
         return 2
     print(json.dumps({"replies": len(items), "instrument_claims_prefilled": ext is not None}))

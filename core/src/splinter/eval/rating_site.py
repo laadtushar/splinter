@@ -25,6 +25,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from .rating_trials import RatingTrialError, _ID, _jsonl
 
 HEADER = {"type", "rater_id", "group", "key_sha256", "trials", "pools"}
@@ -129,10 +130,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     cmds["export"].add_argument("--covariates-out", type=Path)
     a = ap.parse_args(argv)
     try:
-        from ..feedback.export import PublicRepoError, refuse_public_repo
         from ..store.database import Database  # the store package owns every database connection
         from ..twin.caller import OwnerCaller
-        from .questions import write_private
 
         if a.cmd == "load":
             raters, items = prepare([(p.name, p.read_bytes()) for p in a.trials], a.assign)

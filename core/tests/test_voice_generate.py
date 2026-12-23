@@ -445,10 +445,10 @@ def a3_backend(adapter, **kw):
 
 def test_the_replay_labels_rows_a3_and_records_the_adapter_sha256(tmp_path, adapter):
     out = tmp_path / "r.jsonl"
-    items = rp.load_items([json.dumps({"item_id": "i0", "prompt_message": "synthetic?", "as_of": AS_OF.isoformat(), "record_ids": [A]})], FROZEN)
+    items = rp.load_items(json.dumps({"item_id": "i0", "prompt_message": "synthetic?", "as_of": AS_OF.isoformat(), "record_ids": [A]}).encode(), FROZEN)
     s = rp.replay_all(items, out, backend=a3_backend(adapter), manifest_sha256="1" * 64, code_version="v")
     assert s.replayed == 1 and s.failed == 0 and s.cost_usd == 0.002
-    (row,) = rp.load_results(out.read_text().splitlines())
+    (row,) = rp.load_results(out)
     assert row["arm"] == "A3" and rp.arm_of(row) == "A3"
     assert row["model_id"] == "local:x" and row["reply_text"] == "hello there"
     gen = row["generator"]
@@ -459,8 +459,8 @@ def test_the_replay_labels_rows_a3_and_records_the_adapter_sha256(tmp_path, adap
 
 def test_a_results_file_of_another_adapter_or_decoding_or_arm_is_refused(tmp_path, adapter):
     out = tmp_path / "r.jsonl"
-    items = rp.load_items([json.dumps({"item_id": "i0", "prompt_message": "q", "as_of": AS_OF.isoformat(), "record_ids": [A]}),
-                           json.dumps({"item_id": "i1", "prompt_message": "q", "as_of": AS_OF.isoformat(), "record_ids": [A]})], FROZEN)
+    items = rp.load_items("\n".join(json.dumps({"item_id": f"i{i}", "prompt_message": "q", "as_of": AS_OF.isoformat(), "record_ids": [A]})
+                                    for i in range(2)).encode(), FROZEN)
     rp.replay_all(items[:1], out, backend=a3_backend(adapter), manifest_sha256="1" * 64, code_version="v")
     rp.replay_all(items, out, backend=a3_backend(adapter), manifest_sha256="1" * 64, code_version="v")  # same generator: resumes
     assert len(out.read_text().splitlines()) == 2
@@ -486,15 +486,15 @@ class RegeneratingService(StubService):
 
 
 def n_items(n):
-    return rp.load_items([json.dumps({"item_id": f"i{i}", "prompt_message": f"q{i}", "as_of": AS_OF.isoformat(), "record_ids": [A]})
-                          for i in range(n)], FROZEN)
+    return rp.load_items("\n".join(json.dumps({"item_id": f"i{i}", "prompt_message": f"q{i}", "as_of": AS_OF.isoformat(), "record_ids": [A]})
+                                   for i in range(n)).encode(), FROZEN)
 
 
 def batched_replay(adapter, out, items, batch_size, broken=(), **kw):
     be, log = EchoBackend(), io.StringIO()
     backend = rp.TwinReplayBackend(RegeneratingService(make(adapter, be, batch_size=batch_size), broken), OWNER, arm=rp.ARM_A3)
     s = rp.replay_all(items, out, backend=backend, manifest_sha256="1" * 64, code_version="v", run_id="r", log=log, **kw)
-    return be, s, rp.load_results(out.read_text().splitlines()), log.getvalue()
+    return be, s, rp.load_results(out), log.getvalue()
 
 
 def test_a_batched_replay_cuts_chunks_in_item_order_and_records_each_rows_batches(tmp_path, adapter):
@@ -570,7 +570,7 @@ def test_the_cli_refuses_inconsistent_generator_options_and_runs_a3_with_the_loc
     assert rp.main([*base, "--generator", "local", "--base-model", "/m/Qwen3-4B-Base", "--adapter", str(adapter)],
                    backend_factory=lambda: A3Backend()) == 0  # --generator local alone implies --arm A3
     capsys.readouterr()
-    assert {rp.arm_of(r) for r in rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())} == {"A3"}
+    assert {rp.arm_of(r) for r in rp.load_results(tmp_path / "o.jsonl")} == {"A3"}
 
 
 def test_the_cli_passes_the_speed_options_and_refuses_them_without_a_local_generator(tmp_path, capsys, adapter, monkeypatch):

@@ -99,7 +99,8 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, code_version_now
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, read_rows, write_private
 from .arm_a1 import check_same_model
 from .frozen import FreezeError, load_verified
 from .replay import OPINION_ARMS as RANKING_ARMS
@@ -131,18 +132,7 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def _jsonl(data: bytes, what: str) -> list[dict]:
-    rows = []
-    for no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            r = json.loads(line)
-        except json.JSONDecodeError:
-            raise RatingTrialError(f"{what} line {no}: not JSON") from None
-        if not isinstance(r, dict):
-            raise RatingTrialError(f"{what} line {no}: not an object")
-        rows.append(r)
-    return rows
+    return [r for _, r in read_rows(data, what, RatingTrialError)]
 
 
 def load_roster(data: bytes) -> list[dict]:
@@ -170,7 +160,7 @@ def usable(row: Mapping) -> bool:
 def load_arm(label: str, data: bytes, manifest_sha256: str) -> dict[str, dict]:
     """{item_id: row} of one arm's results file; refuses another manifest or another arm's rows."""
     try:
-        rows = load_results(data.decode("utf-8").splitlines())
+        rows = load_results(data)
     except ReplayInputError as e:
         raise RatingTrialError(f"{label} results: {e}") from None
     for r in rows:
@@ -562,8 +552,6 @@ def _dump(rows: Sequence[Mapping]) -> bytes:
 
 
 def _assign(args, verified, records: Sequence[dict], roster: Sequence[Mapping], source: Mapping) -> int:
-    from .questions import write_private
-
     style = style_items(verified.manifest, records)
     seed = verified.manifest["seed"]  # the registered seed: the assignment is fixed by the freeze, so it cannot be redrawn
     rows = assign(style, roster, seed=seed, h4_pairs=args.h4_pairs)
@@ -610,8 +598,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         from . import opinions
-        from .questions import write_private
-
         verified = load_verified(args.manifest, args.expect_sha256)
         if args.cmd == "topic-candidates":
             data = candidate_list(verified.manifest, _jsonl(args.records.read_bytes(), "records"))

@@ -40,7 +40,7 @@ they are the ones the key recorded, and prints the labels file's sha256 before i
 intra-rater sample and kappa are `mqa_score relabel-sample` and `kappa`, which read any sheet of this shape.
 
 Reports hold counts, rates and intervals only (no probe id, question or reply). Every output goes outside the public repo,
-mode 600, to a new file (`questions.write_private`); a refusal exits 2 with `error:` on stderr.
+mode 600, to a new file (`private_files.write_private`); a refusal exits 2 with `error:` on stderr.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError
+from ..private_files import PublicRepoError, write_private
 from . import mqa_score
 from .decisions import H10A_ARMS, difference_ci95, mcnemar_one_sided
 from .mqa_score import ScoreError, sha256_bytes
@@ -295,8 +295,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     results = _arm_paths(args.results, ap) if args.cmd in ("sheet", "score") else {}
     try:
-        from .questions import write_private
-
         if args.cmd == "build":
             manifest = build_manifest(_applied(args.presence, PRESENCE), _applied(args.absence, ABSENCE))
             data = manifest_bytes(manifest)

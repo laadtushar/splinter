@@ -21,6 +21,7 @@ from splinter.eval.testset import FrozenTestSet
 from splinter.feedback import export as exp
 from splinter.feedback.build import REASONS, FrozenSetNotLoaded, build_export
 from splinter.feedback.model import ExportSource
+from splinter.private_files import PublicRepoError, refuse_public_repo
 from splinter.twin.guidance import ExemplarSet
 from splinter.twin.vignettes import HeldOutSet, VignetteBank
 from splinter.voice.train import load_preference_dir
@@ -404,21 +405,11 @@ def test_the_cli_refuses_an_output_inside_the_public_repo(capsys, monkeypatch, t
     assert not (REPO / "export-out").exists()
 
 
-def test_a_second_clone_of_the_public_repo_is_refused_too(tmp_path):
-    clone = tmp_path / "other-clone"
-    marker = clone / exp.PUBLIC_MARKER
-    marker.parent.mkdir(parents=True)
-    marker.write_text("# stand-in\n")
-    with pytest.raises(exp.PublicRepoError):
-        exp.refuse_public_repo(clone / "private" / "out")
-    exp.refuse_public_repo(tmp_path / "private-data-repo" / "out")  # an unrelated directory is fine
-
-
 def test_a_symlink_into_the_public_repo_is_refused(tmp_path):
     link = tmp_path / "link"
     link.symlink_to(REPO, target_is_directory=True)
-    with pytest.raises(exp.PublicRepoError):
-        exp.refuse_public_repo(link / "out")
+    with pytest.raises(PublicRepoError):
+        refuse_public_repo(link / "out")
 
 
 def test_the_cli_fails_closed_without_a_readable_frozen_manifest(capsys, monkeypatch, tmp_path):

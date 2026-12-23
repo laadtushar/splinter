@@ -118,7 +118,7 @@ def test_a0_rows_carry_the_arm_the_bio_and_instruction_hashes_and_a_null_adapter
     bio, _ = sealed_bio(tmp_path)
     out = tmp_path / "a0.jsonl"
     rp.replay_all(items(), out, backend=arm_a0.A0ReplayBackend(local_service(), CALLER, bio, arm="A0"), manifest_sha256=SHA)
-    rows = rp.load_results(out.read_text().splitlines())
+    rows = rp.load_results(out)
     assert [r["arm"] for r in rows] == ["A0"] * 3 and {r["reply_text"] for r in rows} == {"hello there"}
     assert {(r["bio_sha256"], r["instruction_sha256"]) for r in rows} == {(bio.sha256, arm_a0.INSTRUCTION_SHA256)}
     assert {r["generator"]["adapter_sha256"] for r in rows} == {None} and rows[0]["generator"]["model_id"] == "local:Qwen3-4B-Base"
@@ -129,7 +129,7 @@ def test_a0o_rows_carry_the_arm_and_both_hashes_and_no_generator_block(tmp_path)
     bio, _ = sealed_bio(tmp_path)
     out = tmp_path / "a0o.jsonl"
     rp.replay_all(items(), out, backend=arm_a0.A0ReplayBackend(claude_service(), CALLER, bio, arm="A0o"), manifest_sha256=SHA)
-    rows = rp.load_results(out.read_text().splitlines())
+    rows = rp.load_results(out)
     assert {r["arm"] for r in rows} == {"A0o"} and {r["bio_sha256"] for r in rows} == {bio.sha256}
     assert {r["instruction_sha256"] for r in rows} == {arm_a0.INSTRUCTION_SHA256} and not any("generator" in r for r in rows)
     assert {r["model_id"] for r in rows} == {config().generation_model}
@@ -206,7 +206,7 @@ def test_the_cli_refuses_memory_qa_and_must_abstain_manifests_and_runs_a0o_on_st
     capsys.readouterr()
     assert cli(tmp_path, *given, factory=factory) == 0
     assert json.loads(capsys.readouterr().out)["replayed"] == 1
-    (row,) = rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())
+    (row,) = rp.load_results(tmp_path / "o.jsonl")
     assert row["arm"] == "A0o" and row["bio_sha256"] == bio.sha256
 
 

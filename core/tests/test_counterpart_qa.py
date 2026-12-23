@@ -133,11 +133,11 @@ def test_verification_refuses_a_mixed_or_unguarded_manifest(tmp_path, change):
 def test_replay_loads_neighbours_for_this_sample_only():
     qa, freeze, _ = built()
     lines = [json.dumps(it) for it in rp.qa_replay_items(qa.manifest)]
-    items = rp.load_items(lines, freeze.frozen)
+    items = rp.load_items("\n".join(lines).encode(), freeze.frozen)
     rp.check_qa_items(items, qa.manifest)
     for bad in ({"record_ids": [h(1)]}, {"record_ids": [h(300)]}, {"item_id": "mqa:0001"}, {"kind": "style_pairwise"}):
         with pytest.raises(FreezeError):
-            rp.load_items([json.dumps(json.loads(lines[0]) | bad)], freeze.frozen)
+            rp.load_items(json.dumps(json.loads(lines[0]) | bad).encode(), freeze.frozen)
 
 
 def test_future_leak_items_take_their_own_ids_and_no_authored_ones():

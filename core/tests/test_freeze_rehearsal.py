@@ -904,7 +904,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert rc == 0, err
     summary = last_json(out)
     assert summary["replayed"] == n_items and summary["failed"] == 0 and summary["stopped"] is None and summary["cost_usd"] > 0
-    rows = rp.load_results(results.read_text(encoding="utf-8").splitlines())
+    rows = rp.load_results(results)
     assert len(rows) == n_items and {r["manifest_sha256"] for r in rows} == {early.sha}  # replay results -> manifest sha
     assert {(r["embed_model"], r["embed_revision"]) for r in rows} == {(winner, REVISION)}  # replay used the selection's model and revision
     assert all(set(r["record_ids"]) <= frozen.ids for r in rows)
@@ -937,7 +937,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     rc, out, err = run(rp.main, qa_run)
     assert rc == 0, err
     assert last_json(out)["replayed"] == n_qa and last_json(out)["failed"] == 0
-    qa_rows = rp.load_results(qa_results.read_text(encoding="utf-8").splitlines())
+    qa_rows = rp.load_results(qa_results)
     assert {r["manifest_sha256"] for r in qa_rows} == {early.sha} and {r["qa_manifest_sha256"] for r in qa_rows} == {early.qa_sha}
     assert {(r["embed_model"], r["embed_revision"]) for r in qa_rows} == {(winner, REVISION)} and {r["index"] for r in qa_rows} == {"evaluation"}
     assert all(r["answer_reachable"] for r in qa_rows)  # every answer Record's exchange is retrievable As-of its item
@@ -977,7 +977,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     rc, out, err = run(rp.main, ab_run)
     assert rc == 0, err
     assert last_json(out)["replayed"] == n_ab and last_json(out)["failed"] == 0 and last_json(out)["stopped"] is None
-    ab_rows = rp.load_results(ab_results.read_text(encoding="utf-8").splitlines())
+    ab_rows = rp.load_results(ab_results)
     assert len(ab_rows) == n_ab and {r["manifest_sha256"] for r in ab_rows} == {early.sha}
     assert {r["abstain_manifest_sha256"] for r in ab_rows} == {early.abstain_sha} and {r["index"] for r in ab_rows} == {"evaluation"}
     assert not any(r["answer_reachable"] for r in ab_rows)  # the runbook's check: the answer is not reachable As-of the item
@@ -1094,7 +1094,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
         rc, o, err = run(rp.main, replay_cmd(items_file, extra, out, *a3_flags))
         assert rc == 0, err
         assert last_json(o)["replayed"] == n and last_json(o)["failed"] == 0
-        a3_rows = rp.load_results(out.read_text(encoding="utf-8").splitlines())
+        a3_rows = rp.load_results(out)
         assert {r["arm"] for r in a3_rows} == {"A3"} and {r["generator"]["adapter_sha256"] for r in a3_rows} == {adapter_sha}
         assert all(r["model_id"].startswith("local:synthetic-4b+lora-") and r["reply_text"] == "synthetic a3 reply, nahi pata" for r in a3_rows)
     rc, _, err = run(rp.main, replay_cmd(qa_items, qa_args, a3_qa, "--arm", "A3o"))
@@ -1109,7 +1109,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     rc, o, err = run(rp.main, replay_cmd(qa_items, qa_args, a2_qa, *a2_flags))
     assert rc == 0, err
     assert last_json(o)["replayed"] == n_qa and last_json(o)["failed"] == 0
-    a2_rows = rp.load_results(a2_qa.read_text(encoding="utf-8").splitlines())
+    a2_rows = rp.load_results(a2_qa)
     assert {r["arm"] for r in a2_rows} == {"A2"} and {r["style_layer"] for r in a2_rows} == {False}
     assert {r["generator"]["adapter_sha256"] for r in a2_rows} == {None} and {r["model_id"] for r in a2_rows} == {"local:synthetic-4b"}
     a2_prompts = prompts[n_a3_prompts:]
@@ -1125,7 +1125,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     for items_file, extra, out in ((qa_items, qa_args, a1_qa), (ab_items, ab_args, a1_ab)):
         rc, o, err = run(rp.main, replay_cmd(items_file, extra, out, *a1_flags))
         assert rc == 0, err
-        got = rp.load_results(out.read_text(encoding="utf-8").splitlines())
+        got = rp.load_results(out)
         assert last_json(o)["failed"] == 0 and {r["arm"] for r in got} == {"A1"} and {r["generator"]["adapter_sha256"] for r in got} == {adapter_sha}
         assert not any(r["evidence_ids"] for r in got)
     a1_prompts = prompts[n_before:]
@@ -1135,7 +1135,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     client.gen = contract("synthetic a1o reply, no evidence to cite")  # no evidence block: the script that cites the first label cannot run
     rc, o, err = run(rp.main, replay_cmd(ab_items, ab_args, a1o_ab, "--arm", "A1o"))
     assert rc == 0, err
-    assert last_json(o)["failed"] == 0 and {r["arm"] for r in rp.load_results(a1o_ab.read_text(encoding="utf-8").splitlines())} == {"A1o"}
+    assert last_json(o)["failed"] == 0 and {r["arm"] for r in rp.load_results(a1o_ab)} == {"A1o"}
 
     # H2a on A3's replies (the registered arm): the report names A3 and the extractor never saw the generator
     rc, out, err = run(grader.main, ["h2a", "--results", a3_style, "--extractions-out", priv / "extractions_a3.jsonl", "--report-out", priv / "h2a_a3.json"],
@@ -1254,7 +1254,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
         rc, o, err = run(rp.main, replay_cmd(priv / "assignment_grantees" / f"items_{arm}.jsonl", [], results, *arm_flags[arm]))
         assert rc == 0, err
         assert last_json(o)["failed"] == 0 and last_json(o)["replayed"] == n
-        assert all(r["top_up"] for r in rp.load_results(results.read_text(encoding="utf-8").splitlines()))
+        assert all(r["top_up"] for r in rp.load_results(results))
     for arm, flags, items_file, extra, out_path in (
             *((a, f, op_items, op_args, priv / f"results_opinion_{a.lower()}.jsonl") for a, f in arm_flags.items()),
             *((a, f, items, [], priv / f"results_{a.lower()}.jsonl") for a, f in (("A0", arm_flags["A0"]), ("A2", arm_flags["A2"]))),
@@ -1263,7 +1263,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
         rc, o, err = run(rp.main, replay_cmd(items_file, extra, out_path, *flags))
         assert rc == 0, (arm, err)
         assert last_json(o)["failed"] == 0 and last_json(o)["stopped"] is None
-    op_rows = {a: rp.load_results((priv / f"results_opinion_{a.lower()}.jsonl").read_text(encoding="utf-8").splitlines()) for a in arm_flags}
+    op_rows = {a: rp.load_results(priv / f"results_opinion_{a.lower()}.jsonl") for a in arm_flags}
     for arm, got in op_rows.items():
         assert len(got) == 60 and {(r["arm"], r["kind"], r["opinion_manifest_sha256"], r["record_ids"] == []) for r in got} == {(arm, "opinion", om_sha, True)}
         assert not any(set(r["evidence_ids"]) & (frozen.ids | frozen.context_ids) for r in got)  # the live index: the frozen set stays hidden

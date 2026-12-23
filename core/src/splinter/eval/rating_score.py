@@ -67,7 +67,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from statistics import NormalDist, correlation, median
 
-from ..feedback.export import PublicRepoError, code_version_now
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, read_rows, write_private
 from .by_class import breakdown, items_of
 from .decisions import FAMILY, PRIMARY_FAMILY, SECONDARY_FAMILY, holm, mcnemar_one_sided
 from .frozen import FreezeError
@@ -197,17 +198,7 @@ def auc(pos: Sequence[float], neg: Sequence[float]) -> float | None:
 # --- reading and joining ---------------------------------------------------------------------------------------------
 
 def _jsonl(data: bytes, what: str) -> list[dict]:
-    rows = []
-    for no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
-        if line.strip():
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                raise RatingScoreError(f"{what} line {no}: not JSON") from None
-            if not isinstance(r, dict):
-                raise RatingScoreError(f"{what} line {no}: not an object")
-            rows.append(r)
-    return rows
+    return [r for _, r in read_rows(data, what, RatingScoreError)]
 
 
 def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> dict:
@@ -685,8 +676,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 strata = json.loads(args.rating_report.read_text(encoding="utf-8"))["h4_strata"]
             report = holm_family(pv, args.family, strata)
         else:
-            from .questions import write_private
-
             key = args.key.read_bytes()
             ratings = args.ratings.read_bytes()
             files = [p.read_bytes() for p in args.trials]

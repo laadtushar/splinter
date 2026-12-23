@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import uuid
 from collections.abc import Mapping, Sequence
@@ -47,7 +46,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo
 from . import elicitation_arms as ea
 from . import probes
 from ..twin.paid import paid_calls
@@ -119,14 +119,8 @@ class RunSummary:
 def load_rows(path: Path) -> list[dict]:
     """The rows of an existing results file; a line that is not a probe result is refused (names the line number only)."""
     rows, seen = [], set()
-    for no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            r = json.loads(line)
-        except ValueError:
-            raise ProbeRunnerError(f"results line {no}: not JSON") from None
-        if not (isinstance(r, dict) and isinstance(r.get("probe_id"), str) and isinstance(r.get("arm"), str)
+    for no, r in read_rows(Path(path), "results", ProbeRunnerError):
+        if not (isinstance(r.get("probe_id"), str) and isinstance(r.get("arm"), str)
                 and isinstance(r.get("manifest_sha256"), str) and isinstance(r.get("reply_text"), str)):
             raise ProbeRunnerError(f"results line {no}: not a probe result")
         if r["probe_id"] in seen:
@@ -169,7 +163,7 @@ def run_probes(items: Sequence[Mapping], out_path: Path, *, backend: ProbeBacken
     spent = sum(float(r.get("cost_usd") or 0) for r in existing)
     skipped = written = failed = 0
     stopped = None
-    with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
+    with appending(out_path) as add:
         for it in items:
             pid = it["probe_id"]
             if pid in done:
@@ -191,9 +185,7 @@ def run_probes(items: Sequence[Mapping], out_path: Path, *, backend: ProbeBacken
                 continue
             row = {"probe_id": pid, "arm": arm, "manifest_sha256": manifest_sha256, "run_id": run_id, "code_version": code_version,
                    "as_of": as_of.isoformat(), "generator": gen} | {k: v for k, v in got.items() if k != "reply_text"} | {"reply_text": text}
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+            add(row)
             written += 1
             spent += float(got.get("cost_usd") or 0)
             if got.get("step_down"):

@@ -13,7 +13,7 @@ An answer ingestion sent to the Vault is not among the elicited Records, and no 
 `--flagged-out` gets the flagged held-out ids, one per line, sorted (empty when none): the file `decisions score --drop-flagged`
 reads. `--report-out` holds counts, the thresholds and the sha256 of every input and of the ids file: no id and no text. A source
 kind with nothing in it, a wrong sha256 and a malformed line are refused (exit 2, nothing written), never counted as "nothing flagged".
-Both files are new, mode 600 and outside the public repo (`questions.write_private`).
+Both files are new, mode 600 and outside the public repo (`private_files.write_private`).
 
 It is its own module because `eval.decisions` scores replies and never reads a scenario or an answer's text.
 """
@@ -27,7 +27,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..twin.vignettes import VignetteBank
 from ..voice.elicitation_export import question_and_answer
 from . import questions as q
@@ -47,14 +47,8 @@ def load_heldout(path: Path, expect_sha256: str) -> tuple[dict[str, str], str]:
     if sha != expect_sha256:
         raise LeakAuditError(f"the held-out items file hashes to {sha[:12]}..., not the published {str(expect_sha256)[:12]}...: refusing to run")
     out: dict[str, str] = {}
-    for no, raw in enumerate(data.decode("utf-8").split("\n"), start=1):
-        if not raw.strip():
-            continue
-        try:
-            r = json.loads(raw)
-        except ValueError:
-            raise LeakAuditError(f"held-out items line {no}: not JSON") from None
-        i, scenario = (r.get("id"), r.get("scenario")) if isinstance(r, dict) else (None, None)
+    for no, r in read_rows(data, "held-out items", LeakAuditError):
+        i, scenario = r.get("id"), r.get("scenario")
         # an id is one line of the ids file, which `decisions score` strips and splits
         if not (isinstance(i, str) and i and i == i.strip() and i.splitlines() == [i] and isinstance(scenario, str) and scenario.strip()):
             raise LeakAuditError(f"held-out items line {no}: need a one-line 'id' and a non-empty 'scenario'")
@@ -141,8 +135,8 @@ def main(argv: list[str] | None = None) -> int:
             "sha256": {"items": items_sha, "exemplar_bank": bank_sha, "elicited_records": elicited.sha256,
                        "flagged_ids": hashlib.sha256(ids).hexdigest()},
         }
-        q.write_private(a.flagged_out, ids)
-        q.write_private(a.report_out, (json.dumps(report, indent=1) + "\n").encode("utf-8"))
+        write_private(a.flagged_out, ids)
+        write_private(a.report_out, (json.dumps(report, indent=1) + "\n").encode("utf-8"))
         print(json.dumps(report))
         return 0
     except (LeakAuditError, PublicRepoError, OSError, ValueError) as exc:  # ArmError and VignetteError are ValueErrors

@@ -55,8 +55,8 @@ No question or reply text is logged; a failed item is named by its id and the er
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import os
 import re
 import sys
 import uuid
@@ -66,7 +66,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo
 from ..twin.paid import paid_calls
 from ..twin.prompts import BundledPromptTemplates
 from ..twin.vignettes import MAX_FIELD_CHARS, CHOICES as OPTION_KEYS, HeldOutSet, VignetteError
@@ -102,19 +103,14 @@ class HeldOutItem:
 def load_items(path: Path, expect_sha256: str) -> tuple[list[HeldOutItem], str]:
     """The held-out bank's items (JSON Lines: `id`, `scenario`, `options` {a, b}; other fields, such as `eval.decisions`' strata, are
     ignored), checked against the sha256 published in the addendum. DecisionRunnerError for a malformed or repeated item."""
-    got = ea.file_sha256(path)
+    data = Path(path).read_bytes()
+    got = hashlib.sha256(data).hexdigest()
     if got != expect_sha256:
         raise DecisionRunnerError(f"the items file hashes to {got[:12]}..., not the published {str(expect_sha256)[:12]}...: refusing to run")
     items, seen = [], set()
-    for no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            r = json.loads(line)
-        except ValueError:
-            raise DecisionRunnerError(f"items line {no}: not JSON") from None
-        opts = r.get("options") if isinstance(r, dict) else None
-        if not (isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k].strip() for k in ("id", "scenario")) and isinstance(opts, dict)
+    for no, r in read_rows(data, "items", DecisionRunnerError):
+        opts = r.get("options")
+        if not (all(isinstance(r.get(k), str) and r[k].strip() for k in ("id", "scenario")) and isinstance(opts, dict)
                 and set(opts) == set(OPTION_KEYS) and all(isinstance(x, str) and x.strip() for x in opts.values())):
             raise DecisionRunnerError(f"items line {no}: need id, scenario and options {{a, b}} (non-empty strings)")
         if max(len(r["id"]), len(r["scenario"]), *(len(x) for x in opts.values())) > MAX_FIELD_CHARS:
@@ -276,14 +272,8 @@ class RunSummary:
 
 def load_rows(path: Path) -> list[dict]:
     rows, seen = [], set()
-    for no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            r = json.loads(line)
-        except ValueError:
-            raise DecisionRunnerError(f"results line {no}: not JSON") from None
-        if not (isinstance(r, dict) and isinstance(r.get("id"), str) and isinstance(r.get("arm"), str) and isinstance(r.get("text"), str)
+    for no, r in read_rows(Path(path), "results", DecisionRunnerError):
+        if not (isinstance(r.get("id"), str) and isinstance(r.get("arm"), str) and isinstance(r.get("text"), str)
                 and r.get("choice") in (None, *LETTERS.values())):
             raise DecisionRunnerError(f"results line {no}: not a decision result")
         if r["id"] in seen:
@@ -328,7 +318,7 @@ def run_decisions(items: Sequence[HeldOutItem], out_path: Path, *, backend: Deci
     spent = sum(float(r.get("cost_usd") or 0) for r in existing)
     skipped = written = failed = breaks = 0
     stopped = None
-    with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
+    with appending(out_path) as add:
         for it in items:
             if it.id in done:
                 skipped += 1
@@ -352,9 +342,7 @@ def run_decisions(items: Sequence[HeldOutItem], out_path: Path, *, backend: Deci
             row = {"id": it.id, "arm": arm, "items_sha256": items_sha256, "run_id": run_id, "code_version": code_version, "as_of": as_of.isoformat(),
                    "generator": gen, "decision_template_sha256": tmpl} | {k: v for k, v in got.items() if k != "reply_text"} | {
                        "choice": choice, "text": text}
-            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+            add(row)
             written += 1
             spent += float(got.get("cost_usd") or 0)
             if got.get("step_down"):

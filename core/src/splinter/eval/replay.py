@@ -118,7 +118,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo, write_private
 from ..twin.paid import paid_calls
 from .counterpart_qa import guarded, on_modal, sample_of
 from .frozen import FreezeError, is_sha256, load_verified
@@ -169,21 +170,12 @@ class ReplayItem:
     top_up: bool = False  # a rating top-up (Amendment 1y): its row says so, and the graders of the stratified sample leave it out
 
 
-def _jsonl(lines: Iterable[str], what: str):
-    for no, raw in enumerate(lines, start=1):
-        if raw.strip():
-            try:
-                yield no, json.loads(raw)
-            except ValueError:
-                raise ReplayInputError(f"{what} line {no}: not JSON") from None
-
-
-def load_items(lines: Iterable[str], frozen, *, what: str = "the frozen manifest") -> list[ReplayItem]:
+def load_items(source: Path | bytes, frozen, *, what: str = "the frozen manifest") -> list[ReplayItem]:
     """Items checked against the frozen set: each names only test items of the manifest (`FrozenTestSet.contains`). A style
     dev run passes its own manifest's Records as that set, and `what` names it."""
     items, seen = [], set()
-    for no, r in _jsonl(lines, "items"):
-        ok = (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("prompt_message"), str)
+    for no, r in read_rows(source, "items", ReplayInputError):
+        ok = (isinstance(r.get("item_id"), str) and isinstance(r.get("prompt_message"), str)
               and r["prompt_message"].strip() and isinstance(r.get("as_of"), str) and isinstance(r.get("record_ids"), list)
               and (r["record_ids"] or r.get("kind") == OPINION_KIND) and all(isinstance(x, str) for x in r["record_ids"])
               and (r.get("relationship") is None or isinstance(r.get("relationship"), str))
@@ -210,6 +202,10 @@ def load_items(lines: Iterable[str], frozen, *, what: str = "the frozen manifest
     return items
 
 
+def _jsonl_bytes(rows: Iterable[Mapping]) -> bytes:
+    return "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8")
+
+
 def topic_prompt(channel: str, topic: str) -> str:
     """The message a `style_topic` item sends: the fixed replay template of the topic prompt kind, filled with the
     item's channel and its Owner-approved topic (`questions.topic_prompt`, hashed into `TOPIC_PROMPT_SHA256`)."""
@@ -229,8 +225,8 @@ def load_topics(path: Path, manifest: dict, expected_sha256: str | None) -> dict
         raise FreezeError(f"the topics file hashes to {got[:12]}..., not the published {expected_sha256[:12]}...: refusing to run")
     topic_ids = {it["record_ids"][0] for it in manifest["items"] if it.get("kind") == STYLE_TOPIC_KIND and it.get("record_ids")}
     out: dict[str, str] = {}
-    for no, r in _jsonl(data.decode("utf-8").splitlines(), "topics"):
-        if not (isinstance(r, dict) and isinstance(r.get("record_id"), str) and isinstance(r.get("topic"), str) and r["topic"].strip()):
+    for no, r in read_rows(data, "topics", ReplayInputError):
+        if not (isinstance(r.get("record_id"), str) and isinstance(r.get("topic"), str) and r["topic"].strip()):
             raise ReplayInputError(f"topics line {no}: need record_id and topic")
         if r["record_id"] not in topic_ids:
             raise FreezeError(f"topics line {no}: names a Record that is not a style_topic item of the frozen manifest")
@@ -394,12 +390,12 @@ class ReplaySummary:
     stopped: str | None  # "step_down" or "max_cost" when the run stopped early
 
 
-def load_results(lines: Iterable[str], *, style_dev: bool = False) -> list[dict]:
+def load_results(source: Path | bytes, *, style_dev: bool = False) -> list[dict]:
     """A results file's rows. A style dev row is refused unless `style_dev`: it is a pre-T reply for validating the
     instrument, never a result."""
     rows, seen = [], set()
-    for no, r in _jsonl(lines, "results"):
-        if not (isinstance(r, dict) and isinstance(r.get("item_id"), str) and isinstance(r.get("manifest_sha256"), str)
+    for no, r in read_rows(source, "results", ReplayInputError):
+        if not (isinstance(r.get("item_id"), str) and isinstance(r.get("manifest_sha256"), str)
                 and isinstance(r.get("reply_text"), str) and isinstance(r.get("evidence_lines"), list)
                 and isinstance(r.get("claim_checks"), list)):
             raise ReplayInputError(f"results line {no}: not a replay result")
@@ -462,7 +458,7 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     arm = getattr(backend, "arm", TWIN_ARM)
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}")
-    existing = load_results(out_path.read_text(encoding="utf-8").splitlines(), style_dev=True) if out_path.exists() else []
+    existing = load_results(out_path, style_dev=True) if out_path.exists() else []
     if any(r.get("style_dev_manifest_sha256") != style_dev_manifest_sha256 for r in existing):
         raise ReplayMismatch("the results file holds replays of another style dev manifest (or of other items); use a new --out file")
     if any(r["manifest_sha256"] != manifest_sha256 for r in existing):
@@ -481,6 +477,10 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     gen = backend.provenance() if hasattr(backend, "provenance") else None
     if gen is not None and any(r.get("generator") != gen for r in existing):
         raise ReplayMismatch("the results file holds replays of another generator (adapter, base model or decoding); use a new --out file")
+    asked = {i.item_id: (i.prompt_message, i.as_of.isoformat(), list(i.record_ids)) for i in items}
+    changed = sum(r["item_id"] in asked and (r.get("prompt_message"), r.get("as_of"), r.get("record_ids")) != asked[r["item_id"]] for r in existing)
+    if changed:
+        raise ReplayMismatch(f"the results file holds a reply to another version of {changed} of these questions; use a new --out file")
     done = {r["item_id"] for r in existing}
     if hasattr(backend, "preflight"):
         backend.preflight()
@@ -489,7 +489,7 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
     skipped = replayed = failed = 0
     stopped = None
     size = getattr(backend, "batch_size", 1)
-    with os.fdopen(os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as f:
+    with appending(out_path) as add:
         for start in range(0, len(items), size):
             chunk = [i for i in items[start:start + size] if i.item_id not in done]
             skipped += len(items[start:start + size]) - len(chunk)
@@ -520,9 +520,7 @@ def replay_all(items: Sequence[ReplayItem], out_path: Path, *, backend: ReplayBa
                     row["opinion_manifest_sha256"] = opinion_manifest_sha256
                 if style_dev_manifest_sha256 is not None:
                     row["style_dev_manifest_sha256"] = style_dev_manifest_sha256
-                f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
+                add(row)
                 replayed += 1
                 spent += float(result.get("cost_usd", 0))
                 if stop_on_step_down and result.get("step_down"):
@@ -704,9 +702,7 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             if any(x is not None for x in (args.records, args.topics, args.authored)):
                 raise ReplayInputError("--opinion-manifest builds opinion items only: give no --records, --topics or --authored")
             items = opinions.replay_items(op.manifest)
-            with args.out.open("x", encoding="utf-8") as f:
-                for it in items:
-                    f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
+            write_private(args.out, _jsonl_bytes(items))
             print(json.dumps({"items": len(items), "by_kind": {OPINION_KIND: len(items)}, "opinion_manifest_sha256": op.sha256}, sort_keys=True))
             return 0
         if args.cmd == "items" and ab is not None:
@@ -716,9 +712,7 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             if qa is not None and ab.manifest.get("qa_manifest_sha256") != qa.sha256:
                 raise FreezeError("the must-abstain manifest was drawn from another memory-QA manifest: refusing to run")
             items = must_abstain.replay_items(ab.manifest, qa.manifest if qa is not None else None, authored)
-            with args.out.open("x", encoding="utf-8") as f:
-                for it in items:
-                    f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
+            write_private(args.out, _jsonl_bytes(items))
             by_abstain_kind = {k: sum(it["abstain_kind"] == k for it in items) for k in must_abstain.KINDS}
             print(json.dumps({"items": len(items), "by_kind": {MUST_ABSTAIN_KIND: len(items)}, "by_abstain_kind": by_abstain_kind,
                               "abstain_manifest_sha256": ab.sha256}, sort_keys=True))
@@ -726,12 +720,10 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
         if args.cmd == "items" and sdev is not None:
             if args.arm is None or args.records is None or args.topics is not None or args.authored is not None:
                 raise ReplayInputError("--style-dev-manifest needs --records and --arm, and takes no --topics or --authored")
-            from .questions import write_private
-
-            rows = [json.loads(line) for line in Path(args.records).read_text(encoding="utf-8").splitlines() if line.strip()]
+            rows = [r for _, r in read_rows(Path(args.records), "records", ReplayInputError)]
             assigned = [it for it in sdev.manifest["items"] if it["arm"] == args.arm]
             items, skipped = build_items({"items": assigned}, rows)
-            write_private(args.out, "".join(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n" for it in items).encode("utf-8"))
+            write_private(args.out, _jsonl_bytes(items))
             print(json.dumps({"items": len(items), "skipped": skipped, "arm": args.arm, "style_dev_manifest_sha256": sdev.sha256}, sort_keys=True))
             return 0
         if args.cmd == "items":
@@ -746,15 +738,13 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
             else:
                 if args.records is None:
                     raise ReplayInputError("give --records (style items) or --qa-manifest (memory-QA items)")
-                rows = [json.loads(line) for line in Path(args.records).read_text(encoding="utf-8").splitlines() if line.strip()]
+                rows = [r for _, r in read_rows(Path(args.records), "records", ReplayInputError)]
                 n_topic = sum(it.get("kind") == STYLE_TOPIC_KIND for it in v.manifest["items"])
                 if n_topic and args.topics is None:
                     raise FreezeError(f"the manifest holds {n_topic} style_topic item(s): give --topics and --expect-topics-sha256")
                 topics = load_topics(args.topics, v.manifest, args.expect_topics_sha256) if args.topics is not None else None
                 items, skipped = build_items(v.manifest, rows, topics)
-            with args.out.open("x", encoding="utf-8") as f:
-                for it in items:
-                    f.write(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n")
+            write_private(args.out, _jsonl_bytes(items))
             by_kind: dict[str, int] = {}
             for it in items:
                 by_kind[str(it.get("kind"))] = by_kind.get(str(it.get("kind")), 0) + 1
@@ -763,12 +753,11 @@ def main(argv: Sequence[str] | None = None, *, backend_factory=None) -> int:
                 report["qa_manifest_sha256"] = qa.sha256
             print(json.dumps(report, sort_keys=True))
             return 0
-        lines = Path(args.items).read_text(encoding="utf-8").splitlines()
         if sdev is None:
-            items = load_items(lines, v.frozen)
+            items = load_items(Path(args.items), v.frozen)
         else:
             drawn = FrozenTestSet(i for it in sdev.manifest["items"] for i in it["record_ids"])
-            items = load_items(lines, drawn, what="the style dev manifest")
+            items = load_items(Path(args.items), drawn, what="the style dev manifest")
         if on_modal() and any(sample_of(i.item_id) for i in items):
             raise ReplayInputError("the counterpart memory-QA sample is not replayed on Modal (Amendment 1l allows no post-T "
                                    "Counterpart text there): run it on the Owner's machine")

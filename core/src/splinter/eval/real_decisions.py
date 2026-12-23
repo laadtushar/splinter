@@ -33,13 +33,12 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..twin.vignettes import MAX_FIELD_CHARS
 from . import decision_runner as dr
 from . import decisions as dec
 from .elicitation_arms import ArmError, parse_closed
 from .mqa_score import wilson
-from .questions import write_private
 
 LOG_FIELDS = ("id", "decided_at", "logged_at", "scenario", "options", "chosen")
 LEFT_OUT = "decided_at_or_before_E"
@@ -48,20 +47,6 @@ LETTERS = ("A", "B")
 
 class RealDecisionsError(ValueError):
     """Names a line number or a count, never a logged text or id."""
-
-
-def _lines(path: Path, what: str) -> list[tuple[int, dict]]:
-    rows = []
-    for no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if line.strip():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                raise RealDecisionsError(f"{what} line {no}: not JSON") from None
-            if not isinstance(row, dict):
-                raise RealDecisionsError(f"{what} line {no}: not an object")
-            rows.append((no, row))
-    return rows
 
 
 def _time(value, what: str) -> datetime:
@@ -77,7 +62,7 @@ def _time(value, what: str) -> datetime:
 def load_log(path: Path) -> list[dict]:
     """The Owner's log, every line checked. RealDecisionsError for the first bad one."""
     out, seen = [], set()
-    for no, r in _lines(path, "log"):
+    for no, r in read_rows(Path(path), "log", RealDecisionsError):
         at = f"log line {no}"
         if set(r) != set(LOG_FIELDS):
             raise RealDecisionsError(f"{at}: needs exactly the fields {', '.join(LOG_FIELDS)}")
@@ -175,13 +160,13 @@ def score(items_path: Path, items_sha: str, answers_path: Path, answers_sha: str
     """The report. With no item, nothing else is read and the report says n = 0."""
     _checked_sha(items_path, items_sha, "items")
     head = {"item_set": dr.REAL_SET, "descriptive": True, "items_sha256": items_sha}
-    if not _lines(items_path, "items"):
+    if not read_rows(Path(items_path), "items", RealDecisionsError):
         return head | {"n": 0, "arms": {}}
     items, as_of, by_arm = open_sealed(items_path, items_sha, dr.REAL_SET, sealed, replies)  # before the answers file is opened
     ids = {i.id for i in items}
     _checked_sha(answers_path, answers_sha, "answers")
     answers = {}
-    for no, r in _lines(answers_path, "answers"):
+    for no, r in read_rows(Path(answers_path), "answers", RealDecisionsError):
         if not isinstance(r.get("id"), str) or r["id"] in answers or r.get("chosen") not in LETTERS:
             raise RealDecisionsError(f"answers line {no}: need a new id and chosen A or B")
         answers[r["id"]] = r["chosen"]

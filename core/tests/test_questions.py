@@ -114,10 +114,6 @@ def test_every_output_is_refused_inside_the_repo(tmp_path, world):
     assert frozen_qa.main(["anchors", "--records", str(records), "--manifest", str(fpath), "--expect-sha256", fsha, "--seed", "3",
                            "--out", str(inside / "a.jsonl")]) == 2
     assert not inside.exists() and fake.of("question") != []
-    from splinter.feedback.export import PublicRepoError
-
-    with pytest.raises(PublicRepoError):
-        questions.write_private(inside / "x", b"x")
 
 
 def test_outputs_are_mode_600_and_never_overwritten(tmp_path, world):

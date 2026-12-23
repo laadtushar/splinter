@@ -43,18 +43,22 @@ class FakeBackend:
                 "evidence_ids": [], "evidence_lines": ["2026-02-01 owner: synthetic evidence"], "claims": [], "claim_checks": []}
 
 
+def jsonl(*lines):
+    return "".join(line + "\n" for line in lines).encode("utf-8")
+
+
 def items(n):
-    return rp.load_items([item_line(f"i{k}", ids=(A if k % 2 else B,)) for k in range(n)], FROZEN)
+    return rp.load_items(jsonl(*(item_line(f"i{k}", ids=(A if k % 2 else B,)) for k in range(n))), FROZEN)
 
 
 # --- items ---------------------------------------------------------------------------------------------------------
 
 def test_items_must_name_test_items_of_the_frozen_manifest():
-    assert [i.item_id for i in rp.load_items([item_line("x", ids=(A, B))], FROZEN)] == ["x"]
+    assert [i.item_id for i in rp.load_items(jsonl(item_line("x", ids=(A, B))), FROZEN)] == ["x"]
     with pytest.raises(FreezeError, match="not a test item"):
-        rp.load_items([item_line("x", ids=(C,))], FROZEN)  # a neighbour is not a test item
+        rp.load_items(jsonl(item_line("x", ids=(C,))), FROZEN)  # a neighbour is not a test item
     with pytest.raises(FreezeError):
-        rp.load_items([item_line("x", ids=("dd" * 32,))], FROZEN)
+        rp.load_items(jsonl(item_line("x", ids=("dd" * 32,))), FROZEN)
 
 
 @pytest.mark.parametrize("line, why", [
@@ -66,15 +70,15 @@ def test_items_must_name_test_items_of_the_frozen_manifest():
 ])
 def test_malformed_items_are_refused_by_line_number(line, why):
     with pytest.raises(rp.ReplayInputError, match=why) as e:
-        rp.load_items([line], FROZEN)
+        rp.load_items(jsonl(line), FROZEN)
     assert "synthetic prompt" not in str(e.value)
 
 
 def test_duplicate_items_and_an_empty_file_are_refused():
     with pytest.raises(rp.ReplayInputError, match="duplicate"):
-        rp.load_items([item_line("x"), item_line("x")], FROZEN)
+        rp.load_items(jsonl(item_line("x"), item_line("x")), FROZEN)
     with pytest.raises(rp.ReplayInputError, match="no items"):
-        rp.load_items([], FROZEN)
+        rp.load_items(b"", FROZEN)
 
 
 def test_build_items_prompts_with_the_counterpart_message_before_the_owner_reply():
@@ -93,7 +97,7 @@ def test_build_items_prompts_with_the_counterpart_message_before_the_owner_reply
                         "relationship": "harbourmate", "kind": "style_pairwise"}
     assert built[1]["item_id"] == "m1" and built[1]["prompt_message"] == "when is the boat trip?"
     assert skipped["no_prompt"] == 1  # the thread opener has no earlier message
-    assert rp.load_items([json.dumps(b) for b in built], FrozenTestSet([A, B]))
+    assert rp.load_items(jsonl(*(json.dumps(b) for b in built)), FrozenTestSet([A, B]))
 
 
 # --- the run -------------------------------------------------------------------------------------------------------
@@ -103,12 +107,24 @@ def test_every_item_is_written_with_its_provenance_and_a_rerun_resumes(tmp_path)
     b = FakeBackend()
     s = rp.replay_all(items(3), out, backend=b, manifest_sha256=SHA, run_id="r1", code_version="abc")
     assert (s.replayed, s.skipped, s.failed, s.stopped) == (3, 0, 0, None) and b.preflights == 1
-    rows = rp.load_results(out.read_text().splitlines())
+    rows = rp.load_results(out)
     assert [r["item_id"] for r in rows] == ["i0", "i1", "i2"]
     assert {(r["run_id"], r["manifest_sha256"], r["code_version"]) for r in rows} == {("r1", SHA, "abc")}
     assert rows[0]["as_of"] == "2026-03-01T10:00:00+00:00" and rows[0]["prompt_message"] == "synthetic prompt i0"
     again = rp.replay_all(items(4), out, backend=b, manifest_sha256=SHA)
     assert (again.replayed, again.skipped) == (1, 3) and b.calls[-1] == "i3"
+
+
+@pytest.mark.parametrize("changed", [{"prompt_message": "another synthetic prompt"}, {"as_of": "2026-03-02T10:00:00+00:00"}, {"ids": (B,)}])
+def test_a_replay_does_not_resume_on_a_changed_question(tmp_path, changed):
+    out = tmp_path / "r.jsonl"
+    rp.replay_all(items(2), out, backend=FakeBackend(), manifest_sha256=SHA)
+    ids = changed.pop("ids", (A,))
+    again = rp.load_items(jsonl(item_line("i0", ids=(B,)), item_line("i1", ids=ids, **changed)), FROZEN)
+    b = FakeBackend()
+    with pytest.raises(rp.ReplayMismatch, match="another version of 1 of these questions") as e:
+        rp.replay_all(again, out, backend=b, manifest_sha256=SHA)
+    assert "i1" not in str(e.value) and not b.calls and b.preflights == 0
 
 
 def test_a_failed_item_is_logged_without_text_and_retried_on_the_next_run(tmp_path):
@@ -124,7 +140,7 @@ def test_a_step_down_turn_is_kept_and_stops_the_run(tmp_path):
     out = tmp_path / "r.jsonl"
     s = rp.replay_all(items(4), out, backend=FakeBackend(step_down_on={"i1"}), manifest_sha256=SHA, log=io.StringIO())
     assert s.stopped == "step_down" and s.replayed == 2
-    assert [r["step_down"] for r in rp.load_results(out.read_text().splitlines())] == [False, True]
+    assert [r["step_down"] for r in rp.load_results(out)] == [False, True]
 
 
 def test_the_cost_cap_stops_before_the_next_item(tmp_path):
@@ -169,7 +185,7 @@ def test_the_cli_runs_only_on_the_verified_manifest_and_writes_outside_the_repo(
     assert "public repo" in capsys.readouterr().err and not repo_out.exists() and built == []
     assert rp.main(base + ["--expect-sha256", sha, "--out", str(tmp_path / "o.jsonl")], backend_factory=factory) == 0
     assert json.loads(capsys.readouterr().out)["replayed"] == 1
-    assert rp.load_results((tmp_path / "o.jsonl").read_text().splitlines())[0]["manifest_sha256"] == sha
+    assert rp.load_results(tmp_path / "o.jsonl")[0]["manifest_sha256"] == sha
 
 
 def test_items_built_by_the_cli_never_overwrite_a_file(tmp_path, capsys):
@@ -183,7 +199,7 @@ def test_items_built_by_the_cli_never_overwrite_a_file(tmp_path, capsys):
 
 
 def test_replay_items_are_timezone_aware():
-    (it,) = rp.load_items([item_line("x", as_of="2026-03-01T15:30:00+05:30")], FROZEN)
+    (it,) = rp.load_items(jsonl(item_line("x", as_of="2026-03-01T15:30:00+05:30")), FROZEN)
     assert it.as_of == datetime(2026, 3, 1, 10, 0, tzinfo=timezone.utc)
 
 

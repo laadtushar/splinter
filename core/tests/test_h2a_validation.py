@@ -94,7 +94,7 @@ def test_undefined_alpha_and_empty_samples_fail_the_gate():
 
 def test_load_annotations_validates_without_echoing_content():
     good = json.dumps(reply("a", [hc(True)], [ic(0, True), ic(None, False)]))
-    assert len(hv.load_annotations([good, ""])) == 1
+    assert len(hv.load_annotations(f"{good}\n\n".encode())) == 1
     bad = [
         ("not json secret-text", "line 1: not JSON"),
         (json.dumps({"reply_id": 1, "human_claims": [], "instrument_claims": []}), "reply_id"),
@@ -108,10 +108,10 @@ def test_load_annotations_validates_without_echoing_content():
     ]
     for line, where in bad:
         with pytest.raises(hv.AnnotationError, match=where) as e:
-            hv.load_annotations([line])
+            hv.load_annotations(line.encode())
         assert "secret-text" not in str(e.value)
     with pytest.raises(hv.AnnotationError, match="duplicate"):
-        hv.load_annotations([good, good])
+        hv.load_annotations(f"{good}\n{good}\n".encode())
 
 
 def test_the_report_has_counts_and_statistics_only():

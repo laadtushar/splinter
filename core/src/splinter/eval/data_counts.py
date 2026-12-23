@@ -56,7 +56,7 @@ from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo
 from ..twin.leak import FLAG_OUTCOMES, OWNER_CHAT_KINDS
 from .frozen import FreezeError, load_verified
 from .mqa_score import wilson
@@ -74,15 +74,6 @@ _ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 
 class CountsError(ValueError):
     """An input this command refuses; names a flag, a line or a count, never a value."""
-
-
-def _jsonl(path: Path, flag: str) -> Iterator[object]:
-    for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if line.strip():
-            try:
-                yield json.loads(line)
-            except ValueError:
-                raise CountsError(f"{flag}: line {no} of a file is not JSON") from None
 
 
 def _files(paths: Sequence[Path], pattern: str, flag: str) -> list[Path]:
@@ -122,7 +113,7 @@ def source_counts(coverage: Sequence[Path], ingested: Path, t: str) -> dict:
                 raise
             raise CountsError("--coverage: a file is not an ingestion coverage report") from None
     try:
-        have = Counter(r["source_kind"] for r in _jsonl(ingested, "--ingested"))
+        have = Counter(r["source_kind"] for _, r in read_rows(ingested, "--ingested", CountsError))
     except (KeyError, TypeError):
         raise CountsError("--ingested: a line has no source_kind") from None
     differ = sorted(k for k in set(have) | set(totals) if have[k] != totals.get(k, Counter())["written"])
@@ -164,7 +155,7 @@ def elicitation_counts(path: Path, expect_sha256: str, closed: str) -> dict:
 def retest_counts(path: Path) -> dict:
     out: dict[str, Counter] = {}
     seen = set()
-    for n, r in enumerate(_jsonl(path, "--retest"), start=1):
+    for n, r in read_rows(path, "--retest", CountsError):
         try:
             key, instrument, points, first, second = (r[k] for k in ("id", "instrument", "points", "first", "second"))
             gap = datetime.fromisoformat(r["second_at"]) - datetime.fromisoformat(r["first_at"])  # TypeError when only one has a zone
@@ -282,8 +273,8 @@ def freeze_guard(frozen, traces: Sequence[Path], exports: Sequence[Path], canari
                 failing.add(path)
 
     for path in _files(traces, "*.jsonl", "--traces"):
-        for row in _jsonl(path, "--traces"):
-            if not isinstance(row, dict) or "evidence_ids" not in row:
+        for _, row in read_rows(path, "--traces", CountsError):
+            if "evidence_ids" not in row:
                 continue
             ids = row["evidence_ids"]
             if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
@@ -297,7 +288,7 @@ def freeze_guard(frozen, traces: Sequence[Path], exports: Sequence[Path], canari
                 failing.add(path)
             spot([ids, row.get("evidence_lines")], path)  # what was retrieved: the prompt of a frozen item is in its own row by design
     for path in _files(exports, "*.jsonl", "--export"):
-        for row in _jsonl(path, "--export"):
+        for _, row in read_rows(path, "--export", CountsError):
             export_rows += 1
             ids = {i for s in _strings(row) for i in _ID.findall(s)}
             export_ids += len(ids)

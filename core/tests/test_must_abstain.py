@@ -342,7 +342,7 @@ def test_replay_items_and_run_use_the_existing_runner_on_the_evaluation_index(bu
     rc, so, err = _run(rp.main, [*run, *ab, "--out", b["priv"] / "r.jsonl"], backend_factory=lambda: backend)
     assert rc == 0, err
     assert [c.as_of for c in backend.calls] == [datetime.fromisoformat(it["as_of"]) for it in b["am"]["items"]]  # As-of = the item's as_of
-    res = rp.load_results((b["priv"] / "r.jsonl").read_text().splitlines())
+    res = rp.load_results(b["priv"] / "r.jsonl")
     assert {r["abstain_manifest_sha256"] for r in res} == {b["asha"]} and all(r["kind"] == "must_abstain" for r in res)
     assert [r["abstain_kind"] for r in res] == [it["abstain_kind"] for it in b["am"]["items"]]
     # on the live index the frozen guard, not As-of, would hide the answer: refused
@@ -369,7 +369,7 @@ def test_the_grading_sheet_is_blind_leaves_both_labels_blank_and_is_private(buil
     assert _run(rp.main, ["items", *base, *ab, "--qa-manifest", b["qpath"], "--expect-qa-sha256", b["qsha"], "--authored", b["authored"],
                           "--out", items])[0] == 0
     results = b["priv"] / "results.jsonl"
-    loaded = rp.load_items(items.read_text().splitlines(), b["freeze"].frozen)
+    loaded = rp.load_items(items, b["freeze"].frozen)
     rp.replay_all(loaded, results, backend=AbstainBackend(), manifest_sha256=b["fsha"], abstain_manifest_sha256=b["asha"], log=io.StringIO())
     sheet, key = b["priv"] / "sheet.jsonl", b["priv"] / "key.jsonl"
     rc, so, err = _run(ma.main, ["sheet", *base, *ab, "--authored", b["authored"], "--records", b["records"], "--results", results,

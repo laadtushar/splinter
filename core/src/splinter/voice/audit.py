@@ -57,10 +57,10 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Protocol
 
-from ..eval.questions import write_private
 from ..eval.rating_score import auc
 from ..eval.testset import canonical_bytes, manifest_hash
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from . import stack
 from . import train as tr
 from .export import MANIFEST_FILE, SPLITS, TRAIN_FILE, ExportError, load_training_dir, train_bytes

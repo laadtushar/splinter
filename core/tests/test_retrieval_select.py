@@ -348,7 +348,7 @@ def test_end_to_end_a_good_model_beats_two_noise_models():
 def test_the_report_is_written_outside_the_public_repo_only_and_never_overwritten(tmp_path, synthetic):
     from pathlib import Path
 
-    from splinter.feedback.export import PublicRepoError
+    from splinter.private_files import PublicRepoError
 
     report = rs.select(rs.smoke_inputs(messages_per_chat=12), embedder_factory=factory({}), resamples=100)
     repo = Path(rs.__file__).resolve().parents[4]

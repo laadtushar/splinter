@@ -192,12 +192,12 @@ def test_the_backend_returns_every_draft_s_verdicts_and_the_evidence_shown(seede
     svc = build(seeded, client)
     backend = rp.TwinReplayBackend(svc, CALLER_A)
     a, b = item_ids()
-    items = rp.load_items([json.dumps({"item_id": "i1", "prompt_message": "kal ka plan kya hai?", "as_of": AS_OF.isoformat(),
-                                       "record_ids": [a]})], frozen())
+    items = rp.load_items(json.dumps({"item_id": "i1", "prompt_message": "kal ka plan kya hai?", "as_of": AS_OF.isoformat(),
+                                       "record_ids": [a]}).encode(), frozen())
     out = tmp_path / "results.jsonl"
     s = rp.replay_all(items, out, backend=backend, manifest_sha256="d" * 64, run_id="r", code_version="c", log=io.StringIO())
     assert (s.replayed, s.failed, s.stopped) == (1, 0, None) and s.cost_usd > 0
-    (row,) = rp.load_results(out.read_text().splitlines())
+    (row,) = rp.load_results(out)
     assert row["reply_text"] == "second" and row["guard_outcome"] == "regenerated" and row["step_down"] is False
     assert [(c["draft"], c["passed"], c["reason"]) for c in row["claim_checks"]] == [(0, False, "no_citation"), (1, True, "supported")]
     assert [c["draft"] for c in row["claims"]] == [1]  # the shown draft's claims
@@ -214,8 +214,8 @@ def test_the_backend_returns_every_draft_s_verdicts_and_the_evidence_shown(seede
 def test_the_backend_refuses_an_index_of_another_embedding_model(seeded, tmp_path):
     svc = build(seeded, FakeAnthropic(), embedder=FakeEmbedder(name="fake/embed-v2"))
     backend = rp.TwinReplayBackend(svc, CALLER_A)
-    items = rp.load_items([json.dumps({"item_id": "i1", "prompt_message": "hi", "as_of": AS_OF.isoformat(),
-                                       "record_ids": [item_ids()[0]]})], frozen())
+    items = rp.load_items(json.dumps({"item_id": "i1", "prompt_message": "hi", "as_of": AS_OF.isoformat(),
+                                       "record_ids": [item_ids()[0]]}).encode(), frozen())
     with pytest.raises(rp.IndexNotReady, match="fake/embed-v1"):
         rp.replay_all(items, tmp_path / "r.jsonl", backend=backend, manifest_sha256="d" * 64)
     assert rows(seeded, "select count(*) from twin.twin_turn") == [(0,)]
@@ -259,12 +259,12 @@ def test_a_batched_local_replay_regenerates_once_per_item_on_real_connections(se
         svc = AskService(config=cfg, database=Database(connect=lambda: psycopg.connect(seeded, autocommit=True)), embedder=FakeEmbedder(),
                          expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
                          extractor=HaikuClaimExtractor(client), frozen=frozen())
-        items = rp.load_items([json.dumps({"item_id": f"i{i}", "prompt_message": f"synthetic question {i}?", "as_of": AS_OF.isoformat(),
-                                           "record_ids": [item_ids()[0]]}) for i in range(4)], frozen())
+        items = rp.load_items("\n".join(json.dumps({"item_id": f"i{i}", "prompt_message": f"synthetic question {i}?", "as_of": AS_OF.isoformat(),
+                                           "record_ids": [item_ids()[0]]}) for i in range(4)).encode(), frozen())
         out = tmp_path / name
         s = rp.replay_all(items, out, backend=rp.TwinReplayBackend(svc, CALLER_A, arm=rp.ARM_A3), manifest_sha256="d" * 64,
                           run_id="r", code_version="c", log=io.StringIO())
-        return s, rp.load_results(out.read_text().splitlines())
+        return s, rp.load_results(out)
 
     s4, rows4 = run(4, "b4.jsonl")
     assert (s4.replayed, s4.failed) == (4, 0)
