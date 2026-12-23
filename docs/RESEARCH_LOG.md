@@ -1619,3 +1619,12 @@ Counts on the private Records, from the coverage reports freeze day reads in ste
 - FIXED: in the private script, the people of a source added later no longer take over a name already in use. The rule keeps the stored Pseudonyms stable; it does not make them right.
 - LIMITATION [Certain]: a mention by a shared first name can carry the wrong person's Pseudonym. It never shows a real name. For 25 of the 64 only the Owner can say who is meant; that has to be settled before freeze day, because it changes Record text and hashes.
 - ALSO: a fresh export of a chat already imported is judged only for its new messages, and refused if it would lose or repeat old ones. Tested on invented chats.
+
+## 2026-12-23: modularity review of the built code
+
+Report: `docs/modularity-review/2026-12-23/`. The tests below used invented messages; the one check on the private Records is marked.
+
+- FOUND [Certain: test]: the import command and the private import script give the same message different ids, because they name its conversation differently and the name is part of the id. One chat of 5 messages: 0 ids in common; loaded under both kinds of name, the database held 10. CHECKED on the private Records [Certain: run]: none is doubled today. 9 messages appear in two conversations, and no two conversations share half of their messages.
+- FOUND [Certain: test]: with an empty frozen test set the live service opens friend chat, while the learning export and voice training refuse. The study is not affected: its set has items.
+- FOUND [Certain: read]: no test compares the service's replies with the web app's copy of their format. Every field name matches today.
+- RECOMMENDED, not built: one import route and a guard in `splinter.store.load` before the next import; shared example replies before any rater is invited; no change to the live path between the freeze and the last replay.

@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Modularity Review: Splinter</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    --font-mono: 'SF Mono', 'Fira Code', 'Fira Mono', Menlo, Consolas, monospace;
+    --max-width: 820px;
+  }
+
+  :root[data-theme="light"] {
+    --bg: #ffffff;
+    --bg-secondary: #f6f8fa;
+    --bg-tertiary: #eef1f5;
+    --text: #1a1a1a;
+    --text-secondary: #4a5568;
+    --text-muted: #718096;
+    --border: #e2e8f0;
+    --accent: #2b6cb0;
+    --accent-light: #ebf4ff;
+    --severity-critical: #c53030;
+    --severity-critical-bg: #fff5f5;
+    --severity-significant: #c05621;
+    --severity-significant-bg: #fffaf0;
+    --severity-minor: #2b6cb0;
+    --severity-minor-bg: #ebf8ff;
+    --table-stripe: #f7fafc;
+    --link: #2b6cb0;
+    --link-hover: #1a4971;
+    --shadow: rgba(0, 0, 0, 0.06);
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #1a1a1a;
+    --bg-secondary: #242424;
+    --bg-tertiary: #2e2e2e;
+    --text: #e2e2e2;
+    --text-secondary: #a0a0a0;
+    --text-muted: #717171;
+    --border: #333333;
+    --accent: #b0b0b0;
+    --accent-light: #2a2a2a;
+    --severity-critical: #fc8181;
+    --severity-critical-bg: #2d1b1b;
+    --severity-significant: #f6ad55;
+    --severity-significant-bg: #2d2415;
+    --severity-minor: #a0a0a0;
+    --severity-minor-bg: #282828;
+    --table-stripe: #222222;
+    --link: #e0c97f;
+    --link-hover: #f0dca0;
+    --shadow: rgba(0, 0, 0, 0.2);
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    margin: 0;
+    padding: 2rem 1.5rem;
+    transition: background 0.3s ease, color 0.3s ease;
+  }
+
+  .container {
+    max-width: var(--max-width);
+    margin: 0 auto;
+  }
+
+  /* Theme toggle */
+  .theme-toggle {
+    position: fixed;
+    top: 1.5rem;
+    right: 1.5rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    color: var(--text);
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    z-index: 100;
+  }
+
+  .theme-toggle:hover {
+    background: var(--bg-tertiary);
+  }
+
+  /* Typography */
+  h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 0.5rem 0;
+    color: var(--text);
+  }
+
+  h2 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 2.5rem 0 1rem 0;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  h3 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 1.8rem 0 0.6rem 0;
+    color: var(--text);
+  }
+
+  p {
+    margin: 0 0 1rem 0;
+    color: var(--text-secondary);
+  }
+
+  a {
+    color: var(--link);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.2s ease;
+  }
+
+  a:hover {
+    color: var(--link-hover);
+    border-bottom-color: var(--link-hover);
+  }
+
+  /* Metadata */
+  .meta {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    margin-bottom: 2.5rem;
+  }
+
+  .meta strong {
+    color: var(--text-secondary);
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.5rem 0;
+    font-size: 0.9rem;
+  }
+
+  th {
+    background: var(--bg-secondary);
+    font-weight: 600;
+    text-align: left;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  td {
+    padding: 0.65rem 1rem;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+
+  tr:nth-child(even) td {
+    background: var(--table-stripe);
+  }
+
+  /* Severity badges */
+  .severity {
+    display: inline-block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.15rem 0.6rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .severity-critical {
+    color: var(--severity-critical);
+    background: var(--severity-critical-bg);
+  }
+
+  .severity-significant {
+    color: var(--severity-significant);
+    background: var(--severity-significant-bg);
+  }
+
+  .severity-minor {
+    color: var(--severity-minor);
+    background: var(--severity-minor-bg);
+  }
+
+  /* Issue cards */
+  .issue {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.5rem 2rem;
+    margin: 1.5rem 0;
+    box-shadow: 0 1px 3px var(--shadow);
+  }
+
+  .issue h2 {
+    margin-top: 0;
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .issue h3 {
+    font-size: 1rem;
+  }
+
+  .issue-meta {
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    margin-bottom: 1rem;
+  }
+
+  /* Lists */
+  ul, ol {
+    padding-left: 1.5rem;
+    color: var(--text-secondary);
+  }
+
+  li {
+    margin-bottom: 0.35rem;
+  }
+
+  /* Code */
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--bg-tertiary);
+    padding: 0.15rem 0.4rem;
+    border-radius: 3px;
+  }
+
+  /* Horizontal rule */
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 3rem 0 1.5rem 0;
+  }
+
+  /* Footer */
+  .footer {
+    margin-top: 3rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.9rem;
+    color: var(--text-muted);
+    font-style: italic;
+  }
+
+  .footer a {
+    color: var(--text-muted);
+    border-bottom-color: var(--border);
+  }
+
+  .footer a:hover {
+    color: var(--link);
+  }
+
+  /* Print */
+  @media print {
+    .theme-toggle { display: none; }
+    body { padding: 0; }
+    .issue { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">
+  <span id="theme-icon"></span>
+</button>
+
+<div class="container">
+  <h1>Modularity Review</h1>
+<div class="meta"><strong>Scope</strong>: the whole of Splinter at commit <code>9d44589</code>: the Python packages under <code>core/src/splinter</code>, the database migrations, the web app, the scripts, and the import script kept in the private data repository<br>
+<strong>Date</strong>: 2026-12-23</div>
+<h2>Executive Summary</h2>
+<p>Splinter builds a Twin that answers as one real person at a given date, and runs a pre-registered study of how well it does so. Its <a href="https://coupling.dev/posts/core-concepts/modularity/">modularity</a> needs attention in three places; the live core itself is in good shape. The most important finding is that two separate programs do the same import job and give the same message different ids, so mixing them stores every message twice. The live service also depends on the study's code and on the study's test set, and the web app copies the service's reply format by hand with nothing checking the copy. Only the import finding is urgent, because the December exports are about to be imported and freeze day fixes the message ids for good.</p>
+<p><strong>How to read the claims.</strong> <code>[Certain]</code> means a check was run for this review and its result read. <code>[Likely]</code> and <code>[Guessing]</code> mean what they say. The tests used invented messages.</p>
+<h2>Coupling Overview</h2>
+<div style="overflow-x:auto"><table>
+<thead>
+<tr>
+<th>Integration</th>
+<th><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Strength</a></th>
+<th><a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">Distance</a></th>
+<th><a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">Volatility</a></th>
+<th><a href="https://coupling.dev/posts/core-concepts/balance/">Balanced?</a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Private import script -&gt; Ingestion and Privacy</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Functional</a>, written twice</td>
+<td>High: two repositories, no shared test</td>
+<td>High until the December imports are done, then again with each new Owner</td>
+<td><strong>No</strong> (issue 1)</td>
+</tr>
+<tr>
+<td>Live Twin core -&gt; Evaluation</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Functional</a> and <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a></td>
+<td>Low today; grows when the study closes and the product goes on</td>
+<td>High</td>
+<td><strong>Not for long</strong> (issue 2)</td>
+</tr>
+<tr>
+<td>Web app -&gt; Twin core</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a>, but copied by hand</td>
+<td>High: another language, another deployment</td>
+<td>High</td>
+<td><strong>No</strong> (issue 3)</td>
+</tr>
+<tr>
+<td>Ingestion, Voice and Evaluation -&gt; shared file helpers</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a></td>
+<td>Low</td>
+<td>Low</td>
+<td>Tolerable (issue 4)</td>
+</tr>
+<tr>
+<td>Twin conversation &lt;-&gt; Record store</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a></td>
+<td>Low</td>
+<td>High</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Database rules &lt;-&gt; Record store</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Functional</a></td>
+<td>Medium</td>
+<td>High</td>
+<td>Yes, held by tests on a real database</td>
+</tr>
+<tr>
+<td>Evaluation -&gt; Twin conversation</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Functional</a></td>
+<td>Low</td>
+<td>High until the analysis is done</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Voice &lt;-&gt; Evaluation</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Model</a></td>
+<td>Low</td>
+<td>High until the analysis is done</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Results tables -&gt; scorers</td>
+<td><a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">Contract</a> (JSON reports)</td>
+<td>Low</td>
+<td>High until the analysis is done</td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table></div>
+<p>Volatility is judged from what the business is likely to need, not from commit counts. Twin conversation, the Record store, Access and the learners are the <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">core subdomain</a>: the part that makes Splinter different, so it keeps changing. Import and privacy are <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">supporting</a>: needed, but not what sets Splinter apart. Supporting parts usually change little. These do change, because FR-1.1 promises more sources and each new Owner brings their own.</p>
+<div class="issue">
+<h2>Issue 1: Two programs import messages, and they disagree</h2>
+<div class="issue-meta"><strong>Integration</strong>: private import script -&gt; Ingestion and Privacy<br>
+<strong>Severity</strong>: <span class="severity severity-critical">Critical</span></div>
+<h3>Knowledge Leakage</h3>
+<p>The public command (<code>python -m splinter.ingestion</code>) and the private script share the parsers, the name search and the sensitivity judges. Each then has its own version of the steps around them: grouping messages for the judge, naming each conversation, applying consent, writing the rows and counting coverage. This is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">functional coupling</a> through duplicated rules, and it is implicit: neither program mentions the other's rules.</p>
+<p>Three rules already differ <code>[Certain]</code>:</p>
+<div style="overflow-x:auto"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Public command</th>
+<th>Private script</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name of a conversation</td>
+<td>a Pseudonym (<code>ingestion/cli.py:375</code>)</td>
+<td>the source's code and a number</td>
+</tr>
+<tr>
+<td>Whose names are hidden</td>
+<td>people in this import, plus any lists passed with <code>--names</code></td>
+<td>everyone known from every source</td>
+</tr>
+<tr>
+<td>Fresh export of a chat already imported</td>
+<td>has no access to the stored labels; reuses a saved judge reply only for an identical request</td>
+<td>keeps the stored labels and judges only new messages</td>
+</tr>
+</tbody>
+</table></div>
+<p>The conversation name is part of the message id (<code>privacy/process.py:131</code>), so the first difference changes every id.</p>
+<h3>Complexity Impact</h3>
+<p>A person importing a chat has to know which program made the stored copy. Nothing says so when they choose wrongly, which makes the outcome <a href="https://coupling.dev/posts/core-concepts/complexity/">unpredictable</a>. Checks run for this review:</p>
+<ul>
+<li>One invented chat of 5 messages through both programs: the same text and the same authors, and <strong>0 of 5 ids in common</strong> <code>[Certain]</code>.</li>
+<li>The same 5 invented messages loaded under the two kinds of conversation name: the database held <strong>10</strong>. Loading one version twice added nothing, as FR-1.3 requires <code>[Certain]</code>. No conversation is doubled in the real store today: all of it came from the private script (research log, 2026-12-23).</li>
+<li>A person known only from another chat, mentioned twice: the private script hid the name both times. The public command, run without <code>--names</code>, left it in both times <code>[Certain]</code>.</li>
+</ul>
+<h3>Cascading Changes</h3>
+<ul>
+<li>A change to how conversations are named, how consent is applied or how the judges are called has to be made twice, in two repositories. The <a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">distance</a> is the largest in the project: no test covers both programs.</li>
+<li>Issue #48 describes the December imports with the public command's <code>--coverage</code> option, while the private notes describe the private script. Following the issue for a chat that is already stored would store it twice.</li>
+<li>After freeze day the test set holds message ids, so the way conversations are named can never change again for this Owner.</li>
+</ul>
+<h3>Recommended Improvement</h3>
+<p>Do this in two steps, because the freeze is close.</p>
+<ol>
+<li><strong>Before the next import: one route and a guard.</strong> Say in issue #48 and the runbook that the private script is the only route for this Owner until the freeze. Make <code>splinter.store.load</code> refuse a file when most of a conversation's messages are already stored under another conversation name. It should look at whole conversations, because a short reply such as "ok" can honestly appear in two chats in the same minute.</li>
+<li><strong>Before a second Owner: one program.</strong> Move the missing rules (names from all sources, label reuse, the Owner's name answers, conversation naming) into the public package behind one entry point. The private repository then keeps only settings and lists. The conversation name must stay a setting, so stored ids do not change. Done when importing every stored source again adds 0 messages.</li>
+</ol>
+<p><strong>Trade-off.</strong> Two programs live side by side for longer. In return, no newly moved import code touches data the study can collect only once. Merging them now would be cleaner but riskier.</p>
+</div>
+<div class="issue">
+<h2>Issue 2: The live service depends on the study</h2>
+<div class="issue-meta"><strong>Integration</strong>: live Twin core -&gt; Evaluation<br>
+<strong>Severity</strong>: <span class="severity severity-significant">Significant</span></div>
+<h3>Knowledge Leakage</h3>
+<p>Two kinds of study knowledge sit inside the live service.</p>
+<ul>
+<li><strong>A study rule decides what the product may do.</strong> Friend chat (<code>twin/ask.py:192</code>) and the review queue (<code>twin/review.py:78</code>) open only when a frozen test set is loaded. The learning export (<code>feedback/build.py:73</code>) and voice training (<code>voice/export.py:213</code>) also need that set to hold items. This is <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">functional coupling</a>, and for the study it is right: friends must not chat before the freeze.</li>
+<li><strong>The live search is written in the study's package.</strong> <code>store/postgres.py</code> and <code>store/retrieval.py</code> take the code that cuts conversations into searchable pieces and merges search results from <code>eval/retrieval_bench.py</code>. Sharing one copy is right, because the study must measure the search people really use. The arrow points the wrong way: the product should own that code and the study should borrow it.</li>
+</ul>
+<p>In all, eight files of the live side import the study's <code>FrozenTestSet</code> <code>[Certain]</code>.</p>
+<h3>Complexity Impact</h3>
+<p>One condition, "is a test set loaded?", carries three meanings: the study is protected, friends may chat, and learning may run. Someone who changes one must hold all three in mind. An empty test set shows the confusion: <strong>friend chat opens, but the learning export and voice training both refuse</strong> <code>[Certain]</code>. An Owner who is not in a study could chat with friends but could never teach the Twin.</p>
+<h3>Cascading Changes</h3>
+<ul>
+<li>A second Owner with no study needs a made-up test set, or changes in four places.</li>
+<li>Improving the live search means editing a file named as a benchmark, which the test-set builder also uses. A change made for the product would move the study's test set too.</li>
+<li>Today the <a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">distance</a> is low: one package, one developer, one deployment. It grows once the paper is done, because the study should then stay still while the product goes on changing. The <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">volatility</a> of the live side stays high throughout.</li>
+</ul>
+<h3>Recommended Improvement</h3>
+<ol>
+<li><strong>Now, with no change in behaviour:</strong> add a test that lists today's imports from live packages into <code>eval</code> and <code>voice</code>, and fails when a new one appears. The dependency can then only shrink.</li>
+<li><strong>After the analysis is recorded, or before the first Owner without a study:</strong>
+   - Move the cutting and merging code into the Record store, and let the benchmark import it. There is still one copy, so the study still measures the real search.
+   - Give the live side a small <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract</a> of its own, "may this message be used?", which the study's test set fulfils.
+   - Replace "is a test set loaded?" with a plain setting for whether friend chat is open. A study keeps today's strict rule by also setting "a test set is required".</li>
+</ol>
+<p><strong>Trade-off.</strong> Step 2 edits the live path, so it should not happen between the freeze and the last replay, when every arm must run on the same code. Until then the cost is a confusing dependency, not a wrong result.</p>
+</div>
+<div class="issue">
+<h2>Issue 3: The web app copies the service's reply format by hand</h2>
+<div class="issue-meta"><strong>Integration</strong>: web app -&gt; Twin core<br>
+<strong>Severity</strong>: <span class="severity severity-significant">Significant</span></div>
+<h3>Knowledge Leakage</h3>
+<p>The web app reaches the service only through versioned HTTP routes, which is the <a href="https://coupling.dev/posts/dimensions-of-coupling/integration-strength/">contract coupling</a> ADR 0004 asks for. The contract is not written down once, though. Python builds each reply by hand, and <code>web/lib/twin-api.ts</code> describes the same replies again by hand. Some rules are repeated as well: the 4,000-character limit is in <code>twin/app.py:151</code> and <code>Chat.tsx:187</code>, and the three reasons for a thumbs-down are in the service, the web app and the database. Knowledge that must match but is not linked is implicit, which makes this contract stronger coupling than it looks.</p>
+<h3>Complexity Impact</h3>
+<p>The two test suites share nothing <code>[Certain]</code>. The web tests use invented replies typed into the test files. If the service renames a field, its own tests are updated, the web tests still pass, and the page fails only for a real user. The web app also accepts replies without checking them: <code>data as RatingState</code> (<code>twin-api.ts:208</code>) checks one field and trusts the rest.</p>
+<p>No mismatch exists today: every field name the web app uses is one the service writes <code>[Certain: compared by name, not by type]</code>.</p>
+<h3>Cascading Changes</h3>
+<ul>
+<li>8 of the 10 commits that changed the web app also changed the Twin core <code>[Certain]</code>. The two really do move together.</li>
+<li>The <a href="https://coupling.dev/posts/dimensions-of-coupling/distance/">distance</a> is high: another language, and a separate deployment (Vercel and Cloud Run) that can be out of step for a while.</li>
+<li>The rating page carries the most risk. Friends and strangers rate each item once, so a silent mismatch there loses study data that cannot be collected again.</li>
+</ul>
+<h3>Recommended Improvement</h3>
+<p>Make the contract one shared file. The Python tests already produce real replies for each route: let them save one example per reply shape to a JSON file, and fail when the file is out of date. The web tests then read those examples instead of invented ones. Do this before any rater is invited.</p>
+<p><strong>Trade-off.</strong> One generated file to keep in the repository. A full API description with generated TypeScript types would also check types, but needs a new tool and a rewrite of the routes, which four small pages do not justify yet.</p>
+</div>
+<div class="issue">
+<h2>Issue 4: General file helpers live in unrelated packages</h2>
+<div class="issue-meta"><strong>Integration</strong>: Ingestion, Voice and Evaluation -&gt; <code>feedback/export.py</code> and <code>eval/questions.py</code><br>
+<strong>Severity</strong>: <span class="severity severity-minor">Minor</span></div>
+<h3>Knowledge Leakage</h3>
+<p>The check that stops private files being written into the public repository lives in the preference-learning export (<code>feedback/export.py:123</code>) and appears in 28 files. The helper that writes private files lives in the question builder (<code>eval/questions.py:282</code>) and appears in 23. Neither has anything to do with its package. This is <a href="https://coupling.dev/posts/core-concepts/balance/">low cohesion</a>: unrelated things kept together.</p>
+<h3>Complexity Impact</h3>
+<p>To check a path, the import command loads the preference-learning code. A reader reasonably asks why, and finds no reason.</p>
+<p>These helpers also add to a loop. Seven of the eight packages (all but <code>learners</code>) depend on each other in a circle <code>[Certain]</code>. The helpers are not the main cause, though. Moving six groups of shared code, these helpers included, was simulated for this review, and five packages still formed a loop <code>[Certain]</code>. Most of that loop is the deliberate closeness of the Twin, the store and the study.</p>
+<h3>Cascading Changes</h3>
+<p>Few. Both helpers are small and their rules are settled, so their <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">volatility</a> is low and the imbalance is tolerable.</p>
+<h3>Recommended Improvement</h3>
+<p>Move both into one small module, for example <code>splinter/private_files.py</code>, the next time either needs a change. <strong>Trade-off</strong>: about fifty import lines change for tidiness alone, so it is not worth a change of its own before the freeze.</p>
+</div>
+<h2>Checked and left alone</h2>
+<ul>
+<li><strong>Twin conversation and the Record store</strong> import each other and often change together. That is <a href="https://coupling.dev/posts/core-concepts/balance/">high cohesion</a>: strong coupling at a short distance, chosen in ADR 0004. Splitting them would make things worse.</li>
+<li><strong>Database rules and the Record store</strong> repeat some rules in SQL and in Python. The database tests apply the real migrations to a real Postgres, so the two are tested together.</li>
+<li><strong>Evaluation and the Twin</strong> are closely tied on purpose: the study has to run the same path people use.</li>
+<li><strong>Results tables</strong> read other tools' reports by field name, which looks fragile. Their tests run the real scorers and read what those write, so a renamed field fails a test.</li>
+<li><strong>The Claude models</strong> are named in seven files. The provider is a <a href="https://coupling.dev/posts/dimensions-of-coupling/volatility/">generic subdomain</a> whose models change often. The study pins its models on purpose, so gather the names only when a second Owner needs other ones.</li>
+</ul>
+<h2>Suggested order</h2>
+<div style="overflow-x:auto"><table>
+<thead>
+<tr>
+<th>When</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Before the next import</td>
+<td>Issue 1, step 1: one route, and the guard against storing a chat twice</td>
+</tr>
+<tr>
+<td>Before any rater is invited</td>
+<td>Issue 3: shared example replies</td>
+</tr>
+<tr>
+<td>Any quiet moment</td>
+<td>Issue 2, step 1: the test that stops new imports from the study</td>
+</tr>
+<tr>
+<td>After the analysis is recorded, or before a second Owner</td>
+<td>Issue 1, step 2 and issue 2, step 2</td>
+</tr>
+<tr>
+<td>When next touched</td>
+<td>Issue 4</td>
+</tr>
+</tbody>
+</table></div>
+<div class="footer"><em>This analysis was performed using the <a href="https://coupling.dev">Balanced Coupling</a> model by <a href="https://vladikk.com">Vlad Khononov</a>.</em></div>
+</div>
+
+<script>
+  function getDefaultTheme() {
+    const hour = new Date().getHours();
+    return (hour >= 7 && hour < 19) ? 'light' : 'dark';
+  }
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('modularity-review-theme', theme);
+    document.getElementById('theme-icon').textContent = theme === 'light' ? '☾' : '☀';
+  }
+
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme');
+    setTheme(current === 'light' ? 'dark' : 'light');
+  }
+
+  const saved = localStorage.getItem('modularity-review-theme');
+  setTheme(saved || getDefaultTheme());
+</script>
+</body>
+</html>
