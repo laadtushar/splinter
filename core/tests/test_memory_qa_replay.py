@@ -165,7 +165,7 @@ def test_replay_run_checks_items_against_the_qa_manifest_and_refuses_them_on_the
     rc, so, err = _run(rp.main, [*run, *qa_args, "--out", q["tmp"] / "r.jsonl"], backend_factory=lambda: backend)
     assert rc == 0, err
     assert json.loads(so)["replayed"] == len(q["qa"]["items"])
-    rows = rp.load_results((q["tmp"] / "r.jsonl").read_text().splitlines())
+    rows = rp.load_results(q["tmp"] / "r.jsonl")
     assert {r["qa_manifest_sha256"] for r in rows} == {q["qsha"]} and {r["manifest_sha256"] for r in rows} == {q["fsha"]}
     assert all(r["kind"] == "memory_qa" and r["answer_retrieved"] is True and r["index"] == "evaluation" for r in rows)
     # on the live index the answer cannot be found: a memory-QA item without --qa-manifest is refused before any replay
@@ -195,7 +195,7 @@ def _qa_results(qa_world):
     base = ["--manifest", q["fpath"], "--expect-sha256", q["fsha"], "--qa-manifest", q["qpath"], "--expect-qa-sha256", q["qsha"]]
     assert _run(rp.main, ["items", *base, "--out", items])[0] == 0
     out = q["tmp"] / "qa_results.jsonl"
-    loaded = rp.load_items(items.read_text().splitlines(), load_verified(q["fpath"], q["fsha"]).frozen)
+    loaded = rp.load_items(items, load_verified(q["fpath"], q["fsha"]).frozen)
     rp.replay_all(loaded, out, backend=QABackend(retrieved=False), manifest_sha256=q["fsha"], qa_manifest_sha256=q["qsha"], log=io.StringIO())
     return out
 

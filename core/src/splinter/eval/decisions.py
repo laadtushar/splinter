@@ -80,11 +80,12 @@ import math
 import random
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from ..private_files import PublicRepoError, read_rows, write_private
 from .intervals import binom_cdf, studentised_bootstrap
 
 ALPHA = 0.05
@@ -519,14 +520,7 @@ def drop_flagged(bank: Bank, flagged: Sequence[str]) -> Bank:
 
 
 def _jsonl(path: Path) -> list[dict]:
-    rows = []
-    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if line.strip():
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError as exc:
-                raise DecisionsError(f"{path.name} line {n}: not JSON ({exc.msg})") from None
-    return rows
+    return [r for _, r in read_rows(path, path.name, DecisionsError)]
 
 
 def _unique(rows: list[dict], name: str) -> dict[str, dict]:
@@ -635,15 +629,11 @@ def _arm_paths(values: Sequence[str], ap: argparse.ArgumentParser) -> dict[str, 
     return out
 
 
-def _write(path: Path, data: dict, guard: Callable[[Path], None]) -> None:
-    guard(path.parent)
-    path.write_text(json.dumps(data, indent=1, ensure_ascii=False, allow_nan=True) + "\n", encoding="utf-8")
-    path.chmod(0o600)
+def _write(path: Path, data: dict) -> None:
+    write_private(path, (json.dumps(data, indent=1, ensure_ascii=False, allow_nan=True) + "\n").encode("utf-8"), replace=True)
 
 
 def main(argv: list[str] | None = None) -> int:
-    from ..feedback.export import PublicRepoError, refuse_public_repo
-
     ap = argparse.ArgumentParser(prog="python -m splinter.eval.decisions", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("seal", help="hash every arm's reply file before the answers are opened")
@@ -666,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "seal":
             data = seal(replies, {"baseline": args.h6a_baseline, "best": args.h6a_best, "items": args.h6_items})
-            _write(args.out, data, refuse_public_repo)
+            _write(args.out, data)
             print(json.dumps({"sealed": len(data["sealed_replies"]), "seal_sha256": sha256_file(args.out)}))
             return 0
         sealed = json.loads(args.seal.read_text(encoding="utf-8"))
@@ -695,7 +685,7 @@ def main(argv: list[str] | None = None) -> int:
             report = {k: v for k, v in report.items() if not k.endswith(("_family_input", "_family_not_run", "_family_note"))} | sensitivity
         if args.h10a_report is not None:
             report["h10a_report_sha256"] = sha256_file(args.h10a_report)
-        _write(args.report_out, report, refuse_public_repo)
+        _write(args.report_out, report)
         printed = {h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
                        if k in report["tests"][h]} for h in FAMILY}
         printed |= {k: report[k] for k in ("primary_family_input", "secondary_family_input") if k in report}

@@ -24,7 +24,7 @@ sheet, and a file for the verdicts in the format of `h2a_validation.load_annotat
 refuses until it is filled in (`[]` for a reply with no claim). `fallback-score` scores H2a on the first pass (`h2a.score_h2a`) and,
 given `--recheck-sheet`, adds the agreement of the two.
 
-Errors name a line number or an id, never content. Outputs are private (`questions.write_private`).
+Errors name a line number or an id, never content. Outputs are private (`private_files.write_private`).
 """
 
 from __future__ import annotations
@@ -37,12 +37,11 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from . import h2a_runner
 from .devset import STYLE_DEV_ARMS, load_verified_style_dev
 from .frozen import FreezeError, load_verified
 from .h2a_validation import AnnotationError, load_annotations, recheck_agreement
-from .questions import write_private
 from .replay import ARM_A3, ReplayInputError, arm_of, load_results
 from .s9_grader import GraderInputError, select
 from .testset import STYLE_KINDS
@@ -52,7 +51,7 @@ RECHECK_SHARE = 0.20  # of the fallback's replies: preregistration §5's double-
 
 
 def _results(path: Path, *, style_dev: bool = False) -> list[dict]:
-    return load_results(path.read_text(encoding="utf-8").splitlines(), style_dev=style_dev)
+    return load_results(path, style_dev=style_dev)
 
 
 def _jsonl_bytes(rows: Iterable[Mapping]) -> bytes:
@@ -196,9 +195,8 @@ def run(args: argparse.Namespace) -> int:
         if args.cmd == "fallback-score":
             if args.holm_alpha is not None and not 0 < args.holm_alpha < 1:
                 raise GraderInputError("--holm-alpha must be in (0, 1)")
-            read = lambda p: p.read_text(encoding="utf-8").splitlines()  # noqa: E731
-            report = fallback_report(h2a_runner.load_items(read(args.sheet)), load_annotations(read(args.verdicts)), holm_alpha=args.holm_alpha,
-                                     recheck=None if args.recheck_sheet is None else h2a_runner.load_items(read(args.recheck_sheet)))
+            report = fallback_report(h2a_runner.load_items(args.sheet), load_annotations(args.verdicts), holm_alpha=args.holm_alpha,
+                                     recheck=None if args.recheck_sheet is None else h2a_runner.load_items(args.recheck_sheet))
             ok = report["h2a"]["passed"]
             if args.report_out is not None:
                 write_private(args.report_out, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))

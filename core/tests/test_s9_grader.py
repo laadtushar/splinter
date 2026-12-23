@@ -138,14 +138,18 @@ def test_the_h2b_sheet_is_blind_and_holds_every_flagged_claim_of_every_draft():
     assert g.h2b_sheets(h2b_results()) == (sheet, key, counts)  # the shuffle is seeded
 
 
+def jsonl(rows):
+    return "".join(json.dumps(r) + "\n" for r in rows).encode()
+
+
 def fill(sheet, confirm):
-    return [json.dumps(r | {"claims": [c | {"confirmed": confirm(c)} for c in r["claims"]]}) for r in sheet]
+    return jsonl(r | {"claims": [c | {"confirmed": confirm(c)} for c in r["claims"]]} for r in sheet)
 
 
 def test_h2b_scores_the_filled_sheet_with_the_registered_scorer_and_breaks_it_down_by_reason():
     sheet, key, _ = g.h2b_sheets(h2b_results())
     lines = fill(sheet, lambda c: not c["text"].startswith("delta"))
-    rep = g.score_h2b_sheet(lines, [json.dumps(k) for k in key])
+    rep = g.score_h2b_sheet(lines, jsonl(key))
     assert rep["h2b"] == h2a.score_h2b(h2a.load_scored(lines, "h2b"))
     assert (rep["h2b"]["sample"]["claims"], rep["h2b"]["sample"]["events"]) == (3, 2)
     assert rep["by_reason"] == {"contradicted": {"flagged": 1, "confirmed": 0}, "no_citation": {"flagged": 1, "confirmed": 1},
@@ -154,14 +158,14 @@ def test_h2b_scores_the_filled_sheet_with_the_registered_scorer_and_breaks_it_do
 
 def test_an_unfilled_or_tampered_sheet_is_refused():
     sheet, key, _ = g.h2b_sheets(h2b_results())
-    keys = [json.dumps(k) for k in key]
+    keys = jsonl(key)
     with pytest.raises(h2a.ScoredSetError, match="confirmed"):
-        g.score_h2b_sheet([json.dumps(r) for r in sheet], keys)  # human labels missing
+        g.score_h2b_sheet(jsonl(sheet), keys)  # human labels missing
     filled = fill(sheet, lambda c: True)
     with pytest.raises(g.GraderInputError):
-        g.score_h2b_sheet(filled[:1], keys)  # a reply dropped
+        g.score_h2b_sheet(filled.split(b"\n")[0], keys)  # a reply dropped
     with pytest.raises(g.GraderInputError):
-        g.score_h2b_sheet(filled, keys[:-1])
+        g.score_h2b_sheet(filled, jsonl(key[:-1]))
 
 
 # --- CLI -----------------------------------------------------------------------------------------------------------
@@ -176,7 +180,7 @@ def test_the_cli_writes_private_outputs_only_and_prints_counts(tmp_path, capsys)
     out = capsys.readouterr().out
     assert json.loads(out)["flagged_claims"] == 3 and SECRET not in out and "alpha" not in out
     assert g.main(["h2b-sheet", "--results", str(res), "--sheet-out", str(sheet), "--key-out", str(tmp_path / "k2.jsonl")]) == 2
-    filled = write(tmp_path / "filled.jsonl", [json.loads(x) for x in fill(read(sheet), lambda c: True)])
+    filled = write(tmp_path / "filled.jsonl", [json.loads(x) for x in fill(read(sheet), lambda c: True).splitlines()])
     assert g.main(["h2b-score", "--sheet", str(filled), "--key", str(key), "--report-out", str(tmp_path / "h2b.json")]) == 1  # n=3 is too few
     assert read(tmp_path / "h2b.json")[0]["h2b"]["sample"]["events"] == 3
     capsys.readouterr()

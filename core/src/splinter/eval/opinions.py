@@ -29,10 +29,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from .frozen import FreezeError, is_sha256
 from .mqa_score import ScoreError, read_jsonl, sha256_bytes
-from .questions import write_private
 from .rating_trials import OPINION_PROMPTS
 from .replay import OPINION_KIND
 from .testset import canonical_bytes, manifest_hash

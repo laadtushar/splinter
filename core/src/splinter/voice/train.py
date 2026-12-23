@@ -54,9 +54,9 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Protocol
 
-from ..eval.questions import write_private
 from ..eval.testset import canonical_bytes, manifest_hash
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo, sha256_file
+from ..feedback.export import code_version_now, sha256_file
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from . import stack
 from .export import ExportError, load_training_dir
 from .generate import UNPINNED, base_revision
@@ -310,15 +310,13 @@ def load_preference_dir(path: Path) -> tuple[dict, list[dict], list[dict], str]:
     for split in ("train", "validation"):
         name = f"dpo.{split}.jsonl"
         f = path / name
-        if not f.is_file() or manifest["files"].get(name) != sha256_file(f):
+        data = f.read_bytes() if f.is_file() else None
+        if data is None or manifest["files"].get(name) != hashlib.sha256(data).hexdigest():
             raise TrainError(f"{name} is missing or does not hash to the manifest: refusing to train on it")
         rows = []
-        for no, line in enumerate(f.read_text(encoding="utf-8").splitlines(), start=1):
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                raise TrainError(f"{name} line {no}: not JSON") from None
-            check_preference_row(rows[-1], no, name)
+        for no, row in read_rows(data, name, TrainError):
+            rows.append(row)
+            check_preference_row(row, no, name)
         out.append(rows)
     if not out[0]:
         raise TrainError("dpo.train.jsonl has no rows")

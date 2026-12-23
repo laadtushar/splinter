@@ -45,9 +45,9 @@ from pathlib import Path
 
 from ..eval.elicitation_arms import ArmError, load_elicited, load_events, parse_closed
 from ..eval.freeze_input import RecordsError, load_ingested
-from ..feedback.export import PublicRepoError, refuse_public_repo
 from ..privacy.detect import Contact, Detector
 from ..privacy.sensitive import classify, looks_like_credential
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..twin.guidance import ExemplarSet
 from ..twin.prompts import BundledPromptTemplates
 from ..twin.vignettes import HeldOutSet, VignetteBank, VignetteError, scenario_digest
@@ -167,14 +167,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ExportError("the output directory exists: choose a new one (nothing is overwritten)")
         closed = parse_closed(a.elicitation_closed)
         elicited = load_elicited(a.elicited_records, a.expect_elicited_sha256, closed)
-        vault = frozenset(json.loads(line)["content_hash"] for line in a.vault.read_text(encoding="utf-8").splitlines() if line.strip())
+        vault = frozenset(r["content_hash"] for _, r in read_rows(a.vault, "--vault", ExportError))
         heldout = HeldOutSet.load(a.heldout_manifest)
         exemplars = ExemplarSet.build(VignetteBank.load(a.exemplar_bank), load_events(a.exemplar_answers), heldout=heldout)
         examples, kinds, left = build(elicited.rows, vault, exemplars, heldout, load_names(a.names), seed=a.seed)
         manifest = build_manifest(examples, kinds, left, elicited_sha256=elicited.sha256, exemplar_sha256=exemplars.sha256,
                                   closed=closed.isoformat(), seed=a.seed)
-        from ..eval.questions import write_private
-
         write_private(a.out / TRAIN_FILE, train_bytes(examples))
         write_private(a.out / MANIFEST_FILE, (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"))
     except (ArmError, ExportError, RecordsError, VignetteError, PublicRepoError, OSError, ValueError, KeyError) as e:

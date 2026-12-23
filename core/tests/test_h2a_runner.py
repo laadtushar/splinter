@@ -53,7 +53,7 @@ def read_jsonl(path):
 
 
 def run(items, out, client, log):
-    return rn.extract_all(rn.load_items(json.dumps(i) for i in items), out, extractor=inst.BlindedExtractor(client),
+    return rn.extract_all(rn.load_items("\n".join(map(json.dumps, items)).encode()), out, extractor=inst.BlindedExtractor(client),
                           judge=inst.EvidenceJudge(client), log=log)
 
 
@@ -154,7 +154,7 @@ def test_score_from_extractions_matches_a_hand_count(tmp_path, capsys):
     path = tmp_path / "e.jsonl"
     rows = [extraction("a", [True, False, True]), extraction("b", [True]), extraction("c", []), extraction("d", [True, True])]
     write_jsonl(path, rows)
-    assert rn.extraction_clusters(rn.load_extractions(path.read_text().splitlines())) == [(3, 1), (1, 0), (0, 0), (2, 0)]
+    assert rn.extraction_clusters(rn.load_extractions(path)) == [(3, 1), (1, 0), (0, 0), (2, 0)]
     code = h2a.main(["score", "--hypothesis", "h2a", *frozen(path, "a", "b", "c", "d")])
     out = json.loads(capsys.readouterr().out)
     assert out["sample"]["claims"] == 6 and out["sample"]["events"] == 1 and out["sample"]["replies_with_claims"] == 3
@@ -192,7 +192,7 @@ def test_annotation_sheets_round_trip_through_load_annotations_and_validation_re
                         "evidence_lines": ["ev a", "ev b"], "human_claims": []}
     text = human.read_text()
     assert "c0" not in text and "instrument" not in text and "supported" not in text  # blind: nothing from the instrument
-    rows = hv.load_annotations(adj.read_text().splitlines())  # the empty file already loads
+    rows = hv.load_annotations(adj)  # the empty file already loads
     assert [r["instrument_claims"] for r in rows][0] == [{"text": "c0", "matches": None, "supported": True},
                                                           {"text": "c1", "matches": None, "supported": False}]
     assert all(r["human_claims"] == [] for r in rows)
@@ -205,7 +205,7 @@ def test_annotation_sheets_round_trip_through_load_annotations_and_validation_re
     filled[1]["instrument_claims"][0]["matches"] = 0
     filled_path = tmp_path / "filled.jsonl"
     write_jsonl(filled_path, filled)
-    report = hv.validation_report(hv.load_annotations(filled_path.read_text().splitlines()))
+    report = hv.validation_report(hv.load_annotations(filled_path))
     assert report["recall"] == 1.0 and report["precision"] == 1.0 and report["judge_pairs"] == 3
     assert h2a.main(["validate", "--jsonl", str(filled_path)]) in (0, 1)  # the CLI reads it too
 

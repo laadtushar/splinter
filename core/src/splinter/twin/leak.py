@@ -35,6 +35,7 @@ from pathlib import Path
 
 from ..privacy.pseudonyms import PREFIX
 from ..privacy.sensitive import classify
+from ..private_files import write_private
 from .config import OwnerConfig
 from .seams import GranteeLabel
 
@@ -184,8 +185,8 @@ class VaultIndex:
         return len(self._entries)
 
     def save(self, path: str | Path) -> None:
-        Path(path).write_text(json.dumps({"v": 1, "entries": {d.hex(): [i.hex() for i in ids] for d, ids in self._entries.items()}}),
-                              encoding="utf-8")
+        data = json.dumps({"v": 1, "entries": {d.hex(): [i.hex() for i in ids] for d, ids in self._entries.items()}})
+        write_private(Path(path), data.encode("utf-8"), replace=True)
 
     @classmethod
     def load(cls, path: str | Path, key: bytes) -> VaultIndex:

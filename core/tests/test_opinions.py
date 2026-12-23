@@ -65,7 +65,7 @@ def test_build_writes_the_item_count_and_no_prompt_when_asked(tmp_path, capsys):
     ([*rows(1), {"prompt": " ", "answer": "a"}], "line 2: need a prompt and an answer"),
     ([*rows(1), {"prompt": "p", "answer": ""}], "line 2: need a prompt and an answer"),
     ([*rows(1), {"answer": "SECRET-ANSWER"}], "line 2: need a prompt and an answer"),
-    ([*rows(1), "SECRET-ANSWER"], "line 2: not an object"),
+    ([*rows(1), "SECRET-ANSWER"], "line 2: not a JSON object"),
 ])
 def test_build_refuses_by_line_without_content(tmp_path, capsys, data, why):
     jsonl(tmp_path / "authored.jsonl", data)
@@ -155,7 +155,7 @@ def test_opinion_items_replay_as_of_the_manifest_with_their_provenance(replay_wo
     for arm in ARM_FLAGS:
         rc, io = w["run"](arm, f"r_{arm}.jsonl")
         assert rc == 0, io.err
-        got = rp.load_results((w["tmp"] / f"r_{arm}.jsonl").read_text().splitlines())
+        got = rp.load_results(w["tmp"] / f"r_{arm}.jsonl")
         assert len(got) == 60 and {(r["kind"], r["arm"], r["opinion_manifest_sha256"]) for r in got} == {("opinion", arm, w["sha"])}
         assert {datetime.fromisoformat(r["as_of"]) for r in got} == {datetime.fromisoformat(AS_OF)}
 
@@ -183,7 +183,7 @@ def test_a_results_file_of_other_items_is_never_resumed_as_opinion(replay_world)
     w = replay_world
     rc, io = w["run"]("A3", "r.jsonl")
     assert rc == 0, io.err
-    loaded = rp.load_items(w["items"].read_text().splitlines(), frozenset())
+    loaded = rp.load_items(w["items"], frozenset())
     with pytest.raises(rp.ReplayMismatch, match="another opinion manifest"):
         rp.replay_all(loaded, w["tmp"] / "r.jsonl", backend=Backend("A3"), manifest_sha256=w["base"][-1], opinion_manifest_sha256="0" * 64)
     with pytest.raises(rp.ReplayMismatch, match="another opinion manifest"):

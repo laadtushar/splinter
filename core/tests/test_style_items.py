@@ -332,7 +332,7 @@ def test_top_ups_stay_out_of_everything_defined_on_the_sample(tmp_path, capsys):
     everything, _ = rp.build_items(m, records, top_ups=True)
     assert everything[: len(items)] == items and len(everything) == 240
     lines = [json.dumps(i) for i in everything]
-    loaded = rp.load_items(lines, testset.FrozenTestSet.load(tmp_path / "m.json"))
+    loaded = rp.load_items("\n".join(lines).encode(), testset.FrozenTestSet.load(tmp_path / "m.json"))
     assert [i.top_up for i in loaded] == [False] * 100 + [True] * 140
     graded, left = s9_grader.select([{"item_id": "a"}, {"item_id": "b", "top_up": True}])
     assert [r["item_id"] for r in graded] == ["a"] and left["top_up"] == 1
@@ -411,7 +411,7 @@ def test_replay_items_prompts_a_style_topic_item_from_its_approved_topic(tmp_pat
     assert rp.main([*base, "--topics", str(topics), "--expect-topics-sha256", tsha, "--out", str(tmp_path / "priv" / "i.jsonl")]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["by_kind"][STYLE_TOPIC_KIND] == len(approved) and out["skipped"]["no_topic"] == 1
-    items = rp.load_items((tmp_path / "priv" / "i.jsonl").read_text().splitlines(), testset.FrozenTestSet.load(path))
+    items = rp.load_items(tmp_path / "priv" / "i.jsonl", testset.FrozenTestSet.load(path))
     assert {i.kind for i in items} == {KIND, STYLE_TOPIC_KIND}
     assert rp.main([*base, "--out", str(tmp_path / "priv" / "j.jsonl")]) == 2  # style_topic items need the topics file
     assert "--topics" in capsys.readouterr().err

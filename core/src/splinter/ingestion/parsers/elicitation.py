@@ -99,7 +99,7 @@ class ElicitationParser:
         try:
             if file.stat().st_size > _MAX_BYTES:
                 raise ValueError(f"over {_MAX_BYTES} bytes")
-            lines = file.read_text(encoding="utf-8-sig").splitlines()
+            lines = file.read_text(encoding="utf-8-sig").split("\n")
         except (OSError, ValueError) as exc:
             yield ParseError(f"{FILE_NAME}: {type(exc).__name__}: {exc}")
             return

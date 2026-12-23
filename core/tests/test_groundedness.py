@@ -89,11 +89,11 @@ def test_h2b_precision_uses_the_flagged_claims_a_human_labelled():
 
 
 def test_load_labelled_validates_without_echoing_content():
-    rows = g.load_labelled(['{"record_ids": []}', "", '{"record_ids": ["x"], "checker_flagged": true}'])
+    rows = g.load_labelled(b'{"record_ids": []}\n\n{"record_ids": ["x"], "checker_flagged": true}\n')
     assert len(rows) == 2
     for bad, where in (("not json secret-text", "line 1"), ('{"record_ids": "x"}', "line 1"), ('{"record_ids": [], "human_ungrounded": 1}', "line 1")):
         with pytest.raises(g.LabelledSetError, match=where) as e:
-            g.load_labelled([bad])
+            g.load_labelled(bad.encode())
         assert "secret-text" not in str(e.value)
 
 

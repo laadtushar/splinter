@@ -21,8 +21,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError
-from .questions import write_private
+from ..private_files import PublicRepoError, write_private
 from .rating_score import RatingScoreError, join
 from .rating_trials import sha256_bytes
 

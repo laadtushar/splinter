@@ -248,7 +248,7 @@ def env_run_frozen(env, items, out, arm="A3o"):
 def test_every_reader_of_frozen_results_refuses_style_dev_rows(env, capsys, monkeypatch):
     a3, _ = env.replay_both()
     with pytest.raises(rp.ReplayInputError, match="not a result"):
-        rp.load_results(a3.read_text().splitlines())
+        rp.load_results(a3)
     data = a3.read_bytes()
     monkeypatch.setattr(rn, "_make_client", lambda: pytest.fail("a client was made"))
     client = FakeClient()

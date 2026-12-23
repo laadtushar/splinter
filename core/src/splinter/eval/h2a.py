@@ -27,9 +27,10 @@ import argparse
 import json
 import math
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
+from ..private_files import read_rows
 from . import groundedness
 from . import h2a_runner
 from .h2a_validation import AnnotationError, load_annotations, validation_report
@@ -47,18 +48,12 @@ class ScoredSetError(ValueError):
     """A malformed line; names the line number only, never its content."""
 
 
-def load_scored(lines: Iterable[str], hypothesis: str) -> list[tuple[int, int]]:
+def load_scored(source: Path | bytes, hypothesis: str) -> list[tuple[int, int]]:
     """Per reply, (claims, events), events being the claims with the hypothesis's flag true."""
     key, clusters, seen = KEYS[hypothesis], [], set()
-    for no, raw in enumerate(lines, start=1):
-        if not raw.strip():
-            continue
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            raise ScoredSetError(f"line {no}: not JSON") from None
-        claims = row.get("claims") if isinstance(row, dict) else None
-        if not isinstance(row, dict) or not isinstance(row.get("reply_id"), str) or not isinstance(claims, list):
+    for no, row in read_rows(source, "scored set", ScoredSetError):
+        claims = row.get("claims")
+        if not isinstance(row.get("reply_id"), str) or not isinstance(claims, list):
             raise ScoredSetError(f"line {no}: need reply_id (string) and claims (list)")
         if row["reply_id"] in seen:
             raise ScoredSetError(f"line {no}: duplicate reply_id")
@@ -170,21 +165,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "score" and bool(args.from_extractions) != bool(args.items):
         ap.error("--from-extractions and --items go together")
     try:
-        text = Path(args.jsonl or getattr(args, "from_extractions", None)).read_text(encoding="utf-8").splitlines()
+        source = Path(args.jsonl or getattr(args, "from_extractions", None))
         if args.cmd == "validate":
-            ids = None if args.recheck_sheet is None else [i.reply_id for i in h2a_runner.load_items(
-                args.recheck_sheet.read_text(encoding="utf-8").splitlines())]
-            report = validation_report(load_annotations(text), ids)
+            ids = None if args.recheck_sheet is None else [i.reply_id for i in h2a_runner.load_items(args.recheck_sheet)]
+            report = validation_report(load_annotations(source), ids)
             ok = report["gate"]["passed"]
         else:
             if args.holm_alpha is not None and (args.hypothesis != "h2a" or not 0 < args.holm_alpha < 1):
                 ap.error("--holm-alpha is for h2a and must be in (0, 1)")
             if args.from_extractions:
-                rows = h2a_runner.load_extractions(text)
-                h2a_runner.check_complete(h2a_runner.load_items(Path(args.items).read_text(encoding="utf-8").splitlines()), rows)
+                rows = h2a_runner.load_extractions(source)
+                h2a_runner.check_complete(h2a_runner.load_items(Path(args.items)), rows)
                 clusters = h2a_runner.extraction_clusters(rows)
             else:
-                clusters = load_scored(text, args.hypothesis)
+                clusters = load_scored(source, args.hypothesis)
             report = score_h2a(clusters, holm_alpha=args.holm_alpha) if args.hypothesis == "h2a" else score_h2b(clusters)
             ok = report["passed"]
     except (ScoredSetError, AnnotationError, h2a_runner.ItemsError) as e:

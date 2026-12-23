@@ -60,11 +60,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..eval.frozen import FreezeError, VerifiedFreeze, load_verified
-from ..eval.questions import write_private
 from ..eval.retrieval_bench import approx_tokens
 from ..eval.strata import OWNER
 from ..eval.testset import Candidate, FrozenTestSet, canonical_bytes, exchange_context, manifest_hash
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..store.facets import RESERVED_VAULT_FACET
 from ..store.retrieval import is_empty_media
 from .render import TEMPLATE_SHA256, TEMPLATE_VERSION
@@ -337,7 +336,7 @@ def build_manifest(ts: TrainingSet, *, frozen_sha256: str, cutoff: datetime, set
 
 
 def write_training_set(ts: TrainingSet, manifest: dict, out_dir: Path) -> None:
-    """Both files new, mode 600, outside the public repo (`questions.write_private`)."""
+    """Both files new, mode 600, outside the public repo (`private_files.write_private`)."""
     write_private(out_dir / TRAIN_FILE, train_bytes(ts.examples))
     write_private(out_dir / MANIFEST_FILE, (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"))
 
@@ -355,12 +354,9 @@ def load_training_dir(path: Path) -> tuple[dict, list[dict], str]:
     if hashlib.sha256(data).hexdigest() != manifest.get("examples_sha256"):
         raise ExportError("train.jsonl does not hash to the manifest's examples_sha256: refusing to train on it")
     examples = []
-    for no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
-        try:
-            examples.append(json.loads(line))
-        except ValueError:
-            raise ExportError(f"train.jsonl line {no}: not JSON") from None
-        check_example(examples[-1], no, "train.jsonl")
+    for no, row in read_rows(data, "train.jsonl", ExportError):
+        examples.append(row)
+        check_example(row, no, "train.jsonl")
     if len(examples) != manifest.get("n_examples"):
         raise ExportError(f"train.jsonl has {len(examples)} examples, the manifest says {manifest.get('n_examples')}")
     return manifest, examples, manifest_hash(manifest)
@@ -372,21 +368,17 @@ def load_records(path: Path) -> list[TrainRecord]:
     """Records as JSON Lines of `records.record` columns: content_hash (hex), event_date (ISO 8601 with a zone), author, thread,
     text, source_kind, facet_id, trainable."""
     out = []
-    with Path(path).open(encoding="utf-8") as f:
-        for no, line in enumerate(f, start=1):
-            if not line.strip():
-                continue
-            try:
-                r = json.loads(line)
-                when = datetime.fromisoformat(r["event_date"])
-                bytes.fromhex(r["content_hash"])
-                if when.tzinfo is None or not isinstance(r["trainable"], bool):
-                    raise ValueError
-                out.append(TrainRecord(r["content_hash"], when, str(r["author"]), str(r["thread"]), str(r["text"]), str(r["source_kind"]),
-                                       str(r["facet_id"]), r["trainable"]))
-            except (KeyError, TypeError, ValueError, AttributeError):
-                raise ExportError(f"records line {no}: need content_hash (hex), event_date (ISO 8601 with a zone), author, thread, text, "
-                                  "source_kind, facet_id and a boolean trainable") from None
+    for no, r in read_rows(Path(path), "records", ExportError):
+        try:
+            when = datetime.fromisoformat(r["event_date"])
+            bytes.fromhex(r["content_hash"])
+            if when.tzinfo is None or not isinstance(r["trainable"], bool):
+                raise ValueError
+            out.append(TrainRecord(r["content_hash"], when, str(r["author"]), str(r["thread"]), str(r["text"]), str(r["source_kind"]),
+                                   str(r["facet_id"]), r["trainable"]))
+        except (KeyError, TypeError, ValueError):
+            raise ExportError(f"records line {no}: need content_hash (hex), event_date (ISO 8601 with a zone), author, thread, text, "
+                              "source_kind, facet_id and a boolean trainable") from None
     return out
 
 

@@ -32,9 +32,10 @@ no human claims is undefined and fails too. Output is counts and statistics only
 
 from __future__ import annotations
 
-import json
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 
+from ..private_files import read_rows
 from .krippendorff import krippendorff_alpha_nominal
 
 RECALL_MIN = 0.80
@@ -51,16 +52,10 @@ def _bool_or_none(v, line, key):
     return v
 
 
-def load_annotations(lines: Iterable[str]) -> list[dict]:
+def load_annotations(source: Path | bytes) -> list[dict]:
     rows = []
-    for no, raw in enumerate(lines, start=1):
-        if not raw.strip():
-            continue
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            raise AnnotationError(f"line {no}: not JSON") from None
-        if not isinstance(row, dict) or not isinstance(row.get("reply_id"), str):
+    for no, row in read_rows(source, "annotations", AnnotationError):
+        if not isinstance(row.get("reply_id"), str):
             raise AnnotationError(f"line {no}: reply_id must be a string")
         human, inst = row.get("human_claims"), row.get("instrument_claims")
         if not isinstance(human, list) or not isinstance(inst, list):

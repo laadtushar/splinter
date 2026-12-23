@@ -42,6 +42,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from ..private_files import read_rows
+
 CONFIDENCE = 0.95  # one-sided
 H2A_THRESHOLD = 0.05  # H2a, decision D1: the upper bound must be at most this
 H2B_THRESHOLD = 0.90  # H2b: the lower bound must be at least this
@@ -146,16 +148,10 @@ class LabelledSetError(ValueError):
     """A malformed line; names the line number only, never its content."""
 
 
-def load_labelled(lines: Iterable[str]) -> list[dict]:
+def load_labelled(source: Path | bytes) -> list[dict]:
     rows = []
-    for no, raw in enumerate(lines, start=1):
-        if not raw.strip():
-            continue
-        try:
-            row = json.loads(raw)
-        except ValueError:
-            raise LabelledSetError(f"line {no}: not JSON") from None
-        ids = row.get("record_ids") if isinstance(row, dict) else None
+    for no, row in read_rows(source, "labelled set", LabelledSetError):
+        ids = row.get("record_ids")
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise LabelledSetError(f"line {no}: record_ids must be a list of strings")
         for key in ("checker_flagged", "human_ungrounded"):
@@ -205,7 +201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--claims-json", help="file holding the Owner's verified JWT claims, so row-level security applies")
     a = ap.parse_args(argv)
     if a.jsonl:
-        report = grade_labelled(load_labelled(Path(a.jsonl).read_text(encoding="utf-8").splitlines()))
+        report = grade_labelled(load_labelled(Path(a.jsonl)))
     else:
         url = os.environ.get("DATABASE_URL")
         if not url:

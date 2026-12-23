@@ -36,6 +36,8 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..private_files import PublicRepoError, read_rows, write_private
+
 ENV = "SPLINTER_VIGNETTE_BANK"
 HELDOUT_ENV = "SPLINTER_VIGNETTE_HELDOUT"
 NONE = "none"  # HELDOUT_ENV's deliberate opt-out, as SPLINTER_VAULT_INDEX's
@@ -211,20 +213,20 @@ def main(argv: list[str] | None = None) -> int:
     h.add_argument("--version", required=True)
     a = p.parse_args(argv)
     try:
-        lines = a.rows.read_text(encoding="utf-8").splitlines()
-        rows = [json.loads(line) for line in lines if line.strip()]
-    except (OSError, json.JSONDecodeError):
-        print("could not read the held-out rows as JSONL", file=sys.stderr)
+        rows = [r for _, r in read_rows(a.rows, "held-out rows", VignetteError)]
+    except VignetteError as e:
+        print(e, file=sys.stderr)
         return 2
     try:
         data = (json.dumps(HeldOutSet.from_rows(a.version, rows).to_dict(), indent=1) + "\n").encode()
     except VignetteError as e:
         print(e, file=sys.stderr)
         return 2
-    fd = os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.chmod(a.out, 0o600)
+    try:
+        write_private(a.out, data, replace=True)
+    except PublicRepoError as e:
+        print(e, file=sys.stderr)
+        return 2
     print(json.dumps({"items": len(rows), "sha256": hashlib.sha256(data).hexdigest()}))
     return 0
 

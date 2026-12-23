@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..private_files import write_private
 from .detect import Contact
 from .pseudonyms import normalise_name
 
@@ -61,7 +62,7 @@ def write_review(candidates: list[NameCandidate], path: Path) -> None:
     one person, tick one line and write them together, comma-separated (`joe, joseph`)."""
     lines = ["# Tick [x] each real person's name. Comma-separate spellings of one person.", ""]
     lines += [f"- [ ] {c.text}  ({c.flagged}/{c.occurrences}, {c.mean_score:.2f})" for c in candidates]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_private(path, ("\n".join(lines) + "\n").encode("utf-8"), replace=True)
 
 
 _TICKED = re.compile(r"^- \[[xX]\] (.+?)(?:\s{2,}\(.*\))?\s*$")

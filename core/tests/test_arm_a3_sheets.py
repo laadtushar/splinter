@@ -139,12 +139,12 @@ def test_h2b_sheet_and_score_carry_the_arm_in_the_key_only_and_report_a3():
     rows = [a3_result("i1", checks=[{"draft": 0, "text": "synthetic claim", "record_ids": [], "passed": False, "reason": "unsupported", "source": "model"}])]
     sheet, key, counts = g.h2b_sheets(rows)
     assert counts["arm"] == "A3" and {k["arm"] for k in key} == {"A3"} and "arm" not in json.dumps(sheet) and ADAPTER_SHA not in json.dumps(sheet)
-    filled = [json.dumps(s | {"claims": [c | {"confirmed": True} for c in s["claims"]]}) for s in sheet]
-    assert g.score_h2b_sheet(filled, [json.dumps(k) for k in key])["arm"] == "A3"
-    legacy = [json.dumps({k: v for k, v in key[0].items() if k != "arm"})]  # a key written before A3 was gradable is A3o's
+    filled = "\n".join(json.dumps(s | {"claims": [c | {"confirmed": True} for c in s["claims"]]}) for s in sheet).encode()
+    assert g.score_h2b_sheet(filled, "\n".join(map(json.dumps, key)).encode())["arm"] == "A3"
+    legacy = json.dumps({k: v for k, v in key[0].items() if k != "arm"}).encode()  # a key written before A3 was gradable is A3o's
     assert g.score_h2b_sheet(filled, legacy)["arm"] == "A3o"
     with pytest.raises(g.GraderInputError, match="one Twin arm"):
-        g.score_h2b_sheet(filled, [json.dumps(key[0] | {"arm": "A1"})])
+        g.score_h2b_sheet(filled, json.dumps(key[0] | {"arm": "A1"}).encode())
 
 
 # --- item 3: mqa_score --twin-arm A3 and the sealed hash -------------------------------------------------------------
@@ -157,7 +157,7 @@ def test_the_scorer_computes_the_registered_tests_from_a3_rows_and_the_sealed_ha
         p = tmp_path / f"{arm}.jsonl"
         p.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in arm_rows(arm)), encoding="utf-8")
         files[arm] = p
-    results = [r for p in files.values() for r in rp.load_results(p.read_text(encoding="utf-8").splitlines())]
+    results = [r for p in files.values() for r in rp.load_results(p)]
     sealed = {arm: sha256_file(p) for arm, p in files.items()}
     sheet, key, _ = ma.sheets(results, manifest(), AB_SHA, TEXTS, None, sealed=sealed)
     by_row = {k["row_id"]: k["arm"] for k in key}

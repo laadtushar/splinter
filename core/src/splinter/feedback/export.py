@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..eval.testset import FrozenTestSet
+from ..private_files import PublicRepoError, public_repo_roots, refuse_public_repo, write_private
 from ..twin.guidance import ExemplarSet
 from ..twin.vignettes import HeldOutSet, VignetteBank, VignetteError
 from .build import REASONS, TRAIN, VALIDATION, Built, FrozenSetNotLoaded, build_export, counts, frozen_needles, require_frozen
@@ -37,11 +38,6 @@ from .model import ExportSource
 FORMAT_VERSION = 1
 FORMATS = ("dpo", "kto")
 SPLITS = (TRAIN, VALIDATION)
-PUBLIC_MARKER = Path("core") / "src" / "splinter" / "feedback" / "export.py"
-
-
-class PublicRepoError(RuntimeError):
-    """`--out` is inside a checkout of the public repo."""
 
 
 def _dump(obj) -> str:
@@ -64,7 +60,7 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
             rows = [r for r in built.rows if r.fmt == fmt and r.split == split]
             for suffix, pick in ((f"{fmt}.{split}.jsonl", lambda r: r.body), (f"{fmt}.{split}.meta.jsonl", lambda r: r.meta)):
                 path = out_dir / suffix
-                path.write_text("".join(_dump(pick(r)) + "\n" for r in rows), encoding="utf-8", newline="\n")
+                write_private(path, "".join(_dump(pick(r)) + "\n" for r in rows).encode("utf-8"), replace=True)
                 files[suffix] = sha256_file(path)
     by_source: dict[str, int] = {}
     for r in built.rows:
@@ -82,8 +78,7 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
         "excluded_by_reason": {r: built.excluded.get(r, 0) for r in REASONS},
         "files": dict(sorted(files.items())),
     } | ({"exemplars": exemplars} if exemplars else {})
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-                                           encoding="utf-8", newline="\n")
+    write_private(out_dir / "manifest.json", (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"), replace=True)
     return manifest
 
 
@@ -108,29 +103,7 @@ def export_to_dir(source: ExportSource, frozen: FrozenTestSet | None, out_dir: P
                         exported_at=exported_at or datetime.now(timezone.utc), code_version=code_version or code_version_now(), exemplars=facts)
 
 
-# --- the public-repo guard and code version -----------------------------------------------------------------------
-
-def public_repo_roots(code_file: Path | None = None) -> list[Path]:
-    """The public repo checkout this code sits in, if it is in one: the nearest directory above this file that holds
-    a `.git` and this module's own path. (A copy installed into a private repo's virtualenv finds none.)"""
-    here = (code_file or Path(__file__)).resolve()
-    for parent in here.parents:
-        if (parent / ".git").exists() and (parent / PUBLIC_MARKER).is_file():
-            return [parent]
-    return []
-
-
-def refuse_public_repo(out: Path) -> None:
-    """Raise `PublicRepoError` when `out` is inside a working tree of the public repo: this module's own checkout, or any
-    directory above `out` (or `out` itself) that holds this module's source path, which is another clone or a worktree."""
-    target = out.resolve()
-    for root in public_repo_roots():
-        if target == root or root in target.parents:
-            raise PublicRepoError(f"--out {out} is inside the public repo at {root}: run the export in the private data repo")
-    for parent in (target, *target.parents):
-        if (parent / PUBLIC_MARKER).is_file():
-            raise PublicRepoError(f"--out {out} is inside a checkout of the public repo ({parent}): run the export in the private data repo")
-
+# --- the code version -----------------------------------------------------------------------
 
 def code_version_now() -> str:
     root = next(iter(public_repo_roots()), None)

@@ -74,7 +74,6 @@ import csv
 import hashlib
 import io
 import json
-import os
 import random
 import re
 import statistics
@@ -86,6 +85,7 @@ from pathlib import Path
 from typing import Any
 
 from ..privacy.pseudonyms import PSEUDONYM
+from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo, write_private
 from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
 from .testset import Candidate, load_candidates
 
@@ -277,39 +277,6 @@ class QuestionsError(ValueError):
     """A malformed input line or a mismatched file; names the line number or record id only, never content."""
 
 
-# --- private files ---------------------------------------------------------------------------------------------
-
-def write_private(path: Path, data: bytes) -> None:
-    """Write a new file outside the public repo, mode 600; never overwrites."""
-    from ..feedback.export import refuse_public_repo
-
-    refuse_public_repo(path.parent)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        os.fchmod(f.fileno(), 0o600)
-        f.write(data)
-
-
-def _open_append_private(path: Path):
-    from ..feedback.export import refuse_public_repo
-
-    refuse_public_repo(path.parent)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    os.fchmod(fd, 0o600)
-    return os.fdopen(fd, "a", encoding="utf-8")
-
-
-def _jsonl(path: Path, what: str) -> Iterable[tuple[int, Any]]:
-    for no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if raw.strip():
-            try:
-                yield no, json.loads(raw)
-            except ValueError:
-                raise QuestionsError(f"{what} line {no}: not JSON") from None
-
-
 def file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -329,8 +296,8 @@ PROBE_ANCHORS = 60  # Amendment 1g item 9: 60 presence and 60 absence probes pla
 
 def load_anchors(path: Path) -> list[Anchor]:
     out, seen = [], set()
-    for no, r in _jsonl(path, "anchors"):
-        if not (isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ANCHOR_FIELDS)):
+    for no, r in read_rows(path, "anchors", QuestionsError):
+        if not (all(isinstance(r.get(k), str) for k in ANCHOR_FIELDS)):
             raise QuestionsError(f"anchors line {no}: need {', '.join(ANCHOR_FIELDS)}")
         if r["record_id"] in seen:
             raise QuestionsError(f"anchors line {no}: a second anchor for the same Record")
@@ -448,7 +415,7 @@ def call_model(client: Any, prompt: str, *, model: str = MODEL, kind: str = "que
 def read_drafts(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [r for _, r in _jsonl(path, "drafts")]
+    return [r for _, r in read_rows(path, "drafts", QuestionsError)]
 
 
 def latest_drafts(rows: Iterable[dict]) -> dict[str, dict]:
@@ -486,7 +453,7 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
             raise QuestionsError("the drafts file was made with another prompt kind, prompt, model, set or anchors file: use a new --out")
     run = DraftRun(spent_usd=round(sum(float(r.get("cost_usd", 0.0)) for r in previous), 8))
     done = {rid for rid, r in latest_drafts(previous).items() if r.get("status") in DONE}
-    with _open_append_private(out) as f:
+    with appending(out) as add:
         for a in anchors:
             if a.record_id in done:
                 run.skipped_done += 1
@@ -530,8 +497,7 @@ def draft(client: Any, anchors: Sequence[Anchor], records: Mapping[str, Candidat
                     run.no_question += 1
                 else:
                     run.failed += 1
-            f.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
-            f.flush()
+            add(row)
             run.rows.append(row)
     return run
 
@@ -550,7 +516,7 @@ def owner_written_drafts(anchors: Sequence[Anchor], out: Path, *, anchors_sha256
 
 def anchor_samples(path: Path) -> set[str | None]:
     """The samples an anchors file's lines name (`frozen_qa anchors --sample`); None for a line that names none."""
-    return {r.get("sample") for _, r in _jsonl(path, "anchors") if isinstance(r, dict)}
+    return {r.get("sample") for _, r in read_rows(path, "anchors", QuestionsError)}
 
 
 def drafts_kind(rows: Iterable[dict]) -> PromptKind:
@@ -813,7 +779,6 @@ def _client():
 
 
 def main(argv: Sequence[str] | None = None, *, client: Any = None) -> int:
-    from ..feedback.export import PublicRepoError, refuse_public_repo
     from .frozen import FreezeError, load_verified
 
     ap = argparse.ArgumentParser(prog="splinter.eval.questions",

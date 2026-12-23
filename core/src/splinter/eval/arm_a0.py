@@ -53,15 +53,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
 from ..privacy.pseudonyms import PSEUDONYM
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from ..twin.brief import FORMAT, BriefError, SelfModelBrief, is_sha256, load_brief, meta_path, t_instant, text_sha256
 from ..twin.errors import UpstreamError
 from ..twin.leak import contains_pseudonym
 from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
 from ..twin.structured import create_structured, json_format
 from .arm_a1 import PersonaReplayBackend, _owner
-from .questions import MODEL, CostCapReached, holds_name, load_names, write_private
+from .questions import MODEL, CostCapReached, holds_name, load_names
 from .replay import ARM_A0, ARM_A0O, ReplayInputError, ReplayItem
 from .self_model_brief import _CONTACT, worst_case
 

@@ -51,7 +51,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .strata import OWN_WRITING, OWNER, is_own_writing, style_pool_of
 
 UNCLASSIFIED = "unclassified"
@@ -64,14 +64,8 @@ class RecordsError(ValueError):
 
 def load_ingested(path: Path) -> list[dict]:
     rows, seen = [], set()
-    for no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not raw.strip():
-            continue
-        try:
-            r = json.loads(raw)
-        except ValueError:
-            raise RecordsError(f"records line {no}: not JSON") from None
-        if not isinstance(r, dict) or any(k not in r for k in REQUIRED):
+    for no, r in read_rows(path, "records", RecordsError):
+        if any(k not in r for k in REQUIRED):
             raise RecordsError(f"records line {no}: need {', '.join(REQUIRED)} (the ingestion CLI's output)")
         try:
             when = datetime.fromisoformat(r["event_date"])
@@ -140,11 +134,7 @@ def convert(rows: Sequence[Mapping], classes: Mapping[str, str]) -> tuple[list[d
 
 
 def _write_new(path: Path, rows: Sequence[dict]) -> None:
-    refuse_public_repo(path.parent)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8") as f:  # never overwrites
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
+    write_private(path, "".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows).encode("utf-8"))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

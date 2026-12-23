@@ -47,6 +47,7 @@ from pathlib import Path
 from statistics import median
 
 from ..privacy.process import RecordOut
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .retrieval_bench import Record as _ThreadRecord
 from .retrieval_bench import build_units
 from .strata import OWN_WRITING, OWNER
@@ -466,7 +467,7 @@ def manifest_counts(manifest: Mapping, sha256: str, per_grantee_top_ups: Sequenc
 
 
 def write_counts(path: Path, counts: Mapping) -> None:
-    path.write_text(json.dumps(counts, sort_keys=True, indent=1) + "\n", encoding="utf-8")
+    write_private(path, (json.dumps(counts, sort_keys=True, indent=1) + "\n").encode("utf-8"), replace=True)
 
 
 def manifest_item(kind: str, cell: Sequence[str], record_ids: Sequence[str], context_ids: Sequence[str], **extra) -> dict:
@@ -630,19 +631,15 @@ def load_candidates(path: str | Path) -> list[Candidate]:
     """The freeze builder's input. A line that is not one (the ingestion CLI's raw `records.jsonl` has no relationship
     class or style pool) names its line number only; `python -m splinter.eval.freeze_input` makes the file from it."""
     out = []
-    with Path(path).open(encoding="utf-8") as f:
-        for no, line in enumerate(f, start=1):
-            if not line.strip():
-                continue
-            try:
-                r = json.loads(line)
-                out.append(Candidate(
-                    r["content_hash"], datetime.fromisoformat(r["event_date"]), r.get("channel") or r["source_kind"],
-                    r["relationship_class"], r["style_pool"], bool(r["quotable"]), tuple(r.get("vault_kinds") or ()),
-                    r["text"], r.get("thread", ""), int(r.get("order", 0)), str(r.get("author") or "")))
-            except (KeyError, TypeError, ValueError):
-                raise ValueError(f"records line {no}: not a freeze-builder Record (content_hash, event_date, channel, relationship_class, "
-                                 "style_pool, quotable, text, thread, order, author); make the file with `python -m splinter.eval.freeze_input`") from None
+    for no, r in read_rows(Path(path), "records", ValueError):
+        try:
+            out.append(Candidate(
+                r["content_hash"], datetime.fromisoformat(r["event_date"]), r.get("channel") or r["source_kind"],
+                r["relationship_class"], r["style_pool"], bool(r["quotable"]), tuple(r.get("vault_kinds") or ()),
+                r["text"], r.get("thread", ""), int(r.get("order", 0)), str(r.get("author") or "")))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"records line {no}: not a freeze-builder Record (content_hash, event_date, channel, relationship_class, "
+                             "style_pool, quotable, text, thread, order, author); make the file with `python -m splinter.eval.freeze_input`") from None
     return out
 
 
@@ -674,10 +671,10 @@ def main(argv: Sequence[str] | None = None) -> None:
                                                 "adds their rating top-ups; required with --out")
     args = ap.parse_args(argv)
     if args.out is not None:
-        from ..feedback.export import PublicRepoError, refuse_public_repo
-
         try:
-            refuse_public_repo(args.out.parent)  # the manifest is private: never inside the public repo
+            for path in (args.out, args.counts_out):  # private: never inside the public repo
+                if path is not None:
+                    refuse_public_repo(path.parent)
         except PublicRepoError as e:
             ap.exit(2, f"error: {e}\n")
     from .rating_trials import allocation, load_roster, prompts_needed
@@ -718,7 +715,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(format_pools(rows, ("eligible", "distinct_prompts", "sampled", "top_up", "rated"), needed))
     for r in rows:
         print(f"allocation {r['rater_id']}: " + " ".join(f"{a} {n}" for a, n in allocation(r["rated"]).items()))
-    args.out.write_bytes(canonical_bytes(frozen.manifest))
+    write_private(args.out, canonical_bytes(frozen.manifest), replace=True)
     if args.counts_out is not None:
         write_counts(args.counts_out, manifest_counts(frozen.manifest, frozen.sha256, [r["top_up"] for r in rows],
                                                       frame_by_stratum(frame, frozen.manifest["t"])))

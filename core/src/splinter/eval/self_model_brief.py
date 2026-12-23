@@ -56,8 +56,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..feedback.export import PublicRepoError, code_version_now, refuse_public_repo
+from ..feedback.export import code_version_now
 from ..privacy.pseudonyms import PSEUDONYM
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from ..twin.brief import FORMAT, BriefError, load_brief, meta_path, text_sha256
 from ..twin.errors import UpstreamError
 from ..twin.leak import contains_pseudonym
@@ -65,7 +66,7 @@ from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
 from ..twin.structured import create_structured, json_format
 from .devset import frozen_t
 from .frozen import FreezeError, load_verified
-from .questions import MODEL, CostCapReached, holds_name, load_names, write_private
+from .questions import MODEL, CostCapReached, holds_name, load_names
 from .testset import Candidate, FrozenTestSet, load_candidates, month_of
 
 CHUNK_CHARS = 60_000  # about 15,000 tokens of Records per map call

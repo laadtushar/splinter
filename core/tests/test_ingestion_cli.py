@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from test_ingestion_instagram import THREAD, _export as _ig_export
 from test_ingestion_linkedin import _export as _li_export
 from test_ingestion_whatsapp import IOS
 
+from splinter.eval.freeze_input import load_ingested
 from splinter.ingestion.cli import main
 
 TZ = "Europe/London"
@@ -185,6 +187,56 @@ def test_counterpart_consent_none_keeps_only_the_owner(tmp_path):
     _, rows = _run(tmp_path, "--source", "whatsapp", "--input", str(chat), "--owner-handle", "Owner A", "--tz", TZ,
                    "--exclude", _excl(tmp_path, ""), "--counterpart-consent", "none")
     assert rows and all(r["author"] == "owner" for r in rows)
+
+
+def test_line_separators_in_a_message_reach_the_freeze_builder_unchanged(tmp_path):
+    said = "one\u2028two\u2029three\x85four"
+    chat = tmp_path / "chats"
+    chat.mkdir()
+    (chat / "chat_with_friend.txt").write_text(IOS + f"[14/01/2024, 10:00:00] Owner A: {said}\n", encoding="utf-8")
+    code, _ = _run_records(tmp_path, chat)
+    assert code == 0
+    assert said in [r["text"] for r in load_ingested(tmp_path / "records.jsonl")]
+
+
+def _run_records(tmp_path: Path, chat: Path, *argv: str) -> tuple[int, Path]:
+    """A WhatsApp import that reads no output file back itself."""
+    key = tmp_path / "pseudonym.key"
+    key.write_bytes(b"k" * 32)
+    out = tmp_path / "records.jsonl"
+    code = main(["--source", "whatsapp", "--input", str(chat), "--owner-handle", "Owner A", "--tz", TZ, "--counterpart-consent",
+                 "context-only", "--judge", "none", "--exclude", _excl(tmp_path, ""), "--out", str(out), "--key-file", str(key), *argv])
+    return code, out
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_the_records_vault_and_coverage_files_are_mode_600(tmp_path, existing):
+    chat = tmp_path / "chats"
+    chat.mkdir()
+    (chat / "chat_with_friend.txt").write_text(IOS, encoding="utf-8")
+    paths = [tmp_path / n for n in ("records.jsonl", "vault.jsonl", "coverage.json")]
+    old = os.umask(0o022)
+    try:
+        if existing:
+            for p in paths:
+                p.write_text("")
+                p.chmod(0o644)
+        code, _ = _run_records(tmp_path, chat, "--vault-out", str(paths[1]), "--coverage", str(paths[2]))
+    finally:
+        os.umask(old)
+    assert code == 0
+    assert [stat.S_IMODE(p.stat().st_mode) for p in paths] == [0o600] * 3
+
+
+def test_a_vault_that_cannot_be_written_leaves_the_old_records_file(tmp_path):
+    chat = tmp_path / "chats"
+    chat.mkdir()
+    (chat / "chat_with_friend.txt").write_text(IOS, encoding="utf-8")
+    (tmp_path / "records.jsonl").write_text("the run before\n", encoding="utf-8")
+    (tmp_path / "vault").mkdir()  # nothing can replace a directory with a file
+    with pytest.raises(OSError):
+        _run_records(tmp_path, chat, "--vault-out", str(tmp_path / "vault"))
+    assert (tmp_path / "records.jsonl").read_text(encoding="utf-8") == "the run before\n"
 
 
 # --- the coverage report -----------------------------------------------------------------------------------

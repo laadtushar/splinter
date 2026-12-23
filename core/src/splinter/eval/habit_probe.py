@@ -28,14 +28,13 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..feedback.export import refuse_public_repo
+from ..private_files import read_rows, refuse_public_repo, write_private
 from ..twin.vignettes import MAX_FIELD_CHARS
 from . import decision_runner as dr
 from . import decisions as dec
 from .elicitation_arms import parse_closed
 from .mqa_score import wilson
-from .questions import write_private
-from .real_decisions import LETTERS, RealDecisionsError, _json_bytes, _jsonl_bytes, _lines, guarded, open_sealed, seal
+from .real_decisions import LETTERS, RealDecisionsError, _json_bytes, _jsonl_bytes, guarded, open_sealed, seal
 
 NO_USUAL = "none"
 
@@ -44,7 +43,7 @@ def build(path: Path, closed: datetime) -> list[dict]:
     """The runner's items, in the file's order and with its option order. RealDecisionsError for the first bad line."""
     as_of = (closed + timedelta(microseconds=1)).isoformat()
     out, seen = [], set()
-    for no, r in _lines(path, "items"):
+    for no, r in read_rows(Path(path), "items", RealDecisionsError):
         at = f"items line {no}"
         opts = r.get("options")
         texts = [r.get("id"), r.get("domain"), r.get("scenario"), *(opts.values() if isinstance(opts, dict) else ())]
@@ -66,7 +65,7 @@ def build(path: Path, closed: datetime) -> list[dict]:
 def load_answers(path: Path, ids: set[str]) -> dict[str, tuple[str, str]]:
     """{id: (choice, usual)} for the answered items."""
     out, seen = {}, set()
-    for no, r in _lines(path, "answers"):
+    for no, r in read_rows(Path(path), "answers", RealDecisionsError):
         at = f"answers line {no}"
         item, choice, usual = r.get("item"), r.get("choice"), r.get("usual")
         if not isinstance(item, str) or item not in ids:

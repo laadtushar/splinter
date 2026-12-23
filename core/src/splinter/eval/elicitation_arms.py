@@ -52,9 +52,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..feedback.export import PublicRepoError, refuse_public_repo
 from ..learners import Evidence, LearnedProfile, PreferenceReranker, Scope
 from ..learners import profile as profile_mod
+from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..store.retrieval import Line, RetrievedUnit, is_empty_media
 from ..twin.brief import BriefError
 from ..twin.guidance import ExemplarSet, GuidanceInput
@@ -605,14 +605,7 @@ def _need(args, flag: str, arm: str):
 
 
 def load_events(path: Path) -> list[dict]:
-    rows = []
-    for no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if line.strip():
-            try:
-                rows.append(json.loads(line))
-            except ValueError:
-                raise ArmError(f"--exemplar-answers line {no}: not JSON") from None
-    return rows
+    return [r for _, r in read_rows(Path(path), "--exemplar-answers", ArmError)]
 
 
 def load_arm_inputs(args, arm: str, owner_id: str) -> ArmInputs:
@@ -682,8 +675,6 @@ def main(argv: Sequence[str] | None = None, *, llm_factory=None) -> int:
             llm = llm_factory()
         data = (build_profile(elicited, llm, model=args.model) if args.cmd == "build-profile"
                 else build_exemplar_profile(exemplars, llm, model=args.model))
-        from .questions import write_private
-
         raw = (json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode("utf-8")
         write_private(args.out, raw)
     except (ArmError, PublicRepoError, FileExistsError, OSError, ValueError) as e:

@@ -85,7 +85,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 
-from ..feedback.export import PublicRepoError
 from ..privacy.detect import Contact, Detector
 from ..privacy.judge import (ASSUMED_DISPUTED_RATE, CHARS_PER_TOKEN, MODEL as JUDGE_MODEL, OUTPUT_TOKENS_PER_MESSAGE,
                              OUTPUT_TOKENS_PER_REQUEST, PANEL_MODELS, CappedClient, CostCapReached, Judge, Turn,
@@ -94,6 +93,7 @@ from ..privacy.names import read_review, with_ticked
 from ..privacy.process import ConsentStatus, RecordOut, VaultItem, process
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
 from ..privacy.sensitive import Kind
+from ..private_files import PublicRepoError, write_private
 from .chat_exclusions import CHAT_SOURCES, ChatExclusions, ExclusionError, load_chat_exclusions
 from .coverage import Coverage, check_path, write_report
 from .ingest import ImportReport, UnknownFormat, ingest
@@ -419,30 +419,30 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
         tally()
         cov.judge = {k: v for k, v in stats.items() if k != "messages_pending"}
     written = vaulted = 0
-    vault_fh = args.vault_out.open("w", encoding="utf-8") if args.vault_out else None
-    try:
-        with args.out.open("w", encoding="utf-8") as out:
-            for i, r in enumerate(raw):
-                cov.parsed(r.source_kind, r.event_date)
-                people = [pseudonyms.for_identity(identity.get(a, "contact:" + normalise_name(a))) for a in r.counterparts]
-                extra = {"counterparts": people}
+    records_out: list[str] = []
+    vault_out: list[str] = []
+    for i, r in enumerate(raw):
+        cov.parsed(r.source_kind, r.event_date)
+        people = [pseudonyms.for_identity(identity.get(a, "contact:" + normalise_name(a))) for a in r.counterparts]
+        extra = {"counterparts": people}
 
-                def write(x: RecordOut, extra=extra) -> None:
-                    out.write(_row(x, extra) + "\n")
+        def write(x: RecordOut, extra=extra) -> None:
+            records_out.append(_row(x, extra) + "\n")
 
-                def vault(x: VaultItem, extra=extra) -> None:
-                    if vault_fh:
-                        vault_fh.write(_row(x, extra) + "\n")
+        def vault(x: VaultItem, extra=extra) -> None:
+            vault_out.append(_row(x, extra) + "\n")
 
-                rep = process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=write, vault=vault,
-                              judge=None if verdicts is None else _verdict(verdicts, i))
-                written += rep.records_written
-                vaulted += rep.vault_items
-                cov.outcome(r.source_kind, written=rep.records_written, vault=rep.vault_items,
-                            consent=rep.dropped_by_consent, rule=rep.dropped_by_rule)
-    finally:
-        if vault_fh:
-            vault_fh.close()
+        rep = process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=write, vault=vault,
+                      judge=None if verdicts is None else _verdict(verdicts, i))
+        written += rep.records_written
+        vaulted += rep.vault_items
+        cov.outcome(r.source_kind, written=rep.records_written, vault=rep.vault_items,
+                    consent=rep.dropped_by_consent, rule=rep.dropped_by_rule)
+    # Written only now, each in one step, so a run that fails leaves each old file whole. The Vault first: a new Records
+    # file is never beside an old Vault that lacks what this run held back.
+    if args.vault_out:
+        write_private(args.vault_out, "".join(vault_out).encode("utf-8"), replace=True)
+    write_private(args.out, "".join(records_out).encode("utf-8"), replace=True)
     print(f"{parser.source_kind}: parsed {report.parsed}, duplicate {report.duplicate}, failed {report.failed}; "
           f"written {written}, vault {vaulted}", file=sys.stderr)
     print("\n".join(cov.lines()))

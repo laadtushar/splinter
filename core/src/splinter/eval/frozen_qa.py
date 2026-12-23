@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from . import counterpart_qa
 from .devset import frozen_t, load_queries, strata_mix, write_anchors
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
@@ -266,9 +267,6 @@ def retrieval_items(manifest: Mapping) -> list[dict]:
 # --- CLI -----------------------------------------------------------------------------------------------------
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from ..feedback.export import PublicRepoError, refuse_public_repo
-    from .questions import write_private
-
     ap = argparse.ArgumentParser(prog="splinter.eval.frozen_qa", description="Draw frozen memory-QA anchors and build their manifest.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     base = argparse.ArgumentParser(add_help=False)
@@ -290,7 +288,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     i.add_argument("--expect-qa-sha256", required=True)
     args = ap.parse_args(argv)
     try:
-        refuse_public_repo(args.out.parent)
+        for path in (args.out, getattr(args, "counts_out", None)):
+            if path is not None:
+                refuse_public_repo(path.parent)
         freeze = load_verified(args.manifest, args.expect_sha256)
         if args.cmd == "items":
             qa = load_verified_frozen_qa(args.qa_manifest, args.expect_qa_sha256, freeze)
