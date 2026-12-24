@@ -1778,6 +1778,15 @@ Found while applying the answers in the entry above. No name is given here.
 - LIMITATION: only the targets are compared. The same words can still stand in a context line, on which no loss is computed. The same thought in other words is not found.
 - OPEN: not run on the real export, which needs the cutoff date.
 
+## 2026-12-24: Amendment 2i corrected: what had already been read of the December exports and the email
+
+- FOUND [Certain: the agent's own command history]: Amendment 2i said that only the names, sizes and dates of the export files had been seen. That was wrong, and so was the same sentence in the filing form. Nothing had been filed. On 2026-12-06 and 2026-12-18 the agent had searched eight daily Instagram exports (1 to 5 and 15 to 17 December). Almost all chat folders were empty; three small message files were copied to its private working folder, two of them from chats without a recorded consent. Their numbers of messages and dates were seen, the last time on 2026-12-23. On 2026-12-06, with the Owner's approval, it had also counted the Owner's sent email threads by recipient and period, and copied part of the email sent up to 2022.
+- CHECKED [Certain: code, git history]: none of it is in the Records. The private import script names neither folder, and no such file was ever committed. T, the sample sizes and the counts of Amendment 2f come from the Records imported before.
+- WHY IT HAPPENED: the sentence was written from the state of the files in Drive, not from the history of what had been read. From now on a statement about what has been seen is checked against that history.
+- CORRECTED too: the daily Instagram exports have been arriving since at least June 2026, not since 28 November; the Google mail file stays on the Owner's computer, not in Drive.
+- ADDED: the groups of recipients whose email is never imported. The Owner decided them on 2026-12-23. The plan did not mention them, although they decide which data enters the study.
+- The filing form and its attachments are made again with the new sha256 of the plan.
+
 ## 2026-12-24: the Gmail import, made ready before the export is opened
 
 - FOUND [Certain: tests on invented mail]: three faults in the Gmail reader. No email has been imported, so no stored Record is affected.
