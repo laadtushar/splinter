@@ -90,7 +90,8 @@ def test_each_try_gets_the_time_that_is_left_and_the_client_adds_no_retries_of_i
         assert call(client) is ANSWER
     assert [o["max_retries"] for o in client.options] == [0, 0, 0] and paid.cost_usd == COST
     left = [o["timeout"] for o in client.options]
-    assert left == sorted(left, reverse=True) and 59 < left[-1] <= 60
+    # rounded: on Windows the clock can stand still for 15 ms, and (now + 60) - now is then 60.00000000000003
+    assert left == sorted(left, reverse=True) and 59 < round(left[-1], 6) <= 60
 
 
 @pytest.mark.parametrize("error, tries", [(APIStatusError(529), 3), (APIStatusError(500), 3), (APIStatusError(429), 3), (APIStatusError(400), 1), (APITimeoutError(), 1)])

@@ -16,7 +16,12 @@ The data stores in scope:
 |---|---|---|
 | Supabase Postgres (one project per Owner) | pseudonymised Records, Grants, consent records, Transcripts, feedback | Supabase email (step 3) |
 | Cloud Run service and its secrets | the database address with the `twin_core` password, the Anthropic key and the Owner config; if set, the JWT secret, the Resend key, the frozen manifest, the Vault index with its key, and the vignette files. The Supabase service-role key and the pseudonym key are never mounted | Google Cloud email (step 3) |
-| Private data repo | real Records, labels, consent records, the pseudonym key | GitHub, or you notice it |
+| Private data repo | real Records, the Vault, labels, consent records, held-out vignettes, the pseudonym key. **The key sits beside the Records: if somebody else has read this repo, treat every hidden name as known** | GitHub (step 3), or you notice it |
+| The Owner's Drive | raw exports, with real names and other people's messages | Google account email, or you notice it |
+| The coding agent's cloud session | working copies of the raw exports, the private data repo and the key | the account at claude.ai, or you notice it |
+| Private pages on claude.ai | vignette and habit questions with the Owner's answers, the paper draft | the account at claude.ai, or you notice it |
+| The Owner's laptop | the Gmail mailbox; after training, adapters, replies and results | you notice it: loss, theft, malware |
+| Modal, from the first real training run | pseudonymised training examples and test prompts, for the length of a run (Amendments 1l, 1m, 2e) | not checked; account email |
 | Artifact `splinter-db-dump` of the private data repo | encrypted daily dump, 30 days, of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
 | Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
 | Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
@@ -31,7 +36,7 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 
 1. **Note the time.** Done when you have a line "aware at <UTC time>" in a private note (not in this repo).
 2. **Pause the service.** Set the Cloud Run service to zero traffic or delete its public access. Done when a request to the Twin URL from outside returns an error, not a reply.
-3. **Revoke keys.** Rotate, in this order: the Supabase service role key and JWT signing keys, the Cloud Run secrets, the Anthropic API key, the Resend API key, the `DUMP_PASSPHRASE` and `SUPABASE_DB_URL` secrets of the private data repository. Revoke any Grantee session you suspect. Done when each old key fails a test call and the new keys are stored only in the secret manager.
+3. **Revoke keys.** Rotate, in this order: the Supabase service role key and JWT signing keys, the Cloud Run secrets, the Anthropic API key, the Resend API key, the `DUMP_PASSPHRASE` and `SUPABASE_DB_URL` secrets of the private data repository. Revoke any Grantee session you suspect. If the private data repo, Drive, the laptop or the cloud session is affected: sign every device out of the Owner's GitHub, Google and Claude accounts, change their passwords, and revoke GitHub tokens, app installations and the Modal token. Done when each old key fails a test call and the new keys are stored only in the secret manager.
 4. **Preserve logs.** Export Supabase, Cloud Run and GitHub Actions logs for the 30 days before the time of awareness. Store them in the private data repo, never in this repo. Done when the export exists and its file hashes are noted.
 5. **Do not delete evidence.** Do not drop tables, rewrite history or delete the artifact until the review in step 7. Done when nothing in the affected stores has been deleted since you noted the time.
 
@@ -49,7 +54,8 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 | Anthropic | Written notice "without undue delay, but in any event within 48 hours" (source S7) | To the account's contact. |
 | Google Cloud (Cloud Run) | Notice "promptly and without undue delay" of a Data Incident, no fixed hours (source S2) | To the "Notification Email Address" set in the Google Cloud Admin Console. |
 | Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | The terms do not say how. Check the account email. |
-| GitHub | Not checked. | Account email. |
+| GitHub | "If GitHub becomes aware of a Security Incident, GitHub will without undue delay" notify, investigate and limit the damage (source S11). No fixed hours. | "in accordance with the notice provisions" of the same terms. Check the account email. |
+| Google Drive, Modal | Not checked. | Account email. |
 
 When a notice arrives:
 
@@ -141,9 +147,10 @@ Within 14 days of containment:
 
 ## Open items
 
-- The address Supabase, Google, Anthropic and Resend send breach notices to is the account email. Check each account's email today and that someone reads it. Done when the list is in the private note.
+- The address Supabase, Google, Anthropic, GitHub, Modal and Resend send breach notices to is the account email. Check each account's email today and that someone reads it. Done when the list is in the private note.
 - The Board's channel is not yet known (step 7.3).
 - The ICO reporting phone line and form were not read this session; use the page in S8.
+- What Google (Drive, a personal account) and Modal publish about telling a customer of a breach was not read.
 
 ## Sources
 
@@ -159,3 +166,4 @@ Read on 2026-12-19. [Certain] = the primary text was read this session.
 - **S8** ICO, Personal data breaches: a guide, https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/personal-data-breaches-a-guide. "You must do this within 72 hours of becoming aware of the breach, where feasible." [Certain]
 - **S9** G.S.R. 843(E), 13 Nov 2025, https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf. "eighteen months from the date of publication of this gazette, on which the provision of sections 3 to 5, sub-sections (1) to (8) and (10) of section 6, sections 7 to 10 ... shall come into force". 13 Nov 2025 plus 18 months is 13 May 2027. [Certain]
 - **S10** Digital Personal Data Protection Rules 2025 (G.S.R. 846(E)), https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf. Rule 1(4): rules 3, 5 to 16, 22 and 23 "eighteen months after the date of publication". Rule 7(1) and 7(2) as quoted above. Rule 16 and the Second Schedule for research. [Certain]
+- **S11** GitHub published terms, https://github.com/customer-terms/github-data-protection-agreement, section 6.A, as quoted in step 3. Read on 2026-12-24. [Certain]

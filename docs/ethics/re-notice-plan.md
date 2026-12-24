@@ -26,7 +26,8 @@ So the new notice (version `<next>`) lists:
 4. How to withdraw: the withdraw button in the chat ends the Grant and erases Transcripts and feedback; the same ease as agreeing. Plus a second route (email the Owner) for a Grantee who cannot open the chat.
 5. How to exercise rights (see the existing notice for access and erasure), and how to complain to the Data Protection Board of India. Also, for UK Grantees, to the ICO. Done when both are named with the current official address, checked in the week of sending.
 6. The contact for questions: the Owner's contact as in the current notice. Placeholder here: `<Owner contact>`.
-7. How a breach would be told: by email to the address they sign in with (`docs/runbooks/breach.md`).
+7. Who else processes the text and where it is kept: the kinds of companies (hosting, email, language models), that names are replaced first where they are, and the countries. The current notice does not say this (found 2026-12-24).
+8. How a breach would be told: by email to the address they sign in with (`docs/runbooks/breach.md`).
 
 Each item is checked against the text above by the ethics reviewer before sending. Done when the reviewer has signed the draft in the private note.
 
