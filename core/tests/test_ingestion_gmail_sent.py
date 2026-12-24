@@ -24,7 +24,7 @@ from test_ingestion_gmail import FRIEND, OWNER, OWNER2, _mbox, _msg, _parse, _re
 DAY = datetime(2024, 5, 1, 10, 0, tzinfo=UTC)
 SENT = {"X-Gmail-Labels": "Sent,Important", "X-GM-THRID": "17"}
 THEIRS = "QUOKKA"  # stands in every text the Owner did not write
-CLIENT = "Ana Client <ana@clients.example>"
+CLIENT = "Ana Client <ana@clients.example.org>"
 
 
 def _attached(kind: str) -> EmailMessage:
@@ -72,7 +72,7 @@ def _key(r):
 
 def _never(tmp_path: Path) -> Path:
     p = tmp_path / "gmail.txt"
-    p.write_text("clients.example  # left out\n", encoding="utf-8")
+    p.write_text("clients.example.org  # left out\n", encoding="utf-8")
     return p
 
 
@@ -82,7 +82,7 @@ def test_the_parts_import_to_the_same_records_as_the_whole_mailbox(tmp_path, cap
     assert gs.main([str(box), "--never", str(_never(tmp_path))]) == 0
     parts = _unzip(tmp_path / "splinter-gmail")
     got = [r for p in parts for r in _records(p)]
-    want = _records(box, exclude=frozenset({"clients.example"}))
+    want = _records(box, exclude=frozenset({"clients.example.org"}))
     assert len(parts) > 1 and all(p.stat().st_size <= 2500 for p in parts)
     assert [_key(r) for r in got] == [_key(r) for r in want] and len(want) == 10
     printed = capsys.readouterr().out
@@ -94,7 +94,7 @@ def test_nothing_that_is_not_the_owners_own_words_is_written(tmp_path):
     assert gs.main([str(box), "--never", str(_never(tmp_path))]) == 0
     text = "\n".join(p.read_bytes().decode() + "\n".join(r.body for r in _records(p)) for p in _unzip(tmp_path / "splinter-gmail"))
     assert THEIRS in box.read_text(encoding="utf-8") and THEIRS not in text
-    assert "clients.example" not in text and "Subject:" not in text and "X-Gmail-Labels" not in text and "Lunch" not in text
+    assert "clients.example.org" not in text and "Subject:" not in text and "X-Gmail-Labels" not in text and "Lunch" not in text
 
 
 def test_the_first_run_writes_the_list_of_people_and_no_message(tmp_path, capsys):
@@ -103,8 +103,8 @@ def test_the_first_run_writes_the_list_of_people_and_no_message(tmp_path, capsys
     out = tmp_path / "splinter-gmail"
     assert [p.name for p in out.iterdir()] == ["recipients.csv"]
     rows = {r["address"]: r for r in csv.DictReader(io.StringIO((out / "recipients.csv").read_text(encoding="utf-8-sig")))}
-    assert set(rows) == {"sam@example.com", "zoe@example.net", "ana@clients.example"}
-    assert rows["ana@clients.example"] == {"address": "ana@clients.example", "names": "Ana Client | Ana", "messages": "2", "first": "2024-05-01",
+    assert set(rows) == {"sam@example.com", "zoe@example.net", "ana@clients.example.org"}
+    assert rows["ana@clients.example.org"] == {"address": "ana@clients.example.org", "names": "Ana Client | Ana", "messages": "2", "first": "2024-05-01",
                                            "last": "2024-05-01", "sent_from": OWNER}
     assert rows["sam@example.com"]["sent_from"] == f"{OWNER2} | {OWNER}" and rows["zoe@example.net"]["names"] == "Zoë Example | Zoë"
     text = (out / "recipients.csv").read_text(encoding="utf-8")
@@ -155,7 +155,7 @@ def test_only_the_wanted_messages_are_read_whole(tmp_path, monkeypatch):
     assert gs.main([str(box), "--never", str(_never(tmp_path))]) == 0
     assert len(read) == 11 and len(list(mailbox.mbox(box))) == 17  # ten written, and the invitation
     read.clear()
-    _parse(box, exclude=frozenset({"clients.example"}))
+    _parse(box, exclude=frozenset({"clients.example.org"}))
     assert len(read) == 11
 
 
