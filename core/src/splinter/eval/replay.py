@@ -681,7 +681,7 @@ def _readers_of(path: Path | None) -> tuple[list[dict], Any]:
 
     if on_modal():
         raise ReplayInputError("raters read this run's style and opinion replies, which are checked against the Vault index: it is never "
-                               "sent to Modal, so replay these items on the Owner's machine")
+                               "sent to a rented GPU, so replay these items on the Owner's machine, not on Modal")
     if path is None:
         raise ReplayInputError("raters read this run's style and opinion replies, which are written under a friend's rules: give "
                                "--roster, the rating roster")
