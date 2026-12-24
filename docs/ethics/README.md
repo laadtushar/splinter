@@ -1,6 +1,6 @@
 # Ethics
 
-Planned, not yet written: DPIA, ethics review application and approval, third-party handling policy. The rating notice every rater agrees to is drafted (`core/src/splinter/twin/templates/rating_notice.txt`) and has had no ethics review. Written so far: the documents below.
+A data protection impact assessment is drafted and not signed. It is in the Owner's private data repository, because it says where private data is kept and how it is protected; a summary can go with the paper. Planned, not yet written: the ethics review application and its approval, and the procedure that removes one person's messages from the Records. The rating notice every rater agrees to is drafted (`core/src/splinter/twin/templates/rating_notice.txt`) and has had no ethics review. Written so far: the documents below.
 
 ## Documents
 

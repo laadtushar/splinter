@@ -1778,6 +1778,13 @@ Found while applying the answers in the entry above. No name is given here.
 - LIMITATION: only the targets are compared. The same words can still stand in a context line, on which no loss is computed. The same thought in other words is not found.
 - OPEN: not run on the real export, which needs the cutoff date.
 
+## 2026-12-24: the breach runbook names every place private data is kept; an impact assessment is drafted
+
+- FOUND [Certain: read]: the breach runbook listed the private repository and the services of the live site, but not the Owner's Drive, the laptop, the coding agent's cloud session, the private web pages or Modal. ADDED, with what each holds and what to do first. GitHub's published breach terms were read and are quoted.
+- FOUND: the data protection impact assessment that `legal-pii.md` calls "likely mandatory" had never been written, and no issue said so. The ICO's list names AI combined with sensitive or matched data. A draft is in the Owner's private repository. It follows the ICO's seven steps, and it is late: the ICO says to start before the processing does.
+- STATED by the Owner on 2026-12-24, asked directly: the people who wrote to the Owner on LinkedIn were asked and agreed to their messages being used. Until then the consent list held only the Owner's own approval for them. Consent levels are recorded as the Owner reports them.
+- OPEN: a tested procedure that removes one person's messages everywhere; the notice of 1 March 2027 has to say that companies process the text and where it is kept.
+
 ## 2026-12-24: the plan checked against the record of what was done; every stored message sorted again (Amendment 2j)
 
 - WHY: the sentence corrected in Amendment 2i, item 1 had described the files and not what was done with them. So the claims of the plan, the filing form and the paper about what was read, labelled, checked or kept were compared with the agent's command history and the stored data. Nothing had been filed.
