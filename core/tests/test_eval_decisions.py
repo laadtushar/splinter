@@ -11,6 +11,7 @@ import pytest
 
 from splinter.eval import decisions as d
 from splinter.eval.decisions import Answer, Bank, Item, Reply
+from file_modes import owner_only
 
 
 def test_mcnemar_is_the_exact_binomial_tail():
@@ -164,7 +165,7 @@ def test_cli_seals_then_scores_and_the_report_holds_no_item_id(tmp_path):
                    *reps, "--report-out", str(report)]) == 0
     text = report.read_text()
     assert '"H9"' in text and "s0" not in text and "synthetic" not in text
-    assert oct(report.stat().st_mode & 0o777) == "0o600"
+    assert owner_only(report)
     assert json.loads(text)["tests"]["H9"]["passed"] is True
 
 

@@ -14,6 +14,7 @@ from splinter.eval import decision_runner as dr
 from splinter.eval import decisions as dec
 from splinter.eval import real_decisions as rd
 from splinter.eval.mqa_score import wilson
+from file_modes import owner_only
 
 AS_OF = CLOSED + timedelta(microseconds=1)
 
@@ -96,7 +97,7 @@ def test_build_run_seal_score_end_to_end(tmp_path, capsys):
     assert not any("family" in k or "p_" in k for k in got)
     assert "zz" not in report.read_text() + printed and not any(r["id"] in report.read_text() + printed for r in read(built.items))
     for p in (built.items, built.answers, seal, report):
-        assert p.stat().st_mode & 0o777 == 0o600
+        assert owner_only(p)
 
 
 def test_the_items_hold_no_answer_and_no_time_of_a_decision(tmp_path, capsys):

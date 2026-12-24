@@ -15,6 +15,7 @@ from splinter.eval import rating_trials as rt
 from splinter.eval.testset import canonical_bytes, manifest_hash
 
 from test_rating_trials import make_world, plan, reader, roster, sha
+from file_modes import owner_only
 
 N_TOPIC = 40
 
@@ -203,7 +204,7 @@ def test_the_owners_candidate_list_lists_nothing_until_a_line_is_uncommented(tmp
             "--out", out]
     assert rt.main([str(a) for a in args]) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert printed == {"topic_items": 3, "not_showable": 0, "out_sha256": sha(out.read_bytes())} and oct(out.stat().st_mode)[-3:] == "600"
+    assert printed == {"topic_items": 3, "not_showable": 0, "out_sha256": sha(out.read_bytes())} and owner_only(out)
     assert rt.read_allowlist(out.read_bytes(), manifest) == {}
     lines = out.read_text().splitlines()
     assert any("linkedin_post 2026-11-03: my own post second line own-000" in x for x in lines)

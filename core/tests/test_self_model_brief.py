@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +16,7 @@ from splinter.eval import self_model_brief as smb
 from splinter.eval.questions import CostCapReached
 from splinter.eval.testset import Candidate, FrozenTestSet, manifest_hash
 from splinter.twin.brief import BriefError, load_brief, meta_path, text_sha256
+from file_modes import owner_only
 
 REPO = Path(__file__).resolve().parents[2]
 T = "2026-05"
@@ -215,7 +215,7 @@ def test_a_failed_or_refused_call_or_thin_inputs_write_nothing(world):
 def test_the_brief_is_written_mode_600_sealed_by_sha256_and_described_by_counts_only(world):
     rc, out, err = run(build_args(world), FakeBrief())
     assert rc == 0, err
-    assert stat.S_IMODE(world.out.stat().st_mode) == 0o600 == stat.S_IMODE(meta_path(world.out).stat().st_mode)
+    assert owner_only(world.out) and owner_only(meta_path(world.out))
     sha = json.loads(out)["brief_sha256"]
     assert sha == text_sha256(BRIEF) == __import__("hashlib").sha256(world.out.read_bytes()).hexdigest()
     meta = json.loads(meta_path(world.out).read_text())
@@ -233,9 +233,10 @@ def test_verify_and_load_refuse_a_wrong_hash_an_edited_file_loose_permissions_an
     sha = text_sha256(BRIEF)
     assert run(["verify", "--brief", world.out, "--expect-sha256", "0" * 64])[0] == 2
     assert run(["verify", "--brief", world.out, "--expect-sha256", "not-a-sha"])[0] == 2
-    os.chmod(world.out, 0o644)
-    with pytest.raises(BriefError, match="mode 600"):
-        load_brief(world.out, sha)
+    if os.name == "posix":  # Windows files have no mode
+        os.chmod(world.out, 0o644)
+        with pytest.raises(BriefError, match="mode 600"):
+            load_brief(world.out, sha)
     os.chmod(world.out, 0o600)
     meta = json.loads(meta_path(world.out).read_text())
     meta_path(world.out).write_text(json.dumps({**meta, "brief_sha256": "1" * 64}))

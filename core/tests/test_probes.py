@@ -6,7 +6,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-import stat
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from splinter.eval import decisions as d
 from splinter.eval import probes, questions
 from splinter.eval.testset import Candidate
 from twin_ask_fixtures import FakeAnthropic
+from file_modes import owner_only
 
 REPO = Path(probes.__file__).resolve().parents[4]
 ARMS = ("W1", "E3")
@@ -123,7 +123,7 @@ def test_probes_are_drafted_reviewed_and_applied_with_the_question_tools_machine
     assert (summary["approved"], summary["edited"], summary["rejected"], summary["unreviewed"]) == (2, 1, 1, 1)
     assert summary["prompt_kind"] == "presence" and summary["prompt_sha256"] == questions.PRESENCE_PROMPT_SHA256
     assert summary["out_sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert owner_only(out)
     assert "does not state" not in (tmp_path / "presence_review.csv.README.txt").read_text().lower()
     _apply(tmp_path, "absence", _cands("abs", 2))
     assert "NO Evidence" in (tmp_path / "absence_review.csv.README.txt").read_text()
@@ -146,7 +146,7 @@ def test_a_probe_kind_is_refused_outside_its_set_and_sends_its_own_prompt(tmp_pa
 
 def test_manifest_round_trip_and_digests(tmp_path):
     m, sha, man = _built(tmp_path)
-    assert stat.S_IMODE(m.stat().st_mode) == 0o600
+    assert owner_only(m)
     assert man["counts"] == {"presence": 4, "absence": 12} and man["planned"] == {"presence": 60, "absence": 60}
     assert man["shortfall"] == {"presence": 56, "absence": 48}
     assert man["prompts"]["presence"]["prompt_sha256"] == questions.PRESENCE_PROMPT_SHA256
@@ -265,7 +265,7 @@ def test_the_sheet_has_no_arm_and_the_key_has_everything_else(tmp_path):
     assert {k["arm"] for k in krows} == set(ARMS) and {k["results_sha256"] for k in krows} == {hashlib.sha256(res[a].read_bytes()).hexdigest() for a in ARMS}
     assert {k["manifest_sha256"] for k in krows} == {sha} and {k["probe_kind"] for k in krows} == {"presence", "absence"}
     assert [k["arm"] for k in krows[:8]] != sorted(k["arm"] for k in krows[:8]) or len({k["arm"] for k in krows[:8]}) > 1  # shuffled, not by arm
-    assert stat.S_IMODE(sheet.stat().st_mode) == 0o600 and stat.S_IMODE(key.stat().st_mode) == 0o600
+    assert owner_only(sheet) and owner_only(key)
     assert probes.main(["sheet", "--manifest", str(m), "--expect-sha256", sha, *_args(*res.items()), "--sheet-out", str(sheet), "--key-out", str(key)]) == 2
     # the intra-rater tooling of Amendment 1h reads this sheet unchanged
     from splinter.eval import mqa_score
@@ -307,7 +307,7 @@ def test_h10a_counts_and_p_match_the_exact_binomial_tail(tmp_path):
     assert r["absence"]["W1"]["answered"] == 9 and r["absence"]["W1"]["labels"]["UNSURE"] == 2 and r["absence"]["E3"]["answered"] == 3
     assert r["presence"]["W1"]["answer_rate"] == 1.0 and r["presence"]["E3"]["answer_rate"] == 0.0 and "p_one_sided" not in r["presence"]["W1"]
     text = rep.read_text()
-    assert "invented" not in text and "probe_id" not in text and stat.S_IMODE(rep.stat().st_mode) == 0o600
+    assert "invented" not in text and "probe_id" not in text and owner_only(rep)
 
 
 def test_correct_and_wrong_both_count_as_an_answer_and_nothing_else_does():

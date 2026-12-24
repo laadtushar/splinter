@@ -29,6 +29,7 @@ from test_rating_sittings_topic import build as build_topic, topic_world  # noqa
 from test_rating_trials import build, make_world, roster  # noqa: E402
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic  # noqa: E402
 from twin_fixtures import OWNER_A, OWNER_B  # noqa: E402
+from file_modes import owner_only  # noqa: E402
 
 pytestmark = pytest.mark.needs_pgvector_08
 G0 = "00000000-0000-4000-8000-0000000000e0"
@@ -138,7 +139,7 @@ def test_build_load_rate_release_export_score(world, trials):
     assert cli("release", "--analysis-commit", COMMIT)[0] == 0
     assert cli("release", "--analysis-commit", "b" * 40)[0] == 2  # the record is not changed
     assert cli("export", "--out", out, "--covariates-out", cov) == (0, {"analysis_commit": COMMIT, "ratings": 720, "raters_with_covariates": 2})
-    assert cli("export", "--out", out)[0] == 2 and out.stat().st_mode & 0o777 == 0o600
+    assert cli("export", "--out", out)[0] == 2 and owner_only(out)
     assert json.loads(cov.read_text().splitlines()[0]) == {"rater_id": "g0", "texting_frequency": 4, "ai_familiarity": 6, "looked_up": False}
 
     key, files = trials

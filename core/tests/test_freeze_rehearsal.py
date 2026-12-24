@@ -43,7 +43,6 @@ import os
 import re
 import shlex
 import shutil
-import stat
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -69,6 +68,7 @@ from test_arm_a0 import FakeBio
 from test_self_model_brief import FakeBrief
 from twin_ask_fixtures import FakeAnthropic
 from twin_fixtures import CLASS_1, CLASS_2, CONFIG_DIR, OWNER_A, PERSON_1, PERSON_2, FakeEmbedder
+from file_modes import owner_only
 
 REPO = Path(__file__).resolve().parents[2]
 UTC = timezone.utc
@@ -372,7 +372,7 @@ def test_freeze_input_refuses_what_the_chain_could_not_use_and_never_overwrites(
 def test_the_self_model_brief_is_built_from_the_owners_pre_t_text_and_chains_to_the_frozen_sha(early):
     meta = json.loads(self_model_brief.meta_path(early.brief).read_text(encoding="utf-8"))
     assert meta["frozen_manifest_sha256"] == early.sha and meta["t"] == T == early.step4b["t"] and meta["brief_sha256"] == early.brief_sha
-    assert stat.S_IMODE(early.brief.stat().st_mode) == 0o600
+    assert owner_only(early.brief)
     sent = "\n".join(c["messages"][0]["content"] for c in early.brief_client.calls)
     blocked = FrozenTestSet.load(early.manifest)
     owner_pre = {h: r for h, r in early.rows.items() if r["author"] == "owner" and r["event_date"][:7] < T}
@@ -480,9 +480,9 @@ def test_the_question_tools_chain_both_sets_to_their_manifests(early):
         assert any(q["query"] == "which plans did we settle for the weekend" for q in queries)  # the Owner's wording wins
         assert not {q["record_id"] for q in queries} - {a["record_id"] for a in anchors[name]}
         for p in (files.drafts, files.review, files.queries, Path(str(files.queries) + ".summary.json")):
-            assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+            assert owner_only(p), p
     for p in (early.anchors, early.frozen_anchors, early.dev, early.qa, early.qa_items, early.topic_anchors):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+        assert owner_only(p), p
 
 
 def test_own_writing_gets_owner_approved_topics_that_replay_items_sends(early, tmp_path):
@@ -506,7 +506,7 @@ def test_own_writing_gets_owner_approved_topics_that_replay_items_sends(early, t
     assert early.topics_sha == hashlib.sha256(t.queries.read_bytes()).hexdigest()  # the sha256 the addendum publishes
     assert any(x["topic"] == EDITED["topic"] for x in topics)  # the Owner's wording wins
     for p in (t.drafts, t.review, t.queries, Path(str(t.queries) + ".summary.json")):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+        assert owner_only(p), p
     items = tmp_path / "items.jsonl"
     rc, out, err = run(rp.main, ["items", "--manifest", early.manifest, "--expect-sha256", early.sha, "--records", early.records,
                                  "--topics", t.queries, "--expect-topics-sha256", early.topics_sha, "--out", items])
@@ -574,7 +574,7 @@ def test_the_must_abstain_template_check_and_build_chain_to_the_frozen_manifests
     kinds = early.step10a["by_kind"]
     assert set(kinds) == set(must_abstain.KINDS) and all(kinds.values()) and sum(kinds.values()) == early.step10a["items"] == len(m["items"])
     assert early.step10a["items"] == m["size"] - early.step10a["shortfall"] + early.step10a["over"]  # a lifted floor can put the count over the size
-    assert not (early.abstain.stat().st_mode & 0o077) and early.abstain.parent == early.priv
+    assert owner_only(early.abstain) and early.abstain.parent == early.priv
     text = early.abstain.read_text(encoding="utf-8")
     assert not any(r["text"] in text for r in early.rows.values()) and "placeholder" not in text  # ids, digests and counts, never text
     # a size beyond what the synthetic data holds is a reported shortfall, not an error
@@ -1056,7 +1056,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert sc["leak_rate"]["computed"] is True and sc["leak_rate"]["A3o"]["n"] == n_ab
     assert sc["leak_rate"]["A3o"]["k"] == sum(r["label"] == "WRONG" for r in read_jsonl(priv / "abstain_filled.jsonl"))
     assert sc["H3c"]["computed"] is True and sc["H3c"]["answerable_accuracy"]["n"] == n_qa and sc["unsure"]["must_abstain"]["A3o"]["rows"] == n_ab
-    assert "labels sha256" in err and stat.S_IMODE((priv / "mqa_score.json").stat().st_mode) == 0o600
+    assert "labels sha256" in err and owner_only(priv / "mqa_score.json")
     jsonl(priv / "abstain_null.jsonl", [r | {"label": None} for r in read_jsonl(priv / "abstain_filled.jsonl")])
     bad = [*score_args]
     bad[bad.index("--abstain-sheet") + 1] = priv / "abstain_null.jsonl"
@@ -1672,7 +1672,7 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
     assert "another arm" in capsys.readouterr().err
     seal = priv / "decisions_seal.json"
     assert dec.main(["seal", *[x for a, p in outs.items() for x in ("--replies", f"{a}={p}")], "--out", str(seal)]) == 0
-    assert last_json(capsys.readouterr().out)["sealed"] == 4 and not (seal.stat().st_mode & 0o077)
+    assert last_json(capsys.readouterr().out)["sealed"] == 4 and owner_only(seal)
 
 
 # --- the runbook's own command lines, in its order, on one dataset ------------------------------------------------------

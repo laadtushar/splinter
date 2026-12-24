@@ -6,7 +6,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import stat
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from splinter.eval.frozen import FreezeError, load_verified
 from splinter.eval.retrieval_select import frozen_items
 from splinter.eval.testset import Candidate, canonical_bytes, exchange_context, manifest_hash, manifest_item
 from twin_ask_fixtures import FakeAnthropic
+from file_modes import owner_only
 
 REPO = Path(questions.__file__).resolve().parents[4]
 PSEUDO = "Person-abcdefgh"  # the Pseudonymiser's shape: prefix and 8 base32 characters (invented)
@@ -123,7 +123,7 @@ def test_outputs_are_mode_600_and_never_overwritten(tmp_path, world):
     assert questions.main(["review", "--drafts", str(tmp_path / "drafts.jsonl"), "--records", str(records), "--out", str(out)]) == 0
     guide = tmp_path / "review.csv.README.txt"
     for p in (tmp_path / "drafts.jsonl", out, guide):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+        assert owner_only(p)
     assert "Person-xxxxxxxx" in guide.read_text() and "edited_query" in guide.read_text()
     assert questions.main(["review", "--drafts", str(tmp_path / "drafts.jsonl"), "--records", str(records), "--out", str(out)]) == 2
 
@@ -305,7 +305,7 @@ def test_draft_review_apply_round_trip_through_the_cli_feeds_devset_build(tmp_pa
     summary = json.loads(capsys.readouterr().out)
     assert (summary["approved"], summary["edited"], summary["rejected"]) == (1, 1, 1) and summary["unreviewed"] == len(rows) - 3
     assert json.loads((tmp_path / "dev_queries.jsonl.summary.json").read_text())["share_edited"] == 0.5
-    assert stat.S_IMODE(queries.stat().st_mode) == 0o600
+    assert owner_only(queries)
     assert len(devset.load_queries(queries)) == 2
     assert devset.main(["build", *base, "--queries", str(queries), "--out", str(tmp_path / "dev.json")]) == 0
     m = json.loads((tmp_path / "dev.json").read_text())
@@ -343,7 +343,7 @@ def test_frozen_and_dev_anchors_feed_the_same_question_tool(tmp_path, world):
     frz_rows = [json.loads(x) for x in (tmp_path / "frozen_anchors.jsonl").read_text().splitlines()]
     assert {tuple(sorted(r)) for r in dev_rows} == {tuple(sorted(r)) for r in frz_rows} == {tuple(sorted(questions.ANCHOR_FIELDS))}
     assert not {r["record_id"] for r in dev_rows} & {r["record_id"] for r in frz_rows}
-    assert stat.S_IMODE((tmp_path / "frozen_anchors.jsonl").stat().st_mode) == 0o600
+    assert owner_only(tmp_path / "frozen_anchors.jsonl")
     fake = FakeAnthropic(question=lambda kw: {"question": "which plan was agreed", "answerable": True})
     for name in ("dev", "frozen"):
         assert questions.main(["draft", "--anchors", str(tmp_path / f"{name}_anchors.jsonl"), "--records", str(records), "--set", name,

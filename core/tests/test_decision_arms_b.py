@@ -23,6 +23,7 @@ from splinter.learners.feedback import decision_pair
 from splinter.twin.guidance import ExemplarSet
 from splinter.twin.vignettes import HeldOutSet, VignetteBank
 from test_eval_decisions import _arm, _bank
+from file_modes import owner_only
 
 WORDS = ("walk", "read", "cook", "call", "save", "rest")
 
@@ -175,7 +176,7 @@ def test_the_exemplar_profile_cli_writes_the_file(tmp_path, capsys):
     out = tmp_path / "p.json"
     rc = ea.main(["build-exemplar-profile", "--exemplar-bank", str(f.bank), "--exemplar-answers", str(f.answers),
                   "--heldout-manifest", str(f.manifest), "--out", str(out)], llm_factory=FakeProfileLLM)
-    assert rc == 0 and out.stat().st_mode & 0o777 == 0o600
+    assert rc == 0 and owner_only(out)
     assert json.loads(capsys.readouterr().out)["exemplar_pairs"] == 2
 
 

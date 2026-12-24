@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-import stat
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -16,6 +15,7 @@ import pytest
 from splinter.voice import export as ex
 from splinter.voice import render
 from voice_fixtures import BASE, OWNER, T, frozen, grants, rec, rid, write_frozen, write_grants, write_records
+from file_modes import owner_only
 
 REPO = Path(ex.__file__).resolve().parents[4]
 G = grants(("general", "work"), ("general", "friends"))  # every Grant holds "general" only in common
@@ -314,7 +314,7 @@ def test_cli_writes_a_private_manifest_and_examples_and_the_trainer_reads_them_b
     manifest, examples, sha = ex.load_training_dir(out)
     assert summary["n_examples"] == manifest["n_examples"] == len(examples) == 3
     assert summary["manifest_sha256"] == sha and manifest["cutoff_T"] == "2026-03-01T00:00:00+00:00"  # from the frozen manifest's t
-    assert stat.S_IMODE((out / "train.jsonl").stat().st_mode) == 0o600
+    assert owner_only(out / "train.jsonl")
     assert ex.main(["--out", str(out), *cli_inputs(tmp_path)]) == 2  # nothing is overwritten
 
 
@@ -384,7 +384,7 @@ def test_cli_removes_the_repeated_reply_keeps_the_short_one_and_flags_the_near_o
     assert report["counts"]["flagged_items"]["by_kind"] == {"style_pairwise": 1}
     assert b"umbrella" not in data and b"manifest:" not in data
     for f in ("overlap.json", "overlap_flagged_items.txt"):
-        assert stat.S_IMODE((out / f).stat().st_mode) == 0o600
+        assert owner_only(out / f)
     again = tmp_path / "again"
     assert ex.main(["--out", str(again), *overlap_inputs(tmp_path)]) == 0
     assert all((out / f.name).read_bytes() == f.read_bytes() for f in again.iterdir())

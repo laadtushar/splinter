@@ -33,7 +33,7 @@ You need: an NVIDIA driver that supports CUDA 12.8 or newer; Python 3.12 or newe
 nvidia-smi
 ```
 
-2. Make the environment and install. Run from `core/` in your clone of this repo. The `train` extra is `transformers==4.57.6`, `peft==0.22.0`, `bitsandbytes==0.51.0` and `accelerate==1.16.0` (the versions measured on Modal, `core/pyproject.toml`); torch is installed separately from the cu128 index, as that file says. The chain after training needs the other extras too (`db`, `serve`, `bench`: `freeze-day.md` step 1), so install them in the same environment.
+2. Make the environment and install. Run from `core/` in your clone of this repo. On Windows, a clone made before 2026-12-24 has changed line ends, and files that are checked by their sha256 are refused: clone again. The `train` extra is `transformers==4.57.6`, `peft==0.22.0`, `bitsandbytes==0.51.0` and `accelerate==1.16.0` (the versions measured on Modal, `core/pyproject.toml`); torch is installed separately from the cu128 index, as that file says. The chain after training needs the other extras too (`db`, `serve`, `bench`: `freeze-day.md` step 1), so install them in the same environment.
 
 Linux/WSL:
 

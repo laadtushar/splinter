@@ -17,6 +17,7 @@ import pytest
 from splinter.ingestion.cli import main
 from splinter.privacy.judge import (MODEL, PANEL_MODELS, SYSTEM, CappedClient, CostCapReached, panel_judge,
                                     prompt_sha256)
+from file_modes import owner_only
 
 TZ = "Europe/London"
 SECRET_KEY = "planted-test-key-never-printed-0123456789"  # not key-shaped, so no secret scanner flags it
@@ -379,7 +380,7 @@ def test_a_stopped_run_goes_on_from_its_saved_replies(tmp_path, capsys, workers)
     refused = PanelClient(DISPUTE, stop={SECOND: "refusal"})
     code, _, paths = _run(a, *argv, client=refused)
     assert code == 3 and not any(paths[k].exists() for k in ("out", "vault", "cov"))
-    assert replies.stat().st_mode & 0o777 == 0o600
+    assert owner_only(replies)
     spent = sum(json.loads(x)["usd"] for x in replies.read_text().splitlines())
     with replies.open("a") as fh:
         fh.write('{"request": "half a li')  # killed while writing

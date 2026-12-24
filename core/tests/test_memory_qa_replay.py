@@ -246,7 +246,7 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_only_the_replay_imports_the_evaluation_index():
-    users = sorted(str(p.relative_to(PACKAGE)) for p in PACKAGE.rglob("*.py")
+    users = sorted(p.relative_to(PACKAGE).as_posix() for p in PACKAGE.rglob("*.py")
                    if p.name != "evaluation.py" and any(m.endswith("evaluation") and "store" in m or m == ".evaluation" for m in _imports(p)))
     assert users == ["eval/replay.py"], users
     assert "evaluation" not in (PACKAGE / "twin" / "serve.py").read_text() and "evaluation" not in (PACKAGE / "twin" / "app.py").read_text()

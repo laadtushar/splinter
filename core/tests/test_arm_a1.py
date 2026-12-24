@@ -11,7 +11,6 @@ import contextlib
 import io
 import json
 import os
-import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,6 +30,7 @@ from splinter.voice.generate import LocalGenerator, render_prompt  # noqa: E402
 from test_voice_generate import FakeBackend  # noqa: E402
 from twin_ask_fixtures import FakeAnthropic, config, contract  # noqa: E402
 from twin_fixtures import OWNER_A  # noqa: E402
+from file_modes import owner_only  # noqa: E402
 
 A, B, C = "aa" * 32, "bb" * 32, "cc" * 32
 FROZEN = FrozenTestSet([A, B], sha256="0" * 64, context_ids=[C])
@@ -250,7 +250,7 @@ def test_past_the_step_down_level_a1_uses_the_step_down_model_and_the_run_stops(
 
 def test_a1_results_are_mode_600_and_refused_in_the_public_repo(tmp_path, capsys):
     _, _, _, (twin_out, a1_out) = run_both(tmp_path)
-    assert stat.S_IMODE(os.stat(a1_out).st_mode) == 0o600 and stat.S_IMODE(os.stat(twin_out).st_mode) == 0o600
+    assert owner_only(a1_out) and owner_only(twin_out)
     m = {"items": [{"kind": "style_pairwise", "record_ids": [A], "context_ids": [C]}, {"kind": "style_pairwise", "record_ids": [B]}]}
     mpath = tmp_path / "m.json"
     mpath.write_text(json.dumps(m))

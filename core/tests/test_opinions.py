@@ -12,6 +12,7 @@ from splinter.eval import opinions
 from splinter.eval import replay as rp
 from splinter.eval.frozen import FreezeError
 from splinter.eval.testset import manifest_hash
+from file_modes import owner_only
 
 AS_OF = "2026-12-01T09:00:00+05:30"
 ARM_FLAGS = {"A2": ("--generator", "local", "--arm", "A2"), "A3": ("--generator", "local")}
@@ -43,7 +44,7 @@ def test_build_seals_the_prompts_and_keeps_the_answers_apart(tmp_path, capsys):
     assert "SECRET-ANSWER" not in data + out and "synthetic prompt" not in out
     answers = [json.loads(x) for x in (tmp_path / "answers.jsonl").read_text().splitlines()]
     assert [a["item_id"] for a in answers] == [it["item_id"] for it in m["items"]] and answers[0]["real_answer"] == "SECRET-ANSWER 0"
-    assert all(oct((tmp_path / f).stat().st_mode)[-3:] == "600" for f in ("om.json", "answers.jsonl"))
+    assert all(owner_only(tmp_path / f) for f in ("om.json", "answers.jsonl"))
     assert opinions.load_verified(tmp_path / "om.json", report["opinion_manifest_sha256"]).manifest == m
     assert opinions.main(build_argv(tmp_path)) == 2 and "two new files" in capsys.readouterr().err  # never overwritten
     assert opinions.main(build_argv(tmp_path, count=59, out=tmp_path / "x", answers_out=tmp_path / "x")) == 2

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="a bash script, run in Cloud Shell or on Linux")
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "alert_on_errors.sh"
 ENV = {"GCP_PROJECT": "example-project", "SERVICE_NAME": "twin-core-test", "ALERT_EMAIL": "alerts@example.com"}
 STUB = r'''#!/usr/bin/env python3

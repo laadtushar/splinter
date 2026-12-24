@@ -8,7 +8,6 @@ import hashlib
 import json
 import math
 import random
-import stat
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,7 @@ import pytest
 from splinter.voice import audit as au
 from splinter.voice import verify_fixture as vf
 from splinter.voice.export import TRAIN_FILE, load_training_dir
+from file_modes import owner_only
 
 REPO = Path(au.__file__).resolve().parents[4]
 FAIL_SCORE, OTHER_SCORE = -5.0, -50.0
@@ -224,7 +224,7 @@ def test_report_holds_aggregates_and_hashes_only(tmp_path):
     hashes = {k: rep[k] for k in ("config_sha256", "source_manifest_sha256", "audit_manifest_sha256", "canaries_sha256", "adapter_sha256", "template_sha256")}
     assert all(len(v) == 64 and int(v, 16) >= 0 for v in hashes.values()) and len({*hashes.values()}) == 6 and len(rep["overlap"]["replies_sha256"]) == 64
     assert rep["source_manifest_sha256"] == load_training_dir(src)[2] and rep["where"] == "modal" and rep["config_sha256"] == au.config_sha256(cfg)
-    assert stat.S_IMODE((tmp_path / "out" / "report.json").stat().st_mode) == 0o600
+    assert owner_only(tmp_path / "out" / "report.json")
     assert (tmp_path / "out" / "export" / TRAIN_FILE).is_file() and be.seen[0][0]["canary_audit"]["n_canaries"] == 30
 
 

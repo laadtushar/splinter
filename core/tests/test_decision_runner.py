@@ -15,6 +15,7 @@ from splinter.eval import decision_runner as dr
 from splinter.eval import decisions as dec
 from splinter.eval import elicitation_arms as ea
 from splinter.twin.vignettes import HeldOutSet
+from file_modes import owner_only
 
 AS_OF = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
 GEN = {"base_model": "fake", "adapter_sha256": "a" * 64}
@@ -128,7 +129,7 @@ def test_one_row_per_item_and_a_format_break_is_kept_as_null(tmp_path):
     assert (s.written, s.format_breaks, s.failed) == (3, 1, 0)
     assert {r["id"]: r["choice"] for r in rows} == {"h1": "A", "h2": None, "h3": "A"}
     assert rows[1]["text"] == "Hmm, hard to say" and rows[0]["generator"] == GEN and rows[0]["decision_template_sha256"] == "t" * 64
-    assert (tmp_path / "out.jsonl").stat().st_mode & 0o777 == 0o600
+    assert owner_only(tmp_path / "out.jsonl")
 
 
 def test_a_failed_item_writes_no_row_and_a_rerun_retries_only_it(tmp_path, capsys):

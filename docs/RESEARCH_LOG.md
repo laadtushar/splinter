@@ -1798,3 +1798,14 @@ Found while applying the answers in the entry above. No name is given here.
 - BUILT [Certain: tests]: `ingestion/gmail_sent.py`, one file that runs on the computer that holds the export. It writes a list of recipients first, then only the Owner's own words, without the people the Owner excludes. The parts import to the same Records as the whole mailbox. 2 GB of invented mail took 11 and 26 seconds and at most 53 MB of memory [Certain: one run each].
 - CORRECTED: the paper called the planted-canary check of the freeze guard "planned". The freeze-day rehearsal has it in every test run.
 - OPEN: not run on a real export. It waits until the plan is posted (Amendment 2i, item 1).
+
+## 2026-12-24: the code runs on Windows, checked on a Windows machine
+
+- FOUND [Certain: Python's documentation, then the CI run]: the laptop runbook allows native Windows with Python 3.12, and nothing had run there. The first private file of any command would have been a crash, because `os.fchmod` exists on Windows only from Python 3.13.
+- FOUND [Certain: the first CI run on Windows, 87 of 1,494 tests failed]:
+  - Git turned line ends into CRLF in a Windows checkout, so files that are checked by their sha256 were refused: EXP-001's registered data and the example preference export that the trainer reads.
+  - A WhatsApp message of several lines got empty lines between them. The import has run on Linux only, so no stored Record is affected.
+  - The other failures were tests of what Windows does not have: file modes and bash scripts.
+- FIXED: a `.gitattributes` gives every checkout the same bytes, the WhatsApp reader writes its working copy unchanged, and private files are written where Python has no `os.fchmod`. The tests that need no database now run on Windows with Python 3.12 for every change.
+- FIXED [Certain: the failure reproduced, then gone]: two test files took the time once, when they were loaded. A run that crossed midnight UTC then counted yesterday's day against today's turns, and one test failed. They take it before each test now. The service itself was right.
+- OPEN: training on the laptop's own graphics card is still untested (#140).

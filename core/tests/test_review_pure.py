@@ -17,6 +17,7 @@ from splinter.twin.editstats import CLASSES, edit_class, edit_distance, edit_sta
 from splinter.twin.sampling import is_sampled, probability_weight, shown_position
 from splinter.twin.vignettes import ENV, HELDOUT_ENV, HeldOutSet, VignetteBank, VignetteError, bank_from_env, main, scenario_digest
 from twin_fixtures import CONFIG_DIR, OWNER_A, OWNER_B
+from file_modes import owner_only
 
 FIXTURE = Path(__file__).parent / "fixtures" / "vignettes.json"
 IDS = [str(uuid.UUID(int=n * 7919)) for n in range(1, 5001)]
@@ -199,7 +200,7 @@ def test_the_heldout_command_writes_a_private_manifest(tmp_path, capsys):
     rows.write_text("\n".join(json.dumps({"id": f"syn-{n}", "scenario": f"Synthetic scenario {n}."}) for n in range(3)), encoding="utf-8")
     out = tmp_path / "heldout.json"
     assert main(["heldout", str(rows), str(out), "--version", "syn-v1"]) == 0
-    assert out.stat().st_mode & 0o777 == 0o600
+    assert owner_only(out)
     assert "Synthetic scenario" not in out.read_text(encoding="utf-8") and "Synthetic scenario" not in capsys.readouterr().out
     assert len(HeldOutSet.load(out).ids) == 3
     rows.write_text(json.dumps({"id": "dup", "scenario": "x"}) + "\n" + json.dumps({"id": "dup", "scenario": "y"}), encoding="utf-8")

@@ -67,6 +67,7 @@ def test_a_missing_file_raises_the_callers_error(tmp_path):
         read_rows(tmp_path / "none.jsonl", "answers", Bad)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows files have no mode")
 def test_every_way_of_writing_gives_the_owner_alone_access(tmp_path):
     write_private(tmp_path / "new" / "a", b"x")
     write_private(tmp_path / "b", b"x", replace=True)
@@ -132,3 +133,12 @@ def test_the_marker_file_exists_so_this_checkout_is_recognised():
     assert (root / PUBLIC_MARKER).is_file()
     with pytest.raises(PublicRepoError):
         refuse_public_repo(root / "core")
+
+
+def test_files_are_written_where_python_has_no_fchmod(tmp_path, monkeypatch):
+    """Python 3.12 on Windows: an unguarded call was an AttributeError on the first private file of a laptop run."""
+    monkeypatch.delattr(os, "fchmod", raising=False)
+    write_private(tmp_path / "a", b"x\n")
+    with appending(tmp_path / "b") as add:
+        add({"n": 1})
+    assert (tmp_path / "a").read_bytes() == b"x\n" and (tmp_path / "b").read_bytes() == b'{"n": 1}\n'

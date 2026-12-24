@@ -30,6 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from ..private_files import owner_only
 from ..twin.pricing import PRICES_USD_PER_MTOK, Usage, cost_usd
 from .sensitive import KINDS_ORDER, Kind
 
@@ -120,7 +121,7 @@ class CappedClient:
     def _load(self, path: Path) -> None:
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         with os.fdopen(fd, "r+", encoding="utf-8") as fh:
-            os.fchmod(fh.fileno(), 0o600)
+            owner_only(fh.fileno())
             text = fh.read()
             whole = text[:text.rfind("\n") + 1]
             if whole != text:  # a run killed while writing leaves half a line: drop it, so the next one starts clean

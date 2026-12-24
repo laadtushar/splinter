@@ -42,6 +42,16 @@ from twin_fixtures import CLASS_1, CONFIG_DIR, OWNER_A, OWNER_B, OWNER_RAW, Fake
 
 GRANT = "00000000-0000-4000-8000-0000000000c1"
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
+@pytest.fixture(autouse=True)
+def _now_of_this_test(monkeypatch):
+    """The database stamps each turn with its own clock. A run that crosses midnight UTC would otherwise carry yesterday's
+    time (or last month's) into a later test, and the day's cap or the month's spend would count other turns. It is put
+    back afterwards: other test files import `NOW` and this file's `service`, whose clock must agree with it."""
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc).replace(microsecond=0))
+
+
 CFG = config()  # the Owner under test: every number below comes from its file, so the same tests run for either Owner
 CEILING = CFG.monthly_ceiling_usd
 LO, HI = sorted(CFG.alert_levels)  # the two alert levels

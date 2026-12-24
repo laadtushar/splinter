@@ -16,6 +16,7 @@ from splinter.eval import h2a_instrument as inst
 from splinter.eval import s9_grader as g
 from splinter.twin import claimcheck
 from twin_ask_fixtures import FakeAnthropic
+from file_modes import owner_only
 
 SHA = "1" * 64
 SECRET = "SYNTHETIC-REPLY-TEXT-OTTER"
@@ -222,7 +223,7 @@ def test_h2b_flags_checks_each_extracted_claim_against_all_the_evidence_and_leav
     rc, _, out = flags(tmp_path, rows, client)
     printed = capsys.readouterr().out
     rep = json.loads(printed)
-    assert rc == 0 and src.read_bytes() == before and out.stat().st_mode & 0o777 == 0o600
+    assert rc == 0 and src.read_bytes() == before and owner_only(out)
     assert rep["complete"] and rep["canned_replies"] == 1 and rep["claims"] == 4 and rep["flagged_claims"] == 3
     assert rep["input_sha256"] == hashlib.sha256(before).hexdigest() and "SYNTHETIC" not in printed
     ext, chk = client.of("extraction"), client.of("claim_check")
