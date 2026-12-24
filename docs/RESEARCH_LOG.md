@@ -1778,6 +1778,12 @@ Found while applying the answers in the entry above. No name is given here.
 - LIMITATION: only the targets are compared. The same words can still stand in a context line, on which no loss is computed. The same thought in other words is not found.
 - OPEN: not run on the real export, which needs the cutoff date.
 
+## 2026-12-24: the plan says where the exports lie and which email is never used
+
+- CORRECTED in Amendment 2i, item 1 [Certain: read]: it said that every export stays in the Owner's Drive until the plan is posted. The Google mail file stays on the Owner's computer.
+- ADDED there: the groups of recipients whose email is never imported. The Owner decided them on 2026-12-23, before the mail file was opened, and the plan did not mention them although they decide which data enters the study.
+- Nothing has been filed yet, so the filing form and its attachments are made again with the new sha256 of the plan.
+
 ## 2026-12-24: the Gmail import, made ready before the export is opened
 
 - FOUND [Certain: tests on invented mail]: three faults in the Gmail reader. No email has been imported, so no stored Record is affected.
