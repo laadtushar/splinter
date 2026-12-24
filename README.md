@@ -75,7 +75,7 @@ flowchart TB
         FN["access.active_grant_facets()"]
     end
 
-    VAULT[("🔒 Vault<br/>Owner's machine only, never in Postgres")]
+    VAULT[("🔒 Vault<br/>Owner's private storage, never in Postgres")]
 
     VS["🎙️ Voice server<br/>GPU · vLLM · LoRA"]
 
@@ -237,7 +237,7 @@ Each phase builds on the one before. The paper runs alongside: the study is pre-
 | Ingestion: every source from one CLI (`--source whatsapp\|instagram\|linkedin\|calls\|documents` beside gmail and elicitation; chat sources need a per-chat `--exclude` consent file, `--coverage` writes a counts-only date-coverage report; `--judge claude\|panel\|none` is stated on every run; `panel`, for the December exports, is two Claude models reading each thread and a third settling disagreements; the judge is spend-capped with `--judge-max-cost-usd`, fails closed, `--judge-replies` keeps paid replies so a stopped run can go on, and `--judge-estimate` prints its cost without sending anything) | 🔨 built on synthetic exports; the December Instagram re-upload and the Google Takeout (issue #48) not yet run |
 | Synthetic Owner corpus | ✅ merged |
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
-| Privacy: names outside the contact list (model proposes, a person ticks; the import takes the ticked list with `--names`), links to other people's profile pages, and a check for known people who are still readable after an import | ✅ merged; run on the real exports ([research log](docs/RESEARCH_LOG.md)) |
+| Privacy: names outside the contact list (a model proposes, the real ones are ticked; the import takes the ticked list with `--names`), links to other people's profile pages, and a check for known people who are still readable after an import | ✅ merged; run on the real exports ([research log](docs/RESEARCH_LOG.md)) |
 | Privacy: sensitive-topic recall (context judge, word list as fallback) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | EXP-001 Hinglish register retention | 🔨 data split and [runner](docs/experiments/EXP-001-run-sheet.md) built; Qwen3 and Qwen3.5 run, Gemma 4 excluded (does not fit 12 GiB), Gemma 3 waiting for access; no decision |

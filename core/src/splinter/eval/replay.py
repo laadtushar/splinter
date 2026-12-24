@@ -675,13 +675,13 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
 
 def _readers_of(path: Path | None) -> tuple[list[dict], Any]:
     """(the rating roster, the Vault index or None for its deliberate opt-out): what a run needs whose replies others read.
-    Refused on Modal: the check needs the Vault index, which never leaves the Owner's machine."""
+    Refused on Modal: the check needs the Vault index, which is never sent to Modal."""
     from ..twin.leak import vault_from_env
     from .rating_trials import load_roster  # here: rating_trials imports this module
 
     if on_modal():
-        raise ReplayInputError("raters read this run's style and opinion replies, which are checked against the Vault index: it never "
-                               "leaves the Owner's machine, so replay these items there, not on Modal")
+        raise ReplayInputError("raters read this run's style and opinion replies, which are checked against the Vault index: it is never "
+                               "sent to a rented GPU, so replay these items on the Owner's machine, not on Modal")
     if path is None:
         raise ReplayInputError("raters read this run's style and opinion replies, which are written under a friend's rules: give "
                                "--roster, the rating roster")
