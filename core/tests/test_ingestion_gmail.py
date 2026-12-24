@@ -254,6 +254,62 @@ def test_unknown_charset_does_not_crash(tmp_path):
     assert _records(path)[0].body == "café ok"
 
 
+@pytest.mark.parametrize("attach", ["mail", "file", "inline file"])
+def test_words_in_an_attachment_are_not_the_owners(tmp_path, attach):
+    """They were imported as the Owner's own before 2026-12-24."""
+    m = _msg(body="see what I attached")
+    if attach == "mail":
+        m.add_attachment(_msg(frm=FRIEND, to=OWNER, body="somebody else's words"))
+    else:
+        m.add_attachment("somebody else's words", filename="notes.txt", disposition="inline" if attach == "inline file" else "attachment")
+    assert _records(_mbox(tmp_path, m))[0].body == "see what I attached"
+
+
+@pytest.mark.parametrize("html, text", [
+    ("<div>one<br>two</div><div>three</div>", "one\ntwo\nthree"),
+    ("<div><div><div>one</div></div></div><div>two</div>", "one\ntwo"),
+    ("<div>one</div><div><br></div><div>two</div>", "one\n\ntwo"),
+    ("<div>one<br></div><div>two</div>", "one\ntwo"),
+    ("<p>one</p>\n<p>two\n   and more</p>", "one\n\ntwo and more"),
+    ("one<ul><li>a</li><li>b</li></ul>", "one\n\n- a\n- b"),
+    ("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>", "a b\nc"),
+    ("<pre>x\n  y</pre>", "x\n  y"),
+])
+def test_html_keeps_the_lines_a_reader_sees(tmp_path, html, text):
+    assert _records(_mbox(tmp_path, _msg(html=html)))[0].body == text
+
+
+LONG = "This sentence is long enough that a mail program breaks it into two lines, which nobody typed, and it ends here."
+
+
+def test_a_line_break_of_the_mail_program_is_taken_out_and_the_owners_kept(tmp_path):
+    cut = LONG.rindex(" ", 0, 79)
+    wrapped = f"{LONG[:cut]}\n{LONG[cut + 1:]}\nSecond line of mine\n- a point"
+    want = f"{LONG}\nSecond line of mine\n- a point"
+    assert _records(_mbox(tmp_path, _msg(body=wrapped), name="plain.mbox"))[0].body == want
+    m = _msg(body=wrapped)
+    m.add_alternative(f"<div>{LONG}</div><div>Second line of mine</div><div>- a point</div>", subtype="html")
+    assert _records(_mbox(tmp_path, m, name="both.mbox"))[0].body == want
+
+
+def test_the_html_version_settles_whose_break_it_is(tmp_path):
+    """The first line is 74 characters long, so the next word would not have fitted: only the HTML shows that the Owner pressed Enter."""
+    first, second = "word " * 14 + "last", "Congratulations to you both"
+    m = _msg(body=f"{first}\n{second}")
+    m.add_alternative(f"<div>{first}</div><div>{second}</div>", subtype="html")
+    assert _records(_mbox(tmp_path, m))[0].body == f"{first}\n{second}"
+
+
+def test_a_line_that_starts_with_from_is_kept_and_a_quoted_one_is_not(tmp_path):
+    def body(n: int, text: str) -> str:
+        return _records(_mbox(tmp_path, _msg(body=text), name=f"{n}.mbox"))[0].body
+
+    assert body(1, "Two things.\nFrom my side all is ready.") == "Two things.\nFrom my side all is ready."
+    quoted = "ok\n\nOn Mon, 1 Jan 2024 at 10:00, Sam <sam@example.com> wrote:\nFrom his side not"
+    assert body(2, quoted) == "ok"
+    assert body(3, "agreed\n>From his side\n> not yet") == "agreed"
+
+
 # --- threads, counterparts, privacy, hash ------------------------------------------------
 
 def test_thread_uses_gmail_thread_id_else_reference_root(tmp_path):

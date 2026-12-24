@@ -1778,6 +1778,18 @@ Found while applying the answers in the entry above. No name is given here.
 - LIMITATION: only the targets are compared. The same words can still stand in a context line, on which no loss is computed. The same thought in other words is not found.
 - OPEN: not run on the real export, which needs the cutoff date.
 
+## 2026-12-24: the Gmail import, made ready before the export is opened
+
+- FOUND [Certain: tests on invented mail]: three faults in the Gmail reader. No email has been imported, so no stored Record is affected.
+  - The text of an attached email, or of a text file that a mail program shows inline, was read as the Owner's own words.
+  - A line break in HTML mail was lost, which joined two words. Nested blocks gave empty lines instead.
+  - The breaks a mail program puts into long plain-text lines stayed in the text. A rater would have seen them, and a model would have learned them.
+- FIXED [Certain: 9 of the new tests fail on the old code]. Whose break it is is read from the HTML version of the same message when there is one. Without one, a break goes only where the next word would not have fitted into 78 characters.
+- FOUND [Certain: read]: the Drive connector did not download files over 10 MB (2026-12-06), so a mailbox put in Drive could not have been imported from a cloud session.
+- BUILT [Certain: tests]: `ingestion/gmail_sent.py`, one file that runs on the computer that holds the export. It writes a list of recipients first, then only the Owner's own words, without the people the Owner excludes. The parts import to the same Records as the whole mailbox. 2 GB of invented mail took 11 and 26 seconds and at most 53 MB of memory [Certain: one run each].
+- CORRECTED: the paper called the planted-canary check of the freeze guard "planned". The freeze-day rehearsal has it in every test run.
+- OPEN: not run on a real export. It waits until the plan is posted (Amendment 2i, item 1).
+
 ## 2026-12-24: the code runs on Windows, checked on a Windows machine
 
 - FOUND [Certain: Python's documentation, then the CI run]: the laptop runbook allows native Windows with Python 3.12, and nothing had run there. The first private file of any command would have been a crash, because `os.fchmod` exists on Windows only from Python 3.13.
