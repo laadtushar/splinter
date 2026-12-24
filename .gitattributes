@@ -1,0 +1,3 @@
+# Every checkout has the same bytes: Git on Windows would otherwise turn line ends into CRLF, and files that are checked by
+# their sha256 (registered data, prompt templates, example exports) would be refused there.
+* text=auto eol=lf

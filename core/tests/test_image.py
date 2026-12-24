@@ -7,6 +7,7 @@ a non-root user, a pinned base, and a deploy README that names every variable th
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -60,6 +61,8 @@ def test_no_secret_no_owner_config_and_no_data_is_copied_or_set_in_the_image():
 
 def _model_step(tmp_path, **args) -> tuple[subprocess.CompletedProcess, str]:
     """Run the Dockerfile's model-download step with `sh`, as `docker build` does, with a stub `python` that records its call."""
+    if os.name != "posix":
+        pytest.skip("a step of the Linux image")
     (run,) = [rest for head, rest in instructions() if head == "RUN" and "EMBED_REVISION" in rest]
     log = tmp_path / "python.log"
     stub = tmp_path / "python"

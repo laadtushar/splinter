@@ -85,7 +85,7 @@ class WhatsAppParser:
                 raise ValueError("no WhatsApp header layout found")
             with tempfile.TemporaryDirectory() as tmp:
                 chat = Path(tmp) / "chat.txt"
-                chat.write_text(text, encoding="utf-8")
+                chat.write_text(text, encoding="utf-8", newline="\n")  # as it is: Windows would make CR CR LF of a CRLF, two line ends
                 df = df_from_whatsapp(str(chat), hformat=hformat, message_type=True,  # noqa: experimental flag, pinned <0.11
                                       max_size=_MAX_BYTES)
         except Exception as exc:  # whatstk raises several types for unreadable chats

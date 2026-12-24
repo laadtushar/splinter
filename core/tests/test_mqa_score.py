@@ -8,7 +8,6 @@ import hashlib
 import io
 import json
 import math
-import stat
 from pathlib import Path
 
 import pytest
@@ -17,6 +16,7 @@ pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip i
 
 from splinter.eval import mqa_score as ms  # noqa: E402
 from splinter.eval import must_abstain, s9_grader  # noqa: E402
+from file_modes import owner_only  # noqa: E402
 
 TWIN, A1, A2 = "A3", "A1", "A2"
 
@@ -158,7 +158,7 @@ def test_the_labels_sha256_is_printed_before_the_key_is_joined_and_the_report_is
     assert f"answerable labels sha256 {sha(ans['sheet'])}" in err and f"must-abstain labels sha256 {sha(ab['sheet'])}" in err
     report = json.loads(so)
     assert report["labels_sha256"] == {"answerable": sha(ans["sheet"]), "must_abstain": sha(ab["sheet"])}
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert owner_only(out)
     assert json.loads(out.read_text()) == report
     assert not any(x in so for x in ('"q1"', '"i1"', "reply q", "rec-", '"a001"'))  # aggregates only: no item id, text, record id or row id
     rc, _, err = run(argv)  # never overwrites
@@ -350,7 +350,7 @@ def test_relabel_sample_cli_writes_two_new_private_files(tmp_path):
     assert rc == 0, err
     rep = json.loads(so)
     assert rep["sample_rows"] == 20 and rep["first_pass_labels_sha256"] == sha(filled)
-    assert all(stat.S_IMODE((tmp_path / "o" / n).stat().st_mode) == 0o600 for n in ("s.jsonl", "k.jsonl"))
+    assert all(owner_only(tmp_path / "o" / n) for n in ("s.jsonl", "k.jsonl"))
     assert run(argv)[0] == 2  # never overwrites
 
 

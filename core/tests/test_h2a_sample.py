@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from splinter.eval.frozen import FreezeError, load_verified
 from splinter.eval.testset import Candidate, FrozenTestSet, canonical_bytes, manifest_hash, manifest_item, month_of
 from test_h2a_runner import FakeClient
 from twin_ask_fixtures import OWNER_A
+from file_modes import owner_only
 
 T = "2026-07"
 PERSON = "Person-abcdefgh"
@@ -147,7 +147,7 @@ def test_the_draw_is_100_pre_t_owner_replies_balanced_by_arm_and_stratum(env, ca
     counts = devset.style_dev_counts(m)
     assert counts["by_arm"] == {"A3": 50, "A3o": 50}
     assert len(counts["by_stratum"]) == 2 and all(abs(c["A3"] - c["A3o"]) <= 1 for c in counts["by_stratum"].values())
-    assert stat.S_IMODE(env.sdev.stat().st_mode) == 0o600
+    assert owner_only(env.sdev)
 
 
 def test_the_draw_is_the_same_for_the_same_seed_and_never_overwrites(env, capsys):
@@ -205,7 +205,7 @@ def test_the_manifest_is_refused_under_a_wrong_hash_and_by_the_memory_qa_loader(
 
 def test_items_are_one_arms_own_and_the_other_arm_is_refused(env, capsys):
     a3 = env.items("A3")
-    assert len(rows(a3)) == 50 and stat.S_IMODE(a3.stat().st_mode) == 0o600
+    assert len(rows(a3)) == 50 and owner_only(a3)
     assert all(r["as_of"] < "2026-07" for r in rows(a3))
     assert env.run("A3o", a3, env.tmp / "r.jsonl") == 2
     assert "assigned to arm A3, not A3o" in capsys.readouterr().err and not (env.tmp / "r.jsonl").exists()
@@ -293,7 +293,7 @@ def test_the_chain_from_draw_to_validate(env, capsys, monkeypatch):
     again = {r["reply_id"]: r for r in rows(again_path)}
     assert len(again) == 20 and all(again[i["reply_id"]] == i | {"human_claims": []} for i in items if i["reply_id"] in again)
     assert list(again) != sorted(again)  # a new order
-    assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in (items_path, key_path, again_path))
+    assert all(owner_only(p) for p in (items_path, key_path, again_path))
     # same seed, same files; another seed, another order
     assert env.join(a3, a3o, tag="2")[1][0].read_bytes() == items_path.read_bytes()
     assert env.join(a3, a3o, seed=4, tag="3")[1][0].read_bytes() != items_path.read_bytes()

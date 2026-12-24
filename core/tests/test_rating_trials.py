@@ -15,6 +15,7 @@ from splinter.eval import opinions
 from splinter.eval import rating_score as rs
 from splinter.eval import rating_trials as rt
 from splinter.eval.testset import canonical_bytes, manifest_hash
+from file_modes import owner_only
 
 ARMS = ("A0", "A0o", "A1", "A2", "A3", "A3o")
 AS_OF = "2026-12-01T09:00:00+00:00"
@@ -328,7 +329,7 @@ def test_cli_assign_then_build_never_overwrites_and_keeps_the_key_apart(tmp_path
     made = {p.name: p for p in (tmp_path / "assignment").iterdir()}
     # no top-up in this manifest: the arms that answered the whole sample need no items file
     assert set(made) == {"assignment.jsonl", "items_A0o.jsonl", "items_A1.jsonl"} and len(made["items_A1.jsonl"].read_text().splitlines()) == 30
-    assert all(oct(p.stat().st_mode)[-3:] == "600" for p in made.values())
+    assert all(owner_only(p) for p in made.values())
     assert rt.main(assign) == 2 and "never overwritten" in capsys.readouterr().err
     (d / "om.json").write_bytes(canonical_bytes(om))
     args = ["build", "--opinion-manifest", d / "om.json", "--expect-opinion-sha256", om_sha, *common,
@@ -352,7 +353,7 @@ def test_cli_assign_then_build_never_overwrites_and_keeps_the_key_apart(tmp_path
     seed = json.loads((tmp_path / "key" / "k.jsonl").read_text().splitlines()[0])["seed"]
     assert "seed" not in report and str(seed) not in json.dumps(report)  # with the seed and the replies anyone could rebuild the key
     assert not list((tmp_path / "trials").glob("k.jsonl"))
-    assert oct((tmp_path / "key" / "k.jsonl").stat().st_mode)[-3:] == "600"
+    assert owner_only(tmp_path / "key" / "k.jsonl")
     assert rt.main([str(x) for x in args]) == 2  # never overwrites
     bad = [str(x) for x in args]
     bad[bad.index("--key-out") + 1] = str(tmp_path / "trials" / "k.jsonl")

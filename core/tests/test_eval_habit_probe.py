@@ -16,6 +16,7 @@ from splinter.eval import decision_runner as dr
 from splinter.eval import habit_probe as hp
 from splinter.eval import real_decisions as rd
 from splinter.eval.mqa_score import wilson
+from file_modes import owner_only
 
 AS_OF = CLOSED + timedelta(microseconds=1)
 # h0, h1, h2 depart from habit; h3, h4 as usual; h5 no habit; h6 no answer line; h7 no choice; h8 no usual
@@ -85,7 +86,7 @@ def test_build_keeps_order_and_marks_the_set_without_answers(tmp_path, capsys):
     assert rows[0] == {"id": "h2", "scenario": "Synthetic zzscene number 2.", "options": {"a": "zzfirst 2", "b": "zzsecond 2"}, "item_set": "habit_probe",
                        "as_of": AS_OF.isoformat()}
     assert [r["id"] for r in rows] == ["h2", "h1"] and "zzignored" not in built.items.read_text() and built.count == 2
-    assert built.items.stat().st_mode & 0o777 == 0o600 and not list(tmp_path.glob("answers*"))
+    assert owner_only(built.items) and not list(tmp_path.glob("answers*"))
 
 
 @pytest.mark.parametrize("bad,match", [
@@ -120,7 +121,7 @@ def test_every_figure_by_hand_and_the_report_holds_no_private_content(tmp_path, 
                                  "picked_usual": rate("picked", 2, 5), "replies": 5, "coverage": 5 / 6, "format_breaks": 1}
     assert not any(k.startswith("p_") or "family" in k for k in got)
     assert "zz" not in text and "Synthetic" not in text and not any(f'"h{n}"' in text for n in range(9))
-    assert report.stat().st_mode & 0o777 == 0o600
+    assert owner_only(report)
 
 
 def test_empty_subsets_are_null(tmp_path, capsys):

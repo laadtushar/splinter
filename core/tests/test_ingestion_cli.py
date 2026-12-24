@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 from pathlib import Path
 
 import pytest
@@ -17,6 +16,7 @@ from test_ingestion_whatsapp import IOS
 
 from splinter.eval.freeze_input import load_ingested
 from splinter.ingestion.cli import main
+from file_modes import owner_only
 
 TZ = "Europe/London"
 CHAT = ("whatsapp", "instagram", "linkedin")
@@ -225,7 +225,7 @@ def test_the_records_vault_and_coverage_files_are_mode_600(tmp_path, existing):
     finally:
         os.umask(old)
     assert code == 0
-    assert [stat.S_IMODE(p.stat().st_mode) for p in paths] == [0o600] * 3
+    assert all(owner_only(p) for p in paths) and len(paths) == 3
 
 
 def test_a_vault_that_cannot_be_written_leaves_the_old_records_file(tmp_path):
@@ -247,7 +247,7 @@ def test_coverage_report_shape_mode_and_no_text(tmp_path, capsys):
                       "--tz", TZ, "--exclude", _excl(tmp_path, []),
                       "--coverage", str(cov))
     assert code == 0
-    assert stat.S_IMODE(cov.stat().st_mode) == 0o600
+    assert owner_only(cov)
     d = json.loads(cov.read_text())
     assert set(d) == {"source", "chats", "chats_excluded", "records_excluded", "judge", "source_kinds"}
     assert d["judge"] == {"mode": "none"}

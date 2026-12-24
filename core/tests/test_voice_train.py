@@ -8,7 +8,6 @@ import hashlib
 import io
 import json
 import math
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +21,7 @@ from splinter.voice import train as tr
 from datetime import timedelta
 
 from voice_fixtures import T, grants, rec, write_frozen, write_grants, write_records
+from file_modes import owner_only
 
 REPO = Path(tr.__file__).resolve().parents[4]
 PREF = REPO / "docs" / "examples" / "preference-export"
@@ -230,7 +230,7 @@ def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
     run = tr.run_job("sft", cfg, train_rows=train, val_rows=val, data=data, where="modal", out_dir=out, backend=FakeBackend(), clock=lambda: next(clock))
     on_disk = json.loads((out / "run.json").read_text())
     assert on_disk == json.loads(json.dumps(run))
-    assert stat.S_IMODE((out / "run.json").stat().st_mode) == 0o600
+    assert owner_only(out / "run.json")
     assert on_disk["status"] == "completed" and on_disk["where"] == "modal" and on_disk["stage"] == "sft"
     assert on_disk["seed"] == 5 and "split_seed" not in on_disk
     assert on_disk["config"] == tr.config_dict(cfg) and on_disk["config_hash"] == tr.config_hash(cfg)

@@ -4,7 +4,6 @@ two adapters on a real (tiny) model are in `test_voice_stack.py`, which needs to
 from __future__ import annotations
 
 import json
-import stat
 from datetime import timedelta
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from splinter.voice import render  # noqa: E402
 from splinter.voice import train as tr  # noqa: E402
 from test_voice_audit import FakeBackend as AuditBackend  # noqa: E402
 from test_voice_train import FakeBackend  # noqa: E402
+from file_modes import owner_only  # noqa: E402
 
 
 def row(body: str, thread: str = "interview", i: int = 0) -> dict:
@@ -75,7 +75,7 @@ def test_every_item_becomes_a_question_and_the_owners_answer(tmp_path, capsys):
     for e in examples:  # the loss is on the Owner's answer only
         text, spans = render.render_example(e["messages"], e["loss_turns"])
         assert [text[a:b] for a, b in spans] == [f" {e['messages'][1]['content']}{render.REPLY_END}"]
-    assert all(stat.S_IMODE((out / n).stat().st_mode) == 0o600 for n in ("train.jsonl", "manifest.json"))
+    assert all(owner_only(out / n) for n in ("train.jsonl", "manifest.json"))
     items = {e["id"].split(":")[0] for e in examples}
     held = {e["id"].split(":")[0] for e in examples if e["split"] == "validation"}
     assert len(held) == max(1, round(0.1 * len(items)))

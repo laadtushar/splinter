@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="a bash script, run in Cloud Shell or on Linux")
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "deploy_owner.sh"
 ENV = {
     "GCP_PROJECT": "example-project", "GCP_REGION": "europe-west1", "OWNER_ID": "00000000-0000-4000-8000-00000000000a",

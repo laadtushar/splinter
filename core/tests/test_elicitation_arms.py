@@ -17,6 +17,7 @@ from splinter.eval.retrieval_bench import approx_tokens
 from splinter.eval.testset import FrozenTestSet
 from splinter.store.retrieval import Line, RetrievedUnit
 from splinter.twin.vignettes import VignetteError
+from file_modes import owner_only
 
 UTC = timezone.utc
 
@@ -109,7 +110,7 @@ def test_build_profile_cli_writes_a_private_file_and_prints_its_sha256(tmp_path,
     argv = ["build-profile", "--elicited-records", str(path), "--expect-elicited-sha256", sha, "--elicitation-closed", CLOSED.isoformat(), "--out", str(out)]
     assert ea.main(argv, llm_factory=FakeProfileLLM) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert printed["profile_sha256"] == ea.file_sha256(out) and printed["statements"] == 3 and oct(out.stat().st_mode & 0o777) == "0o600"
+    assert printed["profile_sha256"] == ea.file_sha256(out) and printed["statements"] == 3 and owner_only(out)
     assert ea.main(argv, llm_factory=FakeProfileLLM) == 2  # never overwrites
     assert ea.main([*argv[:4], "0" * 64, *argv[5:]], llm_factory=FakeProfileLLM) == 2 and "refusing to run" in capsys.readouterr().err
     inside = ea.__file__.replace("eval/elicitation_arms.py", "inside.json")

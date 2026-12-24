@@ -8,7 +8,6 @@ import contextlib
 import io
 import json
 import os
-import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +26,7 @@ from splinter.voice.generate import LocalGenerator  # noqa: E402
 from test_arm_a1 import A, B, BRIEF_TEXT, C, CALLER, FakeDatabase, LINES, NOW, Refuse, SHA, item_line, items, sealed_brief  # noqa: E402
 from test_voice_generate import FakeBackend  # noqa: E402
 from twin_ask_fixtures import FakeAnthropic, config, contract  # noqa: E402
+from file_modes import owner_only  # noqa: E402
 
 GOOD_BIO = "They are plain-spoken and a bit dry, and they keep replies short."
 FOREIGN = "They are plain-spoken, and they once lived with Zorbo near the coast."
@@ -122,7 +122,7 @@ def test_a0_rows_carry_the_arm_the_bio_and_instruction_hashes_and_a_null_adapter
     assert [r["arm"] for r in rows] == ["A0"] * 3 and {r["reply_text"] for r in rows} == {"hello there"}
     assert {(r["bio_sha256"], r["instruction_sha256"]) for r in rows} == {(bio.sha256, arm_a0.INSTRUCTION_SHA256)}
     assert {r["generator"]["adapter_sha256"] for r in rows} == {None} and rows[0]["generator"]["model_id"] == "local:Qwen3-4B-Base"
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+    assert owner_only(out)
 
 
 def test_a0o_rows_carry_the_arm_and_both_hashes_and_no_generator_block(tmp_path):
@@ -333,7 +333,7 @@ def test_build_bio_seals_the_bio_with_its_record_and_never_overwrites(tmp_path, 
     assert meta["bio_sha256"] == sha and meta["brief_sha256"] == brief.sha256 and meta["t"] == brief.t and meta["model"] == MODEL
     assert meta["instruction_sha256"] == arm_a0.INSTRUCTION_SHA256 and meta["build_prompt_sha256"] == arm_a0.BUILD_PROMPT_SHA256
     assert meta["draws"] == 2 and meta["words"] == len(GOOD_BIO.split()) and GOOD_BIO not in tb.meta_path(out).read_text()
-    assert stat.S_IMODE(os.stat(out).st_mode) == 0o600 and stat.S_IMODE(os.stat(tb.meta_path(out)).st_mode) == 0o600
+    assert owner_only(out) and owner_only(tb.meta_path(out))
     assert arm_a0.main(["verify-bio", "--bio", str(out), "--expect-sha256", sha]) == 0
     assert json.loads(capsys.readouterr().out)["brief_sha256"] == brief.sha256
     assert arm_a0.main(argv, client=FakeBio(GOOD_BIO), now=NOW) == 2 and "never overwritten" in capsys.readouterr().err

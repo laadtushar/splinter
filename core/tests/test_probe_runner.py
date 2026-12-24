@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
-import stat
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -21,6 +21,7 @@ from splinter.voice import generate as vg
 from paid_fixtures import PRICE, pay
 from test_probes import _built
 from test_replay import manifest_file
+from file_modes import owner_only
 
 AS_OF = datetime(2027, 2, 1, tzinfo=timezone.utc)
 OWNER = SimpleNamespace(grant_id=None)
@@ -103,7 +104,7 @@ def test_a_row_is_written_for_every_probe_and_probes_reads_the_file(tmp_path, bu
     assert all(r["arm"] == "W1" and r["manifest_sha256"] == sha and r["reply_text"] == "invented reply." for r in got)
     replies, file_sha = probes.load_results(out, "W1", manifest, sha)  # the registered reader accepts it as is
     assert len(replies) == len(items) and file_sha == hashlib.sha256(out.read_bytes()).hexdigest()
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert owner_only(out)
 
 
 def test_every_row_carries_the_generator_provenance_block_and_the_as_of(tmp_path, built, adapter):
@@ -285,7 +286,7 @@ def test_a_backend_returning_blank_text_is_a_failure_too(tmp_path, built):
         def reply(self, question, as_of):
             return {"reply_text": "  \n"}
 
-    s = pr.run_probes(items[:2], tmp_path / "o.jsonl", backend=Blank(), manifest_sha256=sha, as_of=AS_OF, code_version="v", log=open("/dev/null", "w"))
+    s = pr.run_probes(items[:2], tmp_path / "o.jsonl", backend=Blank(), manifest_sha256=sha, as_of=AS_OF, code_version="v", log=io.StringIO())
     assert (s.written, s.failed) == (0, 2) and rows(tmp_path / "o.jsonl") == []
 
 

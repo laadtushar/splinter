@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-import stat
 from pathlib import Path
 
 import pytest
@@ -13,6 +12,7 @@ import pytest
 from splinter.eval import decisions as d
 from splinter.eval import leak_audit as la
 from splinter.eval import questions as q
+from file_modes import owner_only
 
 CLOSED = "2026-01-12T00:00:00+00:00"
 # h1 copies four words of an exemplar; h2 paraphrases one below both thresholds; h3 shares most content words with an interview answer;
@@ -77,7 +77,7 @@ def test_flags_count_each_source_apart_and_the_report_holds_no_text(tmp_path, ca
     assert rep["sha256"] == {"items": _sha(tmp_path / "items.jsonl"), "exemplar_bank": _sha(tmp_path / "bank.json"),
                              "elicited_records": _sha(tmp_path / "elicited.jsonl"), "flagged_ids": _sha(tmp_path / "flagged_items.txt")}
     _no_text(out.out + out.err + (tmp_path / "leak_audit.json").read_text())
-    assert all(stat.S_IMODE((tmp_path / n).stat().st_mode) == 0o600 for n in ("flagged_items.txt", "leak_audit.json"))
+    assert all(owner_only(tmp_path / n) for n in ("flagged_items.txt", "leak_audit.json"))
     assert la.main(_argv(tmp_path)) == 2 and "never overwrites" in capsys.readouterr().err
 
 

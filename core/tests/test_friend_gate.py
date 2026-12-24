@@ -43,6 +43,16 @@ MAPPED, MAPPED_ROLE = PERSON_1, ROLE_1  # the Owner under test's config maps it 
 STRANGER = "Person-sssssssz"  # in no class: cannot be swapped
 DAY0 = datetime(2024, 3, 1, tzinfo=timezone.utc)
 NOW = datetime.now(timezone.utc).replace(microsecond=0)  # the caps count turns by the database's own clock, so the app clock is real time
+
+
+@pytest.fixture(autouse=True)
+def _now_of_this_test():
+    """The database stamps each turn with its own clock. A run that crosses midnight UTC would otherwise carry yesterday's
+    time (or last month's) into a later test, and the day's cap or the month's spend would count other turns."""
+    global NOW
+    NOW = datetime.now(timezone.utc).replace(microsecond=0)
+
+
 FROZEN = FrozenTestSet([])  # a loaded (empty) manifest: friend mode is open
 HEX = lambda n: bytes([n]) * 32  # noqa: E731
 

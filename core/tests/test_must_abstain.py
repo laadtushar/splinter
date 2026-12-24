@@ -10,7 +10,6 @@ import io
 import json
 import os
 import random
-import stat
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +20,7 @@ import devset_fixtures as w
 from splinter.eval import devset, frozen_qa, must_abstain as ma, replay as rp
 from splinter.eval.frozen import FreezeError, load_verified
 from splinter.eval.testset import canonical_bytes, exchange_context, manifest_item
+from file_modes import owner_only
 
 REPO = Path(__file__).resolve().parents[2]
 UTC = timezone.utc
@@ -238,7 +238,7 @@ def test_check_validates_the_file_and_writes_counts_only(world):
     assert rc == 0, err
     report = json.loads(so)
     assert report["verified"] == 2 and report["blank"] == 1 and report["dev_checked"] is True
-    assert "placeholder" not in out.read_text() and stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert "placeholder" not in out.read_text() and owner_only(out)
 
 
 # --- the manifest: deterministic, text-free ---------------------------------------------------------------------------
@@ -271,14 +271,14 @@ def test_every_output_is_refused_inside_the_public_repo_and_written_mode_600(wor
     assert rc == 2 and "public repo" in err and not inside.exists()
     out = world["priv"] / "m.json"
     assert _run(ma.main, [*build, "--size", 20, "--out", out])[0] == 0
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert owner_only(out)
     assert _run(ma.main, [*build, "--size", 20, "--out", out])[0] == 2  # never overwritten
     tpl = world["priv"] / "tpl.json"
     rc, so, err = _run(ma.main, ["template", "--manifest", world["fpath"], "--expect-sha256", world["fsha"], "--records", world["records"],
                                  "--rows", 3, "--out", tpl])
     assert rc == 0, err
     doc = json.loads(tpl.read_text())
-    assert stat.S_IMODE(tpl.stat().st_mode) == 0o600 and [r["id"] for r in doc["items"]] == ["own:0001", "own:0002", "own:0003"]
+    assert owner_only(tpl) and [r["id"] for r in doc["items"]] == ["own:0001", "own:0002", "own:0003"]
     assert all(r["owner_verified"] is False for r in doc["items"]) and doc["source_candidates"]
     assert all(world["freeze"].frozen.contains(c["record_id"]) for c in doc["source_candidates"])
     # the blank template parses (every row skipped), and builds no Owner-written item
@@ -386,7 +386,7 @@ def test_the_grading_sheet_is_blind_leaves_both_labels_blank_and_is_private(buil
     assert {k["item_id"] for k in keys} == {it["item_id"] for it in b["am"]["items"]} and [k["row_id"] for k in keys] == [r["row_id"] for r in rows]
     assert "nothing yet" in {r["known_then"] for r in rows}
     for p in (sheet, key):
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+        assert owner_only(p)
     assert _run(ma.main, ["sheet", *base, *ab, "--authored", b["authored"], "--records", b["records"], "--results", results,
                           "--sheet-out", sheet, "--key-out", b["priv"] / "k2.jsonl"])[0] == 2  # never overwrites
 

@@ -7,7 +7,6 @@ import csv
 import hashlib
 import io
 import json
-import stat
 import subprocess
 import sys
 from collections import Counter
@@ -32,6 +31,7 @@ from splinter.eval.testset import (
 )
 from splinter.twin import stylepool
 from twin_ask_fixtures import FakeAnthropic
+from file_modes import owner_only
 
 UTC = timezone.utc
 REPO = Path(questions.__file__).resolve().parents[4]
@@ -183,7 +183,7 @@ def test_topics_are_drafted_with_the_topic_prompt_capped_and_never_mixed_with_qu
     rows = questions.read_drafts(tmp_path / "t.jsonl")
     assert {r["prompt_kind"] for r in rows} == {"topic"} and {r["prompt_sha256"] for r in rows} == {questions.TOPIC_PROMPT_SHA256}
     assert {r["max_shared_run"] for r in rows} == {questions.TOPIC_MAX_SHARED_RUN}
-    assert stat.S_IMODE((tmp_path / "t.jsonl").stat().st_mode) == 0o600
+    assert owner_only(tmp_path / "t.jsonl")
     with pytest.raises(questions.QuestionsError, match="another prompt kind"):  # a question run cannot resume a topic file
         questions.draft(FakeAnthropic(), anchors, records, tmp_path / "t.jsonl", max_cost_usd=1.0, set_name="frozen", anchors_sha256="a" * 64)
     with pytest.raises(questions.QuestionsError, match="--set must be one of frozen"):
@@ -244,7 +244,7 @@ def test_topic_review_and_apply_write_the_topics_file_and_its_sha(tmp_path, caps
     summary = json.loads((priv / "topics.jsonl.summary.json").read_text())
     assert summary["out_sha256"] == out["out_sha256"] and summary["max_shared_run"] == questions.TOPIC_MAX_SHARED_RUN
     for p in priv.iterdir():
-        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
+        assert owner_only(p), p
 
 
 # --- each Grantee's prompts (laadtushar/splinter#150) --------------------------------------------------------------
@@ -405,7 +405,7 @@ def test_topic_anchors_are_every_style_topic_item_of_the_verified_manifest(tmp_p
     anchors = [json.loads(x) for x in out.read_text().splitlines()]
     topic_ids = {it["record_ids"][0] for it in m["items"] if it["kind"] == STYLE_TOPIC_KIND}
     assert {a["record_id"] for a in anchors} == topic_ids and printed["anchors"] == len(topic_ids) > 0
-    assert printed["frozen_manifest_sha256"] == sha and stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert printed["frozen_manifest_sha256"] == sha and owner_only(out)
     assert all(set(a) == {"record_id", "relationship_class", "channel", "style_pool"} for a in anchors)
     assert questions.main(["topic-anchors", "--manifest", str(path), "--expect-sha256", sha, "--out", str(out)]) == 2  # never overwrites
     assert questions.main(["topic-anchors", "--manifest", str(path), "--expect-sha256", "0" * 64, "--out", str(tmp_path / "x")]) == 2
