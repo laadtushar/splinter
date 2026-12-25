@@ -1845,3 +1845,9 @@ Found while applying the answers in the entry above. No name is given here.
 - DONE: a new private draft for the Owner and the ethics reviewer; the rating notice, the two example notices and both "Withdraw?" questions in the web app; a test that every notice names every company the deployment guide needs.
 - NOTE: preference examples that hold a Grantee's message train on the Owner's machine only. Amendment 1l lists what may go to Modal, and Transcripts are not on it.
 - OPEN: no notice has had an ethics review.
+
+## 2026-12-25: after a restore, one command gives a Grantee their sign-in back
+
+- BUILT [Certain: tests on a throwaway database with a stand-in for the Auth service]: `python -m splinter.twin.grants relink --email`. A dump holds the Grants and not the Auth users, so after a restore into a new Supabase project every Grantee is locked out. The restore runbook made each user by hand with a raw request that would also have let a revoked address in as far as the sign-in page. The command finds the Grant by a hash of the email, refuses an unknown or revoked one, and changes nothing in the Grant.
+- FOUND: the runbook did not say that the Owner's own Auth user is missing after a restore too. ADDED, and the order: withdrawals and revocations first.
+- UNVERIFIED: no restore has been run against a live project.
