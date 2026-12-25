@@ -3,8 +3,10 @@
 The text is the Owner's own versioned template (`OwnerConfig.notice_template`, English only in v0) with
 `{contact}` filled from the private config; changing `OwnerConfig.notice_version` is what forces every
 conversation to be agreed to again. The template must say: that this is an AI, the purpose including
-study use, what is stored (Transcripts and feedback), the contact, the complaint route and how to
-withdraw. Agreement is recorded by `PostgresAccessStore.agree`; nothing here touches a database.
+study use and training examples, what is stored (Transcripts and feedback), that the Owner can read it, which
+companies store or process it (the accounts in `deploy/README.md`; what a Grantee types reaches the model
+unchanged, because the server holds no Pseudonym key), the contact, the complaint route, how to withdraw and
+that backups lag behind. Agreement is recorded by `PostgresAccessStore.agree`; nothing here touches a database.
 """
 
 from __future__ import annotations

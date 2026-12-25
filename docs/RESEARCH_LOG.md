@@ -1833,6 +1833,19 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED [Certain: the failure reproduced, then gone]: two test files took the time once, when they were loaded. A run that crossed midnight UTC then counted yesterday's day against today's turns, and one test failed. They take it before each test now. The service itself was right.
 - OPEN: training on the laptop's own graphics card is still untested (#140).
 
+## 2026-12-25: what the notices did not say
+
+- FOUND while drafting the notice of 1 March 2027 [Certain: read in the code]. The notice written on 2026-12-18 is private and nobody has been shown it. Compared with what the service does, it left out:
+  - what a Grantee types reaches the language model as typed. The service holds no Pseudonym key, so it cannot replace a name there. The Records in the same prompt do have their names replaced;
+  - which companies store or process the data;
+  - that the Owner can read the chats, in the review queue;
+  - that a Grantee's message can be the prompt of a preference example, when the Owner rewrites or picks a reply;
+  - that encrypted backups hold erased text for up to 30 days.
+- It also said that typing "withdraw" in the chat stops it. Only the button does that.
+- DONE: a new private draft for the Owner and the ethics reviewer; the rating notice, the two example notices and both "Withdraw?" questions in the web app; a test that every notice names every company the deployment guide needs.
+- NOTE: preference examples that hold a Grantee's message train on the Owner's machine only. Amendment 1l lists what may go to Modal, and Transcripts are not on it.
+- OPEN: no notice has had an ethics review.
+
 ## 2026-12-25: after a restore, one command gives a Grantee their sign-in back
 
 - BUILT [Certain: tests on a throwaway database with a stand-in for the Auth service]: `python -m splinter.twin.grants relink --email`. A dump holds the Grants and not the Auth users, so after a restore into a new Supabase project every Grantee is locked out. The restore runbook made each user by hand with a raw request that would also have let a revoked address in as far as the sign-in page. The command finds the Grant by a hash of the email, refuses an unknown or revoked one, and changes nothing in the Grant.

@@ -4,6 +4,8 @@ This is a research study run by {owner_name}, who has built an AI that imitates 
 
 What is stored: your email address (to sign you in) and the name you were invited under; your answers to two questions (how often you text with {owner_name}, and how familiar you are with AI chat assistants); each choice, confidence and order you save, with its time; whether you had seen a topic's texts before; whether you looked the study up; and that you agreed to this notice. Your answers are kept under a code, and results are reported only as figures over raters.
 
+Where it is kept, and who can read it: {owner_name} can read your answers. The study runs on the services of other companies, which store or carry this data for it: Supabase (the database and your sign-in), Google Cloud (the study's program), Resend (the sign-in emails), Vercel (this web page) and GitHub (encrypted backups, and the copies taken out for the analysis, in a private store). Most of them are United States companies, so the data may be handled outside your country. An AI assistant that helps with the analysis may read those copies; they carry your code, not your name.
+
 Taking part is your choice and you can stop at any time. "Withdraw", on this page or, if you also chat with the AI, on the chat page, ends all your access and erases your answers and your trials from the study's database. Copies already taken out for the analysis are deleted by hand and left out of it. Encrypted daily backups of the database may still hold your answers for up to 30 days after that, and then they are gone. The record that you agreed and withdrew, which holds no answer, is kept.
 
 Questions or complaints: {contact}

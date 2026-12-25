@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
 from splinter.learners import Learner
 from splinter.twin.config import DEFAULT_EMBED_MODEL, ENV_DIR, OwnerConfig, OwnerConfigError
+from splinter.twin.prompts import BundledPromptTemplates
 from splinter.twin.seams import BehaviourGuidance, NoOpLearner
 
 # This file tests the loader against the two named synthetic files, so it uses their fixed ids, not the
@@ -68,3 +71,16 @@ def test_behaviour_guidance_is_the_learner_seam_with_a_noop_adapter():
     adapter.observe(OWNER_A, [])
     g = adapter.guidance(OWNER_A, datetime(2024, 1, 1, tzinfo=timezone.utc), None, "hello")
     assert (g.text, g.cited) == ("", ())
+
+
+def test_every_notice_names_the_companies_that_hold_or_read_the_data():
+    """The accounts a stack needs, plus GitHub for the backups. The rating page calls no model, so its notice leaves Anthropic out."""
+    guide = (Path(__file__).parents[2] / "deploy" / "README.md").read_text(encoding="utf-8")
+    accounts = re.sub(r" \([^)]*\)", "", re.search(r"^- Accounts: (.*)\.$", guide, re.M)[1]).split(", ")
+    companies = {*accounts, "GitHub"}
+    assert {"Supabase", "Anthropic"} < companies
+    rating = BundledPromptTemplates().get(OWNER_A, "rating_notice").text
+    assert {c for c in companies if c not in rating} == {"Anthropic"}
+    for owner in (OWNER_A, OWNER_B):
+        template = OwnerConfig.load(owner, config_dir=CONFIG_DIR).notice_template
+        assert not {c for c in companies if c not in template}, owner

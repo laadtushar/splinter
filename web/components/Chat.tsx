@@ -199,7 +199,7 @@ export function Chat({
             <p>If you withdraw:</p>
             <ul>
               <li>Your access ends now and you are signed out. It cannot be undone from this page.</li>
-              <li>Your chats with the Twin and any feedback you gave are erased, as are any ratings you gave. Only counts and times are kept.</li>
+              <li>Your chats with the Twin and any feedback you gave are erased, as are any ratings you gave. Only counts and times are kept. Encrypted backups may hold them for up to 30 days more.</li>
               <li>
                 The Owner&rsquo;s own Records, including messages you exchanged with the Owner before, are <strong>not</strong> erased by this.
                 They rest on a separate consent, which you can withdraw by contacting the Owner.

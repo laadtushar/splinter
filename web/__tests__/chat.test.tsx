@@ -153,6 +153,7 @@ describe("withdraw", () => {
     await user.click(await screen.findByRole("button", { name: "Withdraw" }));
     const dialog = screen.getByRole("alertdialog");
     expect(dialog).toHaveTextContent(/chats with the Twin and any feedback/);
+    expect(dialog).toHaveTextContent(/backups may hold them for up to 30 days/);
     expect(dialog).toHaveTextContent(/Owner.s own Records.*not.*erased/s);
     expect(fetchMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));

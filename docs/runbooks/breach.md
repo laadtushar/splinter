@@ -25,6 +25,7 @@ The data stores in scope:
 | Artifact `splinter-db-dump` of the private data repo | encrypted daily dump, 30 days, of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
 | Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
 | Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
+| Vercel (the web pages) | the pages and visitors' connection data; no message: the browser talks to the service and to Supabase directly | Vercel email (not checked) |
 
 Also a breach: a reply that quotes another person's words or a Vault detail to a Grantee. Log it as in `docs/incidents.md` and handle it with step 6; it only becomes a notifiable breach if you decide so in step 4.
 
@@ -55,7 +56,7 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 | Google Cloud (Cloud Run) | Notice "promptly and without undue delay" of a Data Incident, no fixed hours (source S2) | To the "Notification Email Address" set in the Google Cloud Admin Console. |
 | Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | The terms do not say how. Check the account email. |
 | GitHub | "If GitHub becomes aware of a Security Incident, GitHub will without undue delay" notify, investigate and limit the damage (source S11). No fixed hours. | "in accordance with the notice provisions" of the same terms. Check the account email. |
-| Google Drive, Modal | Not checked. | Account email. |
+| Google Drive, Modal, Vercel | Not checked. | Account email. |
 
 When a notice arrives:
 
@@ -150,7 +151,7 @@ Within 14 days of containment:
 - The address Supabase, Google, Anthropic, GitHub, Modal and Resend send breach notices to is the account email. Check each account's email today and that someone reads it. Done when the list is in the private note.
 - The Board's channel is not yet known (step 7.3).
 - The ICO reporting phone line and form were not read this session; use the page in S8.
-- What Google (Drive, a personal account) and Modal publish about telling a customer of a breach was not read.
+- What Google (Drive, a personal account), Modal and Vercel publish about telling a customer of a breach was not read.
 
 ## Sources
 
