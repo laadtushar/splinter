@@ -1,6 +1,6 @@
 # Splinter: building and evaluating a personal digital twin of one person
 
-Working draft, last updated 2026-12-23. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
+Working draft, last updated 2026-12-25. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
 
 ## Abstract
 
@@ -83,7 +83,7 @@ Because passive messages may not reveal decisions, we also test elicited answers
 
 Figure 1. Exports pass the consent gate and pseudonymisation before any Record is stored; a sensitive message of the Owner's goes to the Vault, also pseudonymised. The Twin answers from dated evidence that retrieval returns after applying the asker's Grants, and Owner feedback trains only a style adapter.
 
-Splinter is a Twin of one person, built only from that person's own data, and this section describes the system as built on 2026-12-23. A Python core holds the Record store, the Twin conversation and the learners. A TypeScript web app handles sign-in and chat, and Postgres enforces access. Where a part is designed but not built, the text says so and the status table at the end of the section records it.
+Splinter is a Twin of one person, built only from that person's own data, and this section describes the system as built on 2026-12-25. A Python core holds the Record store, the Twin conversation and the learners. A TypeScript web app handles sign-in and chat, and Postgres enforces access. Where a part is designed but not built, the text says so and the status table at the end of the section records it.
 
 ### 3.1 Ingestion and pseudonymisation
 
