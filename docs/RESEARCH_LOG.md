@@ -1866,3 +1866,11 @@ Found while applying the answers in the entry above. No name is given here.
 - NOTE: quotes are examples beside the results. No registered measure uses one, and the plan is unchanged.
 - DONE: the new notice's draft, the plan for it, the paper and the withdrawal runbook say so. Each answer is written down in the private repository.
 - OPEN: no Grantee has been asked, and the notice has had no ethics review.
+
+## 2026-12-25: what is kept after the study
+
+- DECIDED by the Owner: the Records, the Vault, the raw exports and the trained versions stay after 31 December 2028, for a private Twin. Grantees' Twin chats and feedback are still deleted on that day, or when they withdraw.
+- FOUND [Certain: the ICO's page on storage limitation, read today]: data may be kept with no end date for research only when "This must be your only purpose". A private Twin is a second purpose, so that exception does not cover it. Without an end date the holder "must regularly review whether you still need it".
+- DONE: the new notice's draft names the purpose and says that a friend can end it at any time, during the study or after it. A yearly check is proposed in the private assessment.
+- DECIDED by the Owner: the notice reaches Grantees only, so every other person who wrote old messages is told too, by hand, and whoever says no is removed. The message is drafted.
+- OPEN: it has not been sent. It should go out before the freeze: somebody removed after it may have items in the frozen test set, and no rule for that is decided.
