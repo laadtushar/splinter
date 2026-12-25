@@ -443,3 +443,15 @@ def test_a_ticked_name_joins_a_known_person_only_when_it_can_mean_one():
     assert out[0] == Contact("Neha Verma", ("neha", "neh"))
     assert out[1:3] == known[1:]  # two people are called Aru, so the line stays a person of its own
     assert out[3:] == [Contact("aru"), Contact("zubi", ("zub",))]
+
+
+def test_finding_names_and_numbers_loads_and_downloads_no_language_model(monkeypatch):
+    import spacy
+
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a language model was asked for: {args}")
+
+    monkeypatch.setattr(spacy, "load", refuse)
+    monkeypatch.setattr(spacy.cli, "download", refuse)
+    found = Detector([Contact("Neha Verma")]).find("Neha Verma ka number +91 98765 43210, mail neha@example.com")
+    assert [s.kind for s in found] == ["name", "phone", "email"]
