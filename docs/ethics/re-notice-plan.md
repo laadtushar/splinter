@@ -65,6 +65,14 @@ Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, 
 
 The margin is 31 days between the hard deadline and 13 May 2027. Done when the table is all ticked in the private note.
 
+## People who wrote old messages and are not Grantees
+
+The notice above never reaches them. The Owner keeps the Records after the study (item 2), so each of them gets a short message of their own (Owner, 2026-12-25): what the study is, that their messages stay after it for a private Twin, who processes them, and that one word is enough to have them removed. The Owner sends it by hand; no program does.
+
+- It goes out before the freeze if possible. Somebody who says no then leaves the data before any test item is drawn.
+- Whoever says no is removed with the private data repository's procedure for one person.
+- Done when each person is ticked as told or not reached, and every no has been carried out. Counts only are recorded.
+
 ## Sources
 
 - S1 G.S.R. 843(E), 13 Nov 2025: https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf [Certain]

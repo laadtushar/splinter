@@ -1872,4 +1872,5 @@ Found while applying the answers in the entry above. No name is given here.
 - DECIDED by the Owner: the Records, the Vault, the raw exports and the trained versions stay after 31 December 2028, for a private Twin. Grantees' Twin chats and feedback are still deleted on that day, or when they withdraw.
 - FOUND [Certain: the ICO's page on storage limitation, read today]: data may be kept with no end date for research only when "This must be your only purpose". A private Twin is a second purpose, so that exception does not cover it. Without an end date the holder "must regularly review whether you still need it".
 - DONE: the new notice's draft names the purpose and says that a friend can end it at any time, during the study or after it. A yearly check is proposed in the private assessment.
-- OPEN: the notice reaches Grantees only. The Owner decides whether the other people who wrote old messages are told, or whether their messages are deleted when the study ends.
+- DECIDED by the Owner: the notice reaches Grantees only, so every other person who wrote old messages is told too, by hand, and whoever says no is removed. The message is drafted.
+- OPEN: it has not been sent. It should go out before the freeze: somebody removed after it may have items in the frozen test set, and no rule for that is decided.
