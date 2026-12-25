@@ -1874,3 +1874,10 @@ Found while applying the answers in the entry above. No name is given here.
 - DONE: the new notice's draft names the purpose and says that a friend can end it at any time, during the study or after it. A yearly check is proposed in the private assessment.
 - DECIDED by the Owner: the notice reaches Grantees only, so every other person who wrote old messages is told too, by hand, and whoever says no is removed. The message is drafted.
 - OPEN: it has not been sent. It should go out before the freeze: somebody removed after it may have items in the frozen test set, and no rule for that is decided.
+
+## 2026-12-25: hiding names no longer downloads a language model
+
+- FOUND [Certain: a CI log, and Presidio's source]: with spaCy's name finder off, which is the default, `Detector` gave Presidio no language engine. Presidio then downloads its own default model, `en_core_web_lg`, the first time a text is checked. The model server answered 503 during one run, so 31 tests could not start and 1 failed, on a change that touched documents only. An import on a new machine depended on the same download.
+- FIXED: `Detector` gives Presidio its own engine that does nothing (`NoOpNlpEngine`, added in 2.2.364, now the oldest version allowed). A test fails if any language model is loaded or downloaded.
+- CHECKED [Certain: run on the stored raw messages, December exports excluded]: the old and the new engine found the same spans in all 24,897 texts, repeats within a source left out (1,611 spans: 1411 names, 110 phone numbers, 79 emails, 11 addresses). So no stored Record or label changes. One `Detector` now needs about 650 MB less memory.
+- NOTE: the live service never builds a `Detector`, so it never made this download.

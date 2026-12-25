@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from presidio_analyzer import AnalyzerEngine, PatternRecognizer, RecognizerRegistry
-from presidio_analyzer.nlp_engine import NlpEngineProvider
+from presidio_analyzer.nlp_engine import NlpEngineProvider, NoOpNlpEngine
 from presidio_analyzer.predefined_recognizers import EmailRecognizer, PhoneRecognizer
 
 from .address import find_addresses
@@ -104,7 +104,8 @@ class Detector:
         names = sorted({n for c in self.contacts for n in c.names()}, key=len, reverse=True)
         if names:
             registry.add_recognizer(PatternRecognizer(supported_entity=CONTACT, deny_list=names))
-        nlp = None
+        # without an engine Presidio downloads en_core_web_lg (400 MB) at first use; nothing here reads what it returns
+        nlp = NoOpNlpEngine(models=[{"lang_code": "en", "model_name": ""}])
         if self.use_ner:
             from presidio_analyzer.predefined_recognizers import SpacyRecognizer
 
