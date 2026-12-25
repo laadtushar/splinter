@@ -4,6 +4,7 @@ another Owner's rows, and the CLI end to end. The pure rules are in test_feedbac
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -13,7 +14,7 @@ pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip i
 import psycopg  # noqa: E402
 from psycopg.types.json import Jsonb  # noqa: E402
 
-from pg_harness import as_session, claims  # noqa: E402
+from pg_harness import ROOT, as_session, claims  # noqa: E402
 from splinter.eval.testset import FrozenTestSet, manifest_hash  # noqa: E402
 from splinter.feedback import export as exp  # noqa: E402
 from splinter.feedback.build import FrozenSetNotLoaded, build_export  # noqa: E402
@@ -207,6 +208,36 @@ def test_real_withdrawal_leaves_nothing_to_export(world):
     b = world.build()
     assert ids["thumb"] not in {r.meta["event_id"] for r in b.rows}
     assert not any(t.grant_id == G_OK and not t.erased for t in world.source().turns)  # erased, kept as rows
+
+
+def test_after_a_withdrawal_the_runbook_finds_the_exports_that_held_the_grantee(world, tmp_path):
+    """Withdrawal runbook, step 5: the turn ids outlive the text, name the old exports, lead to the runs trained on them (by the sha256
+    the trainer records), and name nothing in a new export."""
+    from splinter.voice.train import load_preference_dir
+
+    runbook = (ROOT / "docs" / "runbooks" / "withdrawal.md").read_text(encoding="utf-8")
+    sql = re.search(r"select id from twin\.twin_turn where grant_id = '<GRANT_ID>'", runbook)
+    assert sql and "manifest_hash(json.load(open(sys.argv[1])))" in runbook and "--include='*.meta.jsonl'" in runbook
+    ids = populate(world)
+    rewrite = world.event(ids["g1_turn"], "rewrite", rewrite_tag="style", rewrite_text="really good, thanks for asking")  # the Owner corrects a friend's reply
+
+    def run(name):
+        exp.export_to_dir(world.source(), frozen(), tmp_path / name, validation_start=VAL_START, validation_end=VAL_END, code_version="t", exported_at=T0)
+
+    def holding(turns):  # what the runbook's grep prints
+        return sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.meta.jsonl") if any(t in p.read_text(encoding="utf-8") for t in turns))
+
+    run("before")
+    assert rewrite in (tmp_path / "before" / "dpo.train.meta.jsonl").read_text(encoding="utf-8")
+    with psycopg.connect(world.url, autocommit=True) as c:
+        as_session(c, claims(OWNER_A, G_OK))
+        c.execute("select access.withdraw_grant('s1', 'n1', 'en', 'study')")
+    turns = [str(r[0]) for r in world.c.execute(sql[0].replace("<GRANT_ID>", G_OK)).fetchall()]
+    assert [(len(turns),)] == world.c.execute("select turns from access.erasure_tombstone where grant_id = %s", [G_OK]).fetchall()
+    run("after")
+    assert holding(turns) == ["before/dpo.train.meta.jsonl", "before/kto.train.meta.jsonl"]
+    recorded = load_preference_dir(tmp_path / "before")[3]
+    assert recorded == manifest_hash(json.loads((tmp_path / "before" / "manifest.json").read_text(encoding="utf-8")))
 
 
 def test_the_reader_is_owner_only_and_row_level_security_hides_another_owner(world):

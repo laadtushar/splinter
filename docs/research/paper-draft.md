@@ -1,6 +1,6 @@
 # Splinter: building and evaluating a personal digital twin of one person
 
-Working draft, last updated 2026-12-23. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
+Working draft, last updated 2026-12-25. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
 
 ## Abstract
 
@@ -83,7 +83,7 @@ Because passive messages may not reveal decisions, we also test elicited answers
 
 Figure 1. Exports pass the consent gate and pseudonymisation before any Record is stored; a sensitive message of the Owner's goes to the Vault, also pseudonymised. The Twin answers from dated evidence that retrieval returns after applying the asker's Grants, and Owner feedback trains only a style adapter.
 
-Splinter is a Twin of one person, built only from that person's own data, and this section describes the system as built on 2026-12-23. A Python core holds the Record store, the Twin conversation and the learners. A TypeScript web app handles sign-in and chat, and Postgres enforces access. Where a part is designed but not built, the text says so and the status table at the end of the section records it.
+Splinter is a Twin of one person, built only from that person's own data, and this section describes the system as built on 2026-12-25. A Python core holds the Record store, the Twin conversation and the learners. A TypeScript web app handles sign-in and chat, and Postgres enforces access. Where a part is designed but not built, the text says so and the status table at the end of the section records it.
 
 ### 3.1 Ingestion and pseudonymisation
 
@@ -364,7 +364,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 - A3's and W1's adapter training and offline generation may run on the Owner's laptop or on Modal cloud GPUs (Amendments 1l and 1m); no training on real text has run. Only pseudonymised training examples inside A3's or W1's training scope, the assembled test prompts (which carry the pseudonymised messages retrieval found, Counterparts' messages after T included; Amendment 2e) and public base weights may go to Modal; the pseudonym key, the Vault, raw exports and held-out vignettes are never sent there. [PLACEHOLDER: where each A3 and W1 run ran, GPU type and GPU-hours]
 - Only aggregates, code, configuration and synthetic data are public. Per-item scores are released only where safe.
 - Rating data: the key is held by a trusted person until the analysis code is committed, and raters appear only as codes; the list of who holds which code stays in the Owner's private data (Amendment 1r).
-- Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028. The Owner can read them. A Grantee's message can be the prompt of a preference example when the Owner rewrites or picks a reply; such examples train on the Owner's laptop only.
+- Grantee transcripts are kept until withdrawal or the study ends on 31 December 2028. The Owner can read them. A Grantee's message can be the prompt of a preference example when the Owner rewrites or picks a reply; such examples train on the Owner's laptop only. If that Grantee withdraws, a version trained on them is taken out of use and trained again without them. A Grantee's words are quoted only if that Grantee saw the exact words and agreed; Counterparts' messages are never quoted.
 
 ### Risks and mitigations
 

@@ -1851,3 +1851,18 @@ Found while applying the answers in the entry above. No name is given here.
 - BUILT [Certain: tests on a throwaway database with a stand-in for the Auth service]: `python -m splinter.twin.grants relink --email`. A dump holds the Grants and not the Auth users, so after a restore into a new Supabase project every Grantee is locked out. The restore runbook made each user by hand with a raw request that would also have let a revoked address in as far as the sign-in page. The command finds the Grant by a hash of the email, refuses an unknown or revoked one, and changes nothing in the Grant.
 - FOUND: the runbook did not say that the Owner's own Auth user is missing after a restore too. ADDED, and the order: withdrawals and revocations first.
 - UNVERIFIED: no restore has been run against a live project.
+
+## 2026-12-25: when a Grantee leaves, a version trained on their chats is trained again
+
+- DECIDED by the Owner: a trained version that learned from a Grantee's Twin chats is taken out of use and trained again without them when they withdraw. The rule for old messages (2026-12-05) is the same.
+- FOUND [Certain: read in the code]: a Grantee's words reach training text by one route, the prompt of a preference example. A withdrawal empties the turns and deletes the feedback, but keeps the turn rows, so the exports and runs that held them can still be found afterwards.
+- ADDED: step 5 of the withdrawal runbook (find the exports, find the runs, stop using them, export and train again, delete the old ones), with a test on a throwaway database. The two example notices, the plan for the new notice and the paper say the same.
+- NOTE [Certain: the export's default dates]: the registered arms hold no Grantee's chat, because the export leaves out every turn after the start of the test period. So this rule changes no registered result.
+- UNVERIFIED: no version has been trained on a Grantee's chat, so the steps have run on invented data only.
+
+## 2026-12-25: a Grantee is quoted only if they agree
+
+- DECIDED by the Owner: the paper may quote a Grantee's words to the Twin only after they saw the exact words and said yes. The first notice said only that group results are planned. Counterparts' messages are still never quoted.
+- NOTE: quotes are examples beside the results. No registered measure uses one, and the plan is unchanged.
+- DONE: the new notice's draft, the plan for it, the paper and the withdrawal runbook say so. Each answer is written down in the private repository.
+- OPEN: no Grantee has been asked, and the notice has had no ethics review.
