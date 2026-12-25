@@ -1,4 +1,4 @@
-"""Grant administration for the Owner's CLI (`splinter.twin.grants`): create, list, revoke.
+"""Grant administration for the Owner's CLI (`splinter.twin.grants`): create, list, revoke, find.
 
 Runs on the Owner's machine over the Owner's own admin connection, never in the served app: the served
 app reads a Grant only as the Grantee (`store/access.py`). It is in `store/` because only this package
@@ -56,6 +56,12 @@ class PostgresGrantAdmin:
         rows = self.conn.execute("select id, status, cardinality(facet_ids), created_at, revoked_at, kind from access.grant "
                                  "where owner_id = %s order by created_at, id", [self.owner_id]).fetchall()
         return [GrantRow(str(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in rows]
+
+    def open_grant(self, email_hash: str) -> str | None:
+        """The id of the Owner's active or invited Grant for this email, or None."""
+        row = self.conn.execute("select id from access.grant where owner_id = %s and grantee_email_hash = %s and status <> 'revoked'",
+                                [self.owner_id, email_hash]).fetchone()
+        return None if row is None else str(row[0])
 
     def revoke(self, grant_id: str) -> bool:
         """False when the Owner has no such Grant or it is already revoked."""

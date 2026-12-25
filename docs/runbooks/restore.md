@@ -55,15 +55,14 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
 1. **The database setting.** `psql "$DIRECT_DB_URL" -c "alter database postgres set hnsw.iterative_scan = 'relaxed_order'"`. Done when a new session's `show hnsw.iterative_scan` prints `relaxed_order`.
 2. **The `twin_core` role password** (deploy step 4) and the new `DATABASE_URL` secret. Done when `psql "<twin_core url>" -At -c "select 1"` prints `1`.
 3. **Auth settings and hook** (`docs/ops/supabase-setup.md`, the steps for the access-token hook, sign-in rate limits, redirect URLs and the email template; `deploy/README.md` step 6). Done when the Auth page shows the hook registered to `access.custom_access_token_hook` and the settings match the setup doc.
-4. **Auth users for the existing Grants.** Auth users are not in the dump (the Grant holds only a hash of the email, so you cannot rebuild them from the database). Ask each active Grantee for the address they use, or take it from your private invitation notes, and recreate it with the Auth admin API, linking it to the Grant through `app_metadata`:
+4. **Auth users for the existing Grants.** Auth users are not in the dump (the Grant holds only a hash of the email, so you cannot rebuild them from the database). Do steps 5 and 6 first, so that nobody who withdrew or was revoked is let back in. Then ask each active Grantee for the address they use, or take it from your private invitation notes, and run, once per Grantee, with `SPLINTER_OWNER_ID`, `SPLINTER_ADMIN_DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set for the **new** project:
 
    ```
-   curl -s -X POST "$SUPABASE_URL/auth/v1/admin/users" \
-     -H "apikey: $SERVICE_ROLE_KEY" -H "Authorization: Bearer $SERVICE_ROLE_KEY" -H "Content-Type: application/json" \
-     -d '{"email":"<EMAIL>","email_confirm":true,"app_metadata":{"grantee_of":"<OWNER_ID>"}}'
+   python -m splinter.twin.grants relink --email <EMAIL>
    ```
 
-   The Grant is matched to the Auth user by a hash of the email (the access-token hook looks up `grantee_email_hash`), so nothing else needs linking: on the Grantee's next sign-in the token carries their `grant_id`. Done when each active Grantee can sign in and chat. There is no command for this yet (open item below).
+   It finds the Grant by a hash of the email, makes the Auth user and prints the Grant's id; the Grant, its Facets and the agreement stay as they were. It refuses an address with no Grant and a revoked Grant. A rating-only Grant works the same way. Done when it has printed one id for every row that `python -m splinter.twin.grants list` shows as `active` or `invited`, and one of them can sign in and chat.
+   **The Owner's own Auth user** is not in the dump either. Make it again by hand, with `app_metadata.owner_id` (`docs/ops/supabase-setup.md` step 4). Done when the Owner can sign in.
 5. **Withdrawals made since the dump.** From your private withdrawal log, run `withdrawal.md` step 2 for each Grant withdrawn after the dump date. Done when each prints `turns_still_holding_text = 0`. This step is not optional: a restore otherwise brings back text someone had erased.
 6. **Revocations made since the dump.** Re-run `SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
 
@@ -95,5 +94,4 @@ Add an entry to `docs/incidents.md` (date, what failed, the data-loss window in 
 
 ## Open items
 
-- A `grants relink` subcommand that recreates an Auth user for an existing Grant (the CLI only creates Auth users together with a new Grant), so step 6.4 is one command.
 - This runbook has not been exercised against a live project. The restore of a dump into a throwaway cluster is tested (`core/tests/test_db_dump.py`); steps 1, 6.3 and 8 are not.

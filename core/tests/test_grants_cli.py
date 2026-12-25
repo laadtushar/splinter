@@ -137,6 +137,40 @@ def test_list_shows_ids_status_and_counts_only(world):
     assert [l.split()[1:3] for l in lines[:-1]] == [["invited", "facets=1"], ["invited", "facets=1"]]
 
 
+def test_relink_makes_the_auth_user_of_an_existing_grant_again_and_leaves_the_grant_alone(world, capsys):
+    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    before = grants(world[0])
+    code, out, http = run(world, ["relink", "--email", f" {EMAIL.upper()} "])
+    assert (code, out) == (0, f"relinked {before[0][0]}\n") and grants(world[0]) == before
+    [(method, url, _, body)] = http.calls
+    assert (method, url) == ("POST", "https://example.supabase.test/auth/v1/admin/users")
+    assert body == {"email": EMAIL.upper(), "email_confirm": True, "app_metadata": {"grantee_of": OWNER_A}}
+    said = out + "".join(capsys.readouterr())
+    assert EMAIL not in said.lower() and before[0][3] not in said and SERVICE_KEY not in said
+
+
+def test_relink_lets_nobody_in_who_has_no_open_grant(world, capsys):
+    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    gid = str(grants(world[0])[0][0])
+    assert run(world, ["relink", "--email", "stranger@example.org"])[2].calls == []
+    other = (world[0], world[1], world[2] | {"SPLINTER_OWNER_ID": OWNER_B})
+    code, _, http = run(other, ["relink", "--email", EMAIL])  # another Owner's Grant
+    assert code == 1 and http.calls == []
+    run(world, ["revoke", "--grant-id", gid])
+    capsys.readouterr()
+    code, _, http = run(world, ["relink", "--email", EMAIL])
+    err = capsys.readouterr().err
+    assert code == 1 and http.calls == [] and "no active or invited Grant" in err and EMAIL not in err
+
+
+@pytest.mark.parametrize("status,body,says", [(422, {"error_code": "email_exists", "msg": EMAIL}, "nothing was changed"), (500, {}, "HTTP 500")])
+def test_relink_reports_a_refusal_by_the_auth_service(world, capsys, status, body, says):
+    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    code, out, _ = run(world, ["relink", "--email", EMAIL], FakeAuth(status, body))
+    err = capsys.readouterr().err
+    assert code == 1 and out == "" and says in err and EMAIL not in err
+
+
 def test_revoke_sets_the_status_once_and_only_for_this_owner(world, capsys):
     run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
     gid = str(grants(world[0])[0][0])

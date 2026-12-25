@@ -1832,3 +1832,9 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED: a `.gitattributes` gives every checkout the same bytes, the WhatsApp reader writes its working copy unchanged, and private files are written where Python has no `os.fchmod`. The tests that need no database now run on Windows with Python 3.12 for every change.
 - FIXED [Certain: the failure reproduced, then gone]: two test files took the time once, when they were loaded. A run that crossed midnight UTC then counted yesterday's day against today's turns, and one test failed. They take it before each test now. The service itself was right.
 - OPEN: training on the laptop's own graphics card is still untested (#140).
+
+## 2026-12-25: after a restore, one command gives a Grantee their sign-in back
+
+- BUILT [Certain: tests on a throwaway database with a stand-in for the Auth service]: `python -m splinter.twin.grants relink --email`. A dump holds the Grants and not the Auth users, so after a restore into a new Supabase project every Grantee is locked out. The restore runbook made each user by hand with a raw request that would also have let a revoked address in as far as the sign-in page. The command finds the Grant by a hash of the email, refuses an unknown or revoked one, and changes nothing in the Grant.
+- FOUND: the runbook did not say that the Owner's own Auth user is missing after a restore too. ADDED, and the order: withdrawals and revocations first.
+- UNVERIFIED: no restore has been run against a live project.

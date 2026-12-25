@@ -1,4 +1,4 @@
-"""The Owner's Grant CLI: `python -m splinter.twin.grants create|list|revoke` (spec #65, S4b).
+"""The Owner's Grant CLI: `python -m splinter.twin.grants create|list|revoke|relink` (spec #65, S4b).
 
 Runs on the Owner's own machine and NEVER inside the served app: it is the one place that holds the Supabase
 service-role key (to create a Grantee's Auth user) and the Pseudonym key (to compute a Grantee's Pseudonym).
@@ -17,6 +17,8 @@ Env (flags override where one exists):
 Grantee signs in with an email code; the access-token hook turns the Grant `active` on the first token.
 With `--rating-only` the Grant is a stranger rater's: no Facet, and the database lets it do the rating and
 nothing else (20261221000100_rating_sessions.sql).
+`relink` gives an existing Grant its Auth user back, after a restore into a new Supabase project
+(`docs/runbooks/restore.md` step 6): a dump holds the Grants, not the Auth users.
 Output is ids and counts only, never an email address or a Pseudonym.
 """
 
@@ -135,6 +137,20 @@ def create(admin: PostgresGrantAdmin, conn, auth: SupabaseAdmin, pseudonyms: Pse
     return grant_id, len(facet_ids)
 
 
+def relink(admin: PostgresGrantAdmin, auth: SupabaseAdmin, *, email: str) -> str:
+    """The id of the Grant whose Auth user was made again. The Grant itself is not touched, so the consent, the
+    Facets and the chats stay as they were. A revoked Grant is refused: its Grantee stays out."""
+    email = _valid_email(email)
+    grant_id = admin.open_grant(email_hash(email))
+    if grant_id is None:
+        raise CliError("no active or invited Grant for that email: check the address (a revoked Grant is not opened again)")
+    try:
+        auth.create_grantee(email, admin.owner_id)
+    except UserExists:
+        raise UserExists("an Auth user with that email already exists: nothing was changed") from None
+    return grant_id
+
+
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m splinter.twin.grants", description=__doc__.split("\n\n")[0])
     ap.add_argument("--owner-id")
@@ -150,6 +166,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("list", help="ids, status and Facet counts")
     r = sub.add_parser("revoke", help="revoke a Grant")
     r.add_argument("--grant-id", required=True)
+    b = sub.add_parser("relink", help="after a restore into a new project: make the Auth user of an existing Grant again")
+    b.add_argument("--email", required=True)
     return ap
 
 
@@ -187,7 +205,11 @@ def main(argv: Sequence[str] | None = None, *, env: dict[str, str] | None = None
             else:
                 if not env.get("SUPABASE_URL") or not env.get("SUPABASE_SERVICE_ROLE_KEY"):
                     raise CliError("set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
-                grant_id, n = create(admin, conn, SupabaseAdmin(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"], http),
+                auth = SupabaseAdmin(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"], http)
+                if args.cmd == "relink":
+                    print(f"relinked {relink(admin, auth, email=args.email)}", file=out)
+                    return 0
+                grant_id, n = create(admin, conn, auth,
                                      _pseudonymiser(args.key_file or env.get("SPLINTER_PSEUDONYM_KEY_FILE")), email=args.email, display_name=args.display_name,
                                      handle=args.handle, facets=args.facets, rating_only=args.rating_only)
                 print(f"created {grant_id} facets={n}", file=out)
