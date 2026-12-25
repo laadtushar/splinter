@@ -1832,3 +1832,16 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED: a `.gitattributes` gives every checkout the same bytes, the WhatsApp reader writes its working copy unchanged, and private files are written where Python has no `os.fchmod`. The tests that need no database now run on Windows with Python 3.12 for every change.
 - FIXED [Certain: the failure reproduced, then gone]: two test files took the time once, when they were loaded. A run that crossed midnight UTC then counted yesterday's day against today's turns, and one test failed. They take it before each test now. The service itself was right.
 - OPEN: training on the laptop's own graphics card is still untested (#140).
+
+## 2026-12-25: what the notices did not say
+
+- FOUND while drafting the notice of 1 March 2027 [Certain: read in the code]. The notice written on 2026-12-18 is private and nobody has been shown it. Compared with what the service does, it left out:
+  - what a Grantee types reaches the language model as typed. The service holds no Pseudonym key, so it cannot replace a name there. The Records in the same prompt do have their names replaced;
+  - which companies store or process the data;
+  - that the Owner can read the chats, in the review queue;
+  - that a Grantee's message can be the prompt of a preference example, when the Owner rewrites or picks a reply;
+  - that encrypted backups hold erased text for up to 30 days.
+- It also said that typing "withdraw" in the chat stops it. Only the button does that.
+- DONE: a new private draft for the Owner and the ethics reviewer; the rating notice, the two example notices and both "Withdraw?" questions in the web app; a test that every notice names every company the deployment guide needs.
+- NOTE: preference examples that hold a Grantee's message train on the Owner's machine only. Amendment 1l lists what may go to Modal, and Transcripts are not on it.
+- OPEN: no notice has had an ethics review.

@@ -1,6 +1,6 @@
 # Re-notice plan: every Grantee, before 13 May 2027
 
-**Task, dated:** re-notice every Grantee so that each has seen and agreed to the new notice **before 13 May 2027**. Send by **1 Mar 2027**; hard deadline **12 Apr 2027** (31 days before the date). Owner: the Owner. Status: not started.
+**Task, dated:** re-notice every Grantee so that each has seen and agreed to the new notice **before 13 May 2027**. Send by **1 Mar 2027**; hard deadline **12 Apr 2027** (31 days before the date). Owner: the Owner. Status: drafted 2026-12-25, not reviewed, not sent.
 
 This is an operations plan, not legal advice. Whether the Indian Act reaches this project at all is a legal question for the ethics reviewer; the plan assumes it might, because one wrong guess costs a re-notice and the other costs a breach of the Act.
 
@@ -20,13 +20,13 @@ The Act's notice duty (s.5) and the Rules' notice rule (Rule 3) both start on th
 - Rule 3: the notice must stand on its own ("understandable independently of any other information"); be in "clear and plain language"; give "an itemised description" of the personal data; give "the specified purpose or purposes of, and specific description of the goods or services to be provided or uses to be enabled"; give the link to the website or app and describe other means to "withdraw her consent, with the ease of doing so being comparable to that with which such consent was given", to exercise her rights, and to "make a complaint to the Board".
 
 So the new notice (version `<next>`) lists:
-1. Each kind of personal data, itemised: chat messages to the Twin (Transcripts), feedback, the sign-in email address, display name, and messages the Grantee sent the Owner that sit in the Owner's Records (a separate consent, `docs/research/paper-method.md`). Done when the list matches what the tables hold (check `supabase/migrations/`).
-2. The purposes: the Twin chat, and the research study with its end date, 31 Dec 2028. Transcripts and feedback are kept until the Grantee withdraws or that date.
+1. Each kind of personal data, itemised: chat messages to the Twin (Transcripts), feedback, the sign-in email address, display name, and messages the Grantee sent the Owner that sit in the Owner's Records (a separate consent, `docs/research/paper-method.md`). It also says that the Owner can read the chats. Done when the list matches what the tables hold (check `supabase/migrations/`).
+2. The purposes: the Twin chat, and the research study with its end date, 31 Dec 2028. A Grantee's message can be the prompt of a preference example when the Owner rewrites or picks a reply (`feedback/build.py`), so the notice names training too. Such examples train on the Owner's machine only: Amendment 1l's list for Modal does not hold them. Transcripts and feedback are kept until the Grantee withdraws or that date.
 3. That the Twin is an AI (existing rule).
 4. How to withdraw: the withdraw button in the chat ends the Grant and erases Transcripts and feedback; the same ease as agreeing. Plus a second route (email the Owner) for a Grantee who cannot open the chat.
 5. How to exercise rights (see the existing notice for access and erasure), and how to complain to the Data Protection Board of India. Also, for UK Grantees, to the ICO. Done when both are named with the current official address, checked in the week of sending.
 6. The contact for questions: the Owner's contact as in the current notice. Placeholder here: `<Owner contact>`.
-7. Who else processes the text and where it is kept: the kinds of companies (hosting, email, language models), that names are replaced first where they are, and the countries. The current notice does not say this (found 2026-12-24).
+7. Who else processes the text and where it is kept: the kinds of companies (hosting, email, language models), that names are replaced first where they are, and the countries. The current notice does not say this (found 2026-12-24). What a Grantee types in the chat reaches the language model as typed: the service holds no Pseudonym key. The vendor's public page says API text is deleted "within 30 days of receipt or generation", with exceptions, and is not used for training "by default" (S4, S5).
 8. How a breach would be told: by email to the address they sign in with (`docs/runbooks/breach.md`).
 
 Each item is checked against the text above by the ethics reviewer before sending. Done when the reviewer has signed the draft in the private note.
@@ -55,7 +55,7 @@ Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, 
 
 | Date | Step | Done when |
 |---|---|---|
-| 15 Jan 2027 | Draft the new notice and the language question | Draft in the private note |
+| 15 Jan 2027 | Draft the new notice and the language question (written 2026-12-25; the Owner has not read it yet) | Draft in the private note |
 | 1 Feb 2027 | Ethics reviewer reads the draft; re-check the Gazette for date changes | Reviewer sign-off and a log line |
 | 15 Feb 2027 | Web screens and server side deployed (both built and tested: S4a, S4b) | A Grantee on the deployed app sees the new notice and their agreement writes a row |
 | 1 Mar 2027 | **Send the re-notice to every Grantee** | Count sent equals count of Grantees |
@@ -70,3 +70,5 @@ The margin is 31 days between the hard deadline and 13 May 2027. Done when the t
 - S1 G.S.R. 843(E), 13 Nov 2025: https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf [Certain]
 - S2 DPDP Rules 2025 (G.S.R. 846(E)), Rules 1 and 3: https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf [Certain]
 - S3 DPDP Act 2023, ss.5 and 6: https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf [Certain]
+- S4 Anthropic Privacy Center, "How long do you store my organization's data?": https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data, read 2026-12-25 [Certain]
+- S5 Anthropic Privacy Center, "Is my data used for model training?": https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training, read 2026-12-25 [Certain]

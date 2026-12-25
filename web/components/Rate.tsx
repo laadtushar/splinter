@@ -167,7 +167,7 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
       {confirming && (
         <section className="confirm" role="alertdialog" aria-label="Withdraw from the study?" aria-describedby="withdraw-warning"
           onKeyDown={(e) => { if (e.key === "Escape" && !busy) cancelWithdraw(); }}>
-          <p id="withdraw-warning">If you withdraw, your access ends now and your answers are erased. It cannot be undone.</p>
+          <p id="withdraw-warning">If you withdraw, your access ends now and your answers are erased. Encrypted backups may hold them for up to 30 days more. It cannot be undone.</p>
           <div className="row">
             <button type="button" className="danger" disabled={busy} onClick={() => void doWithdraw()}>Yes, withdraw and erase my answers</button>
             <button type="button" autoFocus disabled={busy} onClick={cancelWithdraw}>Cancel</button>
