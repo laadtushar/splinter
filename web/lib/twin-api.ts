@@ -209,6 +209,7 @@ export type RatingState =
   | { state: "notice"; notice: Notice }
   | { state: "not_assigned" }
   | { state: "covariates" }
+  | { state: "closed" } // the ratings are released and this rater had not finished
   | { state: "done"; done: number; total: number }
   | { state: "seen"; done: number; total: number; item: { id: string; session: number; prompt: string; left: string; right: string } }
   | { state: "closing"; done: number; total: number }
@@ -237,5 +238,7 @@ export const saveCovariates = (token: string, textingFrequency: number, aiFamili
   rating("covariates", token, { texting_frequency: textingFrequency, ai_familiarity: aiFamiliarity });
 export type Seen = "yes" | "no" | "unsure";
 export const saveSeen = (token: string, id: string, seen: Seen) => rating("seen", token, { id, seen });
-export const saveClosing = (token: string, lookedUp: boolean) => rating("closing", token, { looked_up: lookedUp });
+export type Remembered = "never" | "few" | "half" | "most"; // asked of a Grantee only
+export const saveClosing = (token: string, lookedUp: boolean, remembered?: Remembered) =>
+  rating("closing", token, { looked_up: lookedUp, remembered });
 export const saveRating = (token: string, answer: RatingAnswer) => rating("answer", token, answer);

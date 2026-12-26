@@ -24,7 +24,8 @@ import test_rating_trials as tr  # noqa: E402
 BEFORE = {
     "decisions": "d5177832584ebad67d260295c491618b379a289136fdb6d7e31118d40705c263",
     "probes": "3c4fd0ac316532bae4aa212a79f367b5c816fcb5c82bf99ace6d7167e2ad6d2c",
-    "rating": "63bdeda31a5035061991ac511d203bc15ad8ed7682130797a7a1a4d1b7eb4e75",
+    # 5 Grantees, H1's minimum (Amendment 2k item 5): taken from the scorer as it was before the minimum, which gives the old digest on 3
+    "rating": "c472b8da5f22ae0eb6d57d544e98473eb24e6f108788285418e09262e64a9ff9",
 }
 
 
@@ -57,8 +58,8 @@ def probe_report() -> dict:
 
 
 def rating_report() -> dict:
-    world, public = ts.topic_world(threads=3)
-    key, files, _ = ts.build(world, tr.roster(3, 6), public_topics=public)
+    world, public = ts.topic_world(threads=5)
+    key, files, _ = ts.build(world, tr.roster(5, 6), public_topics=public)
     return rs.analyse(rs.join(list(files.values()), key, ts.rated(key, files, p_a0=0.8, p_a3=0.6, p_h4=0.65, topic=(0.9, 0.4))), reps=50)
 
 
@@ -67,7 +68,7 @@ ADDED = {
     + [("h5b_test", k, "difference_ci95") for k in ("vs_A0", "vs_majority")],
     "probes": [("h10a", "difference_ci95")],
     "rating": [("H4", "strata", s, "ci95_two_sided") for s in ("friend_group", "friend_one_to_one", "professional")]
-    + [("H4_own_writing", "ci95_two_sided"), ("rater_checks",), ("H1t_not_recognised_sensitivity",), ("raters_by_group",), ("by_relationship_class_descriptive",)],
+    + [("H4_own_writing", "ci95_two_sided"), ("rater_checks",), ("H1t_not_recognised_sensitivity",), ("raters_by_group",), ("by_relationship_class_descriptive",), ("real_against_reply_descriptive",)],
 }
 REPORTS = {"decisions": decisions_report, "probes": probe_report, "rating": rating_report}
 

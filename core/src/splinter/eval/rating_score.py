@@ -18,9 +18,15 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
 * H1 (primary): Grantees, the style trials; per-rater accuracy on A0 minus on A3; paired t, one-sided (A0 detected more than A3), with the 95%
   two-sided CI of the mean difference. It outputs the unadjusted one-sided p for the Holm step over {H1, H2a, H3a, H5} (`holm --family primary`,
   which refuses any other set). A sensitivity run drops the trials where the Twin dodged (`dodge` in the key; a dodge is the arm's reply in the main run).
+  With fewer than `H1_MIN_GRANTEES` (5) Grantees in H1's contrast it is reported but enters Holm at p = 1, with the `rule` (Amendment 2k item 5).
+  Sensitivity runs take no minimum; each gives its number of raters.
   With `--flagged-items` (Amendment 2i item 5; needs `--manifest`) a second one drops the trials whose item the training export flagged as
   near the training text, and counts them per arm; it is in no family.
 * H1b: TOST on the per-rater accuracy of A3, bounds 50% +- 10 pp (two one-sided t tests, p = the larger; the 90% CI is reported).
+* Remembering (Amendment 2k item 5; `--covariates`): the Grantees' answers to "how often did you remember the real reply?", and H1 and H1b
+  without those who answered half or most (raters without an answer stay in). Sensitivity results: in no family.
+* Real against reply (Amendment 2k item 5, descriptive): per arm, over every Grantee style trial of the files, how often the real reply has more
+  characters (a tie counts half) and how often the two are in different main scripts; a withdrawn rater's stripped trials are counted apart.
 * H4: A3 against A2 pairs, per relationship stratum, the share of pairs where A3 was preferred, exact binomial against .5 (one-sided), and the
   pooled estimate: per-rater share (raters with at least `H4_MIN_PAIRS` pairs), one-sample t against .5 (one-sided).
 * H7: A3o against A3, Grantees, style trials, paired t, two-sided.
@@ -65,6 +71,7 @@ import json
 import math
 import random
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -82,6 +89,9 @@ from .rating_trials import sha256_bytes
 ALPHA = 0.05
 MIN_TRIALS = 20
 H4_MIN_PAIRS = 10
+H1_MIN_GRANTEES = 5  # with fewer in H1's contrast it enters at p = 1 (Amendment 2k item 5)
+REMEMBERED = ("never", "few", "half", "most")  # how often a Grantee remembered the real reply (Amendment 2k item 5)
+REMEMBERING = ("half", "most")  # "half the time or more": left out of the sensitivity runs
 SEEN = ("yes", "no", "unsure")  # answers to "had you seen either text before?" (Amendment 2g)
 TOPIC_MIN_TRIALS = 5  # completed topic trials per arm for H1t: a rater has at most 10 or 15 of each, so MIN_TRIALS cannot apply
 TOST_MARGIN = 0.10
@@ -216,6 +226,7 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
     seen_t: set[str] = set()
     seen_p: set[str] = set()
     owner: dict[str, str] = {}
+    texts: dict[str, tuple[str, str]] = {}  # trial id -> (left, right); none where a withdrawn rater's file was stripped
     for data in trial_files:
         rows = _jsonl(data, "trial file")
         if not rows or rows[0].get("type") != "header" or not isinstance(rows[0].get("rater_id"), str):
@@ -229,6 +240,8 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
                 raise RatingScoreError("an id appears in two trial files")
             owner[tid] = rid
             (seen_t if "trial_id" in r else seen_p).add(tid)
+            if isinstance(r.get("left"), str) and isinstance(r.get("right"), str):
+                texts[tid] = (r["left"], r["right"])
     if seen_t != set(ktrials) or seen_p != set(kpools):
         raise RatingScoreError("the trial files and the key do not hold the same trials and pools")
     for tid, k in {**ktrials, **kpools}.items():
@@ -269,7 +282,11 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
         trials.append(t)
     strata = sorted({k["stratum"] for k in ktrials.values() if k["task"] in ("h4", "topic_h4")})
     assigned = sorted({(k["group"], k["task"], k["arm"], k["rater_id"]) for k in ktrials.values() if k["task"] not in ("h4", "topic_h4")})
-    return {"raters_in_key_by_group": dict(Counter({k["rater_id"]: k["group"] for k in [*ktrials.values(), *kpools.values()]}.values())),
+    group_of = {k["rater_id"]: k["group"] for k in [*ktrials.values(), *kpools.values()]}
+    # every Grantee style trial of the files, rated or not: (rater, arm, (real, reply) or None)
+    replies = [(k["rater_id"], k["arm"], None if tid not in texts else (texts[tid] if k["real_side"] == "left" else texts[tid][::-1]))
+               for tid, k in ktrials.items() if k["group"] == "grantee" and k["task"] == "style"]
+    return {"raters_in_key_by_group": dict(Counter(group_of.values())), "real_and_reply": replies,
             "trials": trials, "pools": pools, "assigned": assigned, "h4_strata": strata, "header": key[0], "key_sha256": key_sha, "raters_in_key": len({k["rater_id"] for k in ktrials.values()} | {k["rater_id"] for k in kpools.values()})}
 
 
@@ -303,6 +320,15 @@ def h1(trials, *, drop_dodge: bool = False, min_trials: int = MIN_TRIALS) -> dic
     return {"raters": len(a0), "accuracy_A0": sum(a0) / len(a0) if a0 else None, "accuracy_A3": sum(a3) / len(a3) if a3 else None,
             "mean_difference_A0_minus_A3": r["mean"], "ci95_two_sided": r["ci"], "t": r["t"], "df": r["df"], "p_one_sided": r["p"],
             "falsified": r["p"] is None or r["mean"] <= 0 or r["p"] >= ALPHA, **({"reason": r["reason"]} if r["p"] is None else {}), "note": "unadjusted; falsified at the unadjusted level here, Holm over the primary family decides"}
+
+
+def with_minimum(res: dict) -> dict:
+    """The registered H1 only: with too few Grantees the figures stay and p is 1 (Amendment 2k item 5)."""
+    if res["raters"] >= H1_MIN_GRANTEES:
+        return res
+    rule = (f"H1 needs at least {H1_MIN_GRANTEES} Grantees with {MIN_TRIALS} completed trials in both A0 and A3, "
+            f"and this run has {res['raters']}: p = 1")
+    return {k: v for k, v in res.items() if k != "reason"} | {"p_one_sided": 1.0, "falsified": True, "rule": rule}
 
 
 def h1b(trials, *, min_trials: int = MIN_TRIALS) -> dict:
@@ -517,6 +543,53 @@ def read_lookups(data: bytes) -> dict[str, int]:
     return {"answered": sum(s is not None for s in said), "looked_up": sum(s is True for s in said), "unanswered": sum(s is None for s in said)}
 
 
+def read_remembered(data: bytes) -> dict[str, str]:
+    """{rater: answer} for those who answered how often they remembered the real reply."""
+    said = {r.get("rater_id"): r.get("remembered") for r in _jsonl(data, "covariates")}
+    if any(s is not None and s not in REMEMBERED for s in said.values()):
+        raise RatingScoreError("covariates: remembered must be never, few, half, most or null")
+    return {rid: s for rid, s in said.items() if s is not None}
+
+
+def remembering(trials, said: Mapping[str, str]) -> dict:
+    """Amendment 2k item 5: the Grantees' answers, and H1 and H1b again without those who remembered half the time or more.
+    Sensitivity results, in no family and with no minimum of raters. A Grantee without an answer stays in."""
+    grantees = {t["rater"] for t in trials if t["group"] == "grantee"}
+    counts = Counter(said.get(r, "unanswered") for r in grantees)
+    kept = [t for t in trials if said.get(t["rater"]) not in REMEMBERING]
+    return {"rater_remembered": {a: counts[a] for a in (*REMEMBERED, "unanswered")},
+            "H1_without_remembering_raters": h1(kept), "H1b_without_remembering_raters": h1b(kept)}
+
+
+def main_script(text: str) -> str:
+    """The script with the most letters: latin, devanagari or other (a tie goes to the first of these), or none."""
+    n = Counter()
+    for c in text:
+        if c.isalpha():
+            name = unicodedata.name(c, "")
+            n["latin" if "LATIN" in name else "devanagari" if name.startswith("DEVANAGARI") else "other"] += 1
+    return max(("latin", "devanagari", "other"), key=n.__getitem__) if n else "none"
+
+
+def real_against_reply(replies: Sequence[tuple]) -> dict:
+    """Amendment 2k item 5: per arm, without a test, how often the real reply is the longer of the two in characters (a tie counts
+    half) and how often the two are in different main scripts. A trial whose texts were taken out (a withdrawn rater) is left out
+    and counted. `raters` is the raters whose texts are in the figures."""
+    def share(k: float, n: int) -> dict:
+        ci = wilson(k, n)
+        return {"count": k, "share": k / n if n else None, "ci95": list(ci) if ci else None}
+
+    out = {}
+    for arm in sorted({a for _, a, _ in replies}):
+        mine = [(rid, pair) for rid, a, pair in replies if a == arm]
+        got = [(rid, pair) for rid, pair in mine if pair]
+        longer = sum((len(real) > len(reply)) + 0.5 * (len(real) == len(reply)) for _, (real, reply) in got)
+        differ = sum(main_script(real) != main_script(reply) for _, (real, reply) in got)
+        out[arm] = {"trials": len(got), "raters": len({rid for rid, _ in got}), "texts_taken_out": len(mine) - len(got),
+                    "real_longer": share(longer, len(got)), "different_scripts": share(differ, len(got))}
+    return out
+
+
 def descriptive(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     """Per group, task and arm: the rater-level accuracy with its t interval (arms not in any hypothesis, A0o, included), d' and the share of left choices."""
     out: dict = {}
@@ -607,7 +680,7 @@ def h1_without_flagged(joined: Mapping, path: Path, expect_sha256: str, manifest
 def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED, min_trials: int = MIN_TRIALS) -> dict:
     trials = joined["trials"]
     pools = [p | {"rater": p["rater_id"]} for p in joined["pools"]]
-    res1, res1b, res4, res7, res8 = h1(trials, min_trials=min_trials), h1b(trials, min_trials=min_trials), h4(trials), h7(trials, min_trials=min_trials), h8(trials, min_trials=min_trials)
+    res1, res1b, res4, res7, res8 = with_minimum(h1(trials, min_trials=min_trials)), h1b(trials, min_trials=min_trials), h4(trials), h7(trials, min_trials=min_trials), h8(trials, min_trials=min_trials)
     conf, rank = confidence(trials, min_trials=min_trials), ranking(pools, reps=reps, seed=seed, min_pools=min_trials)
     strata = joined.get("h4_strata", sorted(res4["strata"]))
     tested = {"H1b": (res1b["p"], res1b.get("reason")), "H4:pooled": (res4["pooled"]["p_one_sided"], res4["pooled"].get("reason")),
@@ -627,7 +700,7 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
             "H1t_not_recognised_sensitivity": h1t_not_recognised(trials), "H4_own_writing": own,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
             "rater_checks": rater_checks(trials, joined.get("assigned", ()), min_trials=min_trials),
-            "h4_strata": strata,
+            "h4_strata": strata, "real_against_reply_descriptive": real_against_reply(joined.get("real_and_reply", ())),
             "by_relationship_class_descriptive": {"H1": h1_cells(trials, lambda t: t["stratum"] or "unknown")},
             "primary_family_input": {"H1": res1["p_one_sided"]} if res1["p_one_sided"] is not None else {},
             "primary_family_not_run": {"H1": res1["reason"]} if res1["p_one_sided"] is None else {},
@@ -710,6 +783,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 data = args.covariates.read_bytes()
                 report |= {"covariate_correlations_exploratory": covariate_correlations(joined["trials"], read_covariates(data), reps=args.reps, seed=args.seed),
                            "rater_lookups": read_lookups(data), "covariates_sha256": sha256_bytes(data)}
+                report |= remembering(joined["trials"], read_remembered(data))
             report |= {"ratings_sha256": sha256_bytes(ratings), "trial_files_sha256": sorted(sha256_bytes(f) for f in files), "code_version": code_version_now()}
             write_private(args.report_out, (json.dumps(report, indent=1, sort_keys=True) + "\n").encode("utf-8"))
     except (RatingScoreError, PublicRepoError, FileExistsError, OSError, ValueError, KeyError, FreezeError) as e:

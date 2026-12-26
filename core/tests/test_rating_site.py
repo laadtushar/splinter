@@ -125,7 +125,8 @@ def test_build_load_rate_release_export_score(world, trials):
         seen.append(item)
         state = r.json()
     assert state == {"state": "closing", "done": 360, "total": 360}  # no topic trial here, so no recognition question
-    assert call(c, "closing", {"looked_up": False}).json() == {"state": "done", "done": 360, "total": 360}
+    assert call(c, "closing", {"looked_up": False}).json() == {"error": "invalid"}  # a Grantee says both
+    assert call(c, "closing", {"looked_up": False, "remembered": "few"}).json() == {"state": "done", "done": 360, "total": 360}
     assert [s["kind"] for s in seen] == ["pool"] * 60 + ["trial"] * 300  # every ranking pool before any trial
     assert [s["session"] for s in seen] == sorted(s["session"] for s in seen) and {s["session"] for s in seen} == {1, 2, 3, 4}
     assert Counter(s["session"] for s in seen) == {1: 90, 2: 90, 3: 90, 4: 90}
@@ -144,7 +145,7 @@ def test_build_load_rate_release_export_score(world, trials):
     assert cli("release", "--analysis-commit", "b" * 40)[0] == 2  # the record is not changed
     assert cli("export", "--out", out, "--covariates-out", cov) == (0, {"analysis_commit": COMMIT, "ratings": 720, "raters_with_covariates": 2})
     assert cli("export", "--out", out)[0] == 2 and owner_only(out)
-    assert json.loads(cov.read_text().splitlines()[0]) == {"rater_id": "g0", "texting_frequency": 4, "ai_familiarity": 6, "looked_up": False}
+    assert json.loads(cov.read_text().splitlines()[0]) == {"rater_id": "g0", "texting_frequency": 4, "ai_familiarity": 6, "looked_up": False, "remembered": "few"}
 
     key, files = trials
     joined = rs.join(list(files.values()), key, out.read_bytes())
@@ -156,7 +157,11 @@ def test_build_load_rate_release_export_score(world, trials):
     scored = tmp / "with_covariates.json"
     assert rs.main(["score", "--trials", str(tmp / "trials_g0.jsonl"), "--trials", str(tmp / "trials_g1.jsonl"), "--key", str(tmp / "key.jsonl"),
                     "--ratings", str(out), "--covariates", str(cov), "--report-out", str(scored), "--reps", "20"]) == 0
-    assert "covariate_correlations_exploratory" in json.loads(scored.read_text())
+    got = json.loads(scored.read_text())
+    assert "covariate_correlations_exploratory" in got
+    assert got["rater_remembered"] == {"never": 0, "few": 1, "half": 0, "most": 0, "unanswered": 1}  # g1 rated by SQL and never closed
+    assert got["H1_without_remembering_raters"]["raters"] == got["H1b_without_remembering_raters"]["n"] == 2
+    assert got["real_against_reply_descriptive"]["A3"]["raters"] == 2
 
 
 def said(n):
@@ -184,6 +189,7 @@ def test_topic_trials_load_rate_and_score(world, tmp_path):
         else:
             assert state["state"] == "item"
     assert state == {"state": "closing", "done": 150, "total": 150}
+    assert call(c, "closing", {"looked_up": True, "remembered": "never"}, grant=G_NONE).json() == {"error": "invalid"}  # a stranger is not asked
     assert call(c, "closing", {"looked_up": True}, grant=G_NONE).json() == {"state": "done", "done": 150, "total": 150}
     assert Counter(s["session"] for s in seen) == {1: 75, 2: 75}
     assert [s.get("question") for s in seen[-30:]] == ["writing"] * 30
@@ -192,6 +198,7 @@ def test_topic_trials_load_rate_and_score(world, tmp_path):
     cov = tmp_path / "c.jsonl"
     assert cli("export", "--out", out, "--covariates-out", cov)[0] == 0
     assert rs.read_lookups(cov.read_bytes()) == {"answered": 1, "looked_up": 1, "unanswered": 0}
+    assert json.loads(cov.read_text())["remembered"] is None
     exported = [json.loads(x) for x in out.read_text().splitlines()]
     assert Counter(r.get("seen", "not asked") for r in exported) == {"not asked": 120, "no": 24, "yes": 3, "unsure": 3}
     report = rs.analyse(rs.join([files["s9"]], key, out.read_bytes()), reps=20)
@@ -271,6 +278,58 @@ def test_load_refuses_sessions_that_skip_or_run_backwards(world, trials, tmp_pat
         (tmp_path / f"bad{n}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in bad))
         code, err = cli("load", "--assign", f"g0={G0}", tmp_path / f"bad{n}.jsonl")
         assert code == 2 and ("session" in err or "field" in err), err
+
+
+def test_a_grantee_must_say_how_often_they_remembered_and_the_export_keeps_it(world, tmp_path):
+    """Amendment 2k item 5. The database, not the page, holds the rule: the service's role refuses it by SQL too."""
+    db_url, tmp, cli = world
+    c = api(db_url)
+    start(c)
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        conn.execute("delete from twin.rating_item where rater_id = 'g0' and seq > 1")
+    assert call(c, "answer", {"id": "g0-p001", "ranking": ["o1", "o2", "o3", "o4"]}).json()["state"] == "closing"
+    for bad in ({"looked_up": True}, {"looked_up": True, "remembered": None}):
+        r = call(c, "closing", bad)
+        assert (r.status_code, r.json()) == (422, {"error": "invalid"}), bad
+    for bad in ("always", 2, True):
+        assert call(c, "closing", {"looked_up": True, "remembered": bad}).json() == {"error": "invalid_request"}, bad
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        as_session(conn, claims(OWNER_A, G0))
+        for sql in ("select twin.record_closing(true)", "select twin.record_closing(true, null)", "select twin.record_closing(true, 'always')"):
+            assert conn.execute(sql).fetchone() == ("invalid",), sql
+    assert call(c, "closing", {"looked_up": False, "remembered": "half"}).json()["state"] == "done"
+    assert rows(db_url, "select looked_up, remembered from twin.rating_closing") == [(False, "half")]
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    cov = tmp / "cov.jsonl"
+    assert cli("export", "--out", tmp / "r.jsonl", "--covariates-out", cov)[0] == 0
+    assert rs.read_remembered(cov.read_bytes()) == {"g0": "half"}
+
+
+def test_after_the_release_a_rater_who_has_not_finished_is_told_at_once(world):
+    db_url, _, cli = world
+    c = api(db_url)
+    state = start(c)
+    for n in range(2):
+        state = call(c, "answer", answer_for(state["item"], n)).json()
+    agree(c, G1)
+    assert call(c, "next").json()["state"] == "item"  # before the release nothing changes
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    closed = {"state": "closed"}
+    for grant in (G0, G1, G_NONE):  # half way, not started, agreed to nothing and assigned nothing
+        assert call(c, "next", grant=grant).json() == closed, grant
+    assert call(c, "agree", {"version": "rating-000000000000"}, G_NONE).json() == closed
+    assert rows(db_url, "select count(*) from access.consent_record where grant_id = %s", [G_NONE]) == [(0,)]
+
+
+def test_a_finished_rater_still_sees_done_after_the_release(world, tmp_path):
+    db_url, _, cli = world
+    c, (one, two) = load_topic(world, tmp_path)
+    for iid in (one, two):
+        call(c, "answer", {"id": iid, "choice": "left", "confidence": 3}, grant=G_NONE)
+        call(c, "seen", {"id": iid, "seen": "no"}, grant=G_NONE)
+    assert call(c, "closing", {"looked_up": False}, grant=G_NONE).status_code == 200
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    assert call(c, "next", grant=G_NONE).json() == {"state": "done", "done": 2, "total": 2}
 
 
 # --- refusals --------------------------------------------------------------------------------------------------------
@@ -399,7 +458,7 @@ def test_no_answer_is_taken_once_the_ratings_are_released(world):
     assert rows(db_url, "select covariates_at from twin.rating_rater where grant_id = %s", [G1]) == [(None,)]
     assert cli("export", "--out", tmp / "look2.jsonl")[1]["ratings"] == 5
     assert (tmp / "look2.jsonl").read_bytes() == (tmp / "look1.jsonl").read_bytes()
-    assert call(c, "next").json()["state"] == "item"
+    assert call(c, "next").json() == {"state": "closed"}  # not finished, so no item is shown again
     assert post(c, {}, "/v1/withdraw", grant=G0).status_code == 200
     assert saved(db_url) == 0
 
@@ -469,3 +528,64 @@ def test_prepare_refuses_a_missing_or_unused_assignment():
             rating_site.prepare(named, assign)
     raters, items = rating_site.prepare([g0], [f"g0={G0}"])
     assert [i["seq"] for i in items] == list(range(1, len(items) + 1)) and raters[0]["grant_id"] == G0
+
+
+# --- Amendment 2k item 5: the minimum for H1, remembering, and the real reply against the arm's ------------------------
+
+def test_h1_enters_at_p_1_with_fewer_than_five_grantees(trials):
+    def made(n):
+        return [{"rater": f"g{r}", "group": "grantee", "task": "style", "arm": arm, "correct": i < (40 if arm == "A0" else 25 + r), "dodge": False}
+                for r in range(n) for arm in ("A0", "A3") for i in range(50)]
+
+    four, five = rs.with_minimum(rs.h1(made(4))), rs.with_minimum(rs.h1(made(5)))
+    assert four["p_one_sided"] == 1.0 and four["falsified"] is True and four["raters"] == 4 and four["ci95_two_sided"] and four["accuracy_A0"] == 0.8
+    assert four["rule"] == "H1 needs at least 5 Grantees with 20 completed trials in both A0 and A3, and this run has 4: p = 1"
+    assert five["p_one_sided"] < rs.ALPHA and "rule" not in five and five == rs.h1(made(5))
+    none = rs.with_minimum(rs.h1([]))
+    assert none["p_one_sided"] == 1.0 and none["raters"] == 0 and "reason" not in none
+    # the registered run applies it, to H1 alone: the sensitivity run over the same two Grantees keeps its p
+    key, files = trials
+    ratings = "".join(json.dumps({"rater_id": r["rater_id"], "trial_id": r["trial_id"], "choice": r["real_side"] if r["arm"] == "A0" or n % 2
+                                  else ("left" if r["real_side"] == "right" else "right"), "confidence": 3}) + "\n"
+                      for n, r in enumerate(json.loads(x) for x in key.decode().splitlines()) if r.get("task") == "style")
+    out = rs.analyse(rs.join(list(files.values()), key, ratings.encode()), reps=20)
+    assert out["H1"]["raters"] == 2 and out["primary_family_input"] == {"H1": 1.0} and out["primary_family_not_run"] == {}
+    assert out["H1_no_dodge_sensitivity"]["p_one_sided"] != 1.0 and "rule" not in out["H1_no_dodge_sensitivity"]
+
+
+def test_the_runs_without_remembering_raters_and_the_counts():
+    said = {"g0": "never", "g1": "few", "g2": "half", "g3": "most", "s0": "most"}  # g4 gave no answer; a stranger is never counted
+    made = [{"rater": f"g{r}", "group": "grantee", "task": "style", "arm": arm, "correct": i < (40 if arm == "A0" else 25 + r), "dodge": False}
+            for r in range(5) for arm in ("A0", "A3") for i in range(50)]
+    out = rs.remembering(made + [{"rater": "s0", "group": "stranger", "task": "opinion", "arm": "A3"}], said)
+    assert out["rater_remembered"] == {"never": 1, "few": 1, "half": 1, "most": 1, "unanswered": 1}
+    left = [t for t in made if t["rater"] in ("g0", "g1", "g4")]
+    assert out["H1_without_remembering_raters"] == rs.h1(left) and out["H1_without_remembering_raters"]["raters"] == 3
+    assert out["H1_without_remembering_raters"]["p_one_sided"] < 1 and "rule" not in out["H1_without_remembering_raters"]
+    assert out["H1b_without_remembering_raters"] == rs.h1b(left)
+    assert rs.read_remembered(b'{"rater_id": "g0", "remembered": "few"}\n{"rater_id": "g1", "remembered": null}\n{"rater_id": "g2"}\n') == {"g0": "few"}
+    with pytest.raises(rs.RatingScoreError, match="remembered must be"):
+        rs.read_remembered(b'{"rater_id": "g0", "remembered": "often"}\n')
+
+
+def test_the_real_reply_against_the_arms_reply(trials):
+    assert [rs.main_script(t) for t in ("haan ok", "हाँ ठीक है", "ok हाँ ठीक है", "да", "👍 12:30", "")] == ["latin", "devanagari", "devanagari", "other", "none", "none"]
+    pairs = [("g0", "A0", ("longer one", "short")), ("g0", "A0", ("same", "size")), ("g1", "A0", ("हाँ", "a longer reply")), ("g2", "A0", None),
+             ("g0", "A3", ("👍", "ok"))]
+    got = rs.real_against_reply(pairs)
+    a0 = got["A0"]
+    assert (a0["trials"], a0["raters"], a0["texts_taken_out"]) == (3, 2, 1)
+    assert a0["real_longer"] == {"count": 1.5, "share": 0.5, "ci95": list(rs.wilson(1.5, 3))} and a0["different_scripts"]["count"] == 1
+    assert got["A3"]["different_scripts"]["count"] == 1 and got["A3"]["real_longer"]["count"] == 0
+    # from the files: the real side of the key picks the text, and a stripped file (withdrawal.md, section 6) is counted, not refused
+    key, files = trials
+    k = {r["trial_id"]: r for r in map(json.loads, key.decode().splitlines()) if r.get("task") == "style"}
+    shown = {r["trial_id"]: r for r in map(json.loads, files["g0"].decode().splitlines()) if r.get("trial_id") in k}
+    head, *body = [json.loads(x) for x in files["g1"].decode().splitlines()]
+    stripped = "".join(json.dumps(r) + "\n" for r in [head, *({x: r[x] for x in ("type", "trial_id", "pool_id") if x in r} for r in body)]).encode()
+    joined = rs.join([files["g0"], stripped], key, b"")
+    real = {(rid, arm, pair) for rid, arm, pair in joined["real_and_reply"] if rid == "g0"}
+    assert real == {("g0", k[t]["arm"], (r[k[t]["real_side"]], r["left" if k[t]["real_side"] == "right" else "right"])) for t, r in shown.items()}
+    out = rs.analyse(joined, reps=20)["real_against_reply_descriptive"]
+    assert set(out) == {v["arm"] for v in k.values()} and all(c["raters"] == 1 for c in out.values())
+    assert sum(c["trials"] for c in out.values()) == len(shown) == sum(c["texts_taken_out"] for c in out.values())

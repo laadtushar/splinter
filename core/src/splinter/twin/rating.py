@@ -5,7 +5,8 @@ is the chat's. The chat's notice does not name rating answers, so before anythin
 (`templates/rating_notice.txt`; its version is the hash of the text as shown, so a changed text or date is agreed to again), and nothing is saved until
 the agreement is recorded as a consent record. The Owner's token is `GranteeOnly` (HTTP 403 `forbidden`)
 before anything is read. A response holds the next unrated item and counts, never an arm, a real side or a score; a
-saved rating cannot be changed, and once the ratings are released no answer is taken (`rating_closed`). Which item is next, and what may be saved, is decided in the database
+saved rating cannot be changed, and once the ratings are released no answer is taken (`rating_closed`) and a rater who has
+not finished is told so (`closed`) instead of being shown anything to answer. Which item is next, and what may be saved, is decided in the database
 (`supabase/migrations/20261221000100_rating_sessions.sql`), as the rater's own JWT.
 """
 
@@ -39,7 +40,10 @@ class RatingService:
             raise GranteeOnly("rating is a rater's")
         with self.database.session() as conn:
             store = self.database.rating_store(conn, self.owner_id)
-            if store.notice_agreed(caller, self.notice.version) is False:  # an active rater who has not agreed
+            agreed = store.notice_agreed(caller, self.notice.version)
+            released = store.released(caller)
+            # an active rater who has not agreed; after the release there is nothing left to agree to, so no record is written
+            if agreed is False and (write is not None or not released):
                 if write is not None:
                     raise RatingRefused("notice_first", _REFUSED["notice_first"])
                 if agree != self.notice.version:  # the first visit, or agreement to an older text
@@ -57,6 +61,8 @@ class RatingService:
             state = store.state(caller)
         if state == "grant_inactive":
             raise GrantInactive(caller.grant_id)
+        if released and (state == "not_assigned" or not state.closed):  # not finished: say so now, not after one more answer
+            return {"state": "closed"}
         if state == "not_assigned":
             return {"state": "not_assigned"}
         if not state.covariates:
@@ -87,8 +93,8 @@ class RatingService:
     def seen(self, caller: Caller, item_id: str, seen: str) -> dict:
         return self._run(caller, lambda store: store.seen(caller, item_id, seen))
 
-    def closing(self, caller: Caller, looked_up: bool) -> dict:
-        return self._run(caller, lambda store: store.closing(caller, looked_up))
+    def closing(self, caller: Caller, looked_up: bool, remembered: str | None) -> dict:
+        return self._run(caller, lambda store: store.closing(caller, looked_up, remembered))
 
 
 def _scale(value: object, top: int) -> int:
@@ -122,10 +128,13 @@ def parse_seen(body: object) -> tuple[str, str]:
     return item_id, body["seen"]
 
 
-def parse_closing(body: object) -> bool:
+def parse_closing(body: object) -> tuple[bool, str | None]:
+    """(looked_up, remembered). Only a Grantee is asked the second; who must send it and who may not is the database's to say."""
     if not isinstance(body, dict) or not isinstance(body.get("looked_up"), bool):
         raise ValueError("looked_up")
-    return body["looked_up"]
+    if body.get("remembered") not in (None, "never", "few", "half", "most"):
+        raise ValueError("remembered")
+    return body["looked_up"], body.get("remembered")
 
 
 def parse_answer(body: object) -> tuple[str, str | None, int | None, list[str] | None]:

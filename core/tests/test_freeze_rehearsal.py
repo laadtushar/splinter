@@ -2105,7 +2105,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                     if state["state"] == "seen":
                         state = call(rater, "seen", {"id": state["item"]["id"], "seen": "no"})
                     elif state["state"] == "closing":
-                        state = call(rater, "closing", {"looked_up": False})
+                        state = call(rater, "closing", {"looked_up": False} | ({} if rater == "s1" else {"remembered": "never"}))
                     else:
                         seen.append((state["sessions"], state["item"]["session"], state["item"].get("question")))
                         state, n = call(rater, "answer", answer_for(state["item"], n)), n + 1

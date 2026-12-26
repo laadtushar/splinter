@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "../lib/supabase";
-import { agreeRating, loadRating, saveClosing, saveCovariates, saveRating, saveSeen, withdraw, type RatingAnswer, type RatingError, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
+import { agreeRating, loadRating, saveClosing, saveCovariates, saveRating, saveSeen, withdraw, type RatingAnswer, type RatingError, type Remembered, type RatingItem, type RatingResult, type RatingState } from "../lib/twin-api";
 
 // The registered covariate questions and scales, word for word (preregistration Amendment 1 item 3). Do not reword.
 const TEXTING = {
@@ -23,6 +23,11 @@ const SEEN = { question: "Before today, had you seen either of these two texts?"
 const LOOKED_UP = {
   question: "While you were taking part, did you look up this study, or search for any text you were shown?",
   answers: [[true, "Yes"], [false, "No"]] as const,
+};
+// Preregistration Amendment 2k item 5: asked of a Grantee only, after the last trial.
+const REMEMBERED = {
+  question: "Some of the messages were from your own chats. When you chose, how often did you remember the real reply?",
+  answers: [["never", "Never"], ["few", "A few times"], ["half", "About half the time"], ["most", "Most of the time"]] as const,
 };
 
 async function freshToken(fallback: string): Promise<string> {
@@ -107,7 +112,7 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
     );
   }
   let body;
-  if (closed) body = <p tabIndex={-1} ref={focusScreen}>Rating has closed. Thank you.</p>;
+  if (closed || state.state === "closed") body = <p tabIndex={-1} ref={focusScreen}>Rating has closed. Thank you.</p>;
   else if (state.state === "notice") {
     const { version, text } = state.notice;
     body = (
@@ -122,10 +127,8 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   else if (state.state === "done") body = <p tabIndex={-1} ref={focusScreen}>All done. Your {state.total} answers are saved. Thank you.</p>;
   else if (state.state === "covariates") body = <Covariates busy={busy} save={(t, f) => void call((tok) => saveCovariates(tok, t, f))} />;
   else if (state.state === "closing") {
-    body = (
-      <OneQuestion key="closing" lead="One last question. Your answers count either way." question={LOOKED_UP.question} answers={LOOKED_UP.answers}
-        busy={busy} save={(v) => void call((tok) => saveClosing(tok, v))} />
-    );
+    // A stranger's texts are not from their own chats, so only a Grantee is asked whether they remembered a reply.
+    body = <Closing busy={busy} askRemembered={!ratingOnly} save={(looked, remembered) => void call((tok) => saveClosing(tok, looked, remembered))} />;
   } else if (state.state === "seen") {
     const { item } = state;
     body = (
@@ -201,6 +204,45 @@ function Scale({ name, legend, answers, value, onChange }: { name: string; legen
   );
 }
 
+/** A question with a few fixed answers, as one radio group. */
+function Choices<T extends string | boolean>({ name, question, answers, value, onChange }: {
+  name: string; question: string; answers: readonly (readonly [T, string])[]; value: T | null; onChange: (v: T) => void;
+}) {
+  return (
+    <fieldset>
+      <legend>{question}</legend>
+      {answers.map(([v, text]) => (
+        <label key={text} className="pick">
+          <input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} />
+          <span>{text}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** The last screen: the look-up question and, for a Grantee, how often they remembered the real reply. One submit saves both. */
+function Closing({ askRemembered, busy, save }: { askRemembered: boolean; busy: boolean; save: (lookedUp: boolean, remembered?: Remembered) => void }) {
+  const [lookedUp, setLookedUp] = useState<boolean | null>(null);
+  const [remembered, setRemembered] = useState<Remembered | null>(null);
+  const ready = lookedUp !== null && (!askRemembered || remembered !== null);
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (ready) save(lookedUp, remembered ?? undefined);
+  }
+  return (
+    <form onSubmit={submit}>
+      <p tabIndex={-1} ref={focusScreen}>{askRemembered ? "Two last questions." : "One last question."} Your answers count either way.</p>
+      <Choices name="looked-up" question={LOOKED_UP.question} answers={LOOKED_UP.answers} value={lookedUp} onChange={setLookedUp} />
+      {askRemembered && <Choices name="remembered" question={REMEMBERED.question} answers={REMEMBERED.answers} value={remembered} onChange={setRemembered} />}
+      <p className="muted">A saved answer cannot be changed.</p>
+      <div className="row">
+        <button type="submit" className="primary" disabled={busy || !ready}>Save and continue</button>
+      </div>
+    </form>
+  );
+}
+
 /** One question with a few fixed answers; `children` is what it is about. */
 function OneQuestion<T extends string | boolean>({ lead, question, answers, busy, save, children }: {
   lead: string; question: string; answers: readonly (readonly [T, string])[]; busy: boolean; save: (value: T) => void; children?: ReactNode;
@@ -214,15 +256,7 @@ function OneQuestion<T extends string | boolean>({ lead, question, answers, busy
     <form onSubmit={submit}>
       <p tabIndex={-1} ref={focusScreen}>{lead}</p>
       {children}
-      <fieldset>
-        <legend>{question}</legend>
-        {answers.map(([v, text]) => (
-          <label key={text} className="pick">
-            <input type="radio" name="one-question" checked={value === v} onChange={() => setValue(v)} />
-            <span>{text}</span>
-          </label>
-        ))}
-      </fieldset>
+      <Choices name="one-question" question={question} answers={answers} value={value} onChange={setValue} />
       <p className="muted">A saved answer cannot be changed.</p>
       <div className="row">
         <button type="submit" className="primary" disabled={busy || value === null}>Save and continue</button>
