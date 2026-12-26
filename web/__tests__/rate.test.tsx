@@ -125,6 +125,17 @@ describe("the rating page", () => {
     expect(screen.queryByRole("button", { name: /Start session/ })).not.toBeInTheDocument();
   });
 
+  it("says that rating has closed, and shows no item again", async () => {
+    answer(trial(), served("error_rating_closed"));
+    render(<RateApp />);
+    await userEvent.click(await screen.findByRole("radio", { name: /Right/ }));
+    await userEvent.click(screen.getByRole("radio", { name: "2" }));
+    await userEvent.click(save());
+    expect(await screen.findByText("Rating has closed. Thank you.")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Save and continue" })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2); // nothing is loaded again
+  });
+
   it("keeps the choice when the save does not get through, and reloads after a conflict", async () => {
     answer(trial());
     fetchMock.mockRejectedValueOnce(new Error("offline"));
@@ -278,7 +289,7 @@ describe("the rating page with a keyboard or a screen reader", () => {
     answer(trial());
     render(<RateApp />);
     await userEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
-    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/your answers are erased/);
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/your answers are erased.*name and sign-in email are deleted by hand within 7 days/);
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Withdraw" })).toHaveFocus();

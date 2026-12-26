@@ -15,6 +15,7 @@ Env (flags override where one exists):
 `create` writes the Grant (status `invited`) and creates the Grantee's Auth user with
 `app_metadata.grantee_of = <owner id>` (never `owner_id`: see 20261219000800_access_token_hook.sql). The
 Grantee signs in with an email code; the access-token hook turns the Grant `active` on the first token.
+`--adult` is required: the Owner confirms that the person is 18 or over.
 With `--rating-only` the Grant is a stranger rater's: no Facet, and the database lets it do the rating and
 nothing else (20261221000100_rating_sessions.sql).
 `relink` gives an existing Grant its Auth user back, after a restore into a new Supabase project
@@ -158,6 +159,7 @@ def _parser() -> argparse.ArgumentParser:
     c = sub.add_parser("create", help="create a Grant and its Auth user")
     c.add_argument("--email", required=True)
     c.add_argument("--display-name", required=True)
+    c.add_argument("--adult", action="store_true", required=True, help="I confirm this person is 18 or over")
     c.add_argument("--handle", help="the name the Grantee has in the exports (default: the display name); fixes their Pseudonym")
     c.add_argument("--facets", nargs="+", help=f"Facet ids (default: {DEFAULT_FACET} alone; a Facet Records were loaded under apart from it has to be named)")
     c.add_argument("--rating-only", action="store_true",

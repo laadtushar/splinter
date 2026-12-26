@@ -56,6 +56,7 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
   const [busy, setBusy] = useState(false);
   const [startedSession, setStartedSession] = useState(1);
   const [confirming, setConfirming] = useState(false);
+  const [closed, setClosed] = useState(false); // the ratings were released: no item is shown again
 
   const withdrawButton = useRef<HTMLButtonElement>(null);
   // The browser drops focus to the page when the pressed button is disabled: give it back when the request fails.
@@ -71,6 +72,7 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
     setBusy(false);
     if (out.kind === "ok") { setState(out.data); setError(""); return; }
     if (out.error.code === "unauthenticated") return onSessionEnded();
+    if (out.error.code === "conflict" && out.error.reason === "rating_closed") { setClosed(true); setError(""); return; }
     setError(say(out.error));
     if (out.error.code === "conflict") {
       const again = await loadRating(await freshToken(session.access_token));
@@ -105,7 +107,8 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
     );
   }
   let body;
-  if (state.state === "notice") {
+  if (closed) body = <p tabIndex={-1} ref={focusScreen}>Rating has closed. Thank you.</p>;
+  else if (state.state === "notice") {
     const { version, text } = state.notice;
     body = (
       <section aria-label="Before you start">
@@ -167,7 +170,7 @@ export function Rate({ session, ratingOnly, onWithdrawn, onSessionEnded }: Props
       {confirming && (
         <section className="confirm" role="alertdialog" aria-label="Withdraw from the study?" aria-describedby="withdraw-warning"
           onKeyDown={(e) => { if (e.key === "Escape" && !busy) cancelWithdraw(); }}>
-          <p id="withdraw-warning">If you withdraw, your access ends now and your answers are erased. Encrypted backups may hold them for up to 30 days more. It cannot be undone.</p>
+          <p id="withdraw-warning">If you withdraw, your access ends now and your answers are erased. Encrypted backups may hold them for up to 30 days more. Counts, times and the record that you agreed and left are kept. Your name and sign-in email are deleted by hand within 7 days. It cannot be undone.</p>
           <div className="row">
             <button type="button" className="danger" disabled={busy} onClick={() => void doWithdraw()}>Yes, withdraw and erase my answers</button>
             <button type="button" autoFocus disabled={busy} onClick={cancelWithdraw}>Cancel</button>

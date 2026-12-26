@@ -92,6 +92,7 @@ const CASES: Case[] = [
   ["error_already_revoked", () => revokeGrant("tok", "g"), () => fails("conflict", { reason: "already_revoked" })],
   ["error_vault_facet", () => setGrantFacets("tok", "g", ["vault"]), () => fails("rejected", { reason: "vault_facet" })],
   ["error_already_rated", rated, () => fails("conflict", { reason: "already_rated" })],
+  ["error_rating_closed", rated, () => fails("conflict", { reason: "rating_closed" })],
 ];
 
 beforeEach(() => {
