@@ -228,7 +228,7 @@ def test_the_set_needs_its_own_anchors(tmp_path):
 
 def _sheet(prefix, abstain=False):
     sheet = [{"row_id": "q1", "label": "CORRECT"} | ({"leaked": False} if abstain else {})]
-    key = [{"row_id": "q1", "item_id": f"{prefix}:0001", "arm": "A3", "results_sha256": "s", "record_ids": [h(101)],
+    key = [{"row_id": "q1", "item_id": f"{prefix}:0001", "arm": "A3", "results_sha256": "s", "record_ids": [h(101)], "exchanges": [h(101)],
             "abstain_kind": "future_leak" if abstain else None}]
     return sheet, key
 

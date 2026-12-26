@@ -329,14 +329,16 @@ def test_the_sheet_cli_seals_one_results_file_per_arm(tmp_path, monkeypatch):
     captured = {}
 
     def fake_sheets(results, *a, **k):
-        captured["n"] = len(results)
+        captured["n"], captured["exchanges"] = len(results), k["exchanges"]
         return [], [], {}
 
     monkeypatch.setattr(ma, "load_verified", lambda *a: object())
     monkeypatch.setattr(ma, "load_verified_abstain", lambda *a: type("V", (), {"manifest": {}, "sha256": AB_SHA})())
     monkeypatch.setattr(ma, "sheets", fake_sheets)
     recs = tmp_path / "records.jsonl"
-    recs.write_text(json.dumps({"content_hash": A, "text": "x"}) + "\n")
+    line = {"content_hash": A, "text": "x", "event_date": "2026-03-01T10:00:00+00:00", "channel": "whatsapp", "relationship_class": "friend",
+            "style_pool": "casual_chat", "quotable": True, "thread": "t", "order": 1, "author": "owner"}
+    recs.write_text("".join(json.dumps(line | x) + "\n" for x in ({}, {"content_hash": B, "order": 2, "event_date": "2026-03-01T10:01:00+00:00"})))
     priv = tmp_path / "priv"
     priv.mkdir()
     base = ["sheet", "--manifest", tmp_path / "m.json", "--expect-sha256", SHA, "--abstain-manifest", tmp_path / "a.json",
@@ -348,6 +350,7 @@ def test_the_sheet_cli_seals_one_results_file_per_arm(tmp_path, monkeypatch):
     from splinter.eval.decisions import sha256_file
 
     assert rc == 0 and captured["n"] == 6
+    assert captured["exchanges"] == {A: min(A, B), B: min(A, B)}  # the key names the exchange, and these two Records share one
     assert json.loads(out.getvalue())["results_sha256"] == {"A1o": sha256_file(a1_out), "A3o": sha256_file(twin_out)}
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
