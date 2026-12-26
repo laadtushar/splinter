@@ -29,6 +29,21 @@ No source I found shows DPO/KTO/RLHF on one person's choices beating persona pro
 
 **Not found:** a controlled DPO/KTO-on-one-person vs prompt+retrieval comparison on held-out decisions. Absence of evidence, not evidence of absence, but the bar for superseding the ADR is a result like that.
 
+## 2a. Why there is no trial-and-error reinforcement learning (added 2026-12-26)
+
+**What Splinter trains.** The style adapter learns from the Owner's own messages (supervised fine-tuning). Choices are learned outside the weights (a profile, a reranker) and, for comparison only, by one offline preference stage, DPO (arm B3, H6b). Nothing here writes replies, has them scored and learns from the score.
+
+**What the field does.** Since June 2026 that is a live line of work for simulated users, and it helps. Turing-RL rewards a model for replies a judge cannot tell from the real user's; people then took the simulated user for the real one in .57 of chat trials against .49 for supervised fine-tuning alone, and .50 against .41 on Reddit [V, 2606.19336]. So "we did not try it" needs a reason.
+
+**The reasons.**
+1. **The reward would be the thing under test.** The study asks whether nine friends can tell the Twin from the Owner. A model trained against a model that judges "is this the Owner?" learns what that judge misses. OdysSim: a model as judge "induces reward-hacking patterns" [V, 2606.14199]; Turing-RL's authors "indeed found this type of reward hacking" and capped the reward. Friends' ratings cannot be the reward either: they are the outcome.
+2. **One person.** Those systems pool about 1,280 people per dataset. No source found trains by reinforcement on one named person.
+3. **Cost.** Turing-RL reports "about 1680 GPU hours" on B200 and B300 machines; this study has one 12 GB laptop card and USD 30 of cloud GPU a month.
+
+**What this limits.** "Online alignment (e.g., GRPO) is generally more performant than offline alignment (e.g., DPO)" [V, 2509.24207]. If B3 does not beat the profile, that says offline DPO on about 60 choices did not; it does not say that no training on choices could. The paper states this limit.
+
+**What good practice asks of the offline stage.** The reference and the trained model must be compared without dropout (TRL: `disable_dropout` defaults to `True`, [DPO trainer](https://huggingface.co/docs/trl/main/en/dpo_trainer)); and the log-probabilities of both replies must be logged, because the preferred reply can become less likely while the loss falls, "even when training on a single prompt with single token responses" [V, 2410.08847], which is the shape of B3's one-letter pairs. The trainer does both since 2026-12-26. Two more faults were found by training on invented people: the loss read the full stop and the end token beside the letter, and early stopping would have been decided by rewrites, which hold no decision. Both are fixed; the settings and what they reach are in the plan's Amendment 2k item 8.
+
 ## 3. Personality and preference learning (background)
 - BIG5-CHAT 2410.16491: SFT and DPO on 100,000 dialogues "outperform prompting on personality assessments such as BFI and IPIP-NEO". [V] So training does shift questionnaire scores, but with a large dataset aimed at *trait targets*, not one person's idiosyncrasies. Questionnaire validity for an LLM is contested [U]: scores can reflect self-description rather than behaviour. Treat as a *check*, not proof.
 - PAPI 2408.11779: 320,000+ subjects' inventories; an activation-intervention method aligns to individuals "using minimal data". [V] Same caveat as above.

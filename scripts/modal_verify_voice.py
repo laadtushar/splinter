@@ -189,7 +189,7 @@ def measure(model_path="/model", where="modal", stages=ALL_STAGES):
     vf.write_files(vf.build_sft_export(repeat=LONG_REPEAT), sft_dir)
     vf.write_files(vf.build_preference_export(repeat=DPO_REPEAT), pref_dir)
     (work / "sft.json").write_text(json.dumps({"base_model": model_path, "epochs": EPOCHS}), encoding="utf-8")  # every other field: the shipped default
-    (work / "dpo.json").write_text(json.dumps({"base_model": model_path}), encoding="utf-8")
+    (work / "dpo.json").write_text(json.dumps({"base_model": model_path, "epochs": EPOCHS}), encoding="utf-8")
 
     # --- SFT -----------------------------------------------------------------------------------------------------------------
     # `--stages dpo` (or `generate`) alone still needs an SFT adapter to start from. It is made by a cheap "sft_prep": the short
