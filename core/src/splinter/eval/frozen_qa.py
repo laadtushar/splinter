@@ -50,7 +50,7 @@ from pathlib import Path
 
 from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from . import counterpart_qa
-from .devset import frozen_t, load_queries, strata_mix, write_anchors
+from .devset import frozen_t, load_queries, load_said_before, strata_mix, write_anchors
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
     manifest_counts,
@@ -162,9 +162,10 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
                           len(tests), {c.content_hash: c for c in kept}, tests, dict(sorted(frozen_mix.items())), as_of)
 
 
-def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> Frozen:
+def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str], said_before: frozenset[str] = frozenset()) -> Frozen:
     """The frozen memory-QA manifest and its sha256. An anchor without an Owner-approved question is left out and
-    counted (`no_query`); a question for a Record that is not an anchor is ignored and counted."""
+    counted (`no_query`); a question for a Record that is not an anchor is ignored and counted. `said_before`: the Records whose
+    question the Owner marked as answered earlier too; their items say so, and `must_abstain` never asks them before the answer."""
     items, no_query = [], 0
     for key, rid in s.anchors():
         q = queries.get(rid)
@@ -172,7 +173,7 @@ def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> F
             no_query += 1
             continue
         items.append(memory_qa_item(key, rid, s.context.get(rid, []), item_id=f"{counterpart_qa.ANSWERABLE_PREFIX if s.sample else 'mqa'}:{len(items) + 1:04d}", query=q.strip(),
-                                    as_of=s.as_of[rid]))
+                                    as_of=s.as_of[rid]) | ({"said_before": True} if rid in said_before else {}))
     if not items:
         raise ValueError("no memory-QA anchor has a question")
     anchor_ids = {rid for _, rid in s.anchors()}
@@ -310,7 +311,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"anchors": len(s.anchors()), "pool": s.pool_size, "test_items": s.test_items, "excluded": s.excluded,
                               "t": s.t, "frozen_manifest_sha256": s.frozen_sha256, "seed": s.seed, "out": str(args.out)}, sort_keys=True))
             return 0
-        qa = build_frozen_qa_manifest(s, load_queries(args.queries))
+        qa = build_frozen_qa_manifest(s, load_queries(args.queries), load_said_before(args.queries))
         write_private(args.out, canonical_bytes(qa.manifest))
         if args.counts_out is not None:
             write_counts(args.counts_out, manifest_counts(qa.manifest, qa.sha256))

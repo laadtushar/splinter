@@ -50,7 +50,7 @@ from ..privacy.process import RecordOut
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .retrieval_bench import Record as _ThreadRecord
 from .retrieval_bench import build_units
-from .strata import OWN_WRITING, OWNER
+from .strata import OWN_WRITING, OWNER, utc_month
 
 KIND = "style_pairwise"
 STYLE_TOPIC_KIND = "style_topic"  # Amendment 1f: the Owner's own writing, prompted by an Owner-approved topic
@@ -161,7 +161,7 @@ def style_frame(candidates: Iterable[Candidate], *, min_tokens: int = 3) -> Styl
 
 
 def month_of(c: Candidate) -> str:
-    return f"{c.event_date.year:04d}-{c.event_date.month:02d}"
+    return utc_month(c.event_date)
 
 
 def count_table(candidates: Iterable[Candidate]) -> dict[str, dict[str, int]]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from datetime import datetime, timedelta, timezone
 
 from splinter.voice import overlap as ov
 
@@ -30,6 +31,23 @@ def _pair(extra: int) -> tuple[str, str]:
     """A five-word text whose n-grams are all distinct, and it with `extra` more distinct characters."""
     base = "ab cd ef gh ij"
     return base, base + "".join(chr(0x3B1 + k) for k in range(extra))
+
+
+def test_a_reply_sent_again_inside_a_longer_message_is_near_and_a_short_message_inside_a_long_reply_is_not():
+    reply = "we can meet near the old bridge at noon"
+    longer = "forgot to say about tomorrow and the tickets, " + reply + ", bring the blue folder and your brother if he is free that day"
+    assert len(ov.grams(reply) & ov.grams(longer)) / len(ov.grams(reply) | ov.grams(longer)) < 0.5
+    assert ov.compare({"t": longer}, [item("i", reply)]).near == {("t", "i")}
+    assert ov.compare({"t": reply}, [item("i", longer)]).near == frozenset()
+
+
+def test_an_item_is_flagged_when_an_earlier_record_already_holds_its_text_and_not_for_a_later_one():
+    at, reply = datetime(2026, 5, 1, tzinfo=timezone.utc), "we can meet near the old bridge at noon"
+    of = ov.TestItem("i", reply, "friend", "style_pairwise", at)
+    for text in (reply, reply + " ok", "so about tomorrow and the tickets and the rest of it, " + reply):
+        assert ov.earlier_copies({"r": (at - timedelta(days=1), text)}, [of]) == ["i"]
+        assert ov.earlier_copies({"r": (at, text)}, [of]) == []  # itself, or a paragraph of the same document
+    assert ov.earlier_copies({"r": (at - timedelta(days=1), "see you there then")}, [ov.TestItem("i", "see you there then", "friend", "k", at)]) == []
 
 
 def test_near_is_a_jaccard_of_a_half_or_more():
@@ -72,7 +90,7 @@ def test_the_prefix_filter_finds_what_comparing_every_pair_finds():
         for it in items:
             if t not in got.removed and a != it.text and min(len(a.split()), len(it.text.split())) >= 5:
                 x, y = ov.grams(a), ov.grams(it.text)
-                if len(x & y) / len(x | y) >= 0.5:
+                if len(x & y) / len(x | y) >= 0.5 or len(x & y) / len(y) >= 0.8:
                     want.add((t, it.item_id))
     assert want and got.near == want
     assert ov.compare(dict(reversed(targets.items())), items[::-1]) == got
@@ -89,4 +107,6 @@ def test_counts_hold_bands_classes_and_kinds_and_no_text():
     assert got["near_pairs"]["by_words"]["10-19"] == 1
     assert got["flagged_items"] == {"n": 1, "by_words": {"1-4": 0, "5-9": 1, "10-19": 0, "20+": 0},
                                     "by_relationship_class": {"work": 1}, "by_kind": {"style_topic": 1}}
+    assert got["items_with_an_earlier_copy"]["n"] == 0
+    assert ov.counts(targets, items, c, ["b"])["flagged_items"]["n"] == 2
     assert "bridge" not in str(got)

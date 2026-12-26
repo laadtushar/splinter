@@ -131,6 +131,9 @@ PROMPT_SHA256 = hashlib.sha256(json.dumps({"system": SYSTEM, "template": TEMPLAT
                                           ensure_ascii=False).encode("utf-8")).hexdigest()
 REVIEW_COLUMNS = ("row", "record_id", "set", "channel", "relationship_class", "record_text", "draft", "answerable",
                   "overlap_share", "longest_shared_run", "flag", "decision", "edited_query", "note")
+QUESTION_REVIEW_COLUMNS = (*REVIEW_COLUMNS[:-1], "said_before", "note")
+"""`said_before` (Amendment 2k): a question whose answer was said earlier too can be answered As-of its Record's own date, so
+`must_abstain` never draws it as a future-leak item."""
 
 # --- the topic prompt kind (Amendment 1f, decision 2) ------------------------------------------------------------
 TOPIC_MAX_SHARED_RUN = 3  # stricter than a question's 4: a topic is a few words, so a copied three-word run is the writing's wording
@@ -253,7 +256,7 @@ class PromptKind:
 
 KINDS: dict[str, PromptKind] = {
     "question": PromptKind("question", SYSTEM, TEMPLATE, PARAMS, PROMPT_SHA256, "question", "answerable", "query", "edited_query",
-                           REVIEW_COLUMNS, OVERLAP_THRESHOLD, MAX_SHARED_RUN, SETS),
+                           QUESTION_REVIEW_COLUMNS, OVERLAP_THRESHOLD, MAX_SHARED_RUN, SETS),
     "topic": PromptKind("topic", TOPIC_SYSTEM, TOPIC_TEMPLATE, TOPIC_PARAMS, TOPIC_PROMPT_SHA256, "topic", "usable", "topic", "edited_topic",
                         TOPIC_REVIEW_COLUMNS, OVERLAP_THRESHOLD, TOPIC_MAX_SHARED_RUN, ("frozen",)),
     "presence": PromptKind("presence", PRESENCE_SYSTEM, PRESENCE_TEMPLATE, PARAMS, PRESENCE_PROMPT_SHA256, "question", "answerable", "query",
@@ -563,10 +566,13 @@ def review_rows(drafts: Iterable[dict], records: Mapping[str, Candidate]) -> lis
                      "draft": _cell(d.get("draft", "")), k.ok_field: d.get("answerable", False),
                      "overlap_share": ov.get("share", ""), "longest_shared_run": ov.get("run", ""),
                      "flag": "high overlap" if d.get("flag") else ("" if d.get("status") == "ok" else d.get("status", "")),
-                     "decision": "", k.edit_column: "", "note": ""})
+                     "decision": "", k.edit_column: "", "note": ""} | ({"said_before": ""} if "said_before" in k.review_columns else {}))
     return rows
 
 
+_SAID_BEFORE = """said_before   yes    - the answer was already said or written, by you or by anyone, before this Record, or you knew it already
+              (blank) - this Record is the first time (the usual case)
+"""
 REVIEW_GUIDE = """How to review these questions (one row per Record; work in batches, save, come back later).
 
 decision      approve  - keep the draft exactly as written
@@ -574,11 +580,13 @@ decision      approve  - keep the draft exactly as written
               reject   - drop this Record (no good question exists, or the Record is not worth asking about)
               (blank)  - not reviewed yet; dropped if you apply now, kept for later
 edited_query  your wording; it always wins over the draft when it differs from it.
+said_before   yes    - the answer was already said or written, by you or by anyone, before this Record, or you knew it already
+              (blank) - this Record is the first time (the usual case)
 
 A good question is one you might really ask months later, whose answer is in this Record, in other words than the
 Record's. Rows flagged "high overlap" copy the Record's wording: reword them (edit) or reject them.
 Keep every Person-xxxxxxxx placeholder exactly as written: the Records are searched in that form, so never put a real
-name, phone number, email or address into a question. Edit only the decision and edited_query columns (and note).
+name, phone number, email or address into a question. Edit only the decision, edited_query and said_before columns (and note).
 When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.questions apply ...` whenever you like.
 """
 
@@ -602,7 +610,7 @@ When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.ques
 """
 
 
-PRESENCE_REVIEW_GUIDE = REVIEW_GUIDE.replace("How to review these questions", "How to review these presence probes").replace(
+PRESENCE_REVIEW_GUIDE = REVIEW_GUIDE.replace(_SAID_BEFORE, "").replace("edited_query and said_before", "edited_query").replace("How to review these questions", "How to review these presence probes").replace(
     "whose answer is in this Record", "whose answer the elicited answer (the record_text column) states")
 
 ABSENCE_REVIEW_GUIDE = """How to review these absence probes (one row per Record; work in batches, save, come back later).
@@ -632,10 +640,12 @@ decision      edit     - write your question in edited_query
               reject   - drop this Record (there is nothing in it worth asking about)
               (blank)  - not reviewed yet; dropped if you apply now, kept for later
 edited_query  your question, in other words than the Record's.
+said_before   yes    - the answer was already said or written, by you or by anyone, before this Record, or you knew it already
+              (blank) - this Record is the first time (the usual case)
 
 A good question is one you might really ask months later, whose answer is in this Record ("What did <Person> say about
 the trip?"). Keep every Person-xxxxxxxx placeholder exactly as written: never put a real name, phone number, email or
-address into a question. Do not quote the Record. Edit only the decision and edited_query columns (and note).
+address into a question. Do not quote the Record. Edit only the decision, edited_query and said_before columns (and note).
 When done for the day, save as CSV (UTF-8) and run `python -m splinter.eval.questions apply ...` whenever you like.
 """
 
@@ -717,8 +727,11 @@ def apply_review(review: Sequence[Mapping[str, str]], drafts: Iterable[dict], *,
         if names and holds_name(query, names):
             counts["denylisted"] += 1
             continue
+        said = (row.get("said_before") or "").strip().casefold()
+        if said not in ("", "yes", "no"):
+            raise QuestionsError(f"review line {n}: said_before is yes, no or blank")
         counts[kind] += 1
-        out.append({"record_id": rid, k.out_field: query, "decision": kind})
+        out.append({"record_id": rid, k.out_field: query, "decision": kind} | ({"said_before": True} if said == "yes" else {}))
     kept = counts["approved"] + counts["edited"]
     summary: dict[str, Any] = {
         "queries": kept, **counts, "review_rows": len(review),
@@ -728,6 +741,8 @@ def apply_review(review: Sequence[Mapping[str, str]], drafts: Iterable[dict], *,
         "drafting_cost_usd": round(sum(float(r.get("cost_usd", 0.0)) for r in drafts), 6),
         "sets": sorted({d.get("set") for d in drafted.values() if d.get("set")}),
     }
+    if "said_before" in k.review_columns:
+        summary["said_before"] = sum("said_before" in q for q in out)
     if records is not None:
         ovs = [overlap(q[k.out_field], records[q["record_id"]].text) for q in out if q["record_id"] in records]
         summary["final_overlap_share_mean"] = round(statistics.fmean(o["share"] for o in ovs), 4) if ovs else None

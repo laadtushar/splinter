@@ -411,3 +411,18 @@ def test_exchange_context_comes_from_the_retrieval_exchange_unit():
     ctx = exchange_context(rows)
     assert ctx[rows[0].content_hash] == [rows[1].content_hash]
     assert ctx[rows[3].content_hash] == [rows[2].content_hash]
+
+
+def test_t_is_one_instant_in_utc_for_the_freeze_the_training_export_the_brief_and_the_bio():
+    """Counted in the message's own zone, the first hours after T were test period to the freeze and training text to the export."""
+    from datetime import timedelta, timezone
+
+    from splinter.eval.strata import utc_month
+    from splinter.twin.brief import t_instant
+
+    start = t_instant("2026-04")
+    for hours in (1, 5.5, -8):
+        zone = timezone(timedelta(hours=hours))
+        for d in (start, start - timedelta(seconds=1)):
+            local = d.astimezone(zone)
+            assert (utc_month(local) >= "2026-04") == (local >= start)

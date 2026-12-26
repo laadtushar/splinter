@@ -29,6 +29,10 @@ class RawRecord:
     # Who else the Record was written to (an email's recipients), as raw handles for Privacy to
     # pseudonymise; never written out as they are, and not part of the hash.
     counterparts: tuple[str, ...] = field(default=(), compare=False)
+    # The time the Record carries, when it is not `event_date`. `event_date` stays the date the source printed, which the
+    # hash is made from. A chat export that prints minutes only gets the order inside the minute (WhatsApp parser), and a
+    # document is dated by its last change, because its text may hold anything written until then.
+    dated: datetime | None = None
 
     @property
     def content_hash(self) -> bytes:
