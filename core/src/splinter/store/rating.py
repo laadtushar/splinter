@@ -98,6 +98,13 @@ class PostgresRatingStore:
                 " values (%s, %s, 'rating', %s, %s, %s, %s, 'agreed')",
                 [self.owner_id, caller.grant_id, scope_version, notice_version, language, purpose])
 
+    def released(self, caller: Caller) -> bool:
+        """True once this Owner's ratings are released: nothing more is saved."""
+        self._own(caller)
+        with as_caller(self.conn, caller):
+            (released,) = self.conn.execute("select twin.rating_closed()").fetchone()
+        return released
+
     def covariates(self, caller: Caller, texting: int, familiarity: int) -> str:
         self._own(caller)
         with as_caller(self.conn, caller):
@@ -117,10 +124,10 @@ class PostgresRatingStore:
             (code,) = self.conn.execute("select twin.record_seen(%s, %s)", [item_id, seen]).fetchone()
         return code
 
-    def closing(self, caller: Caller, looked_up: bool) -> str:
+    def closing(self, caller: Caller, looked_up: bool, remembered: str | None) -> str:
         self._own(caller)
         with as_caller(self.conn, caller):
-            (code,) = self.conn.execute("select twin.record_closing(%s)", [looked_up]).fetchone()
+            (code,) = self.conn.execute("select twin.record_closing(%s, %s)", [looked_up, remembered]).fetchone()
         return code
 
     # --- the Owner -----------------------------------------------------------------------------------------------
@@ -171,9 +178,9 @@ class PostgresRatingStore:
                 "select i.rater_id, i.kind, i.item_id, p.choice, p.confidence, p.ranking, i.question, p.seen from twin.rating_response p"
                 " join twin.rating_item i using (owner_id, item_id) where p.owner_id = %s order by i.rater_id, i.seq", [self.owner_id]).fetchall()
             answered = self.conn.execute(
-                "select r.rater_id, r.texting_frequency, r.ai_familiarity, c.looked_up from twin.rating_rater r"
+                "select r.rater_id, r.texting_frequency, r.ai_familiarity, c.looked_up, c.remembered from twin.rating_rater r"
                 " left join twin.rating_closing c using (owner_id, rater_id) where r.owner_id = %s and r.covariates_at is not null order by r.rater_id", [self.owner_id]).fetchall()
         ratings = [{"rater_id": rid, "trial_id": iid, "choice": choice, "confidence": conf} | ({"seen": seen} if question == "writing" else {})
                    if kind == "trial" else {"rater_id": rid, "pool_id": iid, "ranking": ranking}
                    for rid, kind, iid, choice, conf, ranking, question, seen in found]
-        return released[0], ratings, [{"rater_id": r[0], "texting_frequency": r[1], "ai_familiarity": r[2], "looked_up": r[3]} for r in answered]
+        return released[0], ratings, [{"rater_id": r[0], "texting_frequency": r[1], "ai_familiarity": r[2], "looked_up": r[3], "remembered": r[4]} for r in answered]

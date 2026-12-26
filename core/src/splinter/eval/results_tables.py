@@ -89,6 +89,7 @@ REASONS = tuple(re.compile(p) for p in (
     r"not run: no topic trial was answered no",
     r"not run: no rated pair",
     r"not run: H8 needs at least \d+ strangers, this arm has \d+",
+    r"H1 needs at least \d+ Grantees with \d+ completed trials in both A0 and A3, and this run has \d+: p = 1",
     r"no claim to score",
     re.escape(NO_CHECK),
     r"no flagged claim to score",
@@ -382,6 +383,8 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
     rating, h2a, mqa, dec = rep.get("rating"), rep.get("h2a"), rep.get("mqa"), rep.get("decisions")
     if h in ("H1", "H1t"):
         r = rating[h]
+        if h == "H1" and small(r["raters"]):  # with the minimum of 5, H1 has a row with one or two Grantees: no figure of theirs
+            return [h, rule(h), HIDDEN, HIDDEN, "-", HIDDEN, fmt_p(fam.p[h]), fam.adjusted(h), verdict(False, fam.rejects(h))]
         return row(fam, h, paired(r, ("A0", "A3"), "mean_difference_A0_minus_A3"), interval(r["ci95_two_sided"], "95%"), raters(r["raters"]),
                    above(r["mean_difference_A0_minus_A3"]), stat=t_stat(r))
     if h == "H1b":
@@ -886,6 +889,58 @@ def recognition_rows(rep: Reports) -> list[list[str]]:
     return [[n, v] for n, v in zip(names, (sens, answers, looked_), strict=True)]
 
 
+def remembering_rows(rep: Reports) -> list[list[str]]:
+    """Amendment 2k item 5: the Grantees' answers on remembering the real reply, and H1 and H1b without those who often did."""
+    rating = rep.get("rating")
+    names = ("Grantees' answers: how often they remembered the real reply",
+             "H1 sensitivity, without Grantees who remembered half the time or more (no family; never replaces H1)",
+             "H1b sensitivity, the same (no family; never replaces H1b)")
+    if rating is None:
+        return [[n, f"not run: {rep.why['rating']}"] for n in names]
+    said = rating.get("rater_remembered")
+    if said is None:  # made without --covariates, or before the question
+        return [[n, "not run: the rating report was made without the covariate answers"] for n in names]
+    keys = (("never", "never"), ("few", "a few times"), ("half", "about half the time"), ("most", "most of the time"), ("unanswered", "no answer"))
+    total = sum(int(count(said[k])) for k, _ in keys)
+    answers = HIDDEN if small(total) else ", ".join(f"{label} {count(said[k])}" for k, label in keys)
+
+    def cell(r: Mapping, n: int, text) -> str:
+        if small(n):
+            return HIDDEN
+        p = r.get("p_one_sided", r.get("p"))
+        return f"not run: {reason(r.get('reason')).removeprefix('not run: ')} ({raters(n)})" if p is None else f"{text(r)}; p {fmt_p(p)}; {raters(n)}"
+
+    r, b = rating["H1_without_remembering_raters"], rating["H1b_without_remembering_raters"]
+    h1 = cell(r, r["raters"], lambda r: f"{paired(r, ('A0', 'A3'), 'mean_difference_A0_minus_A3')}, {interval(r['ci95_two_sided'], '95%')}")
+    h1b = cell(b, b["n"], lambda b: f"A3 {fmt(b['mean'])}, {interval(b['ci90'], '90%')}, {'' if b['equivalent'] is True else 'not '}equivalent")
+    return [[n, v] for n, v in zip(names, (answers, h1, h1b), strict=True)]
+
+
+def real_against_reply(rep: Reports) -> list[str]:
+    """Amendment 2k item 5: per arm, how often the real reply is the longer one and how often the scripts differ (no test)."""
+    out = ["**The real reply against the arm's, in the Grantees' own-conversation trials** (no test; a tie in length counts half).", ""]
+    rating = rep.get("rating")
+    if rating is None:
+        return out + missing(rep, "rating")
+    by = rating.get("real_against_reply_descriptive")
+    if by is None:
+        return out + [f"Not run: {NOT_WRITTEN} (an older rating report).", ""]
+
+    def share(s: Mapping, n: int) -> str:
+        return f"{fmt(s['share'])} ({fmt(s['count'])} of {count(n)}), Wilson {interval(s['ci95'], '95%')}"
+
+    rows = []
+    for a in ARMS:  # read by the known arms only, so no other key of the report is ever printed
+        if (c := by.get(a)) is None:
+            continue
+        left = count(c["texts_taken_out"])
+        if small(c["raters"]):
+            rows.append([a, HIDDEN, HIDDEN, HIDDEN, left])
+        else:
+            rows.append([a, share(c["real_longer"], c["trials"]), share(c["different_scripts"], c["trials"]), raters(c["raters"]), left])
+    return out + table(("Arm", "Real reply longer", "Main scripts differ", "n", "Trials left out, texts taken out"), rows)
+
+
 def power_rows(rep: Reports) -> list[list[str]]:
     """Amendment 1c, item 6: the claim target, and power at the achieved effective n for the assumed true rates."""
     names = ("H2a claims against the registered target", "H2a achieved power, assumed true rate 2%", "H2a achieved power, assumed true rate 3%")
@@ -941,6 +996,7 @@ def descriptives(rep: Reports) -> list[str]:
     else:
         rows.append(["Confidence means, strangers below 50%, H1t by group", f"not run: {rep.why['rating']}"])
     rows += recognition_rows(rep)
+    rows += remembering_rows(rep)
     rows += flagged_rows(rep)
     if h2a is not None:
         b = h2a["h2a"]["sensitivity_cluster_bootstrap"]
@@ -956,7 +1012,7 @@ def descriptives(rep: Reports) -> list[str]:
         rows.append(["H5 percentile-bootstrap lower bound (descriptive)", fmt(dec["h5_test"]["lower_95_percentile_descriptive"])])
     if dec is not None:
         rows.append(["Owner's share of riskier choices", fmt(dec["owner_riskier_share"])])
-    return out + table(("Figure", "Value"), rows)
+    return out + table(("Figure", "Value"), rows) + real_against_reply(rep)
 
 
 def mqa_estimates(rep: Reports) -> list[str]:
@@ -993,6 +1049,8 @@ def results(rep: Reports) -> list[str]:
     out = ["### 6.3 Primary family (Holm, m = 4)", "", *family_note(primary)]
     out += table(TEST_HEADER, [test_row(rep, primary, h) for h in decisions.PRIMARY_FAMILY])
     out += holm_level_note(rep, primary)
+    if rating is not None and "rule" in rating.get("H1", {}):
+        out += [f"{reason(rating['H1']['rule'])}.", ""]
     if rep.owner_marked():
         out += [f"H2a: the {count(rep.get('h2a')['replies'])} replies were marked by the Owner, not by the instrument, because the instrument failed its gate.", ""]
 
