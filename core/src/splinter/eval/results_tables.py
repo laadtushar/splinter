@@ -33,6 +33,7 @@ from pathlib import Path
 from ..twin.leak import FLAG_OUTCOMES, OWNER_CHAT_KINDS
 from . import by_class, decisions, mqa_score
 from .data_counts import ERASED, MIN_GROUP, RETEST_INSTRUMENTS, SOURCE_KINDS
+from .h2a import NO_CHECK
 from .rating_score import holm_family
 from .strata import POOL_GROUPS
 
@@ -90,6 +91,7 @@ REASONS = tuple(re.compile(p) for p in (
     r"not run: H8 needs at least \d+ strangers, this arm has \d+",
     r"H1 needs at least \d+ Grantees with \d+ completed trials in both A0 and A3, and this run has \d+: p = 1",
     r"no claim to score",
+    re.escape(NO_CHECK),
     r"no flagged claim to score",
     r"incomplete: some replies have no extraction",
     rf"no replies of arm {_ARM} on the (?:answerable|must-abstain) sheet {_KEY_HOLDS}",
@@ -318,10 +320,10 @@ RULES = {
     "H1t": "H1's contrast on own-writing topic trials; adjusted p < .05",
     "H2a": "upper bound of the ungrounded-fact rate <= 5%; Holm-adjusted decision",
     "H2b": "lower bound of claim-check precision >= .90",
-    "H3a": "A3 abstains correctly more often than A1; adjusted p < .05, difference > 0",
-    "H3b": "lower bound of A3 - A2 >= -5 pp",
+    "H3a": "A3 abstains correctly more often than A1, and declines must-abstain items more often than answerable ones; adjusted p < .05, difference > 0",
+    "H3b": "lower bound of A3 - A2 >= -5 pp; A2's own accuracy above 5%",
     "H4": "A3 preferred over A2 in > 50% of pairs; adjusted p < .05",
-    "H5": "normalised accuracy above 0.75; adjusted p < .05",
+    "H5": "normalised accuracy above 0.75, H5b holds, retest at least .75; adjusted p < .05",
     "H5b": "E0 beats A0 and the majority class; adjusted p < .05",
     "H6a": "B1 beats E0 by >= 5 pp; adjusted p < .05",
     "H6b": "B3 does not beat B1; falsified if significantly better",
@@ -395,8 +397,14 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
         if "holm" in r:
             ci += f"; at Holm level {fmt(r['holm']['confidence'])}: {fmt(r['holm']['upper_bound'])}"
         n = f"{fmt(s['claims'])} claims in {fmt(s['replies_with_claims'])} replies"
-        return row(fam, h, f"rate {fmt(s['rate'])} ({fmt(s['events'])} ungrounded)", ci, n, r["passed_unadjusted"] is True,
-                   stat=f"exact binomial, effective n {fmt(s['n_effective'])}")
+        estimate = f"rate {fmt(s['rate'])} ({fmt(s['events'])} ungrounded)"
+        stat = f"exact binomial, effective n {fmt(s['n_effective'])}"
+        if c := r.get("judge_check"):  # Amendment 2k item 4: both bounds, and the p in the next column is the larger of the two
+            estimate += f"; with the judge's check {fmt(c['sample']['rate'])}"
+            ci += f"; with the judge's check {fmt(c['upper_bound'])}" + (f", at Holm level {fmt(c['holm_upper_bound'])}" if "holm_upper_bound" in c else "")
+            stat += (f", p {fmt_p(r['p_value_registered'])}; with the judge's check effective n {fmt(c['sample']['n_effective'])}, "
+                     f"p {fmt_p(r['p_value_corrected'])}")
+        return row(fam, h, estimate, ci, n, r["passed_unadjusted"] is True, stat=stat)
     if h == "H2b":
         r = rep.get("h2b")["h2b"]
         s = r["sample"]
@@ -405,16 +413,23 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
                    stat=f"exact binomial, effective n {fmt(s['n_effective'])}")
     if h == "H3a":
         r = mqa[h]
-        ok = r["successes"]
-        return row(fam, h, f"A3 {fmt(ok['A3'])}, A1 {fmt(ok['A1'])} successes; difference {fmt(r['difference'])}", diff_interval(r),
+        ok, d = r["successes"], r["declines_when_it_should"]
+        declined = {k: "{} of {}".format(*map(fmt, d["declined"][k])) for k in ("must_abstain", "answerable")}
+        return row(fam, h, f"A3 {fmt(ok['A3'])}, A1 {fmt(ok['A1'])} successes; difference {fmt(r['difference'])}; A3 declines "
+                           f"{declined['must_abstain']} must-abstain and {declined['answerable']} answerable items; "
+                           f"A3's accuracy on the answerable items {fmt(d['answerable_accuracy'])}", diff_interval(r),
                    f"{fmt(r['items'])} items", above(r["difference"]),
-                   stat=f"McNemar, discordant {fmt(r['discordant']['only_A3'])} and {fmt(r['discordant']['only_A1'])}")
+                   stat=f"McNemar p {fmt(r['p_one_sided_exact_mcnemar'])}, discordant {fmt(r['discordant']['only_A3'])} and "
+                        f"{fmt(r['discordant']['only_A1'])}; Fisher p {fmt(d['p_one_sided_fisher'])}")
     if h == "H3b":
         r = mqa[h]
         d = r["difference"]
         acc = ", ".join(f"{a} {fmt(r['accuracy'][a]['estimate'])}" for a in ("A3", "A2"))
-        return row(fam, h, f"{acc}; A3 - A2 {fmt(d['estimate'])}", f"95% one-sided lower bound {fmt(d['lower_one_sided_95'])}", f"{fmt(r['items'])} items",
-                   d["falsified"] is False, stat="studentised bootstrap over source exchanges")
+        out = row(fam, h, f"{acc}; A3 - A2 {fmt(d['estimate'])}", f"95% one-sided lower bound {fmt(d['lower_one_sided_95'])}", f"{fmt(r['items'])} items",
+                  d["falsified"] is False, stat="studentised bootstrap over source exchanges")
+        if str(d.get("rule", "")).startswith("not interpretable"):
+            out[-1] = "not interpretable (A2's own accuracy may be 5% or less)"
+        return out
     if h.startswith("H4:"):
         s = stratum(h.split(":", 1)[1])
         if s == "pooled":
@@ -428,9 +443,13 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
                    above(r["share_A3"], 0.5))
     if h == "H5":
         r = dec["h5_test"]
-        return row(fam, h, f"normalised accuracy {fmt(r['value'])}", f"95% one-sided lower bound {fmt(r['lower_95_one_sided'])}",
-                   f"{fmt(dec['items'])} vignettes, {fmt(dec['stable_items'])} stable", r["passed_unadjusted"] is True,
-                   stat="studentised bootstrap")
+        out = row(fam, h, f"normalised accuracy {fmt(r['value'])} (A3 {fmt(r['value'] * r['owner_retest_agreement'])}, retest {fmt(r['owner_retest_agreement'])})",
+                  f"95% one-sided lower bound {fmt(r['lower_95_one_sided'])}",
+                  f"{fmt(dec['items'])} vignettes, {fmt(dec['stable_items'])} stable", r["passed_unadjusted"] is True,
+                  stat=f"studentised bootstrap p {fmt(r['p_bootstrap'])}; H5b p {fmt(r['p_h5b'])}")
+        if r["interpretable"] is not True:
+            out[-1] = f"not interpretable (retest below {fmt(r['min_retest'])})"
+        return out
     if h == "H5b":
         r = dec["h5b_test"]
         a, m = r["vs_A0"], r["vs_majority"]
@@ -696,6 +715,26 @@ def second_pass(what: str, r: Mapping | None) -> list[str]:
     return table((what, "Result"), rows)
 
 
+def judge_check(rep: Reports) -> list[str]:
+    """Amendment 2k item 4: what the Owner's check of the judge found, in counts and shares."""
+    out = ["**H2a's judge, checked on the replies it scored** (Amendment 2k, item 4).", ""]
+    h2a = rep.get("h2a")
+    if h2a is None:
+        return out + missing(rep, "h2a")
+    if rep.owner_marked():
+        return out + ["Not used: the Owner marked every claim.", ""]
+    c = h2a["h2a"].get("judge_check")
+    if c is None:
+        return out + ["Not run: the H2a report was made without the check (--check-sheet, --check-key).", ""]
+    rows = [["Claims the judge called supported; checked by the Owner", f"{count(c['claims_judged_supported'])}; {count(c['claims_audited'])}"],
+            ["Claims the judge called unsupported; checked by the Owner", f"{count(c['claims_judged_unsupported'])}; {count(c['flagged_checked'])}"],
+            ["The judge's miss rate (checked supported claims the Owner marks unsupported)", share_cell(c["miss_rate"], "k")],
+            ["Checked supported claims that are no claims", share_cell(c["supported_not_a_claim"], "k")],
+            ["Checked unsupported claims the Owner confirms", share_cell(c["unsupported_confirmed"], "k")],
+            ["Checked unsupported claims that are no claims", share_cell(c["unsupported_not_a_claim"], "k")]]
+    return out + table(("Check", "Count; share; Wilson interval"), rows)
+
+
 def checks(rep: Reports) -> list[str]:
     out = ["### 6.2 Manipulation and data-quality checks", ""]
     rating, dec = rep.get("rating"), rep.get("decisions")
@@ -755,6 +794,7 @@ def checks(rep: Reports) -> list[str]:
                                            ["Replies, claims the Owner marked", f"{fmt(v['replies'])}, {fmt(v['human_claims'])}"],
                                            ["Gate", "passed" if v["gate"]["passed"] is True else "failed"]])
         out += second_pass("The Owner's second pass over the validation sample", v["recheck"])
+    out += judge_check(rep)
     if rep.owner_marked():
         out += second_pass("The Owner's second pass over the replies H2a is scored on", rep.get("h2a")["recheck"])
 

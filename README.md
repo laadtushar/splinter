@@ -256,6 +256,10 @@ Real data never enters this public repository: it lives in a private one, and `s
 
 The tests and an import of invented chats run on your own computer, with no key and no account: [docs/REPLICATE.md](docs/REPLICATE.md). It also says what the code assumes about language and country, and what somebody repeating the study has to write themselves.
 
+## Try it
+
+The tests and an import of invented chats run on your own computer, with no key and no account: [docs/REPLICATE.md](docs/REPLICATE.md). It also says what the code assumes about language and country, and what somebody repeating the study has to write themselves.
+
 ## Find your way around
 
 - 📖 Glossary: [CONTEXT.md](CONTEXT.md)

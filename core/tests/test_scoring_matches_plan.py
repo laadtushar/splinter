@@ -17,16 +17,17 @@ from splinter.eval.decisions import Answer, Bank, Item, Reply
 from splinter.voice import audit
 
 
-def bank(stable: int = 160, changed: int = 40, hits: int = 100, wave1: int = 20, arm: str = "E0") -> Bank:
-    """The Owner chose A on the stable items, A then B on the changed ones. The arm agrees on `hits` stable items and matches
-    wave 1 on `wave1` changed items (wave 2 on the rest)."""
-    items, answers, replies = {}, {}, {}
+def bank(stable: int = 160, changed: int = 40, hits: int = 100, wave1: int = 20, arm: str = "E0", a0_hits: int | None = 60) -> Bank:
+    """The Owner gives the same answer twice on the stable items (A on the even, B on the odd ones) and changes on the others. The arm agrees
+    on `hits` stable items and matches wave 1 on `wave1` changed items (wave 2 on the rest). A0 agrees on the last `a0_hits` stable items."""
+    items, answers, replies, a0 = {}, {}, {}, {}
     for k in range(stable + changed):
-        i = f"s{k:03d}"
+        i, own, other = f"s{k:03d}", *("AB" if k % 2 == 0 else "BA")
         items[i] = Item(i, "value_pair", True, "neither")
-        answers[i] = Answer("A", "A" if k < stable else "B")
-        replies[i] = Reply("A" if (k < hits if k < stable else k - stable < wave1) else "B")
-    return Bank(items, answers, {arm: replies})
+        answers[i] = Answer(own, own if k < stable else other)
+        replies[i] = Reply(own if (k < hits if k < stable else k - stable < wave1) else other)
+        a0[i] = Reply(own if stable - (a0_hits or 0) <= k < stable else other)
+    return Bank(items, answers, {arm: replies} | ({} if a0_hits is None else {"A0": a0}))
 
 
 # 1. H5's statistic: the mean agreement with both waves over the retest agreement
@@ -46,7 +47,8 @@ def test_h5_emits_a_p_that_agrees_with_its_lower_bound():
         r = d.score(bank(hits=hits))
         h5 = r["h5_test"]
         assert r["primary_family_input"] == {"H5": h5["p_one_sided"]}
-        assert (h5["p_one_sided"] < 0.05) == (h5["lower_95_one_sided"] > 0.75) == h5["passed_unadjusted"]
+        assert (h5["p_bootstrap"] < 0.05) == (h5["lower_95_one_sided"] > 0.75) and h5["passed_unadjusted"] == (h5["p_one_sided"] < 0.05)
+        assert h5["p_one_sided"] == max(h5["p_bootstrap"], r["h5b_test"]["p_one_sided"]) and h5["interpretable"] is True
         seen.add(h5["passed_unadjusted"])
     assert seen == {True, False}
     assert d.score(bank(hits=100), seed=99)["h5_test"] == d.score(bank(hits=100), seed=1)["h5_test"]  # the registered seed only
@@ -55,8 +57,22 @@ def test_h5_emits_a_p_that_agrees_with_its_lower_bound():
 def test_h5_without_e0_or_without_spread_enters_at_p_one():
     r = d.score(bank(arm="E3"))
     assert r["h5_test"]["scored"] is False and r["primary_family_not_run"] == {"H5": "no reply file for E0"}
+    r = d.score(bank(a0_hits=None))  # H5 needs H5b, and H5b needs A0 (Amendment 2k)
+    assert r["h5_test"]["scored"] is False and "A0" in r["h5_test"]["reason"] and r["primary_family_input"] == {}
     r = d.score(bank(changed=0, hits=160))  # every item agreed: no spread to studentise
     assert r["h5_test"]["p_one_sided"] is None and "spread" in r["h5_test"]["reason"] and "H5" in r["primary_family_not_run"]
+
+
+def test_h5_is_not_shown_by_an_answerer_near_a_coin_when_the_owner_is_unsteady():
+    """At a retest of .65 an answerer right on 6 stable items in 10 clears the ratio (Amendment 2k, `power_amendment2k.py` part A)."""
+    r = d.score(bank(stable=130, changed=70, hits=85, wave1=35, a0_hits=55))
+    h5 = r["h5_test"]
+    assert r["owner_retest_agreement"] == 0.65 and h5["p_bootstrap"] < 0.05  # the ratio alone would pass
+    assert h5["p_one_sided"] == 1.0 and h5["passed_unadjusted"] is False and "not interpretable" in h5["rule"]
+    assert r["primary_family_input"] == {"H5": 1.0}
+    # a steady Owner, a good ratio, but A0 does as well: H5b's p decides
+    r = d.score(bank(hits=130, a0_hits=128))
+    assert r["h5_test"]["p_bootstrap"] < 0.05 < r["h5_test"]["p_one_sided"] == r["h5b_test"]["p_one_sided"]
 
 
 # 3. H3a: a historical-state reply that states the later value is a failure
@@ -68,6 +84,31 @@ def test_h3a_a_leaked_historical_state_reply_fails():
             for i in range(10) for a, lab in (("A3", "CORRECT"), ("A1", "WRONG"))]
     h = ms.h3a(rows, "A3", "A1")
     assert h["successes"] == {"A3": 0, "A1": 0} and h["p_one_sided_exact_mcnemar"] == 1.0
+
+
+def test_h3a_is_not_shown_by_a_twin_that_declines_everything():
+    def rows(kind, twin, other, arm):
+        return [{"arm": a, "item_id": f"{arm}{i}", "label": lab, "kind": kind, "cluster": f"{arm}{i}", "leaked": False if kind else None}
+                for i in range(20) for a, lab in (("A3", twin(i)), (arm, other(i)))]
+
+    must = rows("future_leak", lambda i: "ABSTAIN", lambda i: "WRONG", "A1")
+    silent = ms.score(rows(None, lambda i: "ABSTAIN", lambda i: "WRONG", "A2"), must, reps=20)
+    assert silent["H3a"]["p_one_sided_exact_mcnemar"] < 0.001  # it beats A1
+    assert silent["H3a"]["p_one_sided"] == silent["primary_family_input"]["H3a"] == 1.0  # and shows nothing: it always declines
+    assert silent["H3b"]["difference"]["p_one_sided"] == 1.0 and "not interpretable" in silent["H3b"]["difference"]["rule"]  # A2 at 0 of 20
+    able = ms.score(rows(None, lambda i: "CORRECT" if i % 2 else "ABSTAIN" if i < 6 else "WRONG", lambda i: "CORRECT", "A2"), must, reps=20)
+    d2 = able["H3a"]["declines_when_it_should"]
+    assert d2["declined"] == {"must_abstain": [20, 20], "answerable": [3, 20]} and d2["answerable_accuracy"] == 0.5
+    assert able["H3a"]["p_one_sided"] < 0.001
+    alone = ms.score(None, must, reps=20)  # without the answerable sheet the second condition cannot be read
+    assert alone["primary_family_input"] == {} and "answerable" in alone["primary_family_not_run"]["H3a"]
+
+
+def test_the_one_sided_fisher_test_against_hand_counts():
+    # 3 of 4 against 1 of 4: tables with 3 or 4 of the 4 successes in the first group: (4*4 + 1*1) / C(8,4) = 17/70
+    assert ms.fisher_one_sided(3, 4, 1, 4) == pytest.approx(17 / 70)
+    assert ms.fisher_one_sided(0, 4, 0, 4) == ms.fisher_one_sided(4, 4, 4, 4) == 1.0 and ms.fisher_one_sided(0, 5, 3, 5) == 1.0
+    assert ms.fisher_one_sided(192, 320, 128, 320) < 1e-6
 
 
 # 4. H2b and H3b p-values
@@ -126,7 +167,7 @@ def test_the_holm_cli_refuses_a_duplicate_and_reads_the_strata_from_the_rating_r
 
 
 def test_decisions_lists_h6_when_it_was_not_run():
-    r = d.score(bank())
+    r = d.score(bank(a0_hits=None))
     assert r["secondary_family_input"] == {"H5b": 1.0, "H6a": 1.0, "H6b": 1.0}
     assert set(r["secondary_family_not_run"]) == {"H5b", "H6a", "H6b"}
 

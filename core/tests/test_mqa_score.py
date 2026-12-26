@@ -431,7 +431,8 @@ def test_a1o_is_reported_descriptively_and_is_in_no_family():
     ab = [row(arm, i, "ABSTAIN" if arm != "A1" else "WRONG") for arm in ("A3", "A1", "A1o") for i in range(6)]
     r = ms.score(None, ab, reps=200)
     without = ms.score(None, [x for x in ab if x["arm"] != "A1o"], reps=200)
-    assert r["H3a"] == without["H3a"] and r["primary_family_input"] == without["primary_family_input"] == {"H3a": 0.5 ** 6}
+    assert r["H3a"] == without["H3a"] and r["H3a"]["p_one_sided_exact_mcnemar"] == 0.5 ** 6
+    assert r["primary_family_input"] == without["primary_family_input"] == {}  # no answerable sheet: H3a's second condition is unread (Amendment 2k)
     a1o = r["A1o"]
     assert a1o["descriptive"] and a1o["holm_family"] is None and a1o["must_abstain_success"]["k"] == 6
     assert "p_one_sided" not in json.dumps(a1o) and without["A1o"]["computed"] is False

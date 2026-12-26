@@ -124,15 +124,25 @@ def _grounding(d):
     rows = [tg.result(f"i{n}", checks=[tg.check(0, False, "unsupported")], manifest=sha) | {"arm": "A3"} for n in range(3)]
     res = tg.write(d / "res_a3.jsonl", rows)
     with_class = ["--manifest", frozen, "--expect-sha256", sha, "--records", records]
-    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e_plain.jsonl", "--report-out", d / "h2a_plain.json"],
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e_plain.jsonl", "--report-out", d / "h2a_unchecked.json"],
+                 client_factory=tg.FakeClient)[0] in (0, 1)
+    # the Owner's check of the judge: one claim the judge called supported is marked unsupported
+    assert quiet(h2a.main, ["check-sheet", "--extractions", d / "e_plain.jsonl", "--results", res, "--seed", "1", "--sheet-out", d / "csheet.jsonl",
+                            "--key-out", d / "ckey.jsonl"])[0] == 0
+    judge = {k["row_id"]: k["judge"] for k in tg.read(d / "ckey.jsonl")}
+    missed = min(row for row, v in judge.items() if v == "supported")
+    marked = tg.write(d / "cfilled.jsonl", [r | {"verdict": "unsupported" if r["row_id"] == missed else judge[r["row_id"]]} for r in tg.read(d / "csheet.jsonl")])
+    check = ["--check-sheet", marked, "--check-key", d / "ckey.jsonl"]
+    (d / "e.jsonl").write_bytes((d / "e_plain.jsonl").read_bytes())
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a_plain.json", *check],
                  client_factory=tg.FakeClient)[0] in (0, 1)
     assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "no.json", "--manifest", frozen],
                  client_factory=tg.FakeClient)[0] == 2
-    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a.json", *with_class],
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a.json", *with_class, *check],
                  client_factory=tg.FakeClient)[0] in (0, 1)
     (d / "flagged_h2a.txt").write_text("i0\n")
     flagged = ["--flagged-items", d / "flagged_h2a.txt", "--expect-flagged-sha256", hashlib.sha256(b"i0\n").hexdigest()]
-    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a_flagged.json", *with_class, *flagged],
+    assert quiet(s9_grader.main, ["h2a", "--results", res, "--extractions-out", d / "e.jsonl", "--report-out", d / "h2a_flagged.json", *with_class, *flagged, *check],
                  client_factory=tg.FakeClient)[0] in (0, 1)
     (d / "unknown.txt").write_text("i7\n")
     for bad in ([*with_class, "--flagged-items", d / "unknown.txt", "--expect-flagged-sha256", hashlib.sha256(b"i7\n").hexdigest()],
@@ -146,10 +156,12 @@ def _grounding(d):
     filled = tg.write(d / "filled.jsonl", [r | {"claims": [c | {"confirmed": True} for c in r["claims"]]} for r in tg.read(d / "sheet.jsonl")])
     assert quiet(s9_grader.main, ["h2b-score", "--sheet", filled, "--key", d / "hkey.jsonl", "--report-out", d / "h2b.json"])[0] == 1
     ann = tg.write(d / "ann.jsonl", [{"reply_id": "r1", "human_claims": [{"supported": True}, {"supported": False}],
-                                      "instrument_claims": [{"supported": True, "matches": 0}, {"supported": False, "matches": 1}]}])
-    rc, out = quiet(h2a.main, ["validate", "--jsonl", ann, "--report-out", d / "validation.json"])
+                                      "instrument_claims": [{"text": "a", "matches": 0}, {"text": "b", "matches": 1}]}])
+    judged = tg.write(d / "judged.jsonl", [{"reply_id": "r1", "claims": [{"text": "a", "supported": True}, {"text": "b", "supported": False}]}])
+    validate = ["validate", "--jsonl", ann, "--judge-verdicts", judged, "--report-out", d / "validation.json"]
+    rc, out = quiet(h2a.main, validate)
     assert rc in (0, 1) and (d / "validation.json").read_text() == out
-    assert quiet(h2a.main, ["validate", "--jsonl", ann, "--report-out", d / "validation.json"])[0] == 2  # never overwritten
+    assert quiet(h2a.main, validate)[0] == 2  # never overwritten
 
 
 def _memory(d):
@@ -292,7 +304,7 @@ def test_every_registered_hypothesis_has_a_row_with_the_scorers_numbers(tmp_path
     rating, decisions_main = load("rating"), load("decisions")
     assert got["H1"]["p (unadjusted)"] == f"{rating['H1']['p_one_sided']:.4g}" and got["H1"]["n"] == f"{rating['H1']['raters']} raters"
     # the Holm step is the family code's own, over the reports' inputs
-    p = {"H1": rating["H1"]["p_one_sided"], "H2a": load("h2a")["h2a"]["p_value"], "H3a": load("mqa")["H3a"]["p_one_sided_exact_mcnemar"],
+    p = {"H1": rating["H1"]["p_one_sided"], "H2a": load("h2a")["h2a"]["p_value"], "H3a": load("mqa")["H3a"]["p_one_sided"],
          "H5": decisions_main["h5_test"]["p_one_sided"]}
     adjusted = rating_score.holm_family(p, "primary")["adjusted"]
     assert {h: got[h]["p (Holm)"] for h in p} == {h: f"{adjusted[h]:.4g}" for h in p}
@@ -799,6 +811,22 @@ def test_a_route_the_validation_contradicts_is_refused(tmp_path, reports):
     bad = _edited(tmp_path, {"h2a": h2a_path}, "h2a", lambda b: b.update(route=SECRET))
     rc, text, err = make(tmp_path, {**reports, "h2a": bad})
     assert rc == 2 and text is None and SECRET not in err
+
+
+def test_h2a_prints_both_bounds_and_the_checks_shares(tmp_path, reports):
+    r = json.loads(reports["h2a"].read_text())["h2a"]
+    c = r["judge_check"]
+    assert r["p_value_corrected"] > r["p_value_registered"] and r["p_value"] == r["p_value_corrected"]
+    text = make(tmp_path, reports)[1]
+    got = rows(text)["H2a"]
+    assert f"95% one-sided upper bound {r['upper_bound']:.4f}" in got["Interval"] and f"with the judge's check {c['upper_bound']:.4f}" in got["Interval"]
+    assert f"with the judge's check {c['sample']['rate']:.4f}" in got["Estimate"]
+    assert "**H2a's judge, checked on the replies it scored** (Amendment 2k, item 4)." in text
+    assert "| Claims the judge called supported; checked by the Owner | 3; 3 |" in text
+    assert "| The judge's miss rate (checked supported claims the Owner marks unsupported) | 1 of 3;" in text
+    none = make(tmp_path, {**reports, "h2a": reports["h2a"].with_name("h2a_unchecked.json")}, "unchecked.md")[1]
+    assert rows(none)["H2a"]["Verdict"] == "not run" and "the judge's check is missing" in rows(none)["H2a"]["Estimate"]
+    assert "Not run: the H2a report was made without the check" in none
 
 
 def test_the_remembering_runs_the_h1_rule_and_the_text_differences_are_printed(tmp_path, reports):

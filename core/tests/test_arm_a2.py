@@ -128,5 +128,5 @@ def test_the_scorer_computes_h3b_from_a3_and_a2_rows(tmp_path):
     h3b = mqa_score.score(joined, None, twin="A3", reps=50)["H3b"]
     assert h3b.get("computed") is not False and h3b["items"] == 3
     assert h3b["accuracy"]["A3"]["k"] == 3 and h3b["accuracy"]["A2"]["k"] == 0
-    d = h3b["difference"]  # A3 better on all: no spread, and 3 exchanges are too few to show it (Amendment 2e: p = .95^3)
-    assert d["arms"] == "A3 - A2" and d["p_one_sided"] == pytest.approx(0.95 ** 3) and d["falsified"] is True and "rule" in d
+    d = h3b["difference"]  # A2 is never right: a Twin that never answers would be within the margin too, so nothing is shown (Amendment 2k)
+    assert d["arms"] == "A3 - A2" and d["p_one_sided"] == 1.0 and d["falsified"] is True and "not interpretable" in d["rule"]

@@ -1901,3 +1901,91 @@ A review of all work so far, from ten angles. This entry holds the faults in tim
 - DECISION: the answerable draw now takes one Record per exchange, picked by the seed (`testset.one_per_exchange`, which the Counterpart sample already did). A future-leak item is never drawn from an exchange that an Owner-written item uses. Owner-written items may still share one, because the Owner chooses them; the manifest counts them (`sharing_an_exchange`) and the guide asks for different conversations.
 - DECISION: the sheet's key now names each row's exchanges, read from the Records file, and the scorer joins rows that share one into one cluster. A key without them is refused. The memory-QA manifest's version is 3.
 - CHECKED: nothing real was scored with the old rule. No manifest, reply or label from real data exists.
+
+## 2026-12-26: review, part 2: the freeze-day steps, followed line by line
+
+One reviewer worked through the freeze-day runbook on an invented world as the Owner would, and wrote down where it stops, misleads or loses something.
+
+- FOUND [Certain: run]: the command that writes the sealed test set replaced an existing file without asking, and so did the seal of the decision answers and the preference export. A second run by mistake would have destroyed the registered test set. FIXED: all three refuse.
+- FOUND: no step loaded the messages into the database that the replies search, so the Twin would have answered from an old import. ADDED as step 3b, with a count that must match.
+- FOUND: only one copy of the sealed test set and its inputs existed. ADDED: they are committed to the private repository before the next step.
+- FOUND: commands for a Linux shell were given for a Windows laptop. The runbooks now say to use WSL2. UNVERIFIED on that laptop.
+- FOUND: three blocks used a hash before it could have been filled in; the cost cap of the largest reply run was below its own estimate; the start of the validation window was a fixed date in two commands; the addendum asked for values that do not exist yet on that day. FIXED.
+- FIXED, from the time-order part: the preference export refuses a validation window that ends after the start of the test period, and it now needs the published hash of the test set.
+- ADDED: the trusted person checks the hash of the rating key before the Owner deletes the only other copy.
+- OPEN: later steps still ask for a hash to be pasted and used in the same block (steps 25 to 27).
+
+## 2026-12-26: review, part 3: the learning method, and what the preference stage can learn
+
+The Owner asked whether the study follows good practice in reinforcement learning. Answer: no model here learns by trial and error, and that is a choice with reasons (`docs/research/behaviour-preference-learning.md` section 2a). The one stage that learns from preferences (arm B3, a secondary test) had four faults, and as set it could not have learned the Owner's choices.
+
+- FOUND [Certain: read, and TRL's documentation]: the trained model had dropout on and the reference it is compared with had none, so the two differed before the first step. FIXED.
+- FOUND: nothing recorded whether the preferred answer became less likely while the loss fell, which is a known failure (arXiv 2410.08847). ADDED: the log-probabilities of both answers, for the reference and every epoch.
+- FOUND [Certain: run on Modal, the real 4B model, invented people, no Owner data]: with the default settings, 60 answers that followed a simple rule moved the accuracy on 60 new questions to .53 to .60 in three seeds, with or without dropout. The loss had been lowered by making the full stop and the end of the reply unlikely after the wrong letter; the chance of writing any letter fell to between .11 and .50. FIXED: the loss of a decision pair is on the letter alone.
+- FOUND [Certain: read]: early stopping was decided by a validation set that holds rewrites and no decision, so it could have ended the run before any decision was learned. FIXED: every epoch runs and the last is kept.
+- CHOSEN on invented people: learning rate 2e-5, 8 epochs, no added likelihood term. The numbers are in the plan, Amendment 2k item 8. One seed each.
+- ADDED to the literature: five papers on learning by trial and error, and on this failure (rows 42 to 46 of `related-work.md`), and row 47 for the added likelihood term.
+- COST [Likely: seconds times the list price]: about USD 1.90 of the monthly credit for three runs.
+- LIMITATION: the trials are easier than the study. A person whose answers are not steady is learned badly.
+
+## 2026-12-26: review, part 5: what a curious or hostile user could do
+
+One reviewer attacked the live service, the leak guard and the web page, on invented data and throwaway databases, with a stand-in model. No way was found for a friend, a stranger or another Owner to read somebody else's chat. Nine smaller faults were. No friend has used the service yet.
+
+- FOUND [Certain: run]: words of a person who allowed their messages as context only could be repeated word for word in a reply to a friend or a rater. The flag was stored and read nowhere. FIXED: eight or more of their words in a row cost one new try and then the dodge line.
+- FOUND [Certain: run]: a friend could put an earlier date on a chat of today. Their thumb, or the Owner's rewrite of that reply, then counted as from before the test period and entered the training files. FIXED: only the Owner may set a date, and the export dates a friend's turn by the later of its two dates. This corrects the entry of 2026-12-25, which said that the registered arms could hold no friend's chat.
+- FOUND [Certain: run]: a reply that failed after a paid call was not counted by the daily limit, so one friend could have used the month's whole budget in a day. FIXED: it counts.
+- FOUND [Certain: run]: the check for sensitive details about other people read word lists in English and Hinglish only. ADDED: for a reply that a friend or a rater reads, Claude Haiku is asked as well, in any script. UNMEASURED: how often it is right (#247; it must be measured before the first friend chats).
+- FOUND [Certain: run]: the leak guard passed over files that are not UTF-8, over file names, and passed when its name list was missing. FIXED: each of the three now fails.
+- FOUND [Certain: the job's log on `main` says "denylist off"]: the secret with the name list was never set on GitHub, so the CI job had never checked a name. Every push was checked by hand with the list before it left. CHECKED: no line that was ever added to a branch of this repository, and no commit message, holds a private name (280,364 lines against 487 names; the only hits are common first names in an early word list, trimmed before its merge). CHANGED: without the secret the job shows a warning instead of passing in silence. OPEN: the Owner sets the secret (tracked on #126).
+- FOUND [Certain: run]: a malformed message was a server error, and one server error used up the Owner's only error mail of the day. FIXED: it is refused as a bad request.
+- FOUND [Certain: run]: a friend over the daily limit could still fill the database, because every refused message was stored. FIXED: the row stays, without the message.
+- FOUND [Certain: run]: the sign-in was kept in a cookie, so the host of the web page received it with every page; the runbook said that it did not. FIXED: it stays in the browser's own storage.
+- FOUND: the private backup ran whatever is on this repository's `main`, with the database password. FIXED: the private repository names one commit.
+- NOTE: arms A0, A0o and A1 have none of these checks. They read no messages of other people, only the Owner's brief and their own training text. This is a limitation of the comparison and is stated in the plan (Amendment 2k).
+- NOT TESTED: the real model. Whether it can be talked out of its rules by a friend needs a run with paid calls (#247).
+
+## 2026-12-26: review, part 6: could somebody else repeat this?
+
+One reviewer read the public repository as a researcher at another university would, and tried to run it with an invented second person.
+
+- FOUND [Certain: run]: the code installs and its tests run from a clean copy, but nothing said how. ADDED: `docs/REPLICATE.md`, with the commands, each run on this day.
+- FOUND: the paper draft said that another person needs only a configuration file. That holds for money, limits and the notice. The prompts, the search words and the lists of sensitive words assume English or romanised Hindi, and the phone and address patterns assume India and the UK. For another country a phone number or an address can stay readable, with no warning. The paper draft and the new page say so. Making them settings is tracked as an issue.
+- FOUND: the questions about the Owner's life are private and nothing said whether they would be published. They will not be; the plan says so (Amendment 2k).
+- FOUND: there is no licence, so nobody may reuse the code. OPEN: the Owner's choice. One library in use is under GPL-3.0 only.
+- CORRECTED: lines in the README, the requirements, the training protocol and the paper plan that were true once.
+- NOT CHECKED: the reviewer did not read every document in full. The list of stale lines may be longer.
+
+## 2026-12-26: review, part 7: would the tests notice a fault?
+
+One reviewer planted 62 faults in the code, one at a time, and ran the tests after each. Four changed nothing. Of the other 58, 49 were caught and 9 were not. None of the nine is in the code.
+
+- FOUND [Certain: run]: with the preferred and the rejected answer swapped in the training loop, every check passed, and the run's own report would have said that all answers were learned. The function that was tested was a copy that the loop does not call. The CI jobs skipped every test that needs torch, so nothing there computed a training loss. This corrects the entry that lists "DPO loss" among the tested parts (the FLAG of the trainer's first slice). The accuracy figures of part 3 were measured on the answers themselves and show that the direction was right.
+- ADDED: the CI job `voice` runs both loops on a tiny model on the CPU, and the tests read the trained weights.
+- FOUND [Certain: run]: nothing would have noticed if the memorisation audit had let one extracted secret pass; the tests tried none and ten. The same for the cap on H2a's effective sample, the five-point rule of H6a in the results table, the refusal of a memory question dated before T, the levels of Holm's steps, the seed of the data order, the division of the loss over a split group, and the copied-wording flag for a rater. ADDED: a test for each. All nine faults were planted again and are caught.
+- NOT CHECKED: the faults were chosen by hand, about 60 places. Loading the real model in 4 bits, its memory use and the web page were not part of it.
+
+## 2026-12-26: seven promises to friends and raters made true
+
+- FOUND [Certain: read in the code, and reproduced for the rating page]: the Owner was not told of a withdrawal although part of it is done by hand; the rating page accepted answers after the ratings were released; the withdrawal page said only counts and times are kept; no notice or command asked for an age of 18; the rating notice gave no period of keeping.
+- BUILT [Certain: tests]: one mail to the Owner per withdrawal (Grant id and date only); rating closes at release (`20261226000100_rating_closes_at_release.sql`); `grants create --adult`; `[notice] study_ends` in the Owner's config, stated in the rating notice; true words on the withdrawal pages; runbook steps for exported ratings, sign-in users and names, and `docs/runbooks/study-end.md`.
+- FOUND [Certain: test]: deleting a withdrawn rater's trial file, as `freeze-day.md` said, makes the scorer refuse. The runbook now takes the texts out and keeps the ids.
+- FIXED on reading it over: the hash of the email goes with the name (an address can be found again from its hash); the rating notice's version follows its text as shown, so a changed last day is agreed to again; the notice asks raters not to open their own chats, says that the Owner could still tell whose choices are whose, and no longer says that analysis copies are on GitHub.
+
+## 2026-12-26: review of the whole study from ten angles, and what it changed in the plan
+
+The Owner asked for a review of all work so far (code, plans, documents) from several angles, the angles first. Ten were used. Eight had a separate reader who had not written the thing reviewed; the first and the last did not: the learning method; a strict journal reviewer; the statistics; time and leaks; an attacker; a friend whose messages are used; the freeze day, step by step; whether the tests notice faults; a researcher elsewhere who wants to repeat it; and purpose, time and what is built too much. Every finding was checked in the code or by a run before it was accepted. The parts of this day's log hold the findings of each angle.
+
+- FOUND [Certain: simulated on the plan's own simulators]: three of the four primary tests could be passed for a reason that has nothing to do with the claim.
+  - H5: an answerer that is hardly better than a coin (right on 6 of 10 of the items that the Owner answers the same way twice) passes in 67% of studies when the Owner's own retest agreement is .65.
+  - H3a: a Twin that declines every question passes always.
+  - H2a: when the automatic judge misses 40% of the false claims, a Twin at the limit of 5% passes in 75% of studies instead of 5%.
+- DECIDED (drafter's; open to the Owner): Amendment 2k adds one condition to each, and a minimum of five Grantees to H1. No threshold, test, arm or sample size changes.
+- BUILT [Certain: tests]: the conditions in `eval/decisions.py`, `eval/mqa_score.py`, `eval/rating_score.py` and the tables; the Owner's check of the judge (`eval/h2a_check.py`, `h2a check-sheet`); one closing question to Grantees on remembering the real reply (`20261226000200_rating_remembered.sql`); per arm, how often the real reply is the longer one.
+- COST [Guessing]: about two more hours of the Owner's marking.
+- CHECKED [Certain: simulated on the method as built]: with the check, the two bad cases above pass in 5.4% and 5.8% of studies. At Holm's first step it is 1.8% and 2.1% where 1.25% is the aim. The plan says so.
+- CORRECTED in place, each marked: 11 statements of the plan that were wrong or out of date (Amendment 2k item 13).
+- **The form and the attachments sent on 24 December must not be filed.** New ones are made from this version.
+- NOTE, purpose and time: the code is about 31,000 lines, the tests as many, the plan 37,000 words, and no real reply of the Twin exists yet. Nothing on the way to one is blocked by code. It waits for the plan to be filed, which needs the ethics details. Amendment 2k item 11 fixes the order of the work if the Owner's time runs out, before any result can influence it.
+- FOUND while checking item 10 against the guides [Certain: read in the code, and shown by a test]: loading the Records into the database only adds. A person taken out of the files, or a message moved to the Vault, would have stayed in the live database and could have been quoted; a changed consent was not carried over either. No live database exists yet, so nobody was affected. Fixed in a change of its own (`splinter.store.prune`, and the load carries consent over), with the steps for somebody who says no. Dropping their test items after the seal is not built: issue #251.
+- OPEN, the Owner's: whether a second person marks a part of the memory labels; the licence; the secret with the name list on GitHub; a working Anthropic key.
