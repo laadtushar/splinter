@@ -1894,18 +1894,10 @@ A review of all work so far, from ten angles. This entry holds the faults in tim
 - LIMITATION: a reply that the Owner had sent earlier split over two messages is not found.
 - NEXT: the stored WhatsApp and document Records are written again with their new times, and the plan says all this in its next amendment.
 
-## 2026-12-26: review, part 5: what a curious or hostile user could do
+## 2026-12-26: review, part 4: one memory question per conversation
 
-One reviewer attacked the live service, the leak guard and the web page, on invented data and throwaway databases, with a stand-in model. No way was found for a friend, a stranger or another Owner to read somebody else's chat. Nine smaller faults were. No friend has used the service yet.
-
-- FOUND [Certain: run]: words of a person who allowed their messages as context only could be repeated word for word in a reply to a friend or a rater. The flag was stored and read nowhere. FIXED: eight or more of their words in a row cost one new try and then the dodge line.
-- FOUND [Certain: run]: a friend could put an earlier date on a chat of today. Their thumb, or the Owner's rewrite of that reply, then counted as from before the test period and entered the training files. FIXED: only the Owner may set a date, and the export dates a friend's turn by the later of its two dates. This corrects the entry of 2026-12-25, which said that the registered arms could hold no friend's chat.
-- FOUND [Certain: run]: a reply that failed after a paid call was not counted by the daily limit, so one friend could have used the month's whole budget in a day. FIXED: it counts.
-- FOUND [Certain: run]: the check for sensitive details about other people read word lists in English and Hinglish only. ADDED: for a reply that a friend or a rater reads, Claude Haiku is asked as well, in any script. UNMEASURED: how often it is right (tracked as an issue; it must be measured before the first friend chats).
-- FOUND [Certain: run]: the leak guard passed over files that are not UTF-8, over file names, and passed when its name list was missing. FIXED: each of the three now fails.
-- FOUND [Certain: run]: a malformed message was a server error, and one server error used up the Owner's only error mail of the day. FIXED: it is refused as a bad request.
-- FOUND [Certain: run]: a friend over the daily limit could still fill the database, because every refused message was stored. FIXED: the row stays, without the message.
-- FOUND [Certain: run]: the sign-in was kept in a cookie, so the host of the web page received it with every page; the runbook said that it did not. FIXED: it stays in the browser's own storage.
-- FOUND: the private backup runs whatever is on this repository's `main`, with the database password. To be pinned to one commit in the private repository.
-- NOTE: arms A0, A0o and A1 have none of these checks. They read no messages of other people, only the Owner's brief and their own training text. This is a limitation of the comparison and is stated in the plan (Amendment 2k).
-- NOT TESTED: the real model. Whether it can be talked out of its rules by a friend needs a run with paid calls (tracked as an issue).
+- FOUND [Certain: the project's own builder, sheet and scorer run on invented chats]: the plan resamples memory questions by source exchange, because questions about one exchange rise and fall together. The scorer took the "exchange" from the key's record ids, and a key holds only the answer Record. So every question was its own exchange. In one invented world 320 questions came from 218 exchanges, and the scorer counted 320. The entry of 2026-12-20 that says "the cluster is the source exchange, taken from the key row's record ids" was wrong.
+- EFFECT [Certain on the simulation; the correlation in real data is unknown]: at a true difference of exactly -5 points and nominal .05, H3b would have passed .069 to .116 of the time in that world, and .138 to .200 if questions came in fours. Resampled by exchange, as registered, it passes .051 to .065. H3a's McNemar test has the same weakness: at Holm's first step (.0125) it passed .021 to .038 of the time instead of .010.
+- DECISION: the answerable draw now takes one Record per exchange, picked by the seed (`testset.one_per_exchange`, which the Counterpart sample already did). A future-leak item is never drawn from an exchange that an Owner-written item uses. Owner-written items may still share one, because the Owner chooses them; the manifest counts them (`sharing_an_exchange`) and the guide asks for different conversations.
+- DECISION: the sheet's key now names each row's exchanges, read from the Records file, and the scorer joins rows that share one into one cluster. A key without them is refused. The memory-QA manifest's version is 3.
+- CHECKED: nothing real was scored with the old rule. No manifest, reply or label from real data exists.
