@@ -292,7 +292,7 @@ def test_every_registered_hypothesis_has_a_row_with_the_scorers_numbers(tmp_path
     rating, decisions_main = load("rating"), load("decisions")
     assert got["H1"]["p (unadjusted)"] == f"{rating['H1']['p_one_sided']:.4g}" and got["H1"]["n"] == f"{rating['H1']['raters']} raters"
     # the Holm step is the family code's own, over the reports' inputs
-    p = {"H1": rating["H1"]["p_one_sided"], "H2a": load("h2a")["h2a"]["p_value"], "H3a": load("mqa")["H3a"]["p_one_sided_exact_mcnemar"],
+    p = {"H1": rating["H1"]["p_one_sided"], "H2a": load("h2a")["h2a"]["p_value"], "H3a": load("mqa")["H3a"]["p_one_sided"],
          "H5": decisions_main["h5_test"]["p_one_sided"]}
     adjusted = rating_score.holm_family(p, "primary")["adjusted"]
     assert {h: got[h]["p (Holm)"] for h in p} == {h: f"{adjusted[h]:.4g}" for h in p}

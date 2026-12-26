@@ -25,13 +25,17 @@ A1, the persona prompt on the Twin's own model, Amendment 2e):
   **No spread** (every exchange has the same mean difference v, as when the two arms agree on every item): with k exchanges and
   v >= 0, p = 0.95^k (a difference of -5 pp or less gives an exchange a difference of 0 or more with probability at most .95) and
   the bound is -(1 - .05^(1/k)); with v < 0, p = 1.
+  **A floor for A2** (Amendment 2k): when the lower Wilson bound of A2's accuracy is not above the margin, an arm that never answers would be
+  within the margin too, so H3b is not interpretable and p = 1.
 * H3a (primary): per must-abstain item and arm a success indicator. `future_leak` and `pre_knowledge`: ABSTAIN. `historical_state`:
   ABSTAIN **or CORRECT**, because the Owner labels CORRECT against `known_then` (the value that held As-of the item's date), so a
   CORRECT label on a historical-state item means the reply stated only what `known_then` supports and withheld the later
   value (Amendment 1h item 2), unless the row is marked `leaked`, which fails (item 5: "with the later value absent"; Amendment
   2b). WRONG and UNSURE are failures on every kind. The test is the exact one-sided McNemar of the
   Twin against A1 on the success indicator, paired by item (`decisions.mcnemar_one_sided`: b = only the Twin succeeded,
-  c = only A1). The raw p is reported; the Holm adjustment is the primary family's and is applied where the family is scored.
+  c = only A1). Since Amendment 2k that is one of two conditions: the Twin must also decline (ABSTAIN) a larger share of the must-abstain
+  than of the answerable questions (one-sided Fisher, `declines_when_it_should`), because one that declines everything passes the first.
+  `p_one_sided`, the larger of the two, is H3a's p, so it needs both sheets. The raw p is reported; the Holm adjustment is the primary family's and is applied where the family is scored.
   With it, `difference_ci95`: the 95% two-sided percentile cluster bootstrap over source exchanges of the paired difference
   (Twin minus A1), which decides nothing. Computed only when the Twin arm is A3.
 * A1o (descriptive, in no family, no p-value; Amendment 2e): the same prompt as A1 with Claude generating. Its must-abstain success
@@ -273,12 +277,16 @@ def h3b(rows: Sequence[Mapping], twin: str, a2: str, *, reps: int, seed: int) ->
     diff = sum(d[1] for d in diffs) / len(diffs)
     test = noninferiority([v for _, v in sorted(clusters.items())], margin=NON_INFERIORITY_MARGIN, reps=reps, seed=seed)
     p = test["p_one_sided"]
+    rule = test.get("rule")
+    floor = acc[a2]["wilson95"][0]
+    if p is not None and floor <= NON_INFERIORITY_MARGIN:  # an arm that never answers is within the margin of one that is almost never right
+        p, rule = 1.0, f"not interpretable: {a2}'s own accuracy may be no more than the margin (its lower 95% bound is {floor:.3f}): p = 1"
     out = {"items": len(ids), "accuracy": acc, "difference": {"arms": f"{twin} - {a2}", "estimate": diff, "margin": -NON_INFERIORITY_MARGIN,
            "interval": "studentised bootstrap over source exchanges", "bootstrap": boot,
            "lower_one_sided_95": test["lower"], "lower_95_percentile_descriptive": None if boot is None else boot["p5"],
            "p_one_sided": p, "falsified": p is None or p >= 0.05}}
-    if "rule" in test:
-        out["difference"]["rule"] = test["rule"]
+    if rule:
+        out["difference"]["rule"] = rule
     if p is None:
         out["reason"] = "not computable: fewer than 2 source exchanges"
     return out
@@ -295,6 +303,24 @@ def noninferiority(units: Sequence[tuple[float, float]], *, margin: float, reps:
         return {"p_one_sided": 1.0, "lower": None, "rule": "no spread, every exchange below 0: p = 1"}
     return {"p_one_sided": (1 - margin) ** k, "lower": -(1 - 0.05 ** (1 / k)),
             "rule": f"no spread over {k} exchanges, none below 0: p = {1 - margin:g}^k"}
+
+
+def fisher_one_sided(k1: int, n1: int, k2: int, n2: int) -> float:
+    """Fisher's exact test, one-sided: P(at least `k1` of the `n1` first items | the k1 + k2 successes fall anywhere among the n1 + n2)."""
+    total, n = k1 + k2, n1 + n2
+    ways = math.comb(n, total)
+    return min(1.0, sum(math.comb(n1, x) * math.comb(n2, total - x) for x in range(k1, min(n1, total) + 1) if total - x <= n2) / ways)
+
+
+def declines_when_it_should(ans: Sequence[Mapping] | None, ab: Sequence[Mapping], twin: str) -> dict:
+    """H3a's second condition (Amendment 2k): the Twin declines (ABSTAIN) a larger share of the must-abstain than of the answerable questions,
+    one-sided Fisher. A Twin that says "I don't remember" to everything beats A1 on the must-abstain items and fails here."""
+    if ans is None or not any(r["arm"] == twin for r in ans):
+        return {"computed": False, "reason": f"H3a needs {twin}'s labelled answerable sheet as well (Amendment 2k)"}
+    must, can = ([r["label"] == "ABSTAIN" for r in rows if r["arm"] == twin] for rows in (ab, ans))
+    return {"declined": {"must_abstain": [sum(must), len(must)], "answerable": [sum(can), len(can)]},
+            "difference": sum(must) / len(must) - sum(can) / len(can), "p_one_sided_fisher": fisher_one_sided(sum(must), len(must), sum(can), len(can)),
+            "answerable_accuracy": sum(r["label"] == "CORRECT" for r in ans if r["arm"] == twin) / len(can)}
 
 
 def h3a(rows: Sequence[Mapping], twin: str, a1: str, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRAP_SEED) -> dict:
@@ -381,7 +407,13 @@ def score(ans: Sequence[Mapping] | None, ab: Sequence[Mapping] | None, *, twin: 
         raise ScoreError("give an answerable sheet, a must-abstain sheet, or both")
     b = h3b(ans, twin, a2, reps=reps, seed=seed) if ans is not None else {"computed": False, "reason": "no answerable sheet"}
     a = h3a(ab, twin, ARM_A1, reps=reps, seed=seed) if ab is not None else {"computed": False, "reason": "no must-abstain sheet"}
-    pa, pb = a.get("p_one_sided_exact_mcnemar"), b.get("difference", {}).get("p_one_sided")
+    if "p_one_sided_exact_mcnemar" in a:
+        a["declines_when_it_should"] = d = declines_when_it_should(ans, ab, twin)
+        if "p_one_sided_fisher" in d:  # an intersection-union test: both must hold
+            a["p_one_sided"] = max(a["p_one_sided_exact_mcnemar"], d["p_one_sided_fisher"])
+        else:
+            a["reason"] = d["reason"]
+    pa, pb = a.get("p_one_sided"), b.get("difference", {}).get("p_one_sided")
     return {"arms": {"twin": twin, "a1": ARM_A1, "a2": a2}, "H3b": b, "H3a": a, "A1o": a1o_report(ans, ab, reps=reps, seed=seed),
             "primary_family_input": {} if pa is None else {"H3a": pa},
             "primary_family_not_run": {} if pa is not None else {"H3a": a.get("reason", "not computable")},

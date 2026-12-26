@@ -34,7 +34,9 @@ arm was added after sealing. The seal file's own sha256 goes in the report.
 its agreement with the Owner's wave-1 and wave-2 answers (0, 1/2 or 1; a missing or malformed reply agrees with neither), divided by
 the Owner's retest agreement (the share of stable items). Its one-sided 95% lower bound is a studentised bootstrap over vignettes, and
 `p_one_sided` is the same bootstrap inverted at .75, so p < a exactly when the bound at 1 - a is above .75 (Amendment 2b; the choice
-among bootstraps was made on `preregistration/power_h5.py`'s simulation). H5 passes when its Holm-adjusted p is below .05:
+among bootstraps was made on `preregistration/power_h5.py`'s simulation). Since Amendment 2k two conditions stand beside it
+(`h5_with_conditions`): the p that enters the family is the larger of that one (`p_bootstrap`) and H5b's, and a retest agreement below
+.75 makes H5 not interpretable (p = 1). H5 passes when its Holm-adjusted p is below .05:
 `rating_score holm --family primary` with the report's `primary_family_input`. The bootstrap has its own registered seed and size,
 so `--seed` does not move it. Items are the only blocks: the items file carries no contrast identifier.
 
@@ -106,6 +108,7 @@ SECONDARY_FAMILY = ("H1b", "H1t", "H2b", "H3b", "H4:pooled", "H5b", "H6a", "H6b"
 # Amendment 1g item 9: "A new elicitation family {H9, H9a, H10, H10a}, Holm-adjusted on its own at alpha .05"
 FAMILY = ("H9", "H9a", "H10", "H10a")
 H5_ARM, H5_BAR = "E0", 0.75  # decision D2
+MIN_RETEST = 0.75  # below it H5's ratio says little: a coin comes near the bar (Amendment 2k)
 MIN_COVERAGE = 0.95  # the smallest share of held-out items an arm may hold a reply to (Amendment 2b)
 ARMS = ("E0", "E1", "E2", "E3", "Cø", "Clen", "W1", "W2", "B1", "B2", "B3", "A0")
 B_ARMS = ("B1", "B2", "B3")
@@ -345,6 +348,23 @@ def score_h6(bank: Bank, stable: Sequence[str]) -> dict:
     return out
 
 
+def h5_with_conditions(h5: Mapping, retest: float, h5b: Mapping) -> dict:
+    """H5's p with Amendment 2k's two conditions. The ratio alone is easy to pass when the Owner's own answers are unsteady: a coin scores
+    .77 at a retest of .65. So the p that enters the family is the larger of the bootstrap's (`p_bootstrap`) and H5b's (an
+    intersection-union test), and with a retest below `MIN_RETEST` H5 is not interpretable and enters at 1."""
+    p = h5["p_one_sided"]
+    out = dict(h5) | {"p_bootstrap": p, "owner_retest_agreement": retest, "min_retest": MIN_RETEST, "p_h5b": h5b.get("p_one_sided")}
+    if p is None:
+        return out | {"scored": False, "passed_unadjusted": False}
+    if retest < MIN_RETEST:
+        return out | {"scored": True, "p_one_sided": 1.0, "passed_unadjusted": False, "interpretable": False,
+                      "rule": f"the Owner's retest agreement is below {MIN_RETEST}: not interpretable, p = 1"}
+    if h5b.get("p_one_sided") is None:
+        return out | {"scored": False, "p_one_sided": None, "passed_unadjusted": False, "reason": f"H5b, which H5 needs, was not scored: {h5b['reason']}"}
+    p = max(p, h5b["p_one_sided"])
+    return out | {"scored": True, "p_one_sided": p, "passed_unadjusted": p < ALPHA, "interpretable": True}
+
+
 def score_h5b(bank: Bank, stable: Sequence[str]) -> dict:
     """H5b (module docstring), unadjusted: E0 must beat both A0 and the majority class on the stable items."""
     head = {"arms": "E0 vs A0 and the majority class", "items": "stable"}
@@ -457,15 +477,14 @@ def score(bank: Bank, *, seed: int = DEFAULT_SEED) -> dict:
 
     h5_test = {"arm": H5_ARM, "bar": H5_BAR, "statistic": "mean agreement with both waves / retest agreement", "seed": DEFAULT_SEED,
                "bootstrap": BOOTSTRAP, "interval": "studentised bootstrap over vignettes"}
+    h5b = score_h5b(bank, stable)
     if H5_ARM in bank.replies:
-        h5_test |= h5 | {"scored": h5["p_one_sided"] is not None,
-                         "passed_unadjusted": h5["p_one_sided"] is not None and h5["p_one_sided"] < ALPHA}
+        h5_test |= h5_with_conditions(h5, retest, h5b)
     else:
         h5_test |= {"scored": False, "p_one_sided": None, "reason": f"no reply file for {H5_ARM}"}
     primary = {"H5": h5_test["p_one_sided"]} if h5_test["scored"] else {}
     primary_not_run = {} if h5_test["scored"] else {"H5": h5_test["reason"]}
 
-    h5b = score_h5b(bank, stable)
     with_h6 = bank.h6 is not None or any(a in bank.replies for a in B_ARMS)
     # the B arms' own report (runbook step 26b) has no A0 file: it leaves H5b out instead of repeating it at p = 1
     secondary, not_run, h6_report = {}, {}, {}
