@@ -3,12 +3,16 @@
 The files are Google Docs downloaded as .txt (cover letters, statements of purpose,
 articles, CVs, idea docs). A downloaded file carries no reliable date: its mtime is the
 download time, which the model forbids as an Event date. So the folder holds an index,
-`documents.json`, a JSON list of {"file": "<name>.txt", "title": str, "created": ISO-8601
-datetime with offset}, and the date comes only from there. A file the index does not date
-(no entry, no `created`, a naive or unparseable time) is one ParseError; the rest continue.
+`documents.json`, a JSON list of {"file": "<name>.txt", "title": str, "created" and
+"modified": ISO-8601 datetimes with offset}, and the dates come only from there. A file the
+index does not date (no entry, one of the two missing, a naive or unparseable time) is one
+ParseError; the rest continue.
 
-Each file is split into paragraphs at blank lines and each paragraph is one Record, all
-dated `created`: the document's own date, since a .txt holds no per-paragraph history.
+Each file is split into paragraphs at blank lines and each paragraph is one Record. The text
+is the document as it was when last changed, and a .txt holds no per-paragraph history, so
+every paragraph is dated `modified` (`RawRecord.dated`): dated `created`, a CV begun in 2023
+and edited last month would carry last month's facts as if they were known in 2023. The hash
+is still made from `created`, so a later edit of one paragraph leaves the others' ids alone.
 Paragraphs with no letter or digit ("---", "* * *") are layout, not writing, and are dropped.
 
 Everything here is the Owner's own text, so every Record is author_role "owner". The handle
@@ -54,12 +58,13 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8-sig")
 
 
-def _created(value: object) -> datetime:
+def _date(entry: dict, key: str) -> datetime:
+    value = entry.get(key)
     if not isinstance(value, str):
-        raise ValueError("no created date")
+        raise ValueError(f"no {key} date")
     when = datetime.fromisoformat(value.strip())
     if when.tzinfo is None or when.utcoffset() is None:
-        raise ValueError(f"created date has no UTC offset: {value!r}")
+        raise ValueError(f"{key} date has no UTC offset: {value!r}")
     return when
 
 
@@ -100,7 +105,7 @@ class DocumentsParser:
             return
         handle = sorted(owner_handles)[0] if owner_handles else "owner"
 
-        dated: dict[str, object] = {}
+        dated: dict[str, dict] = {}
         for i, entry in enumerate(entries):
             name = entry.get("file") if isinstance(entry, dict) else None
             if not isinstance(name, str) or Path(name).name != name or not name:
@@ -108,7 +113,7 @@ class DocumentsParser:
             elif name in dated:
                 yield ParseError(f"{name}: listed twice in {INDEX_NAME}")
             else:
-                dated[name] = entry.get("created")
+                dated[name] = entry
 
         on_disk = {p.name for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".txt"}
         for name in sorted(on_disk | dated.keys()):
@@ -120,9 +125,10 @@ class DocumentsParser:
                 continue
             yield from self._parse_file(path / name, dated[name], handle)
 
-    def _parse_file(self, file: Path, created: object, handle: str) -> Iterator[RawRecord | ParseError]:
+    def _parse_file(self, file: Path, entry: dict, handle: str) -> Iterator[RawRecord | ParseError]:
         try:
-            when = _created(created)
+            when = _date(entry, "created")
+            changed = max(when, _date(entry, "modified"))
             if file.stat().st_size > _MAX_BYTES:
                 raise ValueError(f"over {_MAX_BYTES} bytes")
             text = _decode(file.read_bytes())
@@ -141,4 +147,5 @@ class DocumentsParser:
                 thread_ref=file.name,
                 body=body,
                 ordinal=seen[body] - 1,
+                dated=changed if changed > when else None,
             )

@@ -378,10 +378,12 @@ def test_cli_removes_the_repeated_reply_keeps_the_short_one_and_flags_the_near_o
     report = json.loads(data)
     assert manifest["overlap_sha256"] == hashlib.sha256(data).hexdigest() == summary["overlap_sha256"]
     assert report["frozen_manifest_sha256"] == manifest["frozen_manifest_sha256"] and report["train_sha256"] == manifest["examples_sha256"]
-    assert flagged == b"manifest:2\n" and report["flagged_ids_sha256"] == hashlib.sha256(flagged).hexdigest() == summary["flagged_ids_sha256"]
+    # the copy that left training (0) is still an earlier Record that retrieval can return, so its item is flagged too
+    assert flagged == b"manifest:0\nmanifest:2\n" and report["flagged_ids_sha256"] == hashlib.sha256(flagged).hexdigest() == summary["flagged_ids_sha256"]
     assert {k: v["n"] for k, v in report["counts"].items()} == {"targets_compared": 5, "items_compared": 3, "removed": 1,
-                                                              "short_exact_kept": 1, "near_pairs": 1, "flagged_items": 1}
-    assert report["counts"]["flagged_items"]["by_kind"] == {"style_pairwise": 1}
+                                                              "short_exact_kept": 1, "near_pairs": 1,
+                                                              "items_with_an_earlier_copy": 2, "flagged_items": 2}
+    assert report["counts"]["flagged_items"]["by_kind"] == {"style_pairwise": 2}
     assert b"umbrella" not in data and b"manifest:" not in data
     for f in ("overlap.json", "overlap_flagged_items.txt"):
         assert owner_only(out / f)
