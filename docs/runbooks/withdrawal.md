@@ -124,5 +124,5 @@ A restore from an older dump brings the name back: do point 2 again (`restore.md
 ## 8. Record it
 
 1. In the private note: date, Grant id, which route (button or Owner), the printed result row (Owner route), the dump decision, what step 5 found, and that sections 6 and 7 are done. Done when it exists.
-2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `python3 scripts/leak_guard.py` passes.
+2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes.
 3. Reply to the Grantee: withdrawn, what was erased, what was not (step 4), the date the last backup copy expires, and whether a version of the model is trained again without them (step 5). Done when sent and logged.

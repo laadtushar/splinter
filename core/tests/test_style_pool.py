@@ -19,7 +19,7 @@ from splinter.store.postgres import PostgresRecordStore  # noqa: E402
 from splinter.store.twin_log import PostgresTwinStore, TurnRecord  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.caller import GrantCaller, OwnerCaller  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 from splinter.twin.prompts import BundledPromptTemplates, fill, render_style  # noqa: E402
@@ -248,7 +248,7 @@ def test_frozen_records_and_their_exchange_neighbours_never_enter_any_pool(conn)
 def service(db_url, client, **kw):
     return AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
                       embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client),
-                      checker=HaikuClaimChecker(client), **kw)
+                      checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client), **kw)
 
 
 def rows(db_url, sql, params=()):

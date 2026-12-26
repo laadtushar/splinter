@@ -250,7 +250,7 @@ Each phase builds on the one before. The paper runs alongside: the study is pre-
 | Voice (style LoRA, vLLM serving) | 🔨 training-set export, QLoRA SFT and DPO trainer and local 4B generator built and tested end to end on synthetic data (Modal A10); the memorisation audit (canary exposure, extraction, verbatim overlap, membership inference) is built and checked on a real model with invented text; no training on real text has run; the vLLM server is not built; replies are generated through the Anthropic API for now |
 | Agency | ⏳ planned |
 
-Real data never enters this public repository: it lives in a private one, and the `leak-guard` CI job checks every change.
+Real data never enters this public repository: it lives in a private one, and `scripts/leak_guard.py` checks every change: with the private name list before a push, and in CI for emails and phone numbers.
 
 ## Try it
 

@@ -47,7 +47,7 @@ import json
 import random
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -166,7 +166,7 @@ def load_passive(path: Path, elicited: ElicitedRecords) -> list[tuple[Line, str]
         when = datetime.fromisoformat(r["event_date"])
         if r["source_kind"] == ELICITATION or r["content_hash"] in elicited.ids or when >= elicited.closed or is_empty_media(r["text"]):
             continue
-        pool.append((Line(bytes.fromhex(r["content_hash"]), when, r["author"], r["text"]), r["thread"]))
+        pool.append((Line(bytes.fromhex(r["content_hash"]), when, r["author"], r["text"], bool(r.get("quotable"))), r["thread"]))
     pool.sort(key=lambda p: (p[0].event_date, p[0].record_id))
     if not pool:
         raise ArmError("--passive-records holds no pre-E Record Clen may draw")
@@ -355,7 +355,7 @@ class FillerPlan:
                 break
             text = ln.text if added + approx_tokens(ln.text) <= self.target else fit_tokens(ln.text, self.target - added)
             if text:  # whole when it fits, else cut to the gap; when not even its first word fits, the next Record is tried
-                picked.append((ln if text == ln.text else Line(ln.record_id, ln.event_date, ln.author, text), th))
+                picked.append((ln if text == ln.text else replace(ln, text=text), th))
                 added += approx_tokens(text)
         self.stats = {"target_tokens": self.target, "added_tokens": added, "records": len(picked), "short": self.target - added > 1}  # a word steps the count by 1 or 2: one token under is a fit
         extra = [RetrievedUnit(hashlib.sha256(ln.record_id).digest(), ln.event_date, th, 0.0, (ln,)) for ln, th in picked]

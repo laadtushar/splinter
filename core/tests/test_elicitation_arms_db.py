@@ -24,7 +24,7 @@ from splinter.store.database import Database  # noqa: E402
 from splinter.store.postgres import PostgresRecordStore  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.caller import OwnerCaller  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.voice import generate as vg  # noqa: E402
 
@@ -97,7 +97,7 @@ def service(db_url, frozen, adapter, text, **_):
     client = FakeAnthropic()
     gen = vg.LocalGenerator("/models/Qwen3-4B-Base", str(adapter) if adapter else None, backend=text)
     return AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(),
-                      expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
+                      expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client),
                       extractor=HaikuClaimExtractor(client), frozen=frozen)
 
 

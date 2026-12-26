@@ -95,6 +95,8 @@ def _msg(role: str, content: str) -> dict:
 
 
 def _date(turn: TurnRow, basis: str) -> datetime:
+    if turn.grant_id is not None:  # a friend's words are dated no earlier than they were typed, whatever As-of the turn holds
+        return max(turn.as_of, turn.created_at)
     return turn.as_of if basis == "as_of" else turn.created_at
 
 
@@ -106,7 +108,7 @@ def build_export(source: ExportSource, frozen: FrozenTestSet | None, *, validati
                  validation_end: datetime, date_basis: str = "as_of", max_prior_turns: int = 10) -> Built:
     """Train rows are dated before `validation_start`; validation rows from `validation_start` up to (not
     including) `validation_end`; later turns (the test period) get no row. Dates are the turn's `as_of`
-    (the corpus timeline the splits are defined on) or its `created_at`."""
+    (the corpus timeline the splits are defined on) or its `created_at`; a Grantee's turn is dated by the later of the two."""
     frozen = require_frozen(frozen)
     if date_basis not in DATE_BASES:
         raise ValueError(f"date_basis must be one of {DATE_BASES}")
@@ -138,7 +140,8 @@ def build_export(source: ExportSource, frozen: FrozenTestSet | None, *, validati
         return any(frozen.blocks(e) for e in t.evidence_ids)
 
     def prompt_for(t: TurnRow) -> tuple[list[dict], list[TurnRow]]:
-        prior = [p for p in by_conv.get(t.conversation_id, ()) if p.turn_index < t.turn_index and not p.erased]
+        prior = [p for p in by_conv.get(t.conversation_id, ())
+                 if p.turn_index < t.turn_index and not p.erased and p.guard_outcome != "paused"]  # a paused turn keeps no message
         prior = prior[-max_prior_turns:] if max_prior_turns > 0 else []
         msgs: list[dict] = []
         for p in prior:

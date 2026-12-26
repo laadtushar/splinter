@@ -24,7 +24,7 @@ from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.caller import OwnerCaller  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.contract import REPLY_SCHEMA, parse_contract  # noqa: E402
 from splinter.twin.errors import UpstreamError  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
@@ -46,7 +46,7 @@ def build(db_url, client, *, cfg=None, templates=None, frozen=None, with_extract
     cfg = cfg or config()
     return AskService(config=cfg, database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
                       embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client),
-                      checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client) if with_extractor else None,
+                      checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client), extractor=HaikuClaimExtractor(client) if with_extractor else None,
                       templates=templates, frozen=frozen)
 
 
