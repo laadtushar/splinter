@@ -8,3 +8,4 @@ vignette-bank*.json
 # EXP-001: what `modal volume get` collects
 data/exp-001/run/
 data/exp-001/smoke/
+core/try/
