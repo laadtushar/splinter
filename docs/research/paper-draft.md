@@ -240,7 +240,7 @@ Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries,
 | H8 | Stranger accuracy differs from 50% and from Grantees' on opinion prompts | S | Two-sided t tests | Adjusted p < .05; no power analysis |
 | H9 | E3 agrees with the Owner on more held-out decisions than E0 | S | Exact one-sided McNemar | Adjusted p < .05; planning lift 10 pp |
 | H9a | E3 beats Clen | S | Same | Same |
-| H10 | W1 beats E3; not significant means "W1 is not shown to beat E3", not that reading is better (Amendment 2k) | S | One-sided | Falsified if W1 significantly better |
+| H10 | W1 does not beat E3. A result that is not significant means "W1 is not shown to beat E3", not that reading is better (Amendment 2k) | S | One-sided | Falsified if W1 significantly better |
 | H10a | On plausible facts the Owner never stated, W1 answers more often than E3 | S | Exact one-sided McNemar | Adjusted p < .05, on Owner-labelled absence probes (Amendment 1h) |
 
 ### 4.4 Measures and instruments

@@ -1,6 +1,7 @@
 """The intervals and per-rater position checks added beside the registered tests decide nothing: on fixed synthetic data every key,
 p-value and verdict the scorers wrote before them is byte-for-byte what it was (the digests below were taken from the code before the
-change), and only the named new keys are new. Synthetic data only."""
+change), and only the named new keys are new. H5's two conditions (Amendment 2k) are the one verdict that did change since: they are
+taken out again before the comparison. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -73,6 +74,16 @@ ADDED = {
 REPORTS = {"decisions": decisions_report, "probes": probe_report, "rating": rating_report}
 
 
+def without_h5_conditions(report) -> None:
+    """Amendment 2k changes one verdict on purpose: H5's. Undo exactly that (its p is the bootstrap's own again) and nothing else, so that
+    the digest shows the bootstrap's p and everything beside H5 to be what they were."""
+    h5 = report["h5_test"]
+    assert h5["p_one_sided"] == max(h5["p_bootstrap"], h5["p_h5b"]) == report["primary_family_input"]["H5"]
+    h5["p_one_sided"] = report["primary_family_input"]["H5"] = h5.pop("p_bootstrap")
+    for key in ("owner_retest_agreement", "min_retest", "p_h5b", "interpretable"):
+        del h5[key]
+
+
 @pytest.fixture(scope="module")
 def reports():
     return {name: make() for name, make in REPORTS.items()}
@@ -81,6 +92,8 @@ def reports():
 @pytest.mark.parametrize("name", list(REPORTS))
 def test_no_key_p_or_verdict_the_scorer_already_wrote_has_changed(reports, name):
     old = copy.deepcopy(reports[name])
+    if name == "decisions":
+        without_h5_conditions(old)
     for *path, key in ADDED[name]:
         node = old
         for part in path:
