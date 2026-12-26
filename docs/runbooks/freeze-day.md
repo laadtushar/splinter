@@ -178,6 +178,8 @@ Do not upgrade a package between here and the last scoring step. If one must cha
 
 ## Step 3. Make the candidates and corpus files
 
+**Before anything else: have the people in the old chats been told?** Amendment 2k item 10 promises that the message to them (everybody whose old messages are kept and who gets no friend's notice) goes out before the test set is sealed, so that most answers come first. Send it at least two weeks before this day. Then take out everybody who said no: their line in the private data repository's `consent/withdrawn.txt`, and an import run with `--keep-labels`. Write the date it was sent and the number who said no into the private note and the addendum (step 12). Somebody who says no after step 5: `withdrawal.md`, section 9.
+
 First check that one rule sorted every message into Records or Vault (Amendments 2g and 2j). In the private data repo, with this repo's `core/src` on `PYTHONPATH`: `python scripts/check_labels.py`. It reads the coverage reports and no message. If it names a source, import that source again without `--keep-labels`, and only then go on.
 
 The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output as one file, `$PRIV/ingested.jsonl`, made from two (step 3b loads the two apart): the work calls' output (`--source calls`) is `$PRIV/ingested_work.jsonl`, and the output of every other source, concatenated, is `$PRIV/ingested_general.jsonl`. With no work calls, make the work file empty (`touch "$PRIV/ingested_work.jsonl"`). Then:
@@ -194,7 +196,7 @@ python -m splinter.eval.freeze_input --records "$PRIV/ingested.jsonl" --owner-id
 
 Read the printed counts. `own_writing` is the number of the Owner's documents, LinkedIn posts and LinkedIn comments: they form the registered class `own_writing` (the config cannot name it, since no Pseudonym maps to it). An Owner's reply takes the class of the other people in its thread (Amendment 2f); a thread with people of two classes needs its own label, the `thread` value, in `[relationship_classes]`. `unclassified` is the number of Records that get no class this way and are not own writing: they form a stratum of their own, so a large number means the config's map is incomplete. Threads in which nobody else's message was kept stay there and hold no test item. `by_style_pool` counts the style-pool stratum, which is derived from the channel by a fixed rule (Amendment 1f; `core/src/splinter/eval/strata.py`, shared with the live Twin's style pool): `casual_chat` (WhatsApp, Instagram), `professional` (Gmail, LinkedIn messages), `no_pool` (everything that never enters a pool). `owner_authored` is the number of the Owner's own Records, the only ones that can become style items.
 
-**Done when:** `check_labels.py` exits 0, the command exits 0, prints `"records": <N>` equal to the number of lines in `$PRIV/ingested.jsonl`, `own_writing` is above 0 (the class is required in step 4), and `unclassified` is 0 or a number you have decided to accept (write it in the private note).
+**Done when:** the message is sent, nobody who said no is left in the Records, `check_labels.py` exits 0, the command exits 0, prints `"records": <N>` equal to the number of lines in `$PRIV/ingested.jsonl`, `own_writing` is above 0 (the class is required in step 4), and `unclassified` is 0 or a number you have decided to accept (write it in the private note).
 
 ## Step 3b. Load the Records into the store
 
@@ -212,7 +214,11 @@ psql "$SPLINTER_ADMIN_DATABASE_URL" -At -c "select count(*) from records.record 
 wc -l < "$PRIV/ingested.jsonl"
 ```
 
-A higher count in the store means it holds a Record that is no longer in the private files: stop and find it before you go on. A lower count means a load was missed: run it.
+A lower count means a load was missed: run it. A higher count means the store holds Records that are no longer in the private files (somebody took their consent back, or a message moved to the Vault): loading adds and never takes out. This prints how many, by source, and `--delete` at its end takes them out. Once step 25 has loaded `elicited.jsonl` too, give that file as a second `--records`.
+
+```bash
+python -m splinter.store.prune --records "$PRIV/ingested.jsonl" --owner-id "$OWNER_ID"
+```
 
 ## Step 4. Count, and choose T by the rule **[HUMAN]**
 

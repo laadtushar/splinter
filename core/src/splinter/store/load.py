@@ -2,7 +2,8 @@
 
 The input is what `python -m splinter.ingestion` writes with `--out` (pseudonymised, mode 600); the Vault file has another shape
 and is refused. Reads `SPLINTER_ADMIN_DATABASE_URL` (the Owner's own admin connection). Loading twice changes nothing: a
-Record's id is its content hash. A file that holds a stored conversation under another name is refused and nothing is
+Record's id is its content hash. It adds Records and carries over a changed consent (`quotable`, `trainable`); what the file no longer
+holds stays until `python -m splinter.store.prune --delete`. A file that holds a stored conversation under another name is refused and nothing is
 loaded (`freeze_input.refuse_doubled`). Work calls need a Facet of their own (`facets.KEPT_APART`). New units carry no vector until `python -m splinter.store.embedding` runs. Prints counts only."""
 
 from __future__ import annotations

@@ -20,6 +20,8 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 - Date the addendum is written (YYYY-MM-DD, AoE): `____`
 - Git SHA of the code that built every file below: `____`
 
+- The message to the people in the old chats (Amendment 2k item 10): sent on `____`; said no before the seal, and left out: `____`
+
 ## 2. The frozen test set
 
 - Cutoff T (`YYYY-MM`): `____`
