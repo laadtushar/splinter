@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from splinter.eval import groundedness, h2a
 from splinter.eval import h2a_validation as hv
 from splinter.eval.krippendorff import krippendorff_alpha_nominal
+
+
+def _rows(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def reply(rid, human, inst):
@@ -179,11 +184,37 @@ def test_score_rejects_bad_input_with_exit_2_and_no_content(tmp_path, capsys):
         h2a.main(["score", "--hypothesis", "h2b", "--jsonl", dup, "--holm-alpha", "0.01"])
 
 
+def split(tmp_path, name, rows):
+    """`validate`'s two files: the annotations without the judge's verdicts, and the verdicts."""
+    judged = [{"reply_id": r["reply_id"], "claims": [{"text": f"claim {i}", "supported": c["supported"]} for i, c in enumerate(r["instrument_claims"])]} for r in rows]
+    blind = [r | {"instrument_claims": [{"text": f"claim {i}", "matches": c["matches"]} for i, c in enumerate(r["instrument_claims"])]} for r in rows]
+    return ["--jsonl", write(tmp_path, name, blind), "--judge-verdicts", write(tmp_path, f"judged_{name}", judged)]
+
+
+def test_the_judges_verdicts_are_joined_back_and_a_mismatch_is_refused(tmp_path):
+    flags = split(tmp_path, "v.jsonl", SAMPLE)
+    blind, judged = Path(flags[1]), Path(flags[3])
+    assert "supported" not in str([r["instrument_claims"] for r in _rows(blind)])
+    assert hv.validation_report(hv.load_annotations(blind, judged)) == hv.validation_report(SAMPLE)
+    good = _rows(judged)
+    for bad, why in ((good[1:], "same replies"), (good + [{"reply_id": "zz", "claims": []}], "same replies"), (good + good[:1], "new reply_id"),
+                     ([good[0] | {"claims": good[0]["claims"][:-1]}, *good[1:]], "not the ones"),
+                     ([good[0] | {"claims": good[0]["claims"][::-1]}, *good[1:]], "not the ones"),
+                     ([good[0] | {"claims": [{"text": "claim 0"}]}, *good[1:]], "boolean supported")):
+        with pytest.raises(hv.AnnotationError, match=why):
+            hv.load_annotations(blind, Path(write(tmp_path, "bad.jsonl", bad)))
+    old = Path(write(tmp_path, "old.jsonl", [r | {"instrument_claims": [c | {"text": f"claim {i}"} for i, c in enumerate(r["instrument_claims"])]} for r in SAMPLE]))
+    with pytest.raises(hv.AnnotationError, match="must not hold the judge's supported"):
+        hv.load_annotations(old, judged)
+    with pytest.raises(SystemExit):
+        h2a.main(["validate", "--jsonl", str(blind)])  # the verdicts file is required
+
+
 def test_validate_cli_prints_the_gate_and_the_route(tmp_path, capsys):
-    assert h2a.main(["validate", "--jsonl", write(tmp_path, "v.jsonl", many(80, 20))]) == 0
+    assert h2a.main(["validate", *split(tmp_path, "v.jsonl", many(80, 20))]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["gate"]["passed"] and out["h2a_scoring_route"] == "instrument"
-    assert h2a.main(["validate", "--jsonl", write(tmp_path, "w.jsonl", many(50, 50))]) == 1
+    assert h2a.main(["validate", *split(tmp_path, "w.jsonl", many(50, 50))]) == 1
     assert json.loads(capsys.readouterr().out)["h2a_scoring_route"] == "owner"
 
 

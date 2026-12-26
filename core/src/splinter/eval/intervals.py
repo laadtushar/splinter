@@ -133,14 +133,19 @@ class ClusteredProportion:
     design_effect: float | None  # n / n*
 
 
-def effective_sample(clusters: Sequence[tuple[int, int]]) -> ClusteredProportion:
+def effective_sample(clusters: Sequence[tuple[int, int]], *, weighted: bool = False) -> ClusteredProportion:
     """`clusters`: per reply, (claims m_i, events y_i) with 0 <= y_i <= m_i. Replies with no claims
-    carry no information about the rate and are dropped, so k counts replies with claims."""
+    carry no information about the rate and are dropped, so k counts replies with claims.
+
+    `weighted` is for Amendment 2k item 4's estimate (`h2a_check`), where a checked claim stands for
+    N/n claims: the totals are exact (int or Fraction), one reply's m_i may be 0 or below and its y_i
+    above its m_i, and only the sums are bounded (0 <= sum y <= sum m). Every cluster given is kept:
+    the caller passes the replies that had a claim."""
     rows = []
     for m, y in clusters:
-        if isinstance(m, bool) or isinstance(y, bool) or not isinstance(m, int) or not isinstance(y, int) or m < 0 or not 0 <= y <= m:
+        if not weighted and (isinstance(m, bool) or isinstance(y, bool) or not isinstance(m, int) or not isinstance(y, int) or m < 0 or not 0 <= y <= m):
             raise ValueError("each cluster needs integers with 0 <= events <= claims")
-        if m > 0:
+        if weighted or m > 0:
             rows.append((m, y))
     k, n, events = len(rows), sum(m for m, _ in rows), sum(y for _, y in rows)
     if n == 0:
@@ -153,6 +158,9 @@ def effective_sample(clusters: Sequence[tuple[int, int]]) -> ClusteredProportion
         n_eff = float(n)
     else:
         n_eff = min(float(n), p * (1 - p) / variance)
+    if weighted:  # the arithmetic above was exact; the figures are floats from here
+        n, events, p, n_eff = float(n), float(events), float(p), float(n_eff)
+        variance = None if variance is None else float(variance)
     return ClusteredProportion(k, n, events, p, variance, n_eff, n_eff * p, n / n_eff)
 
 
@@ -166,12 +174,13 @@ class KornGraubardBounds:
     p0: float | None
 
 
-def korn_graubard(clusters: Sequence[tuple[int, int]], *, confidence: float = CONFIDENCE, p0: float | None = None) -> KornGraubardBounds:
+def korn_graubard(clusters: Sequence[tuple[int, int]], *, confidence: float = CONFIDENCE, p0: float | None = None,
+                  weighted: bool = False) -> KornGraubardBounds:
     """Both one-sided bounds at `confidence`, and the one-sided p-value for H0: rate >= p0 when p0 is
     given. With no claims there is nothing to bound: upper 1.0, lower 0.0, p-value 1.0."""
     if not 0.0 < confidence < 1.0:
         raise ValueError("confidence must be in (0, 1)")
-    s = effective_sample(clusters)
+    s = effective_sample(clusters, weighted=weighted)
     if s.n_eff is None:
         return KornGraubardBounds(s, 1.0, 0.0, confidence, 1.0 if p0 is not None else None, p0)
     p_value = binom_cdf(s.x_eff, s.n_eff, p0) if p0 is not None else None

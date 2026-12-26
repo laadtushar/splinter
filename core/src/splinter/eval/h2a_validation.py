@@ -5,13 +5,17 @@ Input, one JSON object per reply of the validation sample (100 pre-T replies, 50
   {"reply_id": "v001",
    "human_claims": [{"supported": true, "second": false}, ...],
    "second_only": 1,
-   "instrument_claims": [{"matches": 0, "supported": true}, {"matches": null, "supported": false}, ...]}
+   "instrument_claims": [{"text": "...", "matches": 0}, {"text": "...", "matches": null}, ...]}
+
+The judge's verdicts are in a file of their own, so that the Owner never opens one while marking or matching (Amendment 2k item 4):
+
+  {"reply_id": "v001", "claims": [{"text": "...", "supported": true}, ...]}
 
 * `human_claims` are the claims the Owner marked in the FIRST pass, `supported` the first verdict: the reference.
   On the replies of the recheck sheet only, `second` is the verdict the Owner gave the same claim in the second pass
   (absent when that pass did not mark it) and `second_only` counts the claims only that pass marked. The second pass
   measures how steady the marking is; it never changes the reference or the gate.
-* `instrument_claims` are the extractor's claims, in order, each with the judge's verdict. `matches`
+* `instrument_claims` are the extractor's claims, in order; `load_annotations` puts the judge's verdict on each. `matches`
   is the index (in this reply's `human_claims`) of the human claim it states, or null if it
   states none. THE OWNER FILLS `matches` AFTER THE FIRST PASS. Matching is deliberately not
   computed: any string-similarity rule would be an unregistered researcher degree of freedom.
@@ -52,9 +56,38 @@ def _bool_or_none(v, line, key):
     return v
 
 
-def load_annotations(source: Path | bytes) -> list[dict]:
-    rows = []
-    for no, row in read_rows(source, "annotations", AnnotationError):
+def _judge_claims(source: Path | bytes) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for no, row in read_rows(source, "judge verdicts", AnnotationError):
+        rid, claims = row.get("reply_id"), row.get("claims")
+        if not (isinstance(rid, str) and rid not in out and isinstance(claims, list)
+                and all(isinstance(c, dict) and isinstance(c.get("supported"), bool) for c in claims)):
+            raise AnnotationError(f"judge verdicts line {no}: need a new reply_id and claims, each with a boolean supported")
+        out[rid] = claims
+    return out
+
+
+def _join(rows: Sequence[tuple[int, dict]], judged: Mapping[str, list[dict]]) -> None:
+    """Put the judge's verdict on each instrument claim. The two files must hold the same replies and, per reply, the same claims."""
+    if {str(r.get("reply_id")) for _, r in rows} != set(judged):
+        raise AnnotationError("the annotations and the judge's verdicts do not hold the same replies")
+    for no, row in rows:
+        inst, theirs = row.get("instrument_claims"), judged[str(row.get("reply_id"))]
+        if not (isinstance(inst, list) and all(isinstance(c, dict) for c in inst) and [c.get("text") for c in inst] == [c.get("text") for c in theirs]):
+            raise AnnotationError(f"line {no}: the instrument claims are not the ones the judge's verdicts are of")
+        for c, t in zip(inst, theirs, strict=True):
+            if "supported" in c:
+                raise AnnotationError(f"line {no}: the annotations file must not hold the judge's supported")
+            c["supported"] = t["supported"]
+
+
+def load_annotations(source: Path | bytes, judge_verdicts: Path | bytes | None = None) -> list[dict]:
+    """With `judge_verdicts` (the validation sample) the file holds no `supported` on an instrument claim: it is joined from there.
+    Without it (the fallback, which has no instrument claim) the rows are read as they are."""
+    rows, read = [], read_rows(source, "annotations", AnnotationError)
+    if judge_verdicts is not None:
+        _join(read, _judge_claims(judge_verdicts))
+    for no, row in read:
         if not isinstance(row.get("reply_id"), str):
             raise AnnotationError(f"line {no}: reply_id must be a string")
         human, inst = row.get("human_claims"), row.get("instrument_claims")

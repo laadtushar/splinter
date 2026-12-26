@@ -1,6 +1,8 @@
 """The human side of H2a (pre-registration Amendment 1c, item 3): the validation sample's items, and the fallback when the
 instrument fails its gate.
 
+  python -m splinter.eval.h2a check-sheet --extractions extractions.jsonl (--results results_a3.jsonl | --items items.jsonl) \
+      --seed N --sheet-out sheet.jsonl --key-out key.jsonl
   python -m splinter.eval.h2a validation-items --manifest m.json --expect-sha256 <sha> --style-dev-manifest sdev.json \
       --expect-style-dev-sha256 <sha> --a3-results a3.jsonl --a3o-results a3o.jsonl --seed N --items-out items.jsonl \
       --key-out key.jsonl --recheck-sheet-out recheck.jsonl [--accept-missing]
@@ -20,6 +22,10 @@ person. The Owner marks every reply, and a seeded part of them again at least 14
 looking at the first marks: `RECHECK_REPLIES` of the validation sample, `RECHECK_SHARE` (rounded up) in the fallback. The second pass
 measures how steady the marking is and changes no result.
 
+**The judge's check** (the gate passed; Amendment 2k item 4): `check-sheet` draws the claims the Owner marks from the frozen-set
+extractions, and writes the sheet and its key (`h2a_check`). `--results` takes the A3 results the extractions were made from, as
+`s9_grader h2a` does; `--items` the items file of `score --from-extractions`.
+
 **Fallback** (the gate failed): `fallback-sheets` writes the Owner's blind sheet over every graded frozen-set A3 reply, the recheck
 sheet, and a file for the verdicts in the format of `h2a_validation.load_annotations` with `human_claims: null`, which the loader
 refuses until it is filled in (`[]` for a reply with no claim). `fallback-score` scores H2a on the first pass (`h2a.score_h2a`) and,
@@ -31,6 +37,7 @@ Errors name a line number or an id, never content. Outputs are private (`private
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -39,13 +46,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from ..private_files import PublicRepoError, refuse_public_repo, write_private
-from . import h2a_runner
+from . import h2a_check, h2a_runner
 from .by_class import ByClassError, flagged_ids, items_of
 from .devset import STYLE_DEV_ARMS, load_verified_style_dev
 from .frozen import FreezeError, load_verified
 from .h2a_validation import AnnotationError, load_annotations, recheck_agreement
 from .replay import ARM_A3, ReplayInputError, arm_of, load_results
-from .s9_grader import GraderInputError, h2a_without_flagged, select
+from .s9_grader import GraderInputError, h2a_items, h2a_without_flagged, select
 from .testset import STYLE_KINDS
 
 RECHECK_REPLIES = 20  # Amendment 2h: of the 100 validation replies
@@ -165,12 +172,43 @@ def fallback_report(sheet: Sequence[h2a_runner.Item], rows: Sequence[Mapping], *
     return out
 
 
+# --- the judge's check -------------------------------------------------------------------------------------------
+
+def check_files(args: argparse.Namespace) -> dict:
+    """`check-sheet`: writes the Owner's sheet and the key; returns counts and sha256s only."""
+    data = args.extractions.read_bytes()
+    rows = h2a_runner.load_extractions(data)
+    if args.results is None:
+        items = h2a_runner.load_items(args.items)
+    else:  # the replies `s9_grader h2a` grades: one it left out of the score is left out of the draw
+        results = _results(args.results)
+        if {arm_of(r) for r in results} != {ARM_A3}:
+            raise GraderInputError(f"the check is of the {ARM_A3} replies only (Amendment 2k item 4)")
+        items = h2a_items(select(results)[0])
+        wanted = {i.reply_id for i in items}
+        rows = [r for r in rows if r["reply_id"] in wanted]
+    h2a_runner.check_complete(items, rows)
+    sha = hashlib.sha256(data).hexdigest()
+    sheet, key, counts = h2a_check.draw(items, rows, sha, seed=args.seed)
+    _write_all([(args.sheet_out, sheet), (args.key_out, key)])
+    return counts | {"extractions_sha256": sha, "sheet_sha256": hashlib.sha256(_jsonl_bytes(sheet)).hexdigest(),
+                     "key_sha256": hashlib.sha256(_jsonl_bytes(key)).hexdigest()}
+
+
 # --- CLI -----------------------------------------------------------------------------------------------------------
 
-COMMANDS = ("validation-items", "fallback-sheets", "fallback-score")
+COMMANDS = ("check-sheet", "validation-items", "fallback-sheets", "fallback-score")
 
 
 def add_parsers(sub: argparse._SubParsersAction) -> None:
+    c = sub.add_parser("check-sheet", help="the judge's check: the claims the Owner marks, without the judge's verdicts")
+    c.add_argument("--extractions", required=True, type=Path, help="the frozen-set A3 extractions file")
+    src = c.add_mutually_exclusive_group(required=True)
+    src.add_argument("--results", type=Path, help="the A3 results `s9_grader h2a` extracted from")
+    src.add_argument("--items", type=Path, help="or the items file the extractions were made from")
+    c.add_argument("--seed", required=True, type=int, help="the draw and the shuffle")
+    c.add_argument("--sheet-out", required=True, type=Path, help="for the Owner to fill")
+    c.add_argument("--key-out", required=True, type=Path, help="not to be opened before the sheet is filled")
     v = sub.add_parser("validation-items", help="the validation sample's items from the two style dev replays")
     f = sub.add_parser("fallback-sheets", help="failed gate: the Owner's sheets over the frozen-set A3 replies")
     for p in (v, f):
@@ -203,7 +241,9 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
 def run(args: argparse.Namespace) -> int:
     ok = True
     try:
-        if args.cmd == "fallback-score":
+        if args.cmd == "check-sheet":
+            report = check_files(args)
+        elif args.cmd == "fallback-score":
             if args.holm_alpha is not None and not 0 < args.holm_alpha < 1:
                 raise GraderInputError("--holm-alpha must be in (0, 1)")
             given = [x is not None for x in (args.flagged_items, args.expect_flagged_sha256, args.manifest, args.expect_sha256)]
@@ -227,7 +267,8 @@ def run(args: argparse.Namespace) -> int:
             else:
                 sheet, again, template, report = fallback_rows(_results(args.results), freeze.manifest, freeze.sha256, seed=args.seed)
                 _write_all([(args.sheet_out, sheet), (args.recheck_sheet_out, again), (args.verdicts_out, template)])
-    except (FreezeError, ReplayInputError, GraderInputError, ByClassError, AnnotationError, h2a_runner.ItemsError, PublicRepoError, FileExistsError) as e:
+    except (FreezeError, ReplayInputError, GraderInputError, ByClassError, AnnotationError, h2a_runner.ItemsError, h2a_check.CheckError, PublicRepoError,
+            FileExistsError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except OSError as e:

@@ -43,9 +43,10 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 | `sdev_manifest.json` | step 17c | the pre-T style dev set: Record ids, strata and the arm of each item (no text) | step 17c |
 | `sdev_items_A3.jsonl`, `sdev_items_A3o.jsonl`, `sdev_results_A3.jsonl`, `sdev_results_A3o.jsonl` | step 17c | its prompts and the two arms' replies and evidence; never a result | step 17c |
 | `h2a_validation_items.jsonl`, `h2a_validation_key.jsonl`, `h2a_validation_recheck.jsonl` | step 17c | the 100 replies to mark (no arm), the key (reply id, item, arm) and the 20 to mark again | step 17c |
-| `h2a_validation_extractions.jsonl`, `h2a_sheet.jsonl`, `h2a_annotations.jsonl`, `h2a_validation.json` | step 17c | the instrument's claims, the Owner's blind sheet, the Owner's marks matched to the instrument's, the gate report | the paper |
+| `h2a_validation_extractions.jsonl`, `h2a_sheet.jsonl`, `h2a_annotations.jsonl`, `h2a_judge_verdicts.jsonl`, `h2a_validation.json` | step 17c | the instrument's claims, the Owner's blind sheet, the Owner's marks matched to the instrument's claims, the judge's verdicts (**not opened by the Owner**), the gate report | the paper |
 | `h2a_fallback_owner.jsonl`, `h2a_fallback_recheck.jsonl`, `h2a_fallback_verdicts.jsonl` | step 17c, gate failed only | the Owner's sheets over the frozen-set A3 replies | step 18 |
-| `extractions.jsonl`, `h2a.json` | step 18 | extracted claims, the H2a report | the paper |
+| `extractions.jsonl`, `h2a_unchecked.json`, `h2a.json` | step 18 | extracted claims with the judge's verdicts, the report before the Owner's check, the H2a report | the paper |
+| `h2a_check_sheet.jsonl`, `h2a_check_key.jsonl` | step 18 | the claims the Owner marks to check the judge, without its verdicts; the key (**not opened until the sheet is filled**) | steps 18, 27 |
 | `h2a_human.json` | step 18, gate failed only | H2a from the human graders, with their alpha; the result in place of `h2a.json` | the paper |
 | `h2b_flags.jsonl` | step 19 | A3's replies with the claims extracted after the replay and the checker's verdicts (Amendment 2a) | step 19 |
 | `h2b_sheet.jsonl`, `h2b_key.jsonl`, `h2b_filled.jsonl`, `h2b.json` | step 19 | the blind sheet, its key, the labels, the report | the paper |
@@ -101,7 +102,7 @@ What it costs, from `docs/research/embedding-cpu-benchmark.md` and the S9 log (m
 | Replay (steps 17, 17b) | about $0.015 to $0.03 a turn (spec §9): A3o on the 800 style items about $12 to $24, and about 320 memory-QA items about $5 to $10 more. The rating arms answer only what `assign` gives them (step 16): with nine Grantees at most 270 turns for A0o and 270 for A3o's top-ups, at most about $8 to $16 more; A1o's about 320 must-abstain items are single calls, at most about $5 to $10 more. All count toward the Owner's monthly ceiling; A0o and A1o are single calls and probably cost less [Guessing]; A1 is local and costs nothing; wall-clock time not measured |
 | Evaluation index (step 17) | the memory-QA run first embeds every unit the guard blocks (the test items' exchanges and neighbours) with the winner, in memory; about the re-embed's rate over that share of the index [Guessing], not measured |
 | H2a validation (step 17c) | A3o replays 50 replies at the per-turn cost above, about $0.75 to $1.50; A3's 50 are local (the query expansion and claim check are still paid, not measured); then one extraction and one judge call for each of 100 replies (Haiku), not measured. The annotation is the Owner's time [Guessing: several hours] |
-| Grading (step 18) | one extraction and one judge call per reply (Haiku); cost and time not measured |
+| Grading (step 18) | one extraction and one judge call per reply (Haiku); cost and time not measured. Then the Owner's check of the judge: up to 300 claims, about two hours [Guessing] |
 
 Plan for one long day, or two: steps 13 to 15 run for hours and can run overnight. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
 
@@ -135,7 +136,7 @@ export OPINION_SHA=PASTE_THE_OPINION_MANIFEST_SHA256_FROM_STEP_10
 export BRIEF_SHA=PASTE_THE_SELF_MODEL_BRIEF_SHA256_FROM_STEP_11
 export BIO_SHA=PASTE_THE_BIO_SHA256_FROM_STEP_11B
 export SDEV_SEED=20261225   # step 17c: the draw of the pre-T style dev set
-export H2A_SEED=20261226    # step 17c: the shuffle of the annotation sheets and the draw of the replies marked twice
+export H2A_SEED=20261226    # step 17c: the shuffle of the annotation sheets and the draw of the replies marked twice; step 18: the draw of the check sheet
 export SDEV_SHA=PASTE_THE_STYLE_DEV_SHA256_FROM_STEP_17C
 export CQA_SEED=20261224   # step 24b, the second memory-QA sample (Amendment 2c): its own draw
 export CQA_SIZE=150        # step 24b: the sample's target size (Amendment 2c, accepted in 2g)
@@ -543,13 +544,13 @@ Join them: the 100 replies shuffled, with reply ids `v001`... and no arm, a key 
 ```bash
 python -m splinter.eval.h2a validation-items --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --style-dev-manifest "$PRIV/sdev_manifest.json" --expect-style-dev-sha256 "$SDEV_SHA" --a3-results "$PRIV/sdev_results_A3.jsonl" --a3o-results "$PRIV/sdev_results_A3o.jsonl" --seed "$H2A_SEED" --items-out "$PRIV/h2a_validation_items.jsonl" --key-out "$PRIV/h2a_validation_key.jsonl" --recheck-sheet-out "$PRIV/h2a_validation_recheck.jsonl"
 python -m splinter.eval.h2a extract --items "$PRIV/h2a_validation_items.jsonl" --out "$PRIV/h2a_validation_extractions.jsonl"
-python -m splinter.eval.h2a annotation-sheets --items "$PRIV/h2a_validation_items.jsonl" --extractions "$PRIV/h2a_validation_extractions.jsonl" --human-out "$PRIV/h2a_sheet.jsonl" --adjudication-out "$PRIV/h2a_annotations.jsonl"
+python -m splinter.eval.h2a annotation-sheets --items "$PRIV/h2a_validation_items.jsonl" --extractions "$PRIV/h2a_validation_extractions.jsonl" --human-out "$PRIV/h2a_sheet.jsonl" --adjudication-out "$PRIV/h2a_annotations.jsonl" --judge-verdicts-out "$PRIV/h2a_judge_verdicts.jsonl"
 ```
 
-Now the marking. The Owner marks every factual claim in `h2a_sheet.jsonl` (Amendment 1d's definition: world facts only) and whether the evidence supports it, **without opening `h2a_annotations.jsonl`, which shows the instrument's claims**. Write the finishing date in the private note. Then, in `h2a_annotations.jsonl`, write each reply's `human_claims` as first marked, changing none, and set each instrument claim's `matches` (`splinter.eval.h2a_validation`). The file starts with `human_claims: []`, which reads as "no claim": fill or confirm every one of the 100. Then the gate:
+Now the marking. The Owner marks every factual claim in `h2a_sheet.jsonl` (Amendment 1d's definition: world facts only) and whether the evidence supports it, **without opening `h2a_annotations.jsonl`, which shows the instrument's claims**. **Never open `h2a_judge_verdicts.jsonl`**: it holds the judge's verdicts, which the annotations file does not (Amendment 2k item 4). Write the finishing date in the private note. Then, in `h2a_annotations.jsonl`, write each reply's `human_claims` as first marked, changing none, and set each instrument claim's `matches` (`splinter.eval.h2a_validation`). The file starts with `human_claims: []`, which reads as "no claim": fill or confirm every one of the 100. Then the gate:
 
 ```bash
-python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --report-out "$PRIV/h2a_validation.json"
+python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --judge-verdicts "$PRIV/h2a_judge_verdicts.jsonl" --report-out "$PRIV/h2a_validation.json"
 ```
 
 Exit 0 passes (recall at least .80 and judge alpha at least .667): step 18 scores H2a. **Exit 1 fails the gate: the Owner scores H2a on the frozen set instead** (decided in Amendments 1c and 2h, not a deviation). Then make the sheets from step 17's A3 replies: the Owner's blind sheet over every graded reply, a seeded 20% of them to mark again, and the file for the verdicts, which `fallback-score` refuses until every reply is filled in (`[]` for a reply with no claim).
@@ -561,7 +562,7 @@ python -m splinter.eval.h2a fallback-sheets --manifest "$PRIV/frozen.json" --exp
 **The second pass, at least 14 days after the first was finished.** It holds up nothing: the gate and step 18 use the first pass only. The Owner marks the 20 replies of `h2a_validation_recheck.jsonl` afresh, without opening `h2a_sheet.jsonl` or `h2a_annotations.jsonl`, and only then enters the result in `h2a_annotations.jsonl`: `second` (true or false) on each claim both passes marked, and `second_only` on the reply for the number of claims only the second pass marked. A claim only the first pass marked gets no `second`. The report then says how steady the marking is; the gate is the same.
 
 ```bash
-python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --recheck-sheet "$PRIV/h2a_validation_recheck.jsonl" --report-out "$PRIV/h2a_validation_recheck_report.json"
+python -m splinter.eval.h2a validate --jsonl "$PRIV/h2a_annotations.jsonl" --judge-verdicts "$PRIV/h2a_judge_verdicts.jsonl" --recheck-sheet "$PRIV/h2a_validation_recheck.jsonl" --report-out "$PRIV/h2a_validation_recheck_report.json"
 ```
 
 Give this report to step 28's `--h2a-validation` in place of `h2a_validation.json`. After a failed gate, do the same with `h2a_fallback_recheck.jsonl` and `h2a_fallback_verdicts.jsonl`, and add `--recheck-sheet "$PRIV/h2a_fallback_recheck.jsonl"` to the final `fallback-score` of step 27.
@@ -573,14 +574,32 @@ Give this report to step 28's `--h2a-validation` in place of `h2a_validation.jso
 If step 17c's gate passed, H2a (the ungrounded-fact rate) runs the registered instrument: a blinded extractor, then the evidence judge, on every replayed reply against the evidence the pipeline showed the generator. The instrument's sha256 is pinned in the code; a different instrument refuses to run. Replies from the step-down model and paused turns are left out and counted. Extraction is resumable (append per reply). Exit code 1 means the pre-registered pass rule is not met, not that the command failed: read the report.
 
 ```bash
-python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --report-out "$PRIV/h2a.json"
+python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --report-out "$PRIV/h2a_unchecked.json"
+```
+
+**Done when:** the printed report has `"complete": true` and `$PRIV/h2a_unchecked.json` exists. It gives no p-value for the primary family yet (`primary_family_not_run` says the check is missing). Do not open it, or `extractions.jsonl`, until the check sheet is filled.
+
+**Check the judge** **[HUMAN]** (Amendment 2k item 4; only if the gate passed). Draw 200 of the claims the judge called supported and every claim it called unsupported (at most 100), shuffled. It prints counts and sha256s only; `shortfall` says how many fewer than 200 supported claims there were.
+
+```bash
+python -m splinter.eval.h2a check-sheet --extractions "$PRIV/extractions.jsonl" --results "$PRIV/results_a3.jsonl" --seed "$H2A_SEED" --sheet-out "$PRIV/h2a_check_sheet.jsonl" --key-out "$PRIV/h2a_check_key.jsonl"
+```
+
+The Owner fills `verdict` on every line of `h2a_check_sheet.jsonl` (`supported`, `unsupported` or `not a claim`), by §4 of the annotation guide, **without opening the key, the extractions or a report**. About two hours.
+
+**Done when:** every line has one of the three values and the finishing date is in the private note.
+
+Then score H2a with the check. The extractions are read back, so nothing is sent or judged again. The report holds both p-values and both bounds; `p_value`, the larger, is the one that enters Holm.
+
+```bash
+python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --check-sheet "$PRIV/h2a_check_sheet.jsonl" --check-key "$PRIV/h2a_check_key.jsonl" --report-out "$PRIV/h2a.json"
 ```
 
 The H2a result is also reported without the test items the training export flagged as near the training text (Amendment 2i item 5; `laptop-training.md` step 3). That is the `--flagged-items` option with its three companions, in step 27's `--holm-alpha` command: the report gains `h2a_without_flagged_items_sensitivity`, which is in no family.
 
 Amendment 1b registers H2a and H2b on arm A3, so this is the registered result; the report's `arm` says `A3`. Replies of arm A3o (the live Opus path) go through the same grader and are descriptive (the report says so); if you want them: `python -m splinter.eval.s9_grader h2a --results "$PRIV/results.jsonl" --extractions-out "$PRIV/extractions_a3o.jsonl" --report-out "$PRIV/h2a_a3o.json"`. The validation against people is step 17c. A file that mixes A3 and A3o, or holds arm A1, is refused. The extractor and the judge see the message, the reply and the evidence lines only: the generator's model id, adapter and decoding never reach them.
 
-**If the gate failed**, do not run the command above for the registered result. After the Owner has filled `h2a_fallback_verdicts.jsonl`, score it (exit 1 means the pass rule is not met):
+**If the gate failed**, do not run the commands above for the registered result, and make no check sheet: the Owner marks every claim. After the Owner has filled `h2a_fallback_verdicts.jsonl`, score it (exit 1 means the pass rule is not met):
 
 ```bash
 python -m splinter.eval.h2a fallback-score --sheet "$PRIV/h2a_fallback_owner.jsonl" --verdicts "$PRIV/h2a_fallback_verdicts.jsonl" --report-out "$PRIV/h2a_human.json"
@@ -588,7 +607,7 @@ python -m splinter.eval.h2a fallback-score --sheet "$PRIV/h2a_fallback_owner.jso
 
 The people's report has a file of its own, `h2a_human.json`: after a failed gate it is the H2a result, in place of `h2a.json`.
 
-**Done when:** after a failed gate, `fallback-score` wrote `$PRIV/h2a_human.json` with `route` `owner`; otherwise the printed report has `"arm": "A3"`, `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one and `replies_graded` equal to the results minus the left-out counts; `$PRIV/h2a.json` exists.
+**Done when:** after a failed gate, `fallback-score` wrote `$PRIV/h2a_human.json` with `route` `owner`; otherwise the printed report has `"arm": "A3"`, `"complete": true`, `manifest_sha256` equal to `SHA`, `instrument_sha256` equal to the registered one, `replies_graded` equal to the results minus the left-out counts and `h2a.judge_check` not `null`; `$PRIV/h2a.json` exists.
 
 ## Step 19. Grade H2b: the blind sheet, the labels, the score; write the memory-QA sheet **[HUMAN]**
 
@@ -1024,7 +1043,7 @@ After a failed gate in step 17c, run step 18's `fallback-score` again with `--ho
 H2a's upper bound is reported at its Holm level (Amendment 1c item 5). `holm --family primary` prints a `level` for every member: score H2a again with its own, here 0.0125 as a placeholder. The same `--extractions-out` file is read back, so nothing is sent to the extractor or judged again. `--manifest`, `--expect-sha256` and `--records` add the rate by relationship class (`by_relationship_class_descriptive`, descriptive; a class of fewer than 3 Counterparts is not shown).
 
 ```bash
-python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --holm-alpha 0.0125 --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --flagged-items "$PRIV/voice_export/overlap_flagged_items.txt" --expect-flagged-sha256 "$FLAGGED_SHA" --report-out "$PRIV/h2a_holm.json"
+python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --check-sheet "$PRIV/h2a_check_sheet.jsonl" --check-key "$PRIV/h2a_check_key.jsonl" --holm-alpha 0.0125 --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --flagged-items "$PRIV/voice_export/overlap_flagged_items.txt" --expect-flagged-sha256 "$FLAGGED_SHA" --report-out "$PRIV/h2a_holm.json"
 ```
 
 **Done when:** `build` exits 0, prints `"lost"` (copy it into the addendum) and `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8`, `H1t`, `H4_own_writing` and `primary_family_input`, and `holm --family primary` and `holm --family secondary` exit 0, each with every member of its family and a `not_run` list that holds only hypotheses that did not run.

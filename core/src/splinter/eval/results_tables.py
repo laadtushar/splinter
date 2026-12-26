@@ -33,6 +33,7 @@ from pathlib import Path
 from ..twin.leak import FLAG_OUTCOMES, OWNER_CHAT_KINDS
 from . import by_class, decisions, mqa_score
 from .data_counts import ERASED, MIN_GROUP, RETEST_INSTRUMENTS, SOURCE_KINDS
+from .h2a import NO_CHECK
 from .rating_score import holm_family
 from .strata import POOL_GROUPS
 
@@ -89,6 +90,7 @@ REASONS = tuple(re.compile(p) for p in (
     r"not run: no rated pair",
     r"not run: H8 needs at least \d+ strangers, this arm has \d+",
     r"no claim to score",
+    re.escape(NO_CHECK),
     r"no flagged claim to score",
     r"incomplete: some replies have no extraction",
     rf"no replies of arm {_ARM} on the (?:answerable|must-abstain) sheet {_KEY_HOLDS}",
@@ -392,8 +394,14 @@ def test_row(rep: Reports, fam: Family, h: str) -> list[str]:
         if "holm" in r:
             ci += f"; at Holm level {fmt(r['holm']['confidence'])}: {fmt(r['holm']['upper_bound'])}"
         n = f"{fmt(s['claims'])} claims in {fmt(s['replies_with_claims'])} replies"
-        return row(fam, h, f"rate {fmt(s['rate'])} ({fmt(s['events'])} ungrounded)", ci, n, r["passed_unadjusted"] is True,
-                   stat=f"exact binomial, effective n {fmt(s['n_effective'])}")
+        estimate = f"rate {fmt(s['rate'])} ({fmt(s['events'])} ungrounded)"
+        stat = f"exact binomial, effective n {fmt(s['n_effective'])}"
+        if c := r.get("judge_check"):  # Amendment 2k item 4: both bounds, and the p in the next column is the larger of the two
+            estimate += f"; with the judge's check {fmt(c['sample']['rate'])}"
+            ci += f"; with the judge's check {fmt(c['upper_bound'])}" + (f", at Holm level {fmt(c['holm_upper_bound'])}" if "holm_upper_bound" in c else "")
+            stat += (f", p {fmt_p(r['p_value_registered'])}; with the judge's check effective n {fmt(c['sample']['n_effective'])}, "
+                     f"p {fmt_p(r['p_value_corrected'])}")
+        return row(fam, h, estimate, ci, n, r["passed_unadjusted"] is True, stat=stat)
     if h == "H2b":
         r = rep.get("h2b")["h2b"]
         s = r["sample"]
@@ -704,6 +712,26 @@ def second_pass(what: str, r: Mapping | None) -> list[str]:
     return table((what, "Result"), rows)
 
 
+def judge_check(rep: Reports) -> list[str]:
+    """Amendment 2k item 4: what the Owner's check of the judge found, in counts and shares."""
+    out = ["**H2a's judge, checked on the replies it scored** (Amendment 2k, item 4).", ""]
+    h2a = rep.get("h2a")
+    if h2a is None:
+        return out + missing(rep, "h2a")
+    if rep.owner_marked():
+        return out + ["Not used: the Owner marked every claim.", ""]
+    c = h2a["h2a"].get("judge_check")
+    if c is None:
+        return out + ["Not run: the H2a report was made without the check (--check-sheet, --check-key).", ""]
+    rows = [["Claims the judge called supported; checked by the Owner", f"{count(c['claims_judged_supported'])}; {count(c['claims_audited'])}"],
+            ["Claims the judge called unsupported; checked by the Owner", f"{count(c['claims_judged_unsupported'])}; {count(c['flagged_checked'])}"],
+            ["The judge's miss rate (checked supported claims the Owner marks unsupported)", share_cell(c["miss_rate"], "k")],
+            ["Checked supported claims that are no claims", share_cell(c["supported_not_a_claim"], "k")],
+            ["Checked unsupported claims the Owner confirms", share_cell(c["unsupported_confirmed"], "k")],
+            ["Checked unsupported claims that are no claims", share_cell(c["unsupported_not_a_claim"], "k")]]
+    return out + table(("Check", "Count; share; Wilson interval"), rows)
+
+
 def checks(rep: Reports) -> list[str]:
     out = ["### 6.2 Manipulation and data-quality checks", ""]
     rating, dec = rep.get("rating"), rep.get("decisions")
@@ -763,6 +791,7 @@ def checks(rep: Reports) -> list[str]:
                                            ["Replies, claims the Owner marked", f"{fmt(v['replies'])}, {fmt(v['human_claims'])}"],
                                            ["Gate", "passed" if v["gate"]["passed"] is True else "failed"]])
         out += second_pass("The Owner's second pass over the validation sample", v["recheck"])
+    out += judge_check(rep)
     if rep.owner_marked():
         out += second_pass("The Owner's second pass over the replies H2a is scored on", rep.get("h2a")["recheck"])
 
