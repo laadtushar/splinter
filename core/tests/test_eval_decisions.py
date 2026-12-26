@@ -185,6 +185,21 @@ def test_cli_refuses_a_reply_file_changed_or_added_after_sealing(tmp_path, capsy
     assert not (tmp_path / "r.json").exists()
 
 
+def test_cli_never_replaces_a_seal_but_may_replace_a_report(tmp_path, capsys):
+    bank = _bank()
+    bank.replies = {"E0": _arm(bank, 100), "E3": _arm(bank, 120)}
+    f = _files(tmp_path, bank)
+    seal, report = tmp_path / "seal.json", tmp_path / "report.json"
+    assert d.main(["seal", "--replies", f"E0={f['E0']}", "--out", str(seal)]) == 0
+    first = seal.read_bytes()
+    assert d.main(["seal", "--replies", f"E0={f['E0']}", "--replies", f"E3={f['E3']}", "--out", str(seal)]) == 2
+    assert "seal.json already exists; outputs are never overwritten" in capsys.readouterr().err
+    assert seal.read_bytes() == first
+    score = ["score", "--seal", str(seal), "--items", str(f["items"]), "--answers", str(f["answers"]), "--replies", f"E0={f['E0']}",
+             "--report-out", str(report)]
+    assert d.main(score) == 0 and d.main(score) == 0
+
+
 def test_cli_refuses_a_report_inside_the_public_repo(tmp_path, capsys):
     bank = _bank()
     bank.replies = {"E0": _arm(bank, 100)}

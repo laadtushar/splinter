@@ -10,6 +10,8 @@ claims (`--claims-json`) make row-level security see the Owner, as in `splinter.
 `--exemplar-bank`, `--exemplar-answers` and `--heldout-manifest` add the exemplar bank's decision pairs to the DPO train file
 (`exemplars.py`), which arm B3 needs; without them the file holds rewrites and picks only.
 
+An export is never overwritten: an `--out` that holds one is refused.
+
 Writes, per format (dpo, kto) and split (train, validation): `<fmt>.<split>.jsonl` (TRL rows only) and
 `<fmt>.<split>.meta.jsonl` (same line order: source, date, sampling probability, ids), plus `manifest.json`:
 row counts, exclusion counts by reason (counts only), sha256 of each file, the frozen manifest's sha256,
@@ -60,7 +62,7 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
             rows = [r for r in built.rows if r.fmt == fmt and r.split == split]
             for suffix, pick in ((f"{fmt}.{split}.jsonl", lambda r: r.body), (f"{fmt}.{split}.meta.jsonl", lambda r: r.meta)):
                 path = out_dir / suffix
-                write_private(path, "".join(_dump(pick(r)) + "\n" for r in rows).encode("utf-8"), replace=True)
+                write_private(path, "".join(_dump(pick(r)) + "\n" for r in rows).encode("utf-8"))
                 files[suffix] = sha256_file(path)
     by_source: dict[str, int] = {}
     for r in built.rows:
@@ -78,7 +80,7 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
         "excluded_by_reason": {r: built.excluded.get(r, 0) for r in REASONS},
         "files": dict(sorted(files.items())),
     } | ({"exemplars": exemplars} if exemplars else {})
-    write_private(out_dir / "manifest.json", (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"), replace=True)
+    write_private(out_dir / "manifest.json", (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"))
     return manifest
 
 
@@ -143,11 +145,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Export TRL DPO and KTO preference files from Twin feedback (private data repo only)")
     ap.add_argument("--out", type=Path, required=True, help="output directory, outside the public repo")
     ap.add_argument("--frozen", type=Path, required=True, help="the frozen test set manifest (private)")
-    ap.add_argument("--expect-sha256", help="the manifest sha256 published in the freeze addendum: the export refuses a manifest that hashes to anything else")
+    ap.add_argument("--expect-sha256", required=True, help="the manifest sha256 published in the freeze addendum: the export refuses a manifest that hashes to anything else")
     ap.add_argument("--owner-id", required=True)
     ap.add_argument("--claims-json", required=True, help="file holding the Owner's verified JWT claims, so row-level security applies")
     ap.add_argument("--validation-start", required=True, type=_when, help="first instant of the validation window (ISO 8601; UTC if no zone)")
-    ap.add_argument("--validation-end", type=_when, help="end of the validation window, exclusive; default: the first day of the manifest's month T")
+    ap.add_argument("--validation-end", type=_when, help="end of the validation window, exclusive; default, and latest: the first instant of the manifest's month T")
     ap.add_argument("--date-basis", choices=("as_of", "created_at"), default="as_of")
     ap.add_argument("--max-prior-turns", type=int, default=10)
     ap.add_argument("--exemplar-bank", type=Path, help="B3: the exemplar vignette bank, whose answered pairs join the DPO train file")
@@ -159,6 +161,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ap.error("--exemplar-bank, --exemplar-answers and --heldout-manifest go together")
     try:
         refuse_public_repo(a.out)
+        if (a.out / "manifest.json").exists():  # a complete earlier export: refused before the database is read
+            print(f"error: {a.out.name}/manifest.json already exists; outputs are never overwritten", file=sys.stderr)
+            return 2
         if not os.environ.get("DATABASE_URL"):
             ap.error("set DATABASE_URL")
         try:
@@ -166,11 +171,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             t = json.loads(a.frozen.read_text(encoding="utf-8")).get("t")
         except (OSError, ValueError, KeyError) as e:
             raise FrozenSetNotLoaded(f"cannot load the frozen manifest {a.frozen}: {type(e).__name__}") from None
-        if a.expect_sha256 and frozen.sha256 != a.expect_sha256:
+        if frozen.sha256 != a.expect_sha256:
             raise FrozenSetNotLoaded(f"the manifest hashes to {frozen.sha256[:12]}..., not the published {a.expect_sha256[:12]}...: refusing to export")
         end = a.validation_end or (_first_of_month(t) if t else None)
         if end is None:
             ap.error("--validation-end is required when the manifest has no T")
+        if t and end > _first_of_month(t):  # every turn before the window's end may be trained on
+            raise ValueError(f"--validation-end is after T ({t}): text of the test period would be trained on")
         exemplars = None
         if given:
             from ..eval.elicitation_arms import load_events
@@ -179,6 +186,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         source = _source_from_db(a.owner_id, a.claims_json, frozen)
         m = export_to_dir(source, frozen, a.out, validation_start=a.validation_start, validation_end=end,
                           date_basis=a.date_basis, max_prior_turns=a.max_prior_turns, exemplars=exemplars)
+    except FileExistsError as e:  # a file of an export that stopped half way
+        print(f"error: {Path(e.filename).name} already exists; outputs are never overwritten", file=sys.stderr)
+        return 2
     except (PublicRepoError, FrozenSetNotLoaded, VignetteError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

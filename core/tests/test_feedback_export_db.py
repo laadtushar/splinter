@@ -262,8 +262,11 @@ def test_the_cli_writes_an_export_from_the_database(world, tmp_path, monkeypatch
     cpath.write_text(json.dumps(claims(OWNER_A)))
     monkeypatch.setenv("DATABASE_URL", world.url)
     out = tmp_path / "private" / "export"
-    rc = exp.main(["--out", str(out), "--frozen", str(mpath), "--owner-id", OWNER_A, "--claims-json", str(cpath),
-                   "--validation-start", "2026-03-01T00:00:00+00:00"])
+    args = ["--out", str(out), "--frozen", str(mpath), "--expect-sha256", manifest_hash(manifest), "--owner-id", OWNER_A,
+            "--claims-json", str(cpath), "--validation-start", "2026-03-01T00:00:00+00:00"]
+    assert exp.main([*args, "--validation-end", "2026-04-01T00:00:01+00:00"]) == 1  # one second of the test period
+    assert "after T (2026-04)" in capsys.readouterr().err and not out.exists()
+    rc = exp.main(args)
     assert rc == 0, capsys.readouterr().err
     m = json.loads((out / "manifest.json").read_text())
     assert m["frozen_manifest_sha256"] == manifest_hash(manifest)
@@ -280,7 +283,7 @@ def test_the_cli_fails_closed_when_the_frozen_manifest_is_not_a_manifest(world, 
     cpath.write_text(json.dumps(claims(OWNER_A)))
     monkeypatch.setenv("DATABASE_URL", world.url)
     out = tmp_path / "private" / "export"
-    rc = exp.main(["--out", str(out), "--frozen", str(bad), "--owner-id", OWNER_A, "--claims-json", str(cpath),
+    rc = exp.main(["--out", str(out), "--frozen", str(bad), "--expect-sha256", "0" * 64, "--owner-id", OWNER_A, "--claims-json", str(cpath),
                    "--validation-start", "2026-03-01", "--validation-end", "2026-04-01"])
     assert rc == 1 and "frozen" in capsys.readouterr().err and not out.exists()
     with pytest.raises(FrozenSetNotLoaded):
