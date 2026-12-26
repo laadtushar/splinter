@@ -147,9 +147,9 @@ Kept in `docs/`, with real data and the diary's private entries in the private `
 1. **`experiments/`**, one `EXP-NNN-short-name.md` per experiment, written before running (it replaced the planned `registry/experiments.csv`): id, date, git SHA, model and version, prompt or config hash, data snapshot hash, eval set version, metrics, cost, notes. Optionally automate it with MLflow or W&B.
 2. **`decisions/`**, one record per decision in ADR style: context, options, decision, evidence (link experiment ids), consequences. These become the "design rationale" section.
 3. **`provenance/sources.yaml`**, one entry per data source: origin, date range, volume, whether third parties appear, consent or legal basis, transforms applied, retention. This feeds the datasheet and data statement directly.
-4. **`evals/`**: frozen test sets (hashes only in git if sensitive), the rater protocol, consent forms, raw rater results with identifiers removed, and the pre-registration PDF with its timestamp.
+4. **`evals/`**: frozen test sets (hashes only in git if sensitive), the rater protocol, consent forms and the pre-registration PDF with its timestamp. Rater-level results stay in the private repo (section 4).
 5. **`diary/YYYY-MM-DD.md`**, autoethnographic notes: what surprised you, what felt wrong when the twin spoke for you, what friends said. Keep it dated and unedited. This is your qualitative data.
 6. **`incidents.md`**: leaks, wrong-scope disclosures, harmful outputs and fixes (feeds limitations).
-7. **`ethics/`**: the DPIA, the REC application and approval, and the third-party handling policy.
+7. **`ethics/`**: an index of the DPIA (private, not signed yet), the ethics review and the third-party handling policy, with the state of each.
 
 A monthly one-paragraph "state of results" entry becomes the narrative; the registry gives the tables.

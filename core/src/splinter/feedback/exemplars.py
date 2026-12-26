@@ -11,7 +11,7 @@ Every pair goes to the train split: a pair is answered after the validation wind
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import timezone
 
 from ..twin.guidance import ExemplarSet
@@ -19,6 +19,12 @@ from ..twin.prompts import BundledPromptTemplates
 from .build import TRAIN, Row, holds_frozen_text
 
 SOURCE = "decision"
+LETTERS = ("A.", "B.")
+
+
+def is_choice(row: Mapping) -> bool:
+    """Whether a preference row is a decision between two lettered options: its two completions are the two letters."""
+    return {row["chosen"][0]["content"], row["rejected"][0]["content"]} == set(LETTERS)
 
 
 def exemplar_rows(exemplars: ExemplarSet, needles: Sequence[str], owner_id: str) -> tuple[list[Row], int]:
@@ -29,10 +35,11 @@ def exemplar_rows(exemplars: ExemplarSet, needles: Sequence[str], owner_id: str)
     rows, dropped = [], 0
     for e in exemplars.items:
         pair = []
-        for letter, options in (("A", {"a": e.chosen, "b": e.rejected}), ("B", {"a": e.rejected, "b": e.chosen})):
+        for n, options in enumerate(({"a": e.chosen, "b": e.rejected}, {"a": e.rejected, "b": e.chosen})):
+            letter = LETTERS[n][0]
             body = {"prompt": [{"role": "user", "content": render_decision(template, HeldOutItem(e.id, e.scenario, options))}],
-                    "chosen": [{"role": "assistant", "content": f"{letter}."}],
-                    "rejected": [{"role": "assistant", "content": f"{'B' if letter == 'A' else 'A'}."}]}
+                    "chosen": [{"role": "assistant", "content": LETTERS[n]}],
+                    "rejected": [{"role": "assistant", "content": LETTERS[1 - n]}]}
             pair.append(Row("dpo", TRAIN, body, {
                 "source": SOURCE, "event_id": f"{e.id}:{letter}", "turn_id": None, "rater_role": "owner", "sampling_probability": 1.0,
                 "date": e.ts.astimezone(timezone.utc).isoformat(timespec="microseconds")}))

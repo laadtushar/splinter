@@ -43,7 +43,7 @@ EXP-001 (pre-registered; partly run on 2026-12-22, no decision yet) tests Qwen3-
 - Anthropic: a docs search for fine-tuning returned no such page ([docs](https://platform.claude.com/docs/en/models/overview)); I found no first-party fine-tuning API. [Likely]
 - Vertex AI: Gemini SFT on seven models, preference tuning on only 2.5 Flash and 2.5 Flash-Lite; the page names no open models ([docs](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/tune-models)). [Certain] Weights are not ours.
 - Fireworks: "Managed SFT and DPO no longer accept new jobs" ([docs](https://docs.fireworks.ai/fine-tuning/fine-tuning-models)). [Certain]
-- Together: LoRA and DPO on Qwen3.5 4B/9B, Llama 3.1 8B ([models](https://docs.together.ai/docs/fine-tuning-models)). Not used: real text is never sent to a vendor.
+- Together: LoRA and DPO on Qwen3.5 4B/9B, Llama 3.1 8B ([models](https://docs.together.ai/docs/fine-tuning-models)). Not used. Real text goes only where the plan names it: to Modal's cloud GPUs (Amendment 1l), to AutoScientist within the limits above, and to Anthropic for the live Twin's replies.
 - Adaption AutoScientist: see §4.
 
 Open weights on the Owner's own GPU give pinned artefacts and per-Owner replication.
@@ -57,13 +57,13 @@ Open weights on the Owner's own GPU give pinned artefacts and per-Owner replicat
 
 **Sweep starting values** ([Likely]; QLoRA's 2e-4 and r=64 are from memory):
 - SFT: rank 16 and 64, alpha = 2×rank (also AutoScientist's rule: `lora_alpha` "must be exactly one or two times `lora_r`", `lora_r` ≤ 64), all linear layers, dropout 0.05, LR 1e-4 to 4e-4, 2–3 epochs, cosine, loss on Owner turns only (as in `voice/design.md`). Avoid embeddings, `use_rslora` and GDN `in_proj_*` on Qwen3.5 (`infra.md`).
-- DPO/KTO with LoRA: TRL says "keeping the learning rate between 5e-7 and 5e-6" for full fine-tuning, and "for the default setting of beta = 0.1, the learning rate should typically not exceed 1e-6" ([TRL KTO docs](https://github.com/huggingface/trl/blob/main/docs/source/kto_trainer.md)). [Certain] A LoRA run can go ~10× higher by the Thinking Machines ratio, so sweep 5e-6 to 5e-5 [Guessing], beta 0.05–0.2.
+- DPO/KTO with LoRA: TRL says "keeping the learning rate between 5e-7 and 5e-6" for full fine-tuning, and "for the default setting of beta = 0.1, the learning rate should typically not exceed 1e-6" ([TRL KTO docs](https://github.com/huggingface/trl/blob/main/docs/source/kto_trainer.md)). [Certain] A LoRA run can go ~10× higher by the Thinking Machines ratio [Guessing]. **Settled 2026-12-26 for arm B3 on invented people (Amendment 2k item 8): learning rate 2e-5, beta 0.1, 16 pairs per update, 8 epochs, no sweep on real data.**
 
 **Preference method.**
-- **DPO** ([2305.18290](https://arxiv.org/abs/2305.18290)) for rewrite and pick pairs: the data is natively paired (rejected = the Twin's own reply). Run it on top of the SFT Voice adapter, with the reference as the same adapter frozen.
+- **DPO** ([2305.18290](https://arxiv.org/abs/2305.18290)) for rewrite and pick pairs: the data is natively paired (rejected = the Twin's own reply). Run it on top of the SFT Voice adapter, with the reference as the same adapter frozen. Both are without dropout, and a pair of decision letters is scored on the letter alone (`voice/train.py`).
 - **KTO** ([2402.01306](https://arxiv.org/abs/2402.01306)) for Grantee thumbs, which are unpaired: "it matches or exceeds the performance of preference-based methods at scales from 1B to 30B, despite only learning from a binary signal". [Certain] TRL weighting: "the ratio of (`desirable_weight` × number of positives) to (`undesirable_weight` × number of negatives) is in the range 1:1 to 4:3". [Certain] Thumbs will be mostly up, so with n+ = 900 and n− = 100, set `undesirable_weight` ≈ 9 (1:1) to 12 (4:3) at `desirable_weight` 1. Recompute per export.
 - **ORPO** ([2403.07691](https://arxiv.org/abs/2403.07691)) and **SimPO** ([2405.14734](https://arxiv.org/abs/2405.14734)) are reference-free. I found no evidence they beat DPO at ~1k pairs: ablations only. [Guessing]
-- TRL DPO can combine losses (`loss_type=["sigmoid", "bco_pair", "sft"]`) [Certain]; an SFT term guards against likelihood collapse on tiny data [Likely].
+- TRL DPO can combine losses (`loss_type=["sigmoid", "bco_pair", "sft"]`) [Certain]. An added likelihood term was "crucial" for reasoning tasks ([2404.19733](https://arxiv.org/abs/2404.19733)) [Certain: read 2026-12-26]. On our letter pairs it learned the harder invented person worse (.60 against .97), so it is not used; the log-probabilities are recorded instead.
 - Pre-register the null: no source shows weight-level preference training on one person beating persona prompt plus retrieval (ADR 0006), and Twin-2K found light fine-tuning worse (69.61% vs 71.72%). It ships only if it beats the other two adapters on the frozen post-T set.
 
 **Keeping fact edits out** (ticket 43: fact fixes become Owner-correction Records, never training pairs).

@@ -20,12 +20,17 @@ validation set (section 3: "the best pre-T validation seed").
 **Splits** are the export's (`train` and `validation` per example: the last W weeks before T, whole sessions; `voice/export.py`); the
 trainer only reads them. **Early stopping** (section 3: "Early-stop on validation loss (patience 3)"): the validation loss is evaluated
 once per epoch; training stops after `patience` (default 3) consecutive epochs without a new best; the adapter kept is the best one
-(saved whenever the loss improves). Every evaluation is in the run JSON's `epochs`, and `early_stopping` names the best epoch.
+(saved whenever the loss improves). Every evaluation is in the run JSON's `epochs`, and `early_stopping` names the best epoch
+and the kept one.
 
 **DPO** starts from the SFT adapter loaded as trainable; the reference is that adapter before the first update, so its log-probabilities
 are computed once, before training, with no second model in memory (section 4, "precomputed reference log-probabilities"). The loss is the
 sigmoid DPO loss, `-log sigmoid(beta * ((pc - rc) - (pr - rr)))`, a small loop here instead of TRL (no new dependency; the loss is a
-pure function tested without torch). Validation is the export's own validation split (it is cut by date, as the protocol asks).
+pure function tested without torch). The adapter's dropout is off, as in its reference (`voice.stack`). The run JSON records the mean
+log-probability of the chosen and the rejected completions, for the reference (`counts.reference_logp`) and per epoch (`train_logp`): the
+loss falls as well when both drop and the rejected one drops faster, and then the chosen reply has become less likely (arXiv 2410.08847).
+A pair of decision letters is scored on the letter alone (`letter_only`). Validation is the export's own validation split (it is cut by
+date, as the protocol asks); it picks the epoch only where it can judge what is trained (`validation_picks`).
 KTO is not built here.
 
 **W1** (Amendment 1g item 8, Amendment 1z) is the SFT loop with a second adapter beside A3's (`voice.stack`): A3's is loaded frozen, only the
@@ -55,6 +60,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..eval.testset import canonical_bytes, manifest_hash
+from ..feedback.exemplars import is_choice
 from ..feedback.export import code_version_now, sha256_file
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from . import stack
@@ -70,6 +76,14 @@ LIBRARIES = ("torch", "transformers", "peft", "bitsandbytes", "accelerate")
 ADAPTER_FILE = "adapter_model.safetensors"
 PREFERENCE_FORMAT_VERSION = 1
 
+
+
+def letter_only(ids: Sequence[int], labels: Sequence[int]) -> list[int]:
+    """`labels` with the loss on the completion's first token alone. For a decision row ("A." against "B.", `feedback.exemplars.is_choice`)
+    that token is the letter, the only thing arms are scored on (`eval.decision_runner`, `p_a`). With the full stop and the end token
+    in the loss, the pair is also "won" by making those two unlikely after the wrong letter, which changes no choice."""
+    first = next(n for n, t in enumerate(labels) if t != IGNORE)
+    return [t if n == first else IGNORE for n, t in enumerate(labels)]
 
 
 def completion_is_whole(ids: Sequence[int], labels: Sequence[int], max_len: int) -> bool:
@@ -138,9 +152,9 @@ class DpoConfig:
     max_seq_len: int = 512
     batch_size: int = 2
     grad_accum: int = 8
-    epochs: int = 2
-    patience: int = 3
-    learning_rate: float = 2e-5  # section 2: sweep 5e-6 to 5e-5 [Guessing]
+    epochs: int = 8
+    patience: int = 3  # counts only where the validation loss picks the epoch (`validation_picks`)
+    learning_rate: float = 2e-5  # Amendment 2k item 8: chosen, with `epochs`, on invented people
     warmup_ratio: float = 0.1
     weight_decay: float = 0.0
     max_grad_norm: float = 1.0
@@ -226,13 +240,21 @@ class EarlyStopper:
         return False, self.bad >= self.patience
 
 
+def validation_picks(train_rows: Sequence[Mapping], val_rows: Sequence[Mapping]) -> bool:
+    """Whether the validation loss picks the epoch that is kept. Not when training holds decisions and validation holds none, which is
+    how arm B3 is trained: that loss reads rewrites only, so it could stop the run before any decision is learned. Then every epoch
+    runs, the last one is kept, and the validation loss is only reported."""
+    return bool(val_rows) and (any(map(is_choice, val_rows)) or not any(map(is_choice, train_rows)))
+
+
 def early_stop_summary(epochs: Sequence[Mapping], patience: int, max_epochs: int) -> dict:
-    """What the run JSON records of early stopping: one evaluation per epoch, the best one and whether training stopped before `max_epochs`."""
+    """What the run JSON records of early stopping: one evaluation per epoch, the best one, the one
+    whose adapter was kept, and whether training stopped before `max_epochs`."""
     scored = [e for e in epochs if e.get("val_loss") is not None]
     best = min(scored, key=lambda e: e["val_loss"], default=None)
     return {"patience": patience, "evaluated_every": "epoch", "n_evaluations": len(scored),
             "best_epoch": None if best is None else best["epoch"], "best_val_loss": None if best is None else best["val_loss"],
-            "stopped_early": len(epochs) < max_epochs}
+            "kept_epoch": max((e["epoch"] for e in epochs if e.get("improved")), default=None), "stopped_early": len(epochs) < max_epochs}
 
 
 def ids_hash(ids: Sequence[str]) -> str:
@@ -496,7 +518,7 @@ class TorchBackend:
                                    bias="none", task_type="CAUSAL_LM")
             model = peft.get_peft_model(model, lora)
         else:
-            model = peft.PeftModel.from_pretrained(model, str(init_adapter), is_trainable=True)
+            model = stack.preference_model(peft, model, init_adapter)
         return torch, tok, model, revision
 
     @staticmethod
@@ -628,7 +650,7 @@ class TorchBackend:
                     e = self._encode(tok, [*r["prompt"], r[key][0]], [len(r["prompt"])], cfg.max_seq_len)
                     if e is None or not completion_is_whole(e[0], e[1], cfg.max_seq_len):  # a completion cut short is not a completion
                         break
-                    pair.append((e[0], e[1]))
+                    pair.append((e[0], letter_only(e[0], e[1]) if is_choice(r) else e[1]))
                 if len(pair) == 2:
                     out.append(pair)
                 else:
@@ -652,6 +674,7 @@ class TorchBackend:
                     out += logps(pairs[m:m + cfg.batch_size]).cpu().tolist()
             return out
 
+        by_validation = validation_picks(job.train_rows, job.val_rows)
         ref_train, ref_val = reference(train), reference(val)  # the SFT adapter before any update
         params = [p for p in model.parameters() if p.requires_grad]
         opt, sched = self._schedule(torch, params, cfg, len(train))
@@ -662,7 +685,10 @@ class TorchBackend:
             lp = logps(pairs)
             ref = torch.tensor(refs, device=lp.device)
             z = cfg.beta * ((lp[:, 0] - ref[:, 0]) - (lp[:, 1] - ref[:, 1]))
-            return -F.logsigmoid(z), z
+            return -F.logsigmoid(z), z, lp.detach().sum(dim=0).tolist()
+
+        def mean_logp(sums, n):
+            return {"chosen": sums[0] / n, "rejected": sums[1] / n}
 
         epochs, stopper = [], EarlyStopper(cfg.patience)
         adapter_dir = job.out_dir / "adapter"
@@ -670,12 +696,13 @@ class TorchBackend:
         for epoch in range(1, cfg.epochs + 1):
             model.train()
             order = torch.randperm(len(train), generator=gen).tolist()
-            loss_sum, correct = 0.0, 0
+            loss_sum, correct, logp_sum = 0.0, 0, [0.0, 0.0]
             for g in range(0, len(order), cfg.batch_size * cfg.grad_accum):
                 group = order[g:g + cfg.batch_size * cfg.grad_accum]
                 for m in range(0, len(group), cfg.batch_size):
                     idx = group[m:m + cfg.batch_size]
-                    loss, z = margin_loss([train[i] for i in idx], [ref_train[i] for i in idx])
+                    loss, z, lp = margin_loss([train[i] for i in idx], [ref_train[i] for i in idx])
+                    logp_sum = [a + b for a, b in zip(logp_sum, lp, strict=True)]
                     (loss.sum() / len(group)).backward()
                     loss_sum += loss.sum().item()
                     correct += int((z > 0).sum().item())
@@ -683,17 +710,18 @@ class TorchBackend:
                 opt.step()
                 sched.step()
                 opt.zero_grad(set_to_none=True)
-            entry = {"epoch": epoch, "train_loss": loss_sum / len(train), "train_reward_accuracy": correct / len(train), "val_loss": None}
+            entry = {"epoch": epoch, "train_loss": loss_sum / len(train), "train_reward_accuracy": correct / len(train),
+                     "train_logp": mean_logp(logp_sum, len(train)), "val_loss": None}
             if val:
                 model.eval()
                 v_loss, v_ok = 0.0, 0
                 with torch.no_grad():
                     for m in range(0, len(val), cfg.batch_size):
-                        loss, z = margin_loss(val[m:m + cfg.batch_size], ref_val[m:m + cfg.batch_size])
+                        loss, z, _ = margin_loss(val[m:m + cfg.batch_size], ref_val[m:m + cfg.batch_size])
                         v_loss += loss.sum().item()
                         v_ok += int((z > 0).sum().item())
                 entry.update(val_loss=v_loss / len(val), val_reward_accuracy=v_ok / len(val))
-            improved, stop = stopper.update(entry["val_loss"]) if val else (True, False)  # no validation pairs: keep the last epoch
+            improved, stop = stopper.update(entry["val_loss"]) if val and by_validation else (True, False)  # else: keep the last epoch
             entry["improved"] = improved
             epochs.append(entry)
             if improved:
@@ -702,6 +730,7 @@ class TorchBackend:
                 break
         return Outcome(epochs, adapter_dir / ADAPTER_FILE, revision,
                        {"n_train_pairs": len(train), "n_val_pairs": len(val), "n_skipped_too_long": skipped,
+                        "reference_logp": mean_logp([sum(r[k] for r in ref_train) for k in (0, 1)], len(ref_train)),
                         "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 3)})
 
 

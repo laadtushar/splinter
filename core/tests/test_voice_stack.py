@@ -1,5 +1,5 @@
-"""W1's adapter beside A3's on a real PEFT model (`voice.stack`): a tiny random Qwen3 on the CPU, no 4-bit weights and no GPU. Skipped
-where torch and peft are not installed, which is where CI runs."""
+"""How a training stage loads the adapter it starts from (`voice.stack`), on a real PEFT model: a tiny random Qwen3 on the CPU, no 4-bit
+weights and no GPU. Skipped where torch and peft are not installed, which is where CI runs."""
 
 from __future__ import annotations
 
@@ -85,3 +85,13 @@ def test_only_the_second_adapter_trains_and_a3s_file_and_weights_stay(a3, tmp_pa
     both.base_model.set_adapter(stack.BOTH, inference_mode=True)
     assert torch.allclose(logits(both), trained, atol=1e-5)
     assert digest(a3) == before
+
+
+def test_the_preference_stage_trains_the_sft_adapter_and_starts_equal_to_its_own_reference(a3):
+    reference = logits(peft.PeftModel.from_pretrained(tiny(), str(a3)))
+    model = stack.preference_model(peft, tiny(), a3)
+    trainable = [n for n, p in model.named_parameters() if p.requires_grad]
+    assert trainable and all("lora_" in n for n in trainable)
+    model.train()  # what the training loop runs in: the adapter was made with a dropout of 0.5
+    with torch.no_grad():
+        assert torch.allclose(model(input_ids=IDS).logits, reference, atol=1e-5)
