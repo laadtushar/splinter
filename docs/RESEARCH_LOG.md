@@ -1881,3 +1881,16 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED: `Detector` gives Presidio its own engine that does nothing (`NoOpNlpEngine`, added in 2.2.364, now the oldest version allowed). A test fails if any language model is loaded or downloaded.
 - CHECKED [Certain: run on the stored raw messages, December exports excluded]: the old and the new engine found the same spans in all 24,897 texts, repeats within a source left out (1,611 spans: 1411 names, 110 phone numbers, 79 emails, 11 addresses). So no stored Record or label changes. One `Detector` now needs about 650 MB less memory.
 - NOTE: the live service never builds a `Detector`, so it never made this download.
+
+## 2026-12-26: review, part 2: the freeze-day steps, followed line by line
+
+One reviewer worked through the freeze-day runbook on an invented world as the Owner would, and wrote down where it stops, misleads or loses something.
+
+- FOUND [Certain: run]: the command that writes the sealed test set replaced an existing file without asking, and so did the seal of the decision answers and the preference export. A second run by mistake would have destroyed the registered test set. FIXED: all three refuse.
+- FOUND: no step loaded the messages into the database that the replies search, so the Twin would have answered from an old import. ADDED as step 3b, with a count that must match.
+- FOUND: only one copy of the sealed test set and its inputs existed. ADDED: they are committed to the private repository before the next step.
+- FOUND: commands for a Linux shell were given for a Windows laptop. The runbooks now say to use WSL2. UNVERIFIED on that laptop.
+- FOUND: three blocks used a hash before it could have been filled in; the cost cap of the largest reply run was below its own estimate; the start of the validation window was a fixed date in two commands; the addendum asked for values that do not exist yet on that day. FIXED.
+- FIXED, from the time-order part: the preference export refuses a validation window that ends after the start of the test period, and it now needs the published hash of the test set.
+- ADDED: the trusted person checks the hash of the rating key before the Owner deletes the only other copy.
+- OPEN: later steps still ask for a hash to be pasted and used in the same block (steps 25 to 27).
