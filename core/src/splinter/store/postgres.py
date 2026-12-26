@@ -79,7 +79,8 @@ class PostgresRecordStore:
 
     def write_records(self, records: Sequence[RecordOut], *, facet_id: str = DEFAULT_FACET) -> int:
         """Load Records; the id is `content_hash`, so loading twice changes nothing. Returns how
-        many were new. Exchange units of every touched thread are rebuilt in the same transaction."""
+        many were new. A stored Record takes the file's `quotable` and `trainable`: a person who now allows less has the same text
+        and the same id. Exchange units of every touched thread are rebuilt in the same transaction."""
         new = 0
         threads = sorted({r.thread for r in records})
         with self.conn.transaction():
@@ -94,8 +95,23 @@ class PostgresRecordStore:
                          facet_id, r.quotable, r.trainable],
                     )
                     new += cur.rowcount
+                    if not cur.rowcount:
+                        cur.execute(
+                            """update records.record set quotable = %s, trainable = %s
+                               where owner_id = %s and id = %s and (quotable, trainable) is distinct from (%s, %s)""",
+                            [r.quotable, r.trainable, self.owner_id, r.content_hash, r.quotable, r.trainable])
             self._rebuild_units(threads)
         return new
+
+    def remove_records(self, ids: Sequence[bytes]) -> int:
+        """Delete these Records with everything the store made from them (their vectors, and the exchange units that held their text, which
+        are cut again from what stays). Returns how many were deleted."""
+        ids = list(ids)
+        with self.conn.transaction():
+            gone = self.conn.execute("delete from records.record where owner_id = %s and id = any(%s) returning thread", [self.owner_id, ids]).fetchall()
+            self.conn.execute("delete from records.embedding_stage where owner_id = %s and target = 'record' and id = any(%s)", [self.owner_id, ids])
+            self._rebuild_units(sorted({t for (t,) in gone}))
+        return len(gone)
 
     def _rebuild_units(self, threads: Sequence[str]) -> None:
         """Re-cut the exchange units of these threads with the same `build_units` the benchmark
