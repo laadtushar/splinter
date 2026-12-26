@@ -1882,6 +1882,18 @@ Found while applying the answers in the entry above. No name is given here.
 - CHECKED [Certain: run on the stored raw messages, December exports excluded]: the old and the new engine found the same spans in all 24,897 texts, repeats within a source left out (1,611 spans: 1411 names, 110 phone numbers, 79 emails, 11 addresses). So no stored Record or label changes. One `Detector` now needs about 650 MB less memory.
 - NOTE: the live service never builds a `Detector`, so it never made this download.
 
+## 2026-12-26: review, part 1: what comes before what
+
+A review of all work so far, from ten angles. This entry holds the faults in time order. All were found before the plan is filed and before any test set, training or reply exists.
+
+- FOUND [Certain: read in the stored sources]: WhatsApp prints minutes only, in all three files. Messages of one minute had the same time, and many of the Owner's share theirs with another person's, so a reply's prompt could have been a message sent after it. The files keep the true order. FIXED: each further message of a minute is stored one millisecond later, in the file's order. The id of a Record is still made from the printed time.
+- FOUND [Certain: counts of the documents' index]: a document was dated by its creation, though its text is as it was when last changed. 73 documents; 8 were changed more than a day after they were made. If the test period starts in March 2026, exactly one was made before it and changed in it, so its later facts would have counted as known before. FIXED: a document is dated by its last change.
+- FOUND: the test period starts at the first instant of a month, but the freeze counted that month in each message's own time zone and the training export in UTC. A message in the first hours of the month could be test text to one and training text to the other. FIXED: UTC everywhere.
+- FOUND: a question asked "before the answer was given" counts not knowing as right. Nobody checked that the answer had not been said earlier too. FIXED: the Owner marks this when reviewing each question (`said_before`), and such a question is never asked that way.
+- FOUND: a test reply whose words an earlier message of the Owner's already holds can be handed back by retrieval, which no arm without retrieval can do. The comparison of 2026-12-24 looked at training text only, and it missed a reply sent again inside a longer message. FIXED: both are flagged, and H1 and H2a are reported a second time without the flagged items.
+- LIMITATION: a reply that the Owner had sent earlier split over two messages is not found.
+- NEXT: the stored WhatsApp and document Records are written again with their new times, and the plan says all this in its next amendment.
+
 ## 2026-12-26: seven promises to friends and raters made true
 
 - FOUND [Certain: read in the code, and reproduced for the rating page]: the Owner was not told of a withdrawal although part of it is done by hand; the rating page accepted answers after the ratings were released; the withdrawal page said only counts and times are kept; no notice or command asked for an age of 18; the rating notice gave no period of keeping.

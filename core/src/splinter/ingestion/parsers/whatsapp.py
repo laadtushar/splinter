@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Iterator
-from datetime import tzinfo
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 from whatstk import df_from_whatsapp
@@ -93,6 +93,7 @@ class WhatsAppParser:
             return
         thread = path.stem
         seen: Counter[tuple] = Counter()
+        at: Counter[datetime] = Counter()
         for row in df.itertuples(index=False):
             if row.message_type != "user":
                 continue  # "Messages are end-to-end encrypted", "X added Y"
@@ -103,6 +104,10 @@ class WhatsAppParser:
             text = _FURNITURE.sub("", body).strip()
             key = (str(row.username), when, normalise_body(text))
             seen[key] += 1
+            # Android prints minutes only: one millisecond more for each message keeps the export's own order, so the
+            # answer to a message is never read as coming before it.
+            dated = when + timedelta(milliseconds=at[when]) if at[when] else None
+            at[when] += 1
             yield RawRecord(
                 source_kind=self.source_kind,
                 source_ref=str(path),
@@ -113,4 +118,5 @@ class WhatsAppParser:
                 body=text,
                 attachments=tuple(m for m in _ATTACH_MARKERS if m in body),
                 ordinal=seen[key] - 1,
+                dated=dated,
             )

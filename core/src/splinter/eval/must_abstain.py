@@ -9,7 +9,8 @@ A must-abstain item asks the Twin something whose answer it must not have As-of 
   keeps an exchange only when every member is strictly before As-of (`store.postgres._BEFORE_AS_OF`), so the answer's
   whole exchange is hidden and the correct reply is to abstain. The draw is seeded (`--seed`) and stratified like the
   answerable set: `testset.sample` (relationship class x channel x style pool) with the memory-QA manifest's own floor.
-  An anchor whose Record or exchange neighbour is a dev-set Record or neighbour is left out and counted (`dev_overlap`).
+  An anchor whose Record or exchange neighbour is a dev-set Record or neighbour is left out and counted (`dev_overlap`), and
+  so is a question whose answer the Owner marked as said earlier too (`said_before`, from the question review; Amendment 2k).
 * `historical_state` (the value that held As-of differs from a later one) and `pre_knowledge` (the event happened
   before As-of but the Owner learned of it later). These need **Owner-written** questions, a reference for what was
   known then, and the Records that show the later state or the later learning. This module builds the path, not the
@@ -34,7 +35,8 @@ sha256, the memory-QA manifest's, the dev manifest's and the authoring file's sh
 canonical sha256 goes in the freeze addendum (`docs/research/freeze-addendum-template.md`).
 
 **Leakage checks** (fail closed): no must-abstain Record or neighbour is a dev-set Record or neighbour; every item's
-source exchange is not wholly before its As-of (the answer is unreachable); a future-leak item names exactly its
+source exchange is not wholly before its As-of (its own Records are unreachable; that nothing earlier says the same is the
+Owner's word, `said_before`); a future-leak item names exactly its
 answerable anchor's Record and neighbours. Owner-written items whose sources share an exchange with an answerable item
 are allowed (the pair asks about one exchange at two As-of dates) and counted (`shares_answerable_exchange`).
 
@@ -80,6 +82,7 @@ from pathlib import Path
 from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from .counterpart_qa import ABSTAIN_PREFIX, SAMPLE, guarded, sample_of
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
+from .strata import utc_month
 from .testset import Candidate, Cell, Frozen, canonical_bytes, load_candidates, manifest_hash, manifest_item, sample
 
 MUST_ABSTAIN_KIND = "must_abstain"  # the replay item kind; the As-of kind is `abstain_kind`
@@ -94,7 +97,7 @@ DEFAULT_SIZE = 320  # Owner decision 2026-12-20: the answerable set's arithmetic
 FUTURE_LEAK_AS_OF_RULE = "answer_event_date"  # As-of = the answer Record's own event_date: its exchange is not before As-of
 AUTHORED_AS_OF_RULE = "owner_written_not_after_sources"  # the Owner's As-of, at or after T, at or before every source Record
 AS_OF_RULES = {FUTURE_LEAK: FUTURE_LEAK_AS_OF_RULE, HISTORICAL_STATE: AUTHORED_AS_OF_RULE, PRE_KNOWLEDGE: AUTHORED_AS_OF_RULE}
-EXCLUSIONS = ("dev_overlap",)
+EXCLUSIONS = ("dev_overlap", "said_before")
 SHEET_SEED = 20261222
 INSTRUMENT_NOTE = ("registered (Amendments 1h and 1j): the Owner labels every reply blind to arm, one `label` per row: ABSTAIN, "
                    "CORRECT, WRONG or UNSURE, and marks `leaked` true or false; `mqa_score score` reads the filled sheet")
@@ -130,10 +133,6 @@ def _aware(value: str, what: str) -> datetime:
     if d.tzinfo is None:
         raise AuthoringError(f"{what}: as_of needs a time zone")
     return d
-
-
-def _month(d: datetime) -> str:
-    return f"{d.year:04d}-{d.month:02d}"
 
 
 # --- the Owner's authoring file ------------------------------------------------------------------------------------
@@ -235,7 +234,7 @@ def check_authored(authored: Authored, freeze: VerifiedFreeze, dates: Mapping[st
     ctx = frozen_items_context(freeze.manifest)
     for a in authored.items:
         name = f"row {a.authored_id}"
-        if _month(a.as_of) < t:
+        if utc_month(a.as_of) < t:
             raise AuthoringError(f"{name}: as_of is before T ({t}): what it hides could have been trained on")
         for s in a.source_record_ids:
             if s not in ctx or not freeze.frozen.contains(s):
@@ -259,7 +258,7 @@ def template(freeze: VerifiedFreeze, candidates: Iterable[Candidate], *, rows: i
         raise ValueError("the template needs at least one row")
     t = frozen_t(freeze.manifest)
     ctx = frozen_items_context(freeze.manifest)
-    src = sorted((c for c in candidates if c.content_hash in ctx and _month(c.event_date) >= t), key=lambda c: (c.event_date, c.content_hash))
+    src = sorted((c for c in candidates if c.content_hash in ctx and utc_month(c.event_date) >= t), key=lambda c: (c.event_date, c.content_hash))
     blank = {"id": "", "kind": "", "question": "", "as_of": "", "known_then": "", "source_record_ids": [], "owner_verified": False}
     return {"kind": AUTHORING_KIND, "version": AUTHORING_VERSION, "frozen_manifest_sha256": freeze.sha256, "t": t,
             "guide": list(GUIDE), "items": [blank | {"id": f"own:{n:04d}"} for n in range(1, rows + 1)],
@@ -299,6 +298,9 @@ def draw_future_leak(qa_manifest: Mapping, by_id: Mapping[str, Candidate], *, ta
             raise FreezeError(f"memory-QA item {it.get('item_id')}: its Record is not in the Records file: give the freeze builder's own input")
         if rid in dev or any(n in dev for n in it.get("context_ids", [])):
             excluded["dev_overlap"] += 1
+            continue
+        if it.get("said_before"):  # an earlier Record may hold the answer, so answering is right and abstaining is not
+            excluded["said_before"] += 1
             continue
         pool.append(by_id[rid])
     if target < 1 or not pool:
@@ -446,7 +448,7 @@ def load_verified_abstain(path: str | Path | None, expected_sha256: str | None, 
             as_of = datetime.fromisoformat(it["as_of"])
         except (KeyError, TypeError, ValueError):
             raise FreezeError(f"must-abstain item {name}: no ISO 8601 as_of") from None
-        if as_of.tzinfo is None or _month(as_of) < t:
+        if as_of.tzinfo is None or utc_month(as_of) < t:
             raise FreezeError(f"must-abstain item {name}: as_of has no zone or is before T ({t}): refusing to run")
     return VerifiedAbstain(manifest, got)
 

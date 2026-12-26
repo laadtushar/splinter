@@ -71,6 +71,7 @@ from pathlib import Path
 
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
+from .strata import utc_month
 from .testset import (
     manifest_counts,
     write_counts,
@@ -116,10 +117,6 @@ def frozen_t(manifest: Mapping) -> str:
     if not isinstance(t, str) or not _MONTH.match(t):
         raise FreezeError("the frozen manifest records no cutoff T (\"YYYY-MM\"): a dev set cannot be drawn before it")
     return t
-
-
-def _month(value: datetime) -> str:
-    return f"{value.year:04d}-{value.month:02d}"
 
 
 @dataclass(frozen=True)
@@ -342,7 +339,7 @@ def check_disjoint(manifest: Mapping, freeze: VerifiedFreeze) -> None:
             as_of = datetime.fromisoformat(it["as_of"])
         except (KeyError, TypeError, ValueError):
             raise FreezeError(f"dev item {name}: no ISO 8601 as_of") from None
-        if _month(newest_visible(as_of)) >= t:  # what the item can see As-of is all before T
+        if utc_month(newest_visible(as_of)) >= t:  # what the item can see As-of is all before T
             raise FreezeError(f"dev item {name}: dated at or after T ({t}): refusing to run")
 
 
@@ -369,7 +366,7 @@ def check_style_disjoint(manifest: Mapping, freeze: VerifiedFreeze) -> None:
             as_of = datetime.fromisoformat(it["as_of"])
         except (KeyError, TypeError, ValueError):
             raise FreezeError(f"style dev item {name}: no ISO 8601 as_of") from None
-        if _month(as_of) >= t:
+        if utc_month(as_of) >= t:
             raise FreezeError(f"style dev item {name}: dated at or after T ({t}): refusing to run")
 
 
@@ -421,6 +418,11 @@ def load_queries(path: Path) -> dict[str, str]:
             raise ValueError(f"queries line {no}: a second question for the same Record")
         out[r["record_id"]] = r["query"]
     return out
+
+
+def load_said_before(path: Path) -> frozenset[str]:
+    """The Records of the same file whose question the Owner marked as answered earlier too (`questions apply`)."""
+    return frozenset(r["record_id"] for _, r in read_rows(path, "queries", ValueError) if r.get("said_before") is True)
 
 
 def _write_new(path: Path, data: bytes) -> None:
