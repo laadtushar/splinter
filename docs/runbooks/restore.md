@@ -90,7 +90,7 @@ A dump holds no search vectors, so after a restore both numbers are the same.
 
 ## 10. Record it
 
-Add an entry to `docs/incidents.md` (date, what failed, the data-loss window in days, what was redone; categories and counts, no names). Done when `python3 scripts/leak_guard.py` passes. Tell any Grantee whose conversations fall in the loss window. Put the details in the private note.
+Add an entry to `docs/incidents.md` (date, what failed, the data-loss window in days, what was redone; categories and counts, no names). Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes. Tell any Grantee whose conversations fall in the loss window. Put the details in the private note.
 
 ## Open items
 

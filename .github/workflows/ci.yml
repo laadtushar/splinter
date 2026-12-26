@@ -164,6 +164,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/leak_guard.py
+      # A pull request from a fork, or from Dependabot, gets no secrets: names cannot be checked there, and the guard says so.
+      - run: |
+          if [ "$NO_SECRET" = true ]; then
+            echo "This pull request has no access to the name list: checking without names (--no-names)."
+            python3 scripts/leak_guard.py --no-names
+          else
+            python3 scripts/leak_guard.py
+          fi
         env:
           LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
+          NO_SECRET: ${{ github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]' }}

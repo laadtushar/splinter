@@ -1881,3 +1881,19 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED: `Detector` gives Presidio its own engine that does nothing (`NoOpNlpEngine`, added in 2.2.364, now the oldest version allowed). A test fails if any language model is loaded or downloaded.
 - CHECKED [Certain: run on the stored raw messages, December exports excluded]: the old and the new engine found the same spans in all 24,897 texts, repeats within a source left out (1,611 spans: 1411 names, 110 phone numbers, 79 emails, 11 addresses). So no stored Record or label changes. One `Detector` now needs about 650 MB less memory.
 - NOTE: the live service never builds a `Detector`, so it never made this download.
+
+## 2026-12-26: review, part 5: what a curious or hostile user could do
+
+One reviewer attacked the live service, the leak guard and the web page, on invented data and throwaway databases, with a stand-in model. No way was found for a friend, a stranger or another Owner to read somebody else's chat. Nine smaller faults were. No friend has used the service yet.
+
+- FOUND [Certain: run]: words of a person who allowed their messages as context only could be repeated word for word in a reply to a friend or a rater. The flag was stored and read nowhere. FIXED: eight or more of their words in a row cost one new try and then the dodge line.
+- FOUND [Certain: run]: a friend could put an earlier date on a chat of today. Their thumb, or the Owner's rewrite of that reply, then counted as from before the test period and entered the training files. FIXED: only the Owner may set a date, and the export dates a friend's turn by the later of its two dates. This corrects the entry of 2026-12-25, which said that the registered arms could hold no friend's chat.
+- FOUND [Certain: run]: a reply that failed after a paid call was not counted by the daily limit, so one friend could have used the month's whole budget in a day. FIXED: it counts.
+- FOUND [Certain: run]: the check for sensitive details about other people read word lists in English and Hinglish only. ADDED: for a reply that a friend or a rater reads, Claude Haiku is asked as well, in any script. UNMEASURED: how often it is right (tracked as an issue; it must be measured before the first friend chats).
+- FOUND [Certain: run]: the leak guard passed over files that are not UTF-8, over file names, and passed when its name list was missing. FIXED: each of the three now fails.
+- FOUND [Certain: run]: a malformed message was a server error, and one server error used up the Owner's only error mail of the day. FIXED: it is refused as a bad request.
+- FOUND [Certain: run]: a friend over the daily limit could still fill the database, because every refused message was stored. FIXED: the row stays, without the message.
+- FOUND [Certain: run]: the sign-in was kept in a cookie, so the host of the web page received it with every page; the runbook said that it did not. FIXED: it stays in the browser's own storage.
+- FOUND: the private backup runs whatever is on this repository's `main`, with the database password. To be pinned to one commit in the private repository.
+- NOTE: arms A0, A0o and A1 have none of these checks. They read no messages of other people, only the Owner's brief and their own training text. This is a limitation of the comparison and is stated in the plan (Amendment 2k).
+- NOT TESTED: the real model. Whether it can be talked out of its rules by a friend needs a run with paid calls (tracked as an issue).

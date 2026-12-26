@@ -40,10 +40,10 @@ class PostgresBudgetStore:
                 {"c": conversation_id, "o": self.owner_id}).fetchone()
         return float(total)
 
-    def charge_failed_turn(self, caller: Caller, conversation_id: str, usage: dict) -> bool:
+    def charge_failed_turn(self, caller: Caller, conversation_id: str, usage: dict, *, replay: bool = False) -> bool:
         """Record what a request that failed had spent. False when the conversation is not the caller's."""
         with as_caller(self.conn, caller):
-            (done,) = self.conn.execute("select twin.charge_failed_turn(%s, %s)", [conversation_id, Jsonb(usage)]).fetchone()
+            (done,) = self.conn.execute("select twin.charge_failed_turn(%s, %s, %s)", [conversation_id, Jsonb(usage), replay]).fetchone()
         return bool(done)
 
     def claim_alert(self, caller: Caller, month: date, level: int) -> bool:

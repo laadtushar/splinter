@@ -20,7 +20,7 @@ Splinter: a Twin of one person built from their own data, and a research study. 
 Done when every line that applies to the change passes.
 - Core: `cd core && uv venv && uv pip install -e '.[dev,db,serve]' && SPLINTER_REQUIRE_DB=1 SPLINTER_TEST_DATABASE_URL=<postgres with pgvector> uv run --no-sync pytest -q`. Without `SPLINTER_REQUIRE_DB=1` the database tests skip and the run still looks green. CI runs the suite again as a second Owner (`SPLINTER_TEST_OWNER=B`); run that too when a change touches per-Owner code.
 - Web, when `web/` changes: `cd web && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test`.
-- Leak guard, from the repo root: `LEAK_DENYLIST=<the private name list> python3 scripts/leak_guard.py`. With the variable unset it checks only emails and phone numbers.
+- Leak guard, from the repo root: `LEAK_DENYLIST=<the private name list> python3 scripts/leak_guard.py`. With the variable unset it stops with an error; `--no-names` checks only emails and phone numbers.
 
 ## Agent skills
 

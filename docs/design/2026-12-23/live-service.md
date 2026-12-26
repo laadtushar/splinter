@@ -35,6 +35,7 @@ Twin core (Cloud Run: 2 vCPU, 8 GiB, 4 turns each, at most 2 instances)
   |-- Claude Opus: write the reply      \
   |-- Claude Haiku: check each claim     }  at most twice   limit: what is left of the 100 s
   |-- Claude Haiku: find untagged claims/  (if switched on)
+  |-- Claude Haiku: sensitive detail?   /  (a friend's or rater's reply only)
   |-- Postgres: write the turn and its cost               a failed turn's cost gets a row of its own
   v
 Reply

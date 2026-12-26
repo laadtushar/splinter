@@ -29,7 +29,7 @@ from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.budget import month_bounds, month_of  # noqa: E402
 from splinter.twin.caller import GrantCaller, OwnerCaller  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.errors import TurnNotFound  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
@@ -70,7 +70,7 @@ def seeded(db_url):
 def build(db_url, client, *, cfg=None, embedder=None):
     return AskService(config=cfg or config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
                       embedder=embedder or FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client),
-                      checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen())
+                      checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen())
 
 
 def rows(db_url, sql, params=()):
@@ -257,7 +257,7 @@ def test_a_batched_local_replay_regenerates_once_per_item_on_real_connections(se
         gen = vg.LocalGenerator("/models/Qwen3-4B-Base", backend=Backend(), batch_size=batch_size)
         client = ExtractsBadDrafts()
         svc = AskService(config=cfg, database=Database(connect=lambda: psycopg.connect(seeded, autocommit=True)), embedder=FakeEmbedder(),
-                         expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
+                         expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client),
                          extractor=HaikuClaimExtractor(client), frozen=frozen())
         items = rp.load_items("\n".join(json.dumps({"item_id": f"i{i}", "prompt_message": f"synthetic question {i}?", "as_of": AS_OF.isoformat(),
                                            "record_ids": [item_ids()[0]]}) for i in range(4)).encode(), frozen())

@@ -63,7 +63,7 @@ class Usage:
 
 @dataclass(frozen=True)
 class CallRecord:
-    purpose: str  # generation | claim_check | extraction
+    purpose: str  # generation | claim_check | extraction | sensitive_check
     model: str
     usage: Usage
 

@@ -18,7 +18,7 @@ from starlette.testclient import TestClient  # noqa: E402
 from splinter.store.database import Database  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
@@ -44,7 +44,7 @@ def world(db_url):
         store.build_index(embedder)
     client = FakeAnthropic(reply=SECRET_REPLY)
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
+                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     return http, client, db_url
 
@@ -180,7 +180,7 @@ def test_expansion_never_carries_devanagari_into_the_turn(db_url):
         PostgresRecordStore(c, OWNER_A, embedder=embedder).write_records(synthetic_records(1))
     client = FakeAnthropic(expansion="doctor डॉक्टर appointment अपॉइंटमेंट")
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
+                         embedder=embedder, expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     assert ask(http, {"conversation_id": None, "message": "doctor kab?"}).status_code == 200
     (expanded,) = rows(db_url, "select expanded_query from twin.twin_turn")[0]
@@ -195,7 +195,7 @@ def test_a_failing_model_call_is_a_502_and_writes_no_turn(db_url):
                 raise ConnectionError("api key sk-ant-synthetic leaked in an error message")
 
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(Down), generator=ClaudeGenerator(Down), checker=HaikuClaimChecker(Down))
+                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(Down), generator=ClaudeGenerator(Down), checker=HaikuClaimChecker(Down), sensitive_checker=HaikuSensitiveChecker(Down))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     r = ask(http, {"conversation_id": None, "message": "hi"})
     assert r.status_code == 502 and "sk-ant" not in r.text
@@ -214,7 +214,7 @@ def test_a_turn_that_runs_out_of_time_stops_calling_answers_502_and_writes_no_tu
     client = FakeAnthropic(gen=slow)
     client.with_options = lambda **kw: asked.append(kw["timeout"]) or client
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(),
-                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client),
+                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client),
                          extractor=HaikuClaimExtractor(client), turn_seconds=91.0)
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
     r = ask(http, {"conversation_id": None, "message": "hi"})
@@ -232,7 +232,7 @@ def test_an_unreachable_jwks_is_a_503_and_does_no_work(db_url):
 
     client = FakeAnthropic(reply="unused")
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)),
-                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
+                         embedder=FakeEmbedder(), expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client))
     http = TestClient(create_app(service, verifier=Unreachable()))
     r = ask(http, {"conversation_id": None, "message": "hi"})
     assert r.status_code == 503 and r.headers["retry-after"] == "5"

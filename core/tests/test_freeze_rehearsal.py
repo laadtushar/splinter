@@ -1328,14 +1328,14 @@ def _live_turn(db_url, client, winner) -> str:
     from splinter.store.database import Database
     from splinter.twin.ask import AskService
     from splinter.twin.caller import OwnerCaller
-    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker
     from splinter.twin.config import OwnerConfig
     from splinter.twin.expand import HaikuQueryExpander
     from splinter.twin.generate import ClaudeGenerator
 
     config = OwnerConfig.load(OWNER_A)
     svc = AskService(config=config, database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(winner),
-                     expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client),
+                     expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client),
                      extractor=HaikuClaimExtractor(client))
     caller = OwnerCaller(OWNER_A, claims(OWNER_A))
     turn = svc.ask(caller, None, "a live chat about the weekend", dt(2026, 9, 15, tzinfo=timezone.utc)).turn_id
@@ -1596,7 +1596,7 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
     from splinter.store.database import Database
     from splinter.store.postgres import PostgresRecordStore
     from splinter.twin.ask import AskService
-    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker
     from splinter.twin.expand import HaikuQueryExpander
     from splinter.voice import generate as vg
     from twin_ask_fixtures import config
@@ -1644,7 +1644,7 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
         client = FakeAnthropic()
         gen = vg.LocalGenerator("/models/Qwen3-4B-Base", str(adapter), backend=Text())
         return AskService(config=config(OWNER_A), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=embedder,
-                          expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client),
+                          expander=HaikuQueryExpander(client), generator=gen, checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client),
                           extractor=HaikuClaimExtractor(client), frozen=frozen)
 
     claims_json = priv / "claims_arms.json"

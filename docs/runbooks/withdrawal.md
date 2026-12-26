@@ -78,5 +78,5 @@ The study's own arms hold no such row: with its default dates the export leaves 
 ## 6. Record it
 
 1. In the private note: date, Grant id, which route (button or Owner), the printed result row, the dump decision, and what step 5 found. Done when it exists.
-2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `python3 scripts/leak_guard.py` passes.
+2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes.
 3. Reply to the Grantee: withdrawn, what was erased, what was not (step 4), the date the last backup copy expires, and whether a version of the model is trained again without them (step 5). Done when sent and logged.

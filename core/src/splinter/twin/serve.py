@@ -63,7 +63,7 @@ from .cors import web_origins_from_env
 from .ask import AskService
 from .auth import TokenVerifier
 from .brief import brief_from_env
-from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+from .claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker
 from .config import OwnerConfig
 from .expand import HaikuQueryExpander
 from .generate import ClaudeGenerator
@@ -94,6 +94,7 @@ def build_app():
                          embedder=embedder_for(config),  # CPU, in-process, self-hosted only (S9): loaded once at start
                          expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
+                         sensitive_checker=HaikuSensitiveChecker(client),
                          mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),  # re-read every turn
                          brief=brief_from_env(os.environ), turn_seconds=TURN_SECONDS)
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))

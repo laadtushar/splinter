@@ -651,7 +651,7 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
     from ..store.embedding import embedder_for
     from ..twin.ask import AskService
     from ..twin.brief import brief_from_env
-    from ..twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+    from ..twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker
     from ..twin.config import OwnerConfig
     from ..twin.expand import HaikuQueryExpander
     from ..twin.generate import ClaudeGenerator
@@ -667,7 +667,8 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
         database = EvaluationDatabase(os.environ["DATABASE_URL"], caller=evaluation_caller)
     return AskService(config=config, database=database, embedder=embedder_for(config),
                       expander=HaikuQueryExpander(client), generator=generator or ClaudeGenerator(client, model=config.generation_model),
-                      checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
+                      checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), sensitive_checker=HaikuSensitiveChecker(client),
+                      frozen=frozen, vault=vault,
                       mailer=mailer_from_env(os.environ, friend_chat=False),  # replays are real spend: the alerts apply
                       budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),
                       brief=brief_from_env(os.environ), style_layer=style_layer)  # SPLINTER_SELF_MODEL_BRIEF(+_SHA256): the sealed brief, as `serve` reads it
