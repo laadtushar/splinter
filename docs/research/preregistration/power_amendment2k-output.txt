@@ -41,27 +41,27 @@ C. H9 (exact McNemar, E0 at .65; between-arm correlation .3 and .7)
    alpha 0.0125, 150 items: +5 points 0.10 to 0.21; +10 points 0.45 to 0.87
    alpha 0.0125, 160 items: +5 points 0.11 to 0.23; +10 points 0.48 to 0.90
 
-D. H2a at 540 effective claims: 'alone' = the judge's verdicts; 'audit n' = also the audit's estimate, with n of the claims the judge
-   called supported read by the Owner. A true rate of .05 or more should not pass more often than alpha.
-    true judge catches  alone .05  audit 100  audit 200  alone .0125  audit 100  audit 200
-    0.05           1.0      0.041      0.041      0.041        0.008      0.008      0.007
-    0.05           0.8      0.253      0.089      0.047        0.085      0.030      0.016
-    0.05           0.6      0.727      0.093      0.052        0.443      0.056      0.019
-    0.06           1.0      0.003      0.003      0.003        0.000      0.000      0.000
-    0.06           0.8      0.060      0.017      0.006        0.014      0.004      0.001
-    0.06           0.6      0.428      0.034      0.009        0.184      0.015      0.003
-    0.08           1.0      0.000      0.000      0.000        0.000      0.000      0.000
-    0.08           0.8      0.001      0.000      0.000        0.000      0.000      0.000
-    0.08           0.6      0.061      0.002      0.000        0.013      0.000      0.000
-    0.01           1.0      1.000      1.000      1.000        1.000      1.000      1.000
-    0.01           0.8      1.000      0.949      0.999        1.000      0.815      0.983
-    0.01           0.6      1.000      0.915      0.994        1.000      0.667      0.947
-    0.02           1.0      0.985      0.985      0.986        0.918      0.918      0.920
-    0.02           0.8      0.998      0.739      0.926        0.985      0.657      0.798
-    0.02           0.6      1.000      0.632      0.854        0.999      0.446      0.651
-    0.03           1.0      0.729      0.729      0.725        0.446      0.446      0.447
-    0.03           0.8      0.933      0.520      0.591        0.770      0.417      0.391
-    0.03           0.6      0.995      0.359      0.504        0.961      0.285      0.296
+D. H2a on 699 claims in 233 replies, design effect 1.3, 8,000 simulations: 'alone' = the judge's verdicts; '2k' = also the estimate with the Owner's
+   check of 200 of the claims the judge called supported. A true rate of .05 or more should not pass more often than alpha.
+    true judge catches  alone .05   2k .05  alone .0125  2k .0125
+    0.05           1.0      0.042    0.042        0.011     0.011
+    0.05           0.8      0.261    0.054        0.107     0.018
+    0.05           0.6      0.754    0.058        0.524     0.021
+    0.06           1.0      0.004    0.004        0.001     0.001
+    0.06           0.8      0.063    0.008        0.019     0.003
+    0.06           0.6      0.453    0.011        0.239     0.003
+    0.08           1.0      0.000    0.000        0.000     0.000
+    0.08           0.8      0.002    0.000        0.000     0.000
+    0.08           0.6      0.069    0.000        0.018     0.000
+    0.01           1.0      1.000    1.000        1.000     1.000
+    0.01           0.8      1.000    0.995        1.000     0.972
+    0.01           0.6      1.000    0.982        1.000     0.932
+    0.02           1.0      0.978    0.978        0.913     0.913
+    0.02           0.8      0.997    0.896        0.983     0.750
+    0.02           0.6      1.000    0.820        0.999     0.634
+    0.03           1.0      0.711    0.711        0.479     0.479
+    0.03           0.8      0.938    0.583        0.806     0.369
+    0.03           0.6      0.996    0.501        0.975     0.304
 
 E. H3a's second condition: one-sided Fisher test that the Twin declines a larger share of 320 must-abstain than of 320 answerable questions
    declines must-abstain  declines answerable  power .05  power .0125

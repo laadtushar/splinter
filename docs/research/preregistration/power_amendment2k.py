@@ -16,7 +16,7 @@ import numpy as np
 import power
 import power_amendment1g as elic
 import power_h5
-from scipy import stats
+from scipy import special, stats
 
 SEED = 20261226
 ALPHAS = (0.05, 0.0125)
@@ -63,24 +63,33 @@ def h1(m, nsim=20000, k=9, n=50):
     return [np.mean((t.pvalue < 2 * a) & (t.statistic > 0)) for a in ALPHAS] + [np.mean((mu - 0.4 > crit * se) & (0.6 - mu > crit * se)), mu.mean()]
 
 
-def two_phase(flagged, audited, missed, n_eff):
-    """2k's estimate: the judge's flags as they stand, plus the share of misses in a seeded sample of the rest. (rate, p of H0: rate >= .05)."""
-    rest = n_eff - flagged
-    miss = missed / audited
-    rate = (flagged + rest * miss) / n_eff
-    var = rate * (1 - rate) / n_eff + (rest / n_eff) ** 2 * miss * (1 - miss) / audited
-    n_star = np.where(var > 0, np.minimum(rate * (1 - rate) / np.where(var > 0, var, 1), n_eff), n_eff)
-    p = stats.binom.cdf(np.floor(n_star * rate), np.round(n_star).astype(int), 0.05)
-    return rate, p
+def upper_p(y, m, p0=0.05):
+    """The registered p of H0: rate >= p0 (Korn-Graubard effective n, replies as clusters), one study per row of `y` and `m`, as `splinter.eval.intervals`."""
+    k, total = y.shape[1], m.sum(1)
+    rate = y.sum(1) / total
+    var = k / (k - 1) * ((y - rate[:, None] * m) ** 2).sum(1) / total**2
+    n = np.where(var > 0, np.minimum(total, rate * (1 - rate) / np.where(var > 0, var, 1)), total)
+    return special.betainc(n - n * rate, n * rate + 1, 1 - p0)
 
 
-def h2a(true, catches, audited, sims=40000, n_eff=540):
+def h2a(true, catches, audited=200, sims=8000, replies=233, per=3, deff=1.3):
+    """Share of studies that pass on the judge's verdicts alone, and with 2k's check, at each alpha. Unsupported claims cluster in replies (beta-binomial,
+    design effect `deff`); the judge catches a share `catches` of them and flags nothing else; the Owner reads `audited` of the claims it called
+    supported, and each miss found counts for the claims it stands for (`splinter.eval.h2a_check`)."""
     rng = np.random.default_rng([SEED, int(1000 * true), int(100 * catches), audited])
-    flagged = rng.binomial(n_eff, true * catches, sims)
-    alone = stats.binom.cdf(flagged, n_eff, 0.05)
-    missed = rng.binomial(audited, true * (1 - catches) / (1 - true * catches), sims)
-    _, both = two_phase(flagged, audited, missed, n_eff)
-    return [f(a) for a in ALPHAS for f in (lambda a: (alone < a).mean(), lambda a: (np.maximum(alone, both) < a).mean())]
+    icc = (deff - 1) / (per - 1)
+    a, b, passed = true * (1 - icc) / icc, (1 - true) * (1 - icc) / icc, np.zeros((2, 2))
+    for _ in range(sims // 500):
+        bad = rng.random((500, replies, per)) < rng.beta(a, b, (500, replies))[..., None]
+        flagged = bad & (rng.random(bad.shape) < catches)
+        order = np.where(flagged, 2.0, rng.random(bad.shape)).reshape(500, -1)
+        read = (order <= np.partition(order, audited - 1, 1)[:, audited - 1, None]).reshape(bad.shape)
+        weight = (~flagged).sum((1, 2)) / audited
+        m, y = np.full((500, replies), float(per)), flagged.sum(2).astype(float)
+        alone = upper_p(y, m)
+        both = np.maximum(alone, upper_p(y + weight[:, None] * (read & bad).sum(2), m))
+        passed += [[(p < x).sum() for p in (alone, both)] for x in ALPHAS]
+    return (passed / (sims // 500 * 500)).ravel()
 
 
 def fisher(p_must, p_ans, n1=320, n2=320, sims=4000):
@@ -114,13 +123,13 @@ def main():
     for a in ALPHAS:
         for n in (150, 160):
             print(f"   alpha {a}, {n} items: " + "; ".join(f"+{int(100 * d)} points {elic.power(n, 0.65, d, 0.3, a):.2f} to {elic.power(n, 0.65, d, 0.7, a):.2f}" for d in (0.05, 0.10)))
-    print("\nD. H2a at 540 effective claims: 'alone' = the judge's verdicts; 'audit n' = also the audit's estimate, with n of the claims the judge")
-    print("   called supported read by the Owner. A true rate of .05 or more should not pass more often than alpha.")
-    print(f"   {'true':>5} {'judge catches':>13} {'alone .05':>10} {'audit 100':>10} {'audit 200':>10} {'alone .0125':>12} {'audit 100':>10} {'audit 200':>10}")
+    print("\nD. H2a on 699 claims in 233 replies, design effect 1.3, 8,000 simulations: 'alone' = the judge's verdicts; '2k' = also the estimate with the Owner's")
+    print("   check of 200 of the claims the judge called supported. A true rate of .05 or more should not pass more often than alpha.")
+    print(f"   {'true':>5} {'judge catches':>13} {'alone .05':>10} {'2k .05':>8} {'alone .0125':>12} {'2k .0125':>9}")
     for true in (0.05, 0.06, 0.08, 0.01, 0.02, 0.03):
         for catches in (1.0, 0.8, 0.6):
-            x, y = h2a(true, catches, 100), h2a(true, catches, 200)
-            print(f"   {true:>5.2f} {catches:>13.1f} {x[0]:>10.3f} {x[1]:>10.3f} {y[1]:>10.3f} {x[2]:>12.3f} {x[3]:>10.3f} {y[3]:>10.3f}")
+            v = h2a(true, catches)
+            print(f"   {true:>5.2f} {catches:>13.1f} {v[0]:>10.3f} {v[1]:>8.3f} {v[2]:>12.3f} {v[3]:>9.3f}")
     print("\nE. H3a's second condition: one-sided Fisher test that the Twin declines a larger share of 320 must-abstain than of 320 answerable questions")
     print(f"   {'declines must-abstain':>21} {'declines answerable':>20} {'power .05':>10} {'power .0125':>12}")
     for a, b in ((1.0, 1.0), (0.6, 0.6), (0.6, 0.5), (0.6, 0.45), (0.6, 0.4), (0.8, 0.6)):
