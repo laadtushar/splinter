@@ -43,8 +43,9 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1300,7 +1301,7 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     out_dir = priv / "export"
     export_args = ["--out", out_dir, "--frozen", early.manifest, "--expect-sha256", early.sha, "--owner-id", OWNER_A, "--claims-json", claims_json,
                    "--validation-start", "2026-01-01"]
-    rc, _, err = run(exp.main, [*export_args[:2], "--frozen", tmp_path / "none.json", *export_args[6:]])
+    rc, _, err = run(exp.main, [*export_args[:2], "--frozen", tmp_path / "none.json", *export_args[4:]])
     assert rc == 1 and "frozen" in err and not out_dir.exists()
     rc, _, err = run(exp.main, [*export_args[:4], "--expect-sha256", "0" * 64, *export_args[6:]])
     assert rc == 1 and "refusing to export" in err and not out_dir.exists()
@@ -1458,6 +1459,8 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     assert "splinter.eval.leak_audit" in modules
     for cmd in cmds:
         module, args = _module_and_args(cmd)
+        # the one placeholder a parser reads as a date: the Owner replaces it with a day before the command can run
+        args = ["2026-05-01" if a == "PASTE_THE_FIRST_DAY_OF_THE_VALIDATION_WINDOW" else a for a in args]
         _parses(module, args, monkeypatch)
 
 
@@ -1678,6 +1681,49 @@ def test_an_elicitation_arm_runs_end_to_end_on_the_synthetic_records(early, db_u
 # --- the runbook's own command lines, in its order, on one dataset ------------------------------------------------------
 
 LAPTOP = REPO / "docs" / "runbooks" / "laptop-training.md"
+
+
+@DB
+def test_step_3bs_commands_load_both_files_and_its_count_matches_the_private_files(early, db_url, tmp_path, monkeypatch):
+    """Step 3's `cat`, step 3b's two loads and its two count lines, on the synthetic Records plus invented work calls."""
+    psycopg = pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
+    from splinter.store import load
+
+    text = RUNBOOK.read_text(encoding="utf-8")
+    priv = tmp_path / "splinter-data"
+    priv.mkdir()
+    shutil.copy(early.priv / "ingested.jsonl", priv / "ingested_general.jsonl")
+    when = datetime(2026, 3, 2, 9, 0, tzinfo=UTC)
+    jsonl(priv / "ingested_work.jsonl", [
+        {"source_kind": "call", "event_date": (when + timedelta(minutes=n)).isoformat(), "author": "owner", "thread": "synthetic-call",
+         "text": f"invented remark number {n} in a work call", "quotable": True, "trainable": True,
+         "content_hash": content_hash("call", "synthetic-call", "owner", when + timedelta(minutes=n),
+                                      f"invented remark number {n} in a work call").hex()} for n in range(2)])
+    env = {"PRIV": str(priv), "OWNER_ID": OWNER_A}
+    shell = lambda line: subprocess.run(["bash", "-ec", line], env=os.environ | env, check=True, capture_output=True, text=True).stdout  # noqa: E731
+    shell(re.search(r'^cat "\$PRIV/ingested_general\.jsonl".*$', text, flags=re.M).group(0))
+    monkeypatch.setenv("SPLINTER_ADMIN_DATABASE_URL", db_url)
+    loads = [x[1] for x in _lines(text) if x[0] == "cmd" and x[1][2:3] == ["splinter.store.load"] and "ingested_" in x[1][4]]
+
+    def load_both() -> list[dict]:
+        out = []
+        for tokens in loads:
+            rc, printed, err = run(load.main, [_expand(t, env) for t in tokens[3:]])
+            assert rc == 0, err
+            out.append(json.loads(printed.strip().splitlines()[-1]))
+        return out
+
+    first = load_both()
+    assert [r["facet"] for r in first] == ["general", "work"] and first[1]["new"] == 2 and first[0]["new"] > 0
+    assert [r["new"] for r in load_both()] == [0, 0]  # step 3b's done-when
+    query = re.search(r'-At -c "(select count\(\*\) from records\.record [^"]*)"', text).group(1)
+    lines = int(shell(re.search(r'^wc -l < "\$PRIV/ingested\.jsonl"$', text, flags=re.M).group(0)))
+    with psycopg.connect(db_url, autocommit=True) as c:
+        assert c.execute(_expand(query, env)).fetchone()[0] == lines
+        c.execute("insert into records.record (id, owner_id, event_date, author, thread, text, source_kind, facet_id, quotable, trainable, "
+                  "owner_correction) values (%s, %s, %s, 'owner', 'owner-correction-x', 'invented correction', 'owner_correction', 'general', "
+                  "false, false, true)", [b"\x01" * 32, OWNER_A, when])
+        assert c.execute(_expand(query, env)).fetchone()[0] == lines  # a correction the store wrote itself is not counted
 # What `early` already ran through the same CLIs, at sizes that fit the synthetic world: steps 3 to 10, the brief and the selection.
 DONE_BY_EARLY = {"splinter.eval.freeze_input": 1, "splinter.eval.testset": 0, "splinter.eval.devset": 0, "splinter.eval.must_abstain": 0,
                  "splinter.eval.self_model_brief": 0, "splinter.eval.questions": 0, "splinter.eval.frozen_qa": 0}
@@ -1741,6 +1787,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     from splinter.eval import mqa_score
     from splinter.store import embedding as emb
     from splinter.store.database import Database
+    from splinter.store.postgres import PostgresRecordStore
     from splinter.twin import grants
     from splinter.twin.leak import FLAG_OUTCOMES
     from splinter.voice import audit as au
@@ -1750,7 +1797,7 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     from test_friend_gate import post
     from twin_ask_fixtures import contract
 
-    psycopg = _db_world(db_url, early)
+    psycopg = pytest.importorskip("psycopg", reason="database tests need the `db` extra: pip install -e '.[db]'")
     priv = tmp_path / "splinter-data"
     priv.mkdir()
     for name in EARLY_FILES:  # steps 3 to 13's outputs, under the names the runbook gives them
@@ -1795,7 +1842,10 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
     env = {"PRIV": str(priv), "SPLINTER_OWNER_CONFIG_DIR": str(cfg), "OWNER_ID": OWNER_A, "BASE_MODEL": str(base_model),
            "SPLINTER_ADMIN_DATABASE_URL": db_url, "SHA": early.sha, "DEV_SHA": early.dev_sha, "QA_SHA": early.qa_sha,
            "TOPICS_SHA": early.topics_sha, "ABSTAIN_SHA": early.abstain_sha, "BRIEF_SHA": early.brief_sha, "WINNER_REVISION": REVISION,
-           "OPINION_AS_OF": "2026-12-20T09:00:00+00:00"}
+           "OPINION_AS_OF": "2026-12-20T09:00:00+00:00",
+           # step 2's rule: the first day of the manifest's month T, minus 42 days
+           "VALIDATION_START": (date.fromisoformat(json.loads(early.manifest.read_text(encoding="utf-8"))["t"] + "-01")
+                                - timedelta(weeks=6)).isoformat()}
     claims_json = priv / "owner_claims.json"  # step 2
     claims_json.write_text(json.dumps(claims(OWNER_A)), encoding="utf-8")
     jsonl(priv / "opinion_authored.jsonl", [{"prompt": f"what do you think of synthetic topic {k}", "answer": f"SYNTHETIC-ANSWER {k}"}
@@ -1853,6 +1903,15 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
 
     def laptop_cmds(module):
         return [c for c in laptop if c[2:3] == [module]]
+
+    # step 3b, the runbook's own commands: this world has no work calls, so the work file is empty and its load is skipped
+    shutil.copy(priv / "ingested.jsonl", priv / "ingested_general.jsonl")
+    (priv / "ingested_work.jsonl").touch()
+    loads = [x[1] for x in steps if x[0] == "cmd" and x[1][2:3] == ["splinter.store.load"] and "ingested_" in x[1][4]]  # not step 25's
+    assert len(loads) == 2 and "--facet" in loads[1]
+    command(loads[0])
+    with psycopg.connect(db_url, autocommit=True) as c:  # the index as it was before the freeze: every unit embedded
+        PostgresRecordStore(c, OWNER_A, embedder=FakeEmbedder("fake/before-s9")).build_index(FakeEmbedder("fake/before-s9"))
 
     start = next(i for i, x in enumerate(steps) if x[0] == "cmd" and x[1][2:3] == ["splinter.eval.opinions"])
     for kind, *item in steps[:start]:  # step 2's variables and those set before step 10

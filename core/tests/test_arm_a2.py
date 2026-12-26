@@ -119,7 +119,9 @@ def test_the_scorer_computes_h3b_from_a3_and_a2_rows(tmp_path):
         files[arm] = p
     results = [r for p in files.values() for r in rp.load_results(p)]
     sealed = {a: sha256_file(p) for a, p in files.items()}
-    sheet, key, _ = g.mqa_sheets(results, TEXTS, sealed=sealed)
+    sheet, key, _ = g.mqa_sheets(results, TEXTS, sealed=sealed, exchanges={r: r for r in TEXTS})
+    assert all(k["exchanges"] == sorted(k["record_ids"]) for k in key)  # one item cites both Records, so it would join their exchanges
+    key = [k | {"exchanges": [k["item_id"]]} for k in key]  # three items of three exchanges
     by_row = {k["row_id"]: k["arm"] for k in key}
     filled = [r | {"label": "CORRECT" if by_row[r["row_id"]] == "A3" else "WRONG"} for r in sheet]
     joined = mqa_score.join(filled, key, [sealed["A3"], sealed["A2"]], abstain=False, what="answerable")

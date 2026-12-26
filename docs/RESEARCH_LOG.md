@@ -1881,3 +1881,23 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED: `Detector` gives Presidio its own engine that does nothing (`NoOpNlpEngine`, added in 2.2.364, now the oldest version allowed). A test fails if any language model is loaded or downloaded.
 - CHECKED [Certain: run on the stored raw messages, December exports excluded]: the old and the new engine found the same spans in all 24,897 texts, repeats within a source left out (1,611 spans: 1411 names, 110 phone numbers, 79 emails, 11 addresses). So no stored Record or label changes. One `Detector` now needs about 650 MB less memory.
 - NOTE: the live service never builds a `Detector`, so it never made this download.
+
+## 2026-12-26: review, part 1: what comes before what
+
+A review of all work so far, from ten angles. This entry holds the faults in time order. All were found before the plan is filed and before any test set, training or reply exists.
+
+- FOUND [Certain: read in the stored sources]: WhatsApp prints minutes only, in all three files. Messages of one minute had the same time, and many of the Owner's share theirs with another person's, so a reply's prompt could have been a message sent after it. The files keep the true order. FIXED: each further message of a minute is stored one millisecond later, in the file's order. The id of a Record is still made from the printed time.
+- FOUND [Certain: counts of the documents' index]: a document was dated by its creation, though its text is as it was when last changed. 73 documents; 8 were changed more than a day after they were made. If the test period starts in March 2026, exactly one was made before it and changed in it, so its later facts would have counted as known before. FIXED: a document is dated by its last change.
+- FOUND: the test period starts at the first instant of a month, but the freeze counted that month in each message's own time zone and the training export in UTC. A message in the first hours of the month could be test text to one and training text to the other. FIXED: UTC everywhere.
+- FOUND: a question asked "before the answer was given" counts not knowing as right. Nobody checked that the answer had not been said earlier too. FIXED: the Owner marks this when reviewing each question (`said_before`), and such a question is never asked that way.
+- FOUND: a test reply whose words an earlier message of the Owner's already holds can be handed back by retrieval, which no arm without retrieval can do. The comparison of 2026-12-24 looked at training text only, and it missed a reply sent again inside a longer message. FIXED: both are flagged, and H1 and H2a are reported a second time without the flagged items.
+- LIMITATION: a reply that the Owner had sent earlier split over two messages is not found.
+- NEXT: the stored WhatsApp and document Records are written again with their new times, and the plan says all this in its next amendment.
+
+## 2026-12-26: review, part 4: one memory question per conversation
+
+- FOUND [Certain: the project's own builder, sheet and scorer run on invented chats]: the plan resamples memory questions by source exchange, because questions about one exchange rise and fall together. The scorer took the "exchange" from the key's record ids, and a key holds only the answer Record. So every question was its own exchange. In one invented world 320 questions came from 218 exchanges, and the scorer counted 320. The entry of 2026-12-20 that says "the cluster is the source exchange, taken from the key row's record ids" was wrong.
+- EFFECT [Certain on the simulation; the correlation in real data is unknown]: at a true difference of exactly -5 points and nominal .05, H3b would have passed .069 to .116 of the time in that world, and .138 to .200 if questions came in fours. Resampled by exchange, as registered, it passes .051 to .065. H3a's McNemar test has the same weakness: at Holm's first step (.0125) it passed .021 to .038 of the time instead of .010.
+- DECISION: the answerable draw now takes one Record per exchange, picked by the seed (`testset.one_per_exchange`, which the Counterpart sample already did). A future-leak item is never drawn from an exchange that an Owner-written item uses. Owner-written items may still share one, because the Owner chooses them; the manifest counts them (`sharing_an_exchange`) and the guide asks for different conversations.
+- DECISION: the sheet's key now names each row's exchanges, read from the Records file, and the scorer joins rows that share one into one cluster. A key without them is refused. The memory-QA manifest's version is 3.
+- CHECKED: nothing real was scored with the old rule. No manifest, reply or label from real data exists.

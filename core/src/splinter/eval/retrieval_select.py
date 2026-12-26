@@ -75,6 +75,7 @@ from ..private_files import PublicRepoError, read_rows, refuse_public_repo, writ
 from .devset import frozen_t, load_verified_dev
 from .frozen import FreezeError, is_sha256, load_verified
 from .retrieval_bench import HYBRID, Item, Record, run, smoke_dataset
+from .strata import utc_month
 
 S9_MODELS = ("Qwen/Qwen3-Embedding-0.6B", "BAAI/bge-m3", "intfloat/multilingual-e5-large-instruct")
 S9_UNITS = ("message", "exchange", HYBRID)
@@ -92,7 +93,6 @@ NOT_A_RESULT = "NOT A RESULT: synthetic smoke dataset, wiring check only; says n
 DESCRIPTIVE = "DESCRIPTIVE, NOT USED FOR SELECTION"
 JSON_NAME, MD_NAME = "retrieval_selection.json", "retrieval_selection.md"
 FROZEN_JSON_NAME, FROZEN_MD_NAME = "retrieval_frozen_descriptive.json", "retrieval_frozen_descriptive.md"
-_LATEST_ZONE_SECONDS = 14 * 3600  # UTC+14: an instant earlier than T minus this is before T in every time zone
 WINNER_RULE = (
     "Chosen on the pre-T development set only; the frozen set is descriptive. "
     "Primary metric recall@10 of the fused (rrf) system. Leader = highest mean (ties: higher MRR@10, then the order "
@@ -177,17 +177,17 @@ def frozen_inputs(manifest_path, expected_sha256, corpus_path, items_path=None) 
 
 def _before_t(row: dict, t: str, no: int) -> bool:
     """Whether a corpus line is provably dated before T: by its `event_date` month (the freeze builder's own test), or
-    by `ts` against the first instant of T in the latest time zone (UTC+14). Neither: refuse (fail closed)."""
+    by `ts` against the first instant of T in UTC. Neither: refuse (fail closed)."""
     if isinstance(row.get("event_date"), str):
         try:
             d = datetime.fromisoformat(row["event_date"])
         except ValueError:
             raise InputError(f"corpus line {no}: event_date is not ISO 8601") from None
-        return f"{d.year:04d}-{d.month:02d}" < t
+        return utc_month(d) < t
     ts = row.get("ts")
     if isinstance(ts, (int, float)) and not isinstance(ts, bool):
         year, month = map(int, t.split("-"))
-        return ts < datetime(year, month, 1, tzinfo=timezone.utc).timestamp() - _LATEST_ZONE_SECONDS
+        return ts < datetime(year, month, 1, tzinfo=timezone.utc).timestamp()
     raise InputError(f"corpus line {no}: the dev run needs event_date or ts on every Record to keep post-T Records out")
 
 

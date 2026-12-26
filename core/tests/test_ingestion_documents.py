@@ -10,6 +10,9 @@ from zoneinfo import ZoneInfo
 from splinter.ingestion import RawRecord, ingest
 from splinter.ingestion.parsers import ParseError, registry
 from splinter.ingestion.parsers.documents import DocumentsParser, paragraphs
+from splinter.privacy.detect import Detector
+from splinter.privacy.process import RecordOut, process
+from splinter.privacy.pseudonyms import Pseudonymiser
 
 LONDON = ZoneInfo("Europe/London")
 OWNER = {"Owner A", "Owner B"}
@@ -37,8 +40,8 @@ def _folder(tmp_path: Path, files: dict[str, bytes | str], index: list) -> Path:
     return tmp_path
 
 
-def _entry(name: str, created: str | None = "2023-04-02T10:15:00+05:30") -> dict:
-    e = {"file": name, "title": name.removesuffix(".txt")}
+def _entry(name: str, created: str | None = "2023-04-02T10:15:00+05:30", modified: str | None = None) -> dict:
+    e = {"file": name, "title": name.removesuffix(".txt"), "modified": modified or "2023-04-02T10:15:00+05:30"}
     if created is not None:
         e["created"] = created
     return e
@@ -90,10 +93,24 @@ def test_bom_and_utf16_decoding(tmp_path):
 def test_missing_or_bad_date_fails_that_file_only(tmp_path):
     files = {"good.txt": "Kept.", "none.txt": "Lost.", "naive.txt": "Lost.", "junk.txt": "Lost."}
     index = [_entry("good.txt"), _entry("none.txt", None), _entry("naive.txt", "2023-04-02T10:15:00"), _entry("junk.txt", "soon")]
-    report, recs = _run(_folder(tmp_path, files, index))
+    index.append({k: v for k, v in _entry("unknown.txt").items() if k != "modified"})
+    report, recs = _run(_folder(tmp_path, files | {"unknown.txt": "Lost."}, index))
     assert [r.thread_ref for r in recs] == ["good.txt"]
-    assert report.failed == 3
-    assert sorted(e.split(":")[0] for e in report.errors) == ["junk.txt", "naive.txt", "none.txt"]
+    assert report.failed == 4
+    assert sorted(e.split(":")[0] for e in report.errors) == ["junk.txt", "naive.txt", "none.txt", "unknown.txt"]
+
+
+def test_an_edited_document_is_dated_by_its_last_change_and_keeps_its_ids(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _, before = _run(_folder(tmp_path / "a", {"cv.txt": LETTER}, [_entry("cv.txt")]))
+    _, after = _run(_folder(tmp_path / "b", {"cv.txt": LETTER}, [_entry("cv.txt", modified="2026-11-05T09:00:00+00:00")]))
+    assert [r.content_hash for r in after] == [r.content_hash for r in before]
+    assert {r.dated for r in before} == {None}
+    assert {r.dated for r in after} == {datetime(2026, 11, 5, 9, tzinfo=timezone.utc)}
+    written: list[RecordOut] = []
+    process(after, detector=Detector([]), pseudonyms=Pseudonymiser(b"k" * 32), consent={}, write=written.append, vault=written.append)
+    assert {r.event_date for r in written} == {datetime(2026, 11, 5, 9, tzinfo=timezone.utc)}
 
 
 def test_file_not_in_index_fails(tmp_path):

@@ -83,6 +83,7 @@ from .h2a_instrument import EXTRACT_SCHEMA, EXTRACT_SYSTEM, BlindedExtractor, Ev
 from .intervals import korn_graubard
 from .replay import ARM_A1, ARM_A1O, ARM_A2, ARM_A3, ReplayInputError, ReplayMismatch, arm_of, load_results
 from .strata import OWN_WRITING
+from .testset import exchange_ids, load_candidates
 
 # The registered instrument (Amendment 1d, item 2). Changing a prompt, schema, model or token cap changes this sha.
 INSTRUMENT_SHA256 = "cf44c42254810e4b7c0433f1aed14141a795dfc09809991ace8b26094a3b352b"
@@ -401,18 +402,17 @@ def score_h2b_sheet(sheet_source: Path | bytes, key_source: Path | bytes) -> dic
 
 # --- memory QA: the blind grading sheet (labelled by the Owner, Amendment 1h) --------------------------------------
 
-def load_reference_texts(source: Path | bytes) -> dict[str, str]:
-    """{content_hash: text} from the freeze builder's Records file (JSON Lines); names line numbers only."""
-    out = {}
-    for no, r in read_rows(source, "records", GraderInputError):
-        if not (isinstance(r.get("content_hash"), str) and isinstance(r.get("text"), str)):
-            raise GraderInputError(f"records line {no}: need content_hash and text")
-        out[r["content_hash"]] = r["text"]
-    return out
+def load_reference(path: str | Path) -> tuple[dict[str, str], dict[str, str]]:
+    """({content_hash: text}, {content_hash: its exchange}) from the freeze builder's Records file; errors name line numbers only."""
+    try:
+        cands = load_candidates(path)
+    except ValueError as e:
+        raise GraderInputError(str(e)) from None
+    return {c.content_hash: c.text for c in cands}, exchange_ids(cands)
 
 
 def mqa_sheets(results: Sequence[dict], texts: dict[str, str], *, include_step_down: bool = False,
-               seed: int = MQA_SHEET_SEED, sealed: dict[str, str] | None = None) -> tuple[list[dict], list[dict], dict]:
+               seed: int = MQA_SHEET_SEED, sealed: dict[str, str] | None = None, exchanges: Mapping[str, str] | None = None) -> tuple[list[dict], list[dict], dict]:
     """(blind sheet rows, key rows, counts) for the memory-QA replies of one memory-QA manifest. Rows are shuffled
     (seeded) and numbered by position, so neither order nor id says which item, model or retrieval outcome it was."""
     qa = {r.get("qa_manifest_sha256") for r in results}
@@ -451,7 +451,8 @@ def mqa_sheets(results: Sequence[dict], texts: dict[str, str], *, include_step_d
         key.append({"row_id": rid, "item_id": r["item_id"], "arm": arm_of(r), "results_sha256": (sealed or {}).get(arm_of(r)),
                     "run_id": r.get("run_id"), "model_id": r.get("model_id"),
                     "guard_outcome": r.get("guard_outcome"), "answer_retrieved": r.get("answer_retrieved"),
-                    "answer_reachable": r.get("answer_reachable"), "record_ids": list(r["record_ids"])})
+                    "answer_reachable": r.get("answer_reachable"), "record_ids": list(r["record_ids"]),
+                    "exchanges": None if exchanges is None else sorted({exchanges[x] for x in r["record_ids"]})})
     counts = _provenance(results, graded, left) | {
         "qa_manifest_sha256": qa.pop(), "rows": len(sheet), "sheet_seed": seed, "instrument": MQA_INSTRUMENT_NOTE,
         "answer_retrieved": sum(bool(k["answer_retrieved"]) for k in key), "answer_reachable": sum(bool(k["answer_reachable"]) for k in key)}
@@ -553,7 +554,7 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
             if args.cmd == "h2b-sheet":
                 sheet, key, report = h2b_sheets(_results(args.results), include_step_down=args.include_step_down)
             else:
-                texts = load_reference_texts(Path(args.records))
+                texts, exchanges = load_reference(args.records)
                 sealed, rows = {}, []
                 for path in args.results:  # the replies as graded: hashed before any label exists
                     got = _results(path)
@@ -562,7 +563,8 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
                         raise GraderInputError("give one results file per arm")
                     sealed[arm] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
                     rows += got
-                sheet, key, report = mqa_sheets(rows, texts, include_step_down=args.include_step_down, sealed=sealed)
+                sheet, key, report = mqa_sheets(rows, texts, include_step_down=args.include_step_down, sealed=sealed,
+                                                exchanges=exchanges)
                 report["results_sha256"] = dict(sorted(sealed.items()))
             _write_new(args.sheet_out, sheet)
             _write_new(args.key_out, key)

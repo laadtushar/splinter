@@ -648,8 +648,8 @@ def _arm_paths(values: Sequence[str], ap: argparse.ArgumentParser) -> dict[str, 
     return out
 
 
-def _write(path: Path, data: dict) -> None:
-    write_private(path, (json.dumps(data, indent=1, ensure_ascii=False, allow_nan=True) + "\n").encode("utf-8"), replace=True)
+def _write(path: Path, data: dict, *, replace: bool) -> None:
+    write_private(path, (json.dumps(data, indent=1, ensure_ascii=False, allow_nan=True) + "\n").encode("utf-8"), replace=replace)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -674,8 +674,10 @@ def main(argv: list[str] | None = None) -> int:
     replies = _arm_paths(args.replies, ap)
     try:
         if args.cmd == "seal":
+            if args.out.exists():  # a seal fixes the reply files before the answers are opened: never replaced
+                raise DecisionsError(f"{args.out.name} already exists; outputs are never overwritten")
             data = seal(replies, {"baseline": args.h6a_baseline, "best": args.h6a_best, "items": args.h6_items})
-            _write(args.out, data)
+            _write(args.out, data, replace=False)
             print(json.dumps({"sealed": len(data["sealed_replies"]), "seal_sha256": sha256_file(args.out)}))
             return 0
         sealed = json.loads(args.seal.read_text(encoding="utf-8"))
@@ -704,7 +706,7 @@ def main(argv: list[str] | None = None) -> int:
             report = {k: v for k, v in report.items() if not k.endswith(("_family_input", "_family_not_run", "_family_note"))} | sensitivity
         if args.h10a_report is not None:
             report["h10a_report_sha256"] = sha256_file(args.h10a_report)
-        _write(args.report_out, report)
+        _write(args.report_out, report, replace=True)
         printed = {h: {k: report["tests"][h].get(k) for k in ("difference", "p_holm", "passed", "falsified", "scored")
                        if k in report["tests"][h]} for h in FAMILY}
         printed |= {k: report[k] for k in ("primary_family_input", "secondary_family_input") if k in report}

@@ -50,6 +50,29 @@ def _world_with_a_later_neighbour(tmp_path):
     return cands, load_verified(fpath, fsha), fpath, fsha
 
 
+def test_the_frozen_draw_takes_one_item_per_exchange(tmp_path):
+    """Three replies of the Owner in one exchange are three test items and at most one memory question: H3a's test treats items as
+    independent (review, 26 December 2026: 320 items came from 218 exchanges in an invented world)."""
+    cands = [replace(c, event_date=c.event_date.replace(tzinfo=timezone.utc)) for c in w.candidates()]
+    t = datetime(2026, 8, 4, 9, 0, tzinfo=timezone.utc)
+    burst = [w._cand(f"b{k}", t + timedelta(minutes=k), "b", k, f"answer number {k} with words in b thread") for k in range(3)]
+    cands += burst
+    ctx = exchange_context(cands)
+    assert all(len(ctx[b.content_hash]) == 2 for b in burst)
+    items = [manifest_item("style_pairwise", (c.relationship_class, c.channel, c.style_pool), [c.content_hash], ctx.get(c.content_hash, []), arm_seed=1)
+             for c in cands if c.thread.startswith("f") or c.thread == "b"]
+    fpath, fsha = w.write_frozen(tmp_path, {"version": 3, "t": w.T, "seed": 1, "floor": 5, "min_tokens": 3, "items": items})
+    freeze, picks = load_verified(fpath, fsha), set()
+    for seed in range(12):
+        s = frozen_qa.sample_anchors(cands, freeze, seed=seed, size=500)
+        ids = [rid for _, rid in s.anchors()]
+        exchanges = [min([rid, *ctx[rid]]) for rid in ids]
+        assert len(set(exchanges)) == len(exchanges) and s.excluded["same_exchange"] >= 2
+        assert s.pool_size + sum(s.excluded.values()) == s.test_items
+        picks |= {b.content_hash for b in burst} & set(ids)
+    assert len(picks) > 1  # the seed picks which one, not its place in the exchange
+
+
 def test_frozen_memory_qa_items_take_the_answerable_as_of_and_record_the_rule(tmp_path):
     cands, freeze, *_ = _world_with_a_later_neighbour(tmp_path)
     by = {c.content_hash: c for c in cands}
@@ -58,7 +81,7 @@ def test_frozen_memory_qa_items_take_the_answerable_as_of_and_record_the_rule(tm
     assert w.rid("g1") in ids
     qa = frozen_qa.build_frozen_qa_manifest(s, {rid: f"question {n}" for n, rid in enumerate(ids)})
     m = qa.manifest
-    assert m["version"] == frozen_qa.FROZEN_QA_VERSION == 2 and m["as_of_rule"] == ANSWERABLE_AS_OF_RULE
+    assert m["version"] == frozen_qa.FROZEN_QA_VERSION == 3 and m["as_of_rule"] == ANSWERABLE_AS_OF_RULE
     for it in m["items"]:
         (rid,) = it["record_ids"]
         want = answerable_as_of(by[rid].event_date, [by[n].event_date for n in it["context_ids"]])

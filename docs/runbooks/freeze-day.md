@@ -8,12 +8,15 @@ Follow this on the day the held-out test set is frozen and the S9 pipeline runs 
 
 Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/research/preregistration-draft.md` (§3 for the sampling and the guard, §7 for the timeline, Amendment 1e for where the embedding model is chosen). The decisions behind each tool are in `docs/RESEARCH_LOG.md` (the S9 and dev-set entries of 2026-12-19).
 
+**Which shell.** Every command here is for a Linux shell. On the Owner's Windows laptop that is WSL2: keep the clone and `$PRIV` on the Linux file system (for example under `~`), not under `/mnt/c`, where file modes are not kept and the Self-model brief is refused for loose permissions. Not tested on that laptop yet.
+
 **Who does what.** Steps 4, 8, 12, 17c, 19, 22, 23, 25, 26 and 27 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
 
-**Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below refuses an output path inside a checkout of the public repo, and refuses to overwrite an earlier output. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
+**Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below that writes a file refuses an output path inside a checkout of the public repo, except `results_tables` (its file holds aggregates only). Most refuse to overwrite an earlier output. These do not: a drafting, replay, extraction or runner command given an existing file of its own continues it; `decisions score` replaces its report; `twin.vignettes heldout` and the `ingestion` command of step 25 replace their outputs; and the `cp` and `>` lines replace without asking. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
 
 | File in `$PRIV` | Written by | Holds | Read by |
 |---|---|---|---|
+| `ingested_general.jsonl`, `ingested_work.jsonl`, `ingested.jsonl` | step 3 | the import output: everything but work calls, the work calls, and both | steps 3, 3b |
 | `records.jsonl`, `corpus.jsonl` | step 3 | every Record, with strata | steps 4 to 17 |
 | `roster.jsonl` | step 4 | one line per rater: code, group, the Grantee's `thread` values | steps 4, 5, 16, 17, 17b, 27 |
 | `assignment/assignment.jsonl`, `assignment/items_<arm>.jsonl` | step 16 | **private to the Owner, never to a rater**: which arm answers which rating prompt, and the items each arm replays for it (prompts, Record ids) | steps 17, 17b, 27 |
@@ -82,11 +85,12 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 
 ## Step 1. Set up the laptop
 
-Install the package with the extras the chain imports (run from `core/`; use a fresh virtual environment). `db` is psycopg and numpy (the store), `serve` brings the Anthropic client the replay and the grader use, `bench` brings sentence-transformers. Install the **CPU** build of torch first (`pip install torch --index-url https://download.pytorch.org/whl/cpu`), as `pyproject.toml` says: the CUDA build is several GiB larger and never used here.
+Install the package with the extras the chain imports (run from `core/`; use a fresh virtual environment). `db` is psycopg and numpy (the store), `serve` brings the Anthropic client the replay and the grader use, `bench` brings sentence-transformers. On the Owner's laptop, make the environment of `laptop-training.md` step 0 instead and skip this block: it has these extras, and the `--generator local` runs of steps 17 and later need its CUDA build of torch and its `train` extra. On a machine without a GPU (steps up to 16), install the **CPU** build of torch first, as `pyproject.toml` says: the CUDA build is several GiB larger.
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -e '.[db,serve,bench]'
+uv venv && source .venv/bin/activate
+uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+uv pip install -e '.[db,serve,bench]'
 ```
 
 What it costs, from `docs/research/embedding-cpu-benchmark.md` and the S9 log (measured on a 4-vCPU Xeon VM, fp32, 256-token passages; short messages may run at a different rate [Guessing]):
@@ -104,7 +108,7 @@ What it costs, from `docs/research/embedding-cpu-benchmark.md` and the S9 log (m
 | H2a validation (step 17c) | A3o replays 50 replies at the per-turn cost above, about $0.75 to $1.50; A3's 50 are local (the query expansion and claim check are still paid, not measured); then one extraction and one judge call for each of 100 replies (Haiku), not measured. The annotation is the Owner's time [Guessing: several hours] |
 | Grading (step 18) | one extraction and one judge call per reply (Haiku); cost and time not measured. Then the Owner's check of the judge: up to 300 claims, about two hours [Guessing] |
 
-Plan for one long day, or two: steps 13 to 15 run for hours and can run overnight. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
+Plan for one long day, or two, up to the sheets of step 19: steps 13 to 15 run for hours and can run overnight. The labelling (about 13 hours, a guess) and step 23's wait of at least 7 days come after it. Every long step is resumable or restartable (the re-embed commits per batch; the replay and the H2a extractions append per item; the bench is not resumable and restarts; question drafting resumes from its drafts file).
 
 The first run of a model downloads it, so steps 13 and 15 need the network once. After step 13 has downloaded the models, set `HF_HUB_OFFLINE=1` for the rest (step 2 shows where).
 
@@ -132,6 +136,7 @@ export QA_SHA=PASTE_THE_FROZEN_MEMORY_QA_SHA256_FROM_STEP_10
 export TOPICS_SHA=PASTE_THE_TOPICS_FILE_SHA256_FROM_STEP_9
 export ABSTAIN_SHA=PASTE_THE_MUST_ABSTAIN_SHA256_FROM_STEP_10
 export OPINION_AS_OF=PASTE_THE_TIME_NOTED_IN_STEP_8
+export VALIDATION_START=PASTE_THE_FIRST_DAY_OF_THE_VALIDATION_WINDOW   # steps 20 and 26: set it after step 4 gives T
 export OPINION_SHA=PASTE_THE_OPINION_MANIFEST_SHA256_FROM_STEP_10
 export BRIEF_SHA=PASTE_THE_SELF_MODEL_BRIEF_SHA256_FROM_STEP_11
 export BIO_SHA=PASTE_THE_BIO_SHA256_FROM_STEP_11B
@@ -150,7 +155,7 @@ export SPLINTER_REQUIRE_EMBEDDING_PIN=1   # the re-embed, the replay and the liv
 mkdir -p "$PRIV"
 # the service connection (the role the Twin runs as; row-level security sees the Owner) and the Owner's own admin connection:
 #   export DATABASE_URL=...                 (read by the replay, the grader and the export)
-#   export SPLINTER_ADMIN_DATABASE_URL=...  (read by the re-embed in step 14 only)
+#   export SPLINTER_ADMIN_DATABASE_URL=...  (read by the load in step 3b, the re-embed in step 14 and later steps that say so)
 #   export ANTHROPIC_API_KEY=...            (read by question and topic drafting in step 7, the Self-model brief in step 11, the replay and the H2a grader)
 #   export SPLINTER_VAULT_INDEX=...         (read by steps 17 and 17b for the replies raters read: the Vault index of deploy/README.md, with
 #   export SPLINTER_VAULT_INDEX_KEY=...      its key, or SPLINTER_VAULT_INDEX=none and no key to run without the Vault check on purpose)
@@ -158,12 +163,14 @@ mkdir -p "$PRIV"
 
 Replace `OWNER_ID` with the Owner's id, `CLASS_1` to `CLASS_3` with the required relationship classes of the Owner's config (step 4: friends one to one, professional, work) and pick your own seeds (the three above are examples; write the ones you use in the addendum). Use three different seeds: `SEED` for the freeze, `DEV_SEED` for the dev anchors and `MQA_SEED` for the frozen memory-QA anchors.
 
+`VALIDATION_START` is the first day of the validation window, the same window as the style training set: the last 6 weeks before T (`voice/export.py`'s `--validation-weeks`, default 6, allowed 4 to 8), so the first day of month T minus 42 days (for T = `2026-09`, `date -d '2026-09-01 -42 days' +%F` prints `2026-07-21`).
+
 Then write the Owner's verified JWT claims (the same JSON the Owner's other private tools take) to `$PRIV/owner_claims.json`: `{"role": "authenticated", "sub": "<Owner's user id>", "app_metadata": {"owner_id": "<OWNER_ID>"}}`. The replay, the export, the arm runners and the rating page read it.
 
 Record the exact version of every installed package: `pyproject.toml` gives ranges, and a library update can change a seeded result (numpy 2.5.0 did, RESEARCH_LOG 2026-12-22).
 
 ```bash
-python -m pip freeze > "$PRIV/environment.txt"
+uv pip freeze > "$PRIV/environment.txt"
 ```
 
 Do not upgrade a package between here and the last scoring step. If one must change, write a new `environment-<date>.txt` and say in the private note which steps ran on which.
@@ -174,7 +181,13 @@ Do not upgrade a package between here and the last scoring step. If one must cha
 
 First check that one rule sorted every message into Records or Vault (Amendments 2g and 2j). In the private data repo, with this repo's `core/src` on `PYTHONPATH`: `python scripts/check_labels.py`. It reads the coverage reports and no message. If it names a source, import that source again without `--keep-labels`, and only then go on.
 
-The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output (if there are several files, concatenate them first into `$PRIV/ingested.jsonl`; a repeated `content_hash` is refused). Every file must come from the same import program: until the freeze that is the import script in this Owner's private data repository, with `--source elicitation` in step 25 as the one exception. The public command names conversations differently, so a chat that went through both would be in the file twice with no id in common. This step and `python -m splinter.store.load` refuse such a file ("twice under two names"): drop the copy the other program made and run the step again. Work calls (`--source calls`) go into this file like every other source, but are loaded into the store from their own records file under their own Facet (`python -m splinter.store.load --facet work`): no friend's Grant holds it, so what colleagues said reaches no friend and no training set. The loader refuses them without `--facet`, and the Self-model brief (step 11) does not read them. Each ingestion run that made one of those files passes `--coverage "$PRIV/coverage/<a name of its own>.json"`: step 28 counts the sources from these reports and checks them against `ingested.jsonl`.
+The ingestion CLI's `records.jsonl` is not the freeze builder's input: it has no relationship class, style pool or per-thread order, and the retrieval bench reads a third shape (`id`, `thread`, `author`, `text`, `order`, a date). This step converts it, deterministically, for the Owner under `$OWNER_ID` (the relationship class comes from the config's `[relationship_classes]`). Give it the ingestion output as one file, `$PRIV/ingested.jsonl`, made from two (step 3b loads the two apart): the work calls' output (`--source calls`) is `$PRIV/ingested_work.jsonl`, and the output of every other source, concatenated, is `$PRIV/ingested_general.jsonl`. With no work calls, make the work file empty (`touch "$PRIV/ingested_work.jsonl"`). Then:
+
+```bash
+cat "$PRIV/ingested_general.jsonl" "$PRIV/ingested_work.jsonl" > "$PRIV/ingested.jsonl"
+```
+
+A repeated `content_hash` is refused. Every file must come from the same import program: until the freeze that is the import script in this Owner's private data repository, with `--source elicitation` in step 25 as the one exception. The public command names conversations differently, so a chat that went through both would be in the file twice with no id in common. This step and `python -m splinter.store.load` refuse such a file ("twice under two names"): drop the copy the other program made and run the step again. Work calls go into this file like every other source, but step 3b loads them into the store under their own Facet (`--facet work`): no friend's Grant holds it, so what colleagues said reaches no friend and no training set. The loader refuses them without `--facet`, and the Self-model brief (step 11) does not read them. Each ingestion run that made one of those files passes `--coverage "$PRIV/coverage/<a name of its own>.json"`: step 28 counts the sources from these reports and checks them against `ingested.jsonl`.
 
 ```bash
 python -m splinter.eval.freeze_input --records "$PRIV/ingested.jsonl" --owner-id "$OWNER_ID" --candidates-out "$PRIV/records.jsonl" --corpus-out "$PRIV/corpus.jsonl"
@@ -183,6 +196,24 @@ python -m splinter.eval.freeze_input --records "$PRIV/ingested.jsonl" --owner-id
 Read the printed counts. `own_writing` is the number of the Owner's documents, LinkedIn posts and LinkedIn comments: they form the registered class `own_writing` (the config cannot name it, since no Pseudonym maps to it). An Owner's reply takes the class of the other people in its thread (Amendment 2f); a thread with people of two classes needs its own label, the `thread` value, in `[relationship_classes]`. `unclassified` is the number of Records that get no class this way and are not own writing: they form a stratum of their own, so a large number means the config's map is incomplete. Threads in which nobody else's message was kept stay there and hold no test item. `by_style_pool` counts the style-pool stratum, which is derived from the channel by a fixed rule (Amendment 1f; `core/src/splinter/eval/strata.py`, shared with the live Twin's style pool): `casual_chat` (WhatsApp, Instagram), `professional` (Gmail, LinkedIn messages), `no_pool` (everything that never enters a pool). `owner_authored` is the number of the Owner's own Records, the only ones that can become style items.
 
 **Done when:** `check_labels.py` exits 0, the command exits 0, prints `"records": <N>` equal to the number of lines in `$PRIV/ingested.jsonl`, `own_writing` is above 0 (the class is required in step 4), and `unclassified` is 0 or a number you have decided to accept (write it in the private note).
+
+## Step 3b. Load the Records into the store
+
+Steps 14 to 18 search the store, not the files above. A store that holds only an older import would answer from older Records than the ones that are frozen. First the store must exist: `deploy/README.md` steps 1 to 4 (the Owner's config, the project, the migrations, the connection role). Then load both files with the Owner's admin connection (`SPLINTER_ADMIN_DATABASE_URL`, step 2). Loading a Record twice changes nothing. Skip the second command when the work file is empty.
+
+```bash
+python -m splinter.store.load --records "$PRIV/ingested_general.jsonl" --owner-id "$OWNER_ID"
+python -m splinter.store.load --records "$PRIV/ingested_work.jsonl" --owner-id "$OWNER_ID" --facet work
+```
+
+**Done when:** each command exits 0, a second run of each prints `"new": 0`, and these two lines print the same number (the query leaves out Owner corrections, which the store writes itself):
+
+```bash
+psql "$SPLINTER_ADMIN_DATABASE_URL" -At -c "select count(*) from records.record where owner_id = '$OWNER_ID' and source_kind <> 'owner_correction'"
+wc -l < "$PRIV/ingested.jsonl"
+```
+
+A higher count in the store means it holds a Record that is no longer in the private files: stop and find it before you go on. A lower count means a load was missed: run it.
 
 ## Step 4. Count, and choose T by the rule **[HUMAN]**
 
@@ -200,16 +231,18 @@ If a later amendment adds a required class, add one `--require` for it, and use 
 
 ## Step 5. Freeze the manifest
 
-Same flags as step 4, plus the seed and `--out`. It draws the stratified sample of `--total`, then **adds rating top-ups** (Amendment 1y): from each Grantee's own conversation, `style_pairwise` items with prompts the sample does not hold, drawn from the seed, until that Grantee has 240 distinct prompts in the manifest or all they have. A top-up is marked `top_up` and follows the 800, which are the same items with or without it. To everything that hides the frozen set (retrieval, style pools, exports, training, tuning) a top-up is a test item like any other, with its exchange; to everything defined on the sample (the memory-QA and dev anchors, must-abstain sources, H2a, H2b, the replay items of step 16) it is not there. It prints, per Grantee code, `eligible`, `distinct_prompts`, `sampled`, `top_up`, `rated`, `not_showable` (step 4; such an item stays in the sample and is rated by nobody, and the top-ups draw past it) and the trials allocated to each arm; copy them into the private note and the addendum. It exits 2 and writes nothing only when a Grantee's threads hold no Record (a wrong `thread` value in the roster). This writes the manifest and prints its sha256. It is the one number the preregistration publishes. The command can overwrite an earlier manifest at the same path: run it **once**.
+Same flags as step 4, plus the seed and `--out`. It draws the stratified sample of `--total`, then **adds rating top-ups** (Amendment 1y): from each Grantee's own conversation, `style_pairwise` items with prompts the sample does not hold, drawn from the seed, until that Grantee has 240 distinct prompts in the manifest or all they have. A top-up is marked `top_up` and follows the 800, which are the same items with or without it. To everything that hides the frozen set (retrieval, style pools, exports, training, tuning) a top-up is a test item like any other, with its exchange; to everything defined on the sample (the memory-QA and dev anchors, must-abstain sources, H2a, H2b, the replay items of step 16) it is not there. It prints, per Grantee code, `eligible`, `distinct_prompts`, `sampled`, `top_up`, `rated`, `not_showable` (step 4; such an item stays in the sample and is rated by nobody, and the top-ups draw past it) and the trials allocated to each arm; copy them into the private note and the addendum. It exits 2 and writes nothing only when a Grantee's threads hold no Record (a wrong `thread` value in the roster). This writes the manifest and prints its sha256. It is the one number the preregistration publishes. The command refuses, and writes nothing, when `frozen.json` or `freeze_counts.json` already exists: a registered manifest is never replaced.
 
 ```bash
 python -m splinter.eval.testset --records "$PRIV/records.jsonl" --out "$PRIV/frozen.json" --seed "$SEED" --floor 20 --total 800 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "$CLASS_3" --require "own_writing" --roster "$PRIV/roster.jsonl" --counts-out "$PRIV/freeze_counts.json"
 chmod a-w "$PRIV/frozen.json"
 ```
 
+Then copy `frozen.json`, `records.jsonl`, `corpus.jsonl` and `roster.jsonl` into the private data repository (if `$PRIV` is inside its clone, they are there already) and commit and push them there, before step 6. They are the only way to rebuild the manifest.
+
 Copy the printed `manifest sha256 = …` into `SHA` (step 2's script), the private note and, in step 12, the addendum, with the printed number of items of each kind (`style_pairwise`, `style_topic`; both include the top-ups, whose number is printed beside them). A test item's whole exchange (the other Records of its retrieval unit, eligible or not) is listed in its `context_ids` and leaves retrieval, style pools and exports with it.
 
-**Done when:** `sha256sum "$PRIV/frozen.json"` prints the same value as `SHA` (the manifest is stored in canonical form, so the file's hash is the published hash), and `T` in the file equals the T from step 4 (`python -c "import json; print(json.load(open('$PRIV/frozen.json'))['t'])"`).
+**Done when:** `sha256sum "$PRIV/frozen.json"` prints the same value as `SHA` (the manifest is stored in canonical form, so the file's hash is the published hash), and `T` in the file equals the T from step 4 (`python -c "import json; print(json.load(open('$PRIV/frozen.json'))['t'])"`), and the four files are committed in the private data repository.
 
 ## Step 6. Draw the anchors for both question sets and the topics
 
@@ -262,7 +295,7 @@ python -m splinter.eval.questions review --drafts "$PRIV/topic_drafts.jsonl" --r
 
 Only the Owner can do this; it can take days and can be done in batches. In `$PRIV/topic_review.csv` (its guide is beside it), set `decision` on every row to `approve`, `edit` (and write the topic in `edited_topic`) or `reject`: a good topic names the subject only, neutrally, in other words than the Owner's piece, because the Twin will be asked to write about it and its text compared with the real one. In `$PRIV/dev_review.csv` and `$PRIV/frozen_review.csv` (the guide is the `.README.txt` beside each), set `decision` on every row to `approve` (keep the draft as written), `edit` (and write the question in `edited_query`) or `reject` (the Record does not make a question the Owner would ask, or the question is not answered by it), and reword any row flagged for high overlap, so the question does not copy the Record. Do not put a name, phone number, email or address into a question. Save the files as they are (the apply step reads the CSV, in any encoding Excel writes). A row left blank is **unreviewed** and is left out and counted.
 
-Then copy `$PRIV/abstain_template.json` to `$PRIV/abstain_authored.json` and write the **must-abstain items** in it (its `guide` says how). Each row is a question someone might ask you As-of a date whose true answer you did not have then: `historical_state` (what held at `as_of` differs from a later state) or `pre_knowledge` (it had happened by `as_of`, but you learned of it later). Give the question, `as_of` (with a zone, at or after T), `known_then` (what you knew then; "nothing yet" is an answer), the `source_record_ids` from `source_candidates` that show the later state or the learning (each dated at or after `as_of`), and set `owner_verified` to `true` once you have checked the row. A row that is not verified refuses the whole file; delete rows you do not use (a wholly blank row is skipped and counted). Future-leak items are made by code in step 10, not written. How many to write is yours: the future-leak draw fills the rest of `ABSTAIN_SIZE`.
+Then copy `$PRIV/abstain_template.json` to `$PRIV/abstain_authored.json` and write the **must-abstain items** in it (its `guide` says how). Each row is a question someone might ask you As-of a date whose true answer you did not have then: `historical_state` (what held at `as_of` differs from a later state) or `pre_knowledge` (it had happened by `as_of`, but you learned of it later). Give the question, `as_of` (with a zone, at or after T), `known_then` (what you knew then; "nothing yet" is an answer), the `source_record_ids` from `source_candidates` that show the later state or the learning (each dated at or after `as_of`), and set `owner_verified` to `true` once you have checked the row. A row that is not verified refuses the whole file; delete rows you do not use (a wholly blank row is skipped and counted). Take each question from a different conversation where you can: two questions about one conversation tell the study less than two about different ones, and the test of H3a counts them as separate. Future-leak items are made by code in step 10, not written. How many to write is yours: the future-leak draw fills the rest of `ABSTAIN_SIZE`.
 
 Last, write the **opinion prompts** (H8 and the ranking subtask): 60 questions that ask for your opinion, and your real answer to each, as you would say it. **Before you write the first answer**, run `date -Iseconds` and put the printed time in `OPINION_AS_OF` (step 2's script) and the private note: the arms will answer As-of that moment. Write one JSON line per prompt, `{"prompt": "...", "answer": "..."}`, in `$PRIV/opinion_authored.jsonl`. No prompt twice, no real name. Do not send these answers to anyone or put them in any source the Twin ingests.
 
@@ -293,7 +326,7 @@ python -m splinter.eval.frozen_qa build --records "$PRIV/records.jsonl" --manife
 
 Copy `dev_manifest_sha256` into `DEV_SHA` and `frozen_qa_manifest_sha256` into `QA_SHA`, and both into the private note.
 
-Then the must-abstain manifest (H3a). `check` validates the Owner's file (every non-blank row verified, each source a frozen test item dated at or after its `as_of`, `as_of` at or after T, nothing in the dev set) and writes its counts. `build` takes every verified Owner-written item, then draws future-leak items for the rest of `ABSTAIN_SIZE` (seeded, stratified like the answerable set, clear of the dev set): each is an answerable anchor of the memory-QA manifest asked its approved question As-of its own Record's date, so its whole exchange is still in the future. The manifest holds ids, kinds, As-of and digests, never text, and prints its sha256: the fourth fingerprint of the day.
+Then the must-abstain manifest (H3a). `check` validates the Owner's file (every non-blank row verified, each source a frozen test item dated at or after its `as_of`, `as_of` at or after T, nothing in the dev set) and writes its counts. `build` takes every verified Owner-written item, then draws future-leak items for the rest of `ABSTAIN_SIZE` (seeded, stratified like the answerable set, clear of the dev set and of every exchange an Owner-written item uses): each is an answerable anchor of the memory-QA manifest asked its approved question As-of its own Record's date, so its whole exchange is still in the future. The manifest holds ids, kinds, As-of and digests, never text, and prints its sha256: the fourth fingerprint of the day.
 
 ```bash
 python -m splinter.eval.must_abstain check --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --authored "$PRIV/abstain_authored.json" --dev-manifest "$PRIV/dev_manifest.json" --expect-dev-sha256 "$DEV_SHA" --out "$PRIV/abstain_check.json"
@@ -310,7 +343,7 @@ python -m splinter.eval.opinions build --authored "$PRIV/opinion_authored.jsonl"
 
 Copy the printed `opinion_manifest_sha256` into `OPINION_SHA` and the private note, with `answers_sha256`. It prints `"items": 60`.
 
-**Done when:** both printed `frozen_manifest_sha256` values equal `SHA`, each `items` is the number of verified questions of that set, `no_query` is the anchors less `items`, `sha256sum "$PRIV/dev_manifest.json"` equals `DEV_SHA` and `sha256sum "$PRIV/frozen_qa_manifest.json"` equals `QA_SHA`; `check` prints `verified` equal to the rows you wrote and `dev_checked` true; `build` prints `by_kind` with all three kinds, `size` equal to `ABSTAIN_SIZE` and a `shortfall` you can explain (0 unless the memory-QA set is smaller than the future-leak share), `over` (items above `size` because the sampler lifts each stratum to its floor), with `total` equal to `size - shortfall + over`, and `sha256sum "$PRIV/abstain_manifest.json"` equals `ABSTAIN_SHA`. An unverified row refuses the file. A wrong `SHA`, or a questions file that names no anchor of the draw, exits 2 and writes nothing.
+**Done when:** both printed `frozen_manifest_sha256` values equal `SHA`, each `items` is the number of verified questions of that set, `no_query` is the anchors less `items`, `sha256sum "$PRIV/dev_manifest.json"` equals `DEV_SHA` and `sha256sum "$PRIV/frozen_qa_manifest.json"` equals `QA_SHA`; `check` prints `verified` equal to the rows you wrote and `dev_checked` true; `build` prints `by_kind` with all three kinds, `authored_sharing_an_exchange` (your questions that come from a conversation another of your questions uses; it goes in the addendum), `size` equal to `ABSTAIN_SIZE` and a `shortfall` you can explain (0 unless the memory-QA set is smaller than the future-leak share), `over` (items above `size` because the sampler lifts each stratum to its floor), with `total` equal to `size - shortfall + over`, and `sha256sum "$PRIV/abstain_manifest.json"` equals `ABSTAIN_SHA`. An unverified row refuses the file. A wrong `SHA`, or a questions file that names no anchor of the draw, exits 2 and writes nothing.
 
 ## Step 11. Build and seal the Self-model brief
 
@@ -321,10 +354,15 @@ What may enter: the Owner's own Records (messages, documents, posts, and elicita
 ```bash
 python -m splinter.eval.self_model_brief build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --max-cost-usd 5 --out "$PRIV/self_model_brief.txt" --dry-run
 python -m splinter.eval.self_model_brief build --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --max-cost-usd 5 --out "$PRIV/self_model_brief.txt"
+```
+
+Copy the printed `brief_sha256` of the second command into `BRIEF_SHA` (step 2's script) and the private note, and `source` the script again. Then check the sealed file:
+
+```bash
 python -m splinter.eval.self_model_brief verify --brief "$PRIV/self_model_brief.txt" --expect-sha256 "$BRIEF_SHA"
 ```
 
-Copy the printed `brief_sha256` of the second command into `BRIEF_SHA` (step 2's script) and the private note. **Read the brief once** (`$PRIV/self_model_brief.txt`): it is the Owner's own description, and the Owner should be the one to see it before it is registered. The Owner may **accept or reject it, never edit it** (Amendment 1i item 4: an edit would put their deliberate self-description into the passive Twin, and it is a different hash and an unrecorded step). Reject only for a privacy reason (it names a person or an event despite the filters) or a gross error (it does not describe the Owner). On a rejection, note the reason category, delete the rejected text (keep its hash in the private note), and build again with the same command, inputs and prompt, to a new `--out`. At most two rebuilds: if the third build is rejected too, unset the brief, run A1, A1o, A3 and A3o without one, and record it as a deviation in the addendum. The replay (step 17) and the live service read it from `SPLINTER_SELF_MODEL_BRIEF="$PRIV/self_model_brief.txt"` and `SPLINTER_SELF_MODEL_BRIEF_SHA256="$BRIEF_SHA"`: a missing file, loose permissions or a different hash stops the run.
+**Read the brief once** (`$PRIV/self_model_brief.txt`): it is the Owner's own description, and the Owner should be the one to see it before it is registered. The Owner may **accept or reject it, never edit it** (Amendment 1i item 4: an edit would put their deliberate self-description into the passive Twin, and it is a different hash and an unrecorded step). Reject only for a privacy reason (it names a person or an event despite the filters) or a gross error (it does not describe the Owner). On a rejection, note the reason category, delete the rejected text (keep its hash in the private note), and build again with the same command, inputs and prompt, to a new `--out`. At most two rebuilds: if the third build is rejected too, unset the brief, run A1, A1o, A3 and A3o without one, and record it as a deviation in the addendum. The replay (step 17) and the live service read it from `SPLINTER_SELF_MODEL_BRIEF="$PRIV/self_model_brief.txt"` and `SPLINTER_SELF_MODEL_BRIEF_SHA256="$BRIEF_SHA"`: a missing file, loose permissions or a different hash stops the run.
 
 Set both in this shell and in `$PRIV/env.sh`:
 
@@ -341,18 +379,23 @@ Arm A0 is the untrained 4B base model with a short bio, and A0o is Claude with t
 
 ```bash
 python -m splinter.eval.arm_a0 build-bio --brief "$PRIV/self_model_brief.txt" --expect-brief-sha256 "$BRIEF_SHA" --max-cost-usd 1 --out "$PRIV/bio.txt"
+```
+
+Copy the printed `bio_sha256` of the first command into `BIO_SHA` (step 2's script) and the private note, with `draws` and `draw_outcomes`, and `source` the script again. Then check the sealed file:
+
+```bash
 python -m splinter.eval.arm_a0 verify-bio --bio "$PRIV/bio.txt" --expect-sha256 "$BIO_SHA"
 ```
 
-Copy the printed `bio_sha256` of the first command into `BIO_SHA` (step 2's script) and the private note, with `draws` and `draw_outcomes`. **Read the bio once.** The Owner accepts or rejects it whole and never edits it (as with the brief, Amendment 1i item 4). Reject only for a privacy reason or a gross error; on a rejection note the category, delete the text (keep its hash in the private note) and build again to a new `--out` with the same command. The registration allows no second draw for quality, so a rejected bio is a deviation: record each rejection and the count of builds in the addendum.
+**Read the bio once.** The Owner accepts or rejects it whole and never edits it (as with the brief, Amendment 1i item 4). Reject only for a privacy reason or a gross error; on a rejection note the category, delete the text (keep its hash in the private note) and build again to a new `--out` with the same command. The registration allows no second draw for quality, so a rejected bio is a deviation: record each rejection and the count of builds in the addendum.
 
 **Done when:** the first command exits 0 and prints `bio_sha256`, `brief_sha256` equal to `BRIEF_SHA`, `t` equal to T, `words` at most 120, `draws` between 1 and 5 and `instruction_sha256`; `$PRIV/bio.txt` and its `.meta.json` are mode 600 (`stat -c %a`); the `verify-bio` command exits 0 and prints the same `bio_sha256`, `brief_sha256` and `instruction_sha256`; and `BIO_SHA` is in the private note.
 
 ## Step 12. Fill the freeze addendum **[HUMAN]**
 
-Before the selection runs (and before any tuning, `preregistration-draft.md` §7 steps 3 and 4), write the dated freeze addendum from `docs/research/freeze-addendum-template.md` and commit it to the preregistration. Fill in: the date and `git rev-parse HEAD`; T and the counts table from step 4; the **frozen manifest's sha256** (`SHA`) and seed (`SEED`); the **frozen memory-QA manifest's sha256** (`QA_SHA`) and seed (`MQA_SEED`); the **dev manifest's sha256** (`DEV_SHA`) and seed (`DEV_SEED`); the **topics file's sha256** (`TOPICS_SHA`); the **must-abstain manifest's sha256** (`ABSTAIN_SHA`), its seed (`ABSTAIN_SEED`), size, items by kind and the authoring file's sha256; the **opinion manifest's sha256** (`OPINION_SHA`) with its As-of and the answers file's sha256; the **Self-model brief's sha256** (`BRIEF_SHA`, step 11) with its prompt sha256 and spend; the **bio's sha256** (`BIO_SHA`, step 11b) with its build prompt sha256, the replay instruction's sha256, the draw count and spend; the number of items of each kind in the frozen manifest and the frame line of step 4; the number of items and the `no_query` count of each question set; the question-drafting **prompt sha256** and the **topic prompt sha256** (the values the `.summary.json` files hold, which must equal the ones in the template), the model, the overlap rules, the drafting cost and the cap of each file; the counts table of `questions apply` (anchors, drafted, approved, edited, rejected, unreviewed, invalid, share edited, final items) for each question set and for the topics; the flags of steps 3, 4 and 5 as run; and the arm configurations §7 lists. Publish only those values: no Record id, no question, no text, no stratum smaller than the counts table.
+Before the selection runs (and before any tuning, `preregistration-draft.md` §7 steps 3 and 4), write the dated freeze addendum from `docs/research/freeze-addendum-template.md`, commit it to the private data repository and post it where the registration is. It does not go into this repository with its values (the template says so). Some values do not exist yet: the arm assignment's sha256 values (step 16), the training-text comparison (`laptop-training.md` step 3) and the grading hashes and kappas (steps 19 to 24). The template marks them; add each later as a second dated entry under the first. Fill in: the date and `git rev-parse HEAD`; T and the counts table from step 4; the **frozen manifest's sha256** (`SHA`) and seed (`SEED`); the **frozen memory-QA manifest's sha256** (`QA_SHA`) and seed (`MQA_SEED`); the **dev manifest's sha256** (`DEV_SHA`) and seed (`DEV_SEED`); the **topics file's sha256** (`TOPICS_SHA`); the **must-abstain manifest's sha256** (`ABSTAIN_SHA`), its seed (`ABSTAIN_SEED`), size, items by kind and the authoring file's sha256; the **opinion manifest's sha256** (`OPINION_SHA`) with its As-of and the answers file's sha256; the **Self-model brief's sha256** (`BRIEF_SHA`, step 11) with its prompt sha256 and spend; the **bio's sha256** (`BIO_SHA`, step 11b) with its build prompt sha256, the replay instruction's sha256, the draw count and spend; the number of items of each kind in the frozen manifest and the frame line of step 4; the number of items and the `no_query` count of each question set; the question-drafting **prompt sha256** and the **topic prompt sha256** (the values the `.summary.json` files hold, which must equal the ones in the template), the model, the overlap rules, the drafting cost and the cap of each file; the counts table of `questions apply` (anchors, drafted, approved, edited, rejected, unreviewed, invalid, share edited, final items) for each question set and for the topics; the flags of steps 3, 4 and 5 as run; and the arm configurations §7 lists. Publish only those values: no Record id, no question, no text, no stratum smaller than the counts table.
 
-**Done when:** the addendum is committed with all eight sha256 values (frozen, frozen memory QA, dev, topics, must-abstain, opinion, brief, bio) and all four seeds, its date is earlier than every file in `$PRIV/selection/` (the selection has not run), and `git log -1 --format=%H` of that commit is in the private note.
+**Done when:** the addendum is committed with all eight sha256 values (frozen, frozen memory QA, dev, topics, must-abstain, opinion, brief, bio) and all four seeds, its date is earlier than every file in `$PRIV/selection/` (the selection has not run), and `git log -1 --format=%H` of that commit in the private data repository is in the private note.
 
 ## Step 13. Choose the embedding model on the dev set
 
@@ -442,7 +485,7 @@ Last, **assign the rating prompts to arms, before any reply exists** (Amendment 
 python -m splinter.eval.rating_trials assign --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --roster "$PRIV/roster.jsonl" --out-dir "$PRIV/assignment"
 ```
 
-**Done when:** it exits 0, prints for each Grantee code the `allocation` step 5 printed (`H4` pairs included), `items_per_arm`, `not_showable` (the items no rater may be shown) and `outputs_sha256`; put those sha256 values in the freeze addendum **before step 17** (the replay addendum fixes the assignment with them).
+**Done when:** it exits 0, prints for each Grantee code the `allocation` step 5 printed (`H4` pairs included), `items_per_arm`, `not_showable` (the items no rater may be shown) and `outputs_sha256`; put those sha256 values in the freeze addendum, as a second dated entry, **before step 17** (the replay addendum fixes the assignment with them).
 
 ## Step 17. Replay the items through the live Twin
 
@@ -452,8 +495,10 @@ Each item goes through `AskService.ask` as an Owner chat does, with `replay=True
 
 The memory-QA run is a second command with its own results file. The live index never holds a vector for a test item or its neighbours, so the live Twin could never find a memory-QA answer; with `--qa-manifest` the run answers through the same `AskService` on the **evaluation index**: a read-only view, built in memory by this command only, that adds the frozen units' vectors back and still applies each item's As-of. Nothing is written to the database, the live service and every Grantee path cannot reach it, and it refuses any caller but the Owner. A memory-QA items file without `--qa-manifest` is refused. Each row records the reply, the retrieved ids (`evidence_ids`), `answer_retrieved` (the answer Record was among them), `answer_reachable` (its exchange is eligible As-of), `index`, and the embedding model and revision.
 
+The first command's cap is 30 dollars, above step 1's estimate of $12 to $24 for the 800 style items. A run that ends with `"stopped": "max_cost"` is continued by running the same command with a higher `--max-cost-usd`: the cap counts what the results file has already cost, so the same cap stops again before the first item.
+
 ```bash
-python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --roster "$PRIV/roster.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results.jsonl" --max-cost-usd 20
+python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --roster "$PRIV/roster.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results.jsonl" --max-cost-usd 30
 python -m splinter.eval.replay run --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --qa-manifest "$PRIV/frozen_qa_manifest.json" --expect-qa-sha256 "$QA_SHA" --items "$PRIV/qa_replay_items.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/qa_results.jsonl" --max-cost-usd 20
 ```
 
@@ -647,10 +692,10 @@ The sheets are labelled in steps 22 to 24 (Amendment 1h): the Owner labels every
 
 ## Step 20. Export the preference data
 
-The DPO and KTO export for adapter training, from the Owner's feedback. It refuses a frozen manifest that does not hash to the published value, excludes every test item and neighbour, every replayed turn and everything dated at or after T (the validation window ends at T by default), and refuses an `--out` inside the public repo. `--validation-start` is the first day of the validation window: the Owner's choice, written in the addendum for step 4b. Training A3's adapter on the laptop (the SFT export, SFT, this DPO stage, and the A3 and A2 replays) is `docs/runbooks/laptop-training.md`.
+The DPO and KTO export for adapter training, from the Owner's feedback. It refuses a frozen manifest that does not hash to the published value, excludes every test item and neighbour, every replayed turn and everything dated at or after T (the validation window ends at T by default), and refuses an `--out` inside the public repo. `--validation-start` is `VALIDATION_START` of step 2, the first day of the validation window (the same as the style training set's); write it in the addendum for step 4b. Training A3's adapter on the laptop (the SFT export, SFT, this DPO stage, and the A3 and A2 replays) is `docs/runbooks/laptop-training.md`.
 
 ```bash
-python -m splinter.feedback.export --out "$PRIV/export" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start 2026-05-01
+python -m splinter.feedback.export --out "$PRIV/export" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start "$VALIDATION_START"
 ```
 
 **Done when:** the command exits 0 and prints the row counts, `$PRIV/export/manifest.json` has `frozen_manifest_sha256` equal to `SHA`, and `python -c "import json, glob; t = {json.loads(l)['turn_id'] for f in ('$PRIV/results.jsonl', '$PRIV/qa_results.jsonl', '$PRIV/abstain_results.jsonl') for l in open(f)}; print(any(x in open(f).read() for f in glob.glob('$PRIV/export/*.meta.jsonl') for x in t))"` prints `False` (replays never enter the export).
@@ -724,8 +769,23 @@ The Owner fills `cqa_review.csv`. Then apply it and build both manifests: the an
 ```bash
 python -m splinter.eval.questions apply --review "$PRIV/cqa_review.csv" --drafts "$PRIV/cqa_drafts.jsonl" --records "$PRIV/records.jsonl" --out "$PRIV/cqa_queries.jsonl"
 python -m splinter.eval.frozen_qa build --sample counterpart --records "$PRIV/records.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --seed "$CQA_SEED" --size "$CQA_SIZE" --queries "$PRIV/cqa_queries.jsonl" --out "$PRIV/cqa_manifest.json"
+```
+
+Copy the printed sha256 of the second command into `CQA_SHA` (step 2's script), `source` it again, and set it in this shell:
+
+```bash
 export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
+```
+
+Then build the must-abstain items:
+
+```bash
 python -m splinter.eval.must_abstain build --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --qa-manifest "$PRIV/cqa_manifest.json" --expect-qa-sha256 "$CQA_SHA" --dev-manifest "$PRIV/dev_manifest.json" --expect-dev-sha256 "$DEV_SHA" --seed "$CQA_SEED" --out "$PRIV/cqa_abstain_manifest.json"
+```
+
+Copy its printed sha256 into `CABSTAIN_SHA` the same way:
+
+```bash
 export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
 ```
 
@@ -892,7 +952,7 @@ export H6A_BEST=B1
 export H6_ITEMS=stable
 # B3's training data: the Owner's rewrites and picks plus the exemplar pairs; then its DPO stage on A3's adapter
 # (`dpo.json` and the machine checks: laptop-training.md step 5; a new --out, apart from that step's own DPO run).
-python -m splinter.feedback.export --out "$PRIV/export_b3" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start 2026-05-01 --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json"
+python -m splinter.feedback.export --out "$PRIV/export_b3" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --validation-start "$VALIDATION_START" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json"
 python -m splinter.voice.train dpo --config "$PRIV/dpo.json" --data "$PRIV/export_b3" --adapter "$A3_ADAPTER" --out "$PRIV/dpo_b3/seed0" --where laptop --seed 0
 export B3_ADAPTER="$PRIV/dpo_b3/seed0/adapter"   # the run.json the runner checks is one level up, in --out
 python -m splinter.eval.elicitation_arms build-exemplar-profile --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/exemplar_profile.json"
@@ -1009,7 +1069,7 @@ python -m splinter.eval.rating_trials build --manifest "$PRIV/frozen.json" --exp
 
 `build` refuses a list line that is not a `style_topic` piece of the frozen set, and prints `topic_items` (`public`, the pieces you listed; `usable`, those with A0, A2 and A3 replies) and `topic_trials_per_rater`: up to 30 each (Grantees 10 A0 and 10 A3 against your real piece and 10 A3 against A2; strangers 15 and 15), each piece at most once per rater, after every other trial. With all the registered trials a Grantee rates 390 rows (60 rankings, 300 choices, 30 topic choices) over **four sittings** of about 97 or 98, and a stranger 150 (60 rankings, 60 choices, 30 topic choices) over **two** of 75; at a guess of 20 seconds a row that is about 33 and 25 minutes a sitting. No gap between sittings is required.
 
-It writes `trials_<rater_id>.jsonl` per rater (blind: no arm, no real side, no seed; each header carries the key's sha256) and the key file on a path of its own, and prints the sha256 of every input and output. The seed is random and is written only in the key file: with the seed and the results files anyone could rebuild the key, so the command does not print it. Put the printed `key_sha256` and the trial files' hashes in the freeze addendum. Load the trial files into the rating page (below). **Hand `rating_key.jsonl` to the trusted person, then delete the Owner's copy** (`rm "$PRIV/rating_key/rating_key.jsonl"`); the site and the Owner never need it. The page is `/rate` on the web app (`web/README.md`); apply the migrations first (`20261221000100_rating_sessions.sql`, `20261221000200_rating_sittings.sql` and `20261222000100_rating_recognition.sql`). A rater signs in as a Grantee does, so each rater in the roster needs an active or invited Grant: `python -m splinter.twin.grants --owner-id "$OWNER_ID" list` prints the ids. For each **stranger** (H8, at least six) create a rating-only Grant first: `python -m splinter.twin.grants --owner-id "$OWNER_ID" create --rating-only --email PASTE_EMAIL --display-name PASTE_NAME` (the same environment as any `create`: `SPLINTER_ADMIN_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SPLINTER_PSEUDONYM_KEY_FILE`; `list` marks it `rating-only`). It has no Facet, and the database lets it rate and withdraw, nothing else: no chat, Record or turn. Send the stranger the `/rate` address; before anything else they see the rating notice (`core/src/splinter/twin/templates/rating_notice.txt`, filled with your display name and contact) and agree to it. **Read that notice before inviting anyone.** A Grantee is shown it too, before their first question, and agrees to it besides the chat's notice. `load`, `progress`, `release` and `export` read `$PRIV/owner_claims.json` (step 2) and `DATABASE_URL`.
+It writes `trials_<rater_id>.jsonl` per rater (blind: no arm, no real side, no seed; each header carries the key's sha256) and the key file on a path of its own, and prints the sha256 of every input and output. The seed is random and is written only in the key file: with the seed and the results files anyone could rebuild the key, so the command does not print it. Put the printed `key_sha256` and the trial files' hashes in the freeze addendum. Load the trial files into the rating page (below). **Hand `rating_key.jsonl` to the trusted person.** They run `sha256sum rating_key.jsonl` on their copy, and it must equal the printed `key_sha256`. **Only then delete the Owner's copy** (`rm "$PRIV/rating_key/rating_key.jsonl"`): it is the only other place the seed is written; the site and the Owner never need it. The page is `/rate` on the web app (`web/README.md`); apply the migrations first (`20261221000100_rating_sessions.sql`, `20261221000200_rating_sittings.sql` and `20261222000100_rating_recognition.sql`). A rater signs in as a Grantee does, so each rater in the roster needs an active or invited Grant: `python -m splinter.twin.grants --owner-id "$OWNER_ID" list` prints the ids. For each **stranger** (H8, at least six) create a rating-only Grant first: `python -m splinter.twin.grants --owner-id "$OWNER_ID" create --rating-only --email PASTE_EMAIL --display-name PASTE_NAME` (the same environment as any `create`: `SPLINTER_ADMIN_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SPLINTER_PSEUDONYM_KEY_FILE`; `list` marks it `rating-only`). It has no Facet, and the database lets it rate and withdraw, nothing else: no chat, Record or turn. Send the stranger the `/rate` address; before anything else they see the rating notice (`core/src/splinter/twin/templates/rating_notice.txt`, filled with your display name and contact) and agree to it. **Read that notice before inviting anyone.** A Grantee is shown it too, before their first question, and agrees to it besides the chat's notice. `load`, `progress`, `release` and `export` read `$PRIV/owner_claims.json` (step 2) and `DATABASE_URL`.
 
 ```bash
 python -m splinter.eval.rating_site load --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --assign g1=PASTE_GRANT_ID --assign g2=PASTE_GRANT_ID "$PRIV/rating_trials/trials_g1.jsonl" "$PRIV/rating_trials/trials_g2.jsonl"
@@ -1046,7 +1106,7 @@ H2a's upper bound is reported at its Holm level (Amendment 1c item 5). `holm --f
 python -m splinter.eval.s9_grader h2a --results "$PRIV/results_a3.jsonl" --extractions-out "$PRIV/extractions.jsonl" --check-sheet "$PRIV/h2a_check_sheet.jsonl" --check-key "$PRIV/h2a_check_key.jsonl" --holm-alpha 0.0125 --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --flagged-items "$PRIV/voice_export/overlap_flagged_items.txt" --expect-flagged-sha256 "$FLAGGED_SHA" --report-out "$PRIV/h2a_holm.json"
 ```
 
-**Done when:** `build` exits 0, prints `"lost"` (copy it into the addendum) and `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over and the Owner's copy deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8`, `H1t`, `H4_own_writing` and `primary_family_input`, and `holm --family primary` and `holm --family secondary` exit 0, each with every member of its family and a `not_run` list that holds only hypotheses that did not run.
+**Done when:** `build` exits 0, prints `"lost"` (copy it into the addendum) and `"raters"` equal to the roster's line count and a `key_sha256` equal to `sha256sum` of the key file; every trial file's first line carries that `key_sha256`; `grep -c '"arm"' "$PRIV"/rating_trials/*` prints 0 for every file; the key file has been handed over, the trusted person's `sha256sum` of their copy equalled `key_sha256`, and the Owner's copy is deleted; and, after the analysis commit, `score` exits 0 (exit 2 with `refusing to score` means the wrong key) and writes `$PRIV/rating_score.json` with `H1`, `H1b`, `H4`, `H7`, `H8`, `H1t`, `H4_own_writing` and `primary_family_input`, and `holm --family primary` and `holm --family secondary` exit 0, each with every member of its family and a `not_run` list that holds only hypotheses that did not run.
 
 **The estimation model (after scoring; it decides nothing).** `correct ~ arm + position + (1 | rater/item)` (preregistration §5) is fitted with R's lme4 (GPL, 2 or later) on the scorer's inputs. Install R, then in R `install.packages(c("lme4", "jsonlite"))`; nothing is added to the Python environment. Run the two commands from the public checkout's root:
 

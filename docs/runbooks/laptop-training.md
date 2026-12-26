@@ -2,7 +2,7 @@
 
 Follow this to train A3's style adapter (SFT, then DPO) and generate A3's and A2's replies on the Owner's own 12 GB NVIDIA Blackwell-generation laptop GPU (an RTX 5070 Ti laptop part). It is for the Owner, on the Owner's machine. Work top to bottom. Each step has the exact command and ends with a "Done when" you can check.
 
-Windows PowerShell and Linux/WSL differ here in how you activate the environment, how you set a variable and how you redirect output. Where a command is the same in both, it is written once. **Every command is one line** (no continuation characters); set the variables of step 0 as shown for your shell, and `"$PRIV/frozen.json"` then reads the same in both. Write paths in the configs and on the command line with forward slashes (`C:/Users/...`), which Python and both shells accept: a backslash is an escape in JSON.
+Steps 3 to 7 use real data and the variables of `freeze-day.md` step 2, which is a Linux shell script: run them in WSL2 or Linux. Steps 0 to 2 use no Owner data and also run in Windows PowerShell, but the environment, the model directory and step 2's result belong to the system that made them, so do them in WSL2 too before step 3. **Every command is one line** (no continuation characters); set the variables of step 0 first. In PowerShell, write paths with forward slashes (`C:/Users/...`): a backslash is an escape in JSON.
 
 Why this runbook exists: the trainer and generator were verified on invented text on a Modal A10 whose memory was capped at 12 GiB (`scripts/modal_verify_voice.py`, `docs/RESEARCH_LOG.md`, entry "Voice v0 verification on Modal"). Blackwell (sm_120) **could not be tested on Modal**, so nothing below has run on the laptop's card yet. Step 2 is the first run, and it uses no Owner data. Terms (Owner, Record, Vault, Grant) are in `CONTEXT.md`; where real text may be trained is `docs/research/training-protocol.md` section 0 and pre-registration Amendment 1l; the recipe and the seeds are `training-protocol.md` sections 2 and 3.
 
@@ -49,7 +49,7 @@ cd core; uv venv; .venv\Scripts\Activate.ps1; uv pip install torch --index-url h
 
 Modal measured torch 2.7.1+cu128; a newer cu128-or-later wheel is not tested here, so record the exact wheel (step 2's JSON does: `torch`, `cuda`).
 
-3. Set the variables. `PRIV` is the private directory of `freeze-day.md` step 2 (reuse its `env.sh`; the rest of the freeze-day variables, `SHA`, `OWNER_ID`, are the same ones). `MODEL_DIR` is a new directory, outside this repo, for the base model.
+3. Set the variables. `PRIV` is the private directory of `freeze-day.md` step 2. From step 3 on, `source` its `env.sh` first: the commands read `SHA`, `OWNER_ID`, `DATABASE_URL` and the others from it and from the shell. `MODEL_DIR` is a new directory, outside this repo, for the base model.
 
 Linux/WSL:
 
@@ -57,7 +57,7 @@ Linux/WSL:
 export PRIV=~/splinter-data/s9; export MODEL_DIR=~/models/Qwen3-4B-Base; export BASE_MODEL="$MODEL_DIR"
 ```
 
-Windows PowerShell (plain variables, so every `$PRIV` below works unchanged):
+Windows PowerShell (steps 0 to 2 only):
 
 ```powershell
 $PRIV = "C:/Users/<you>/splinter-data/s9"; $MODEL_DIR = "C:/Users/<you>/models/Qwen3-4B-Base"; $BASE_MODEL = $MODEL_DIR
@@ -130,7 +130,7 @@ The export reads the Owner's Records, applies the registered scope, compares eac
 python -m splinter.voice.export --out "$PRIV/voice_export" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json"
 ```
 
-The comparison evens out case, spacing, Unicode form and Pseudonyms. A target with the same text as a test item, five words or more, leaves the training set (`excluded_by_reason.same_text_as_test_item`); a shorter one stays and is counted; a nearly equal one (at least half of the character 5-grams shared) stays and its test item is flagged, so H1 and H2a are reported a second time without the flagged items. A frozen style item whose Record is not in the corpus refuses the export. The command prints, beside the counts of the set, `overlap` (targets and items compared, `removed`, `short_exact_kept`, `near_pairs`, `flagged_items`), `overlap_sha256` and `flagged_ids_sha256`.
+The comparison evens out case, spacing, Unicode form and Pseudonyms. A target with the same text as a test item, five words or more, leaves the training set (`excluded_by_reason.same_text_as_test_item`); a shorter one stays and is counted; a nearly equal one (at least half of the character 5-grams shared, or at least 80% of the test item's found inside the target) stays and its test item is flagged. A test item whose words an earlier Record of the Owner's already holds is flagged too, because retrieval can return that Record. H1 and H2a are reported a second time without the flagged items. A frozen style item whose Record is not in the corpus refuses the export. The command prints, beside the counts of the set, `overlap` (targets and items compared, `removed`, `short_exact_kept`, `near_pairs`, `items_with_an_earlier_copy`, `flagged_items`), `overlap_sha256` and `flagged_ids_sha256`.
 
 `--cutoff` defaults to the first instant of the frozen manifest's month t, which is T once T is chosen (`freeze-day.md` step 4); pass it only to say something else on purpose. `--context-turns` defaults to 1.
 
@@ -219,7 +219,7 @@ python -c "import json, sys; json.dump({'temperature': 0.7, 'top_p': 0.9, 'max_n
 A3, with the adapter you chose (the best-validation seed's SFT adapter, or its DPO adapter if B3 is what is being generated; for A3 itself it is the SFT adapter):
 
 ```bash
-export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # freeze-day.md step 2 sets it too; PowerShell: $A3_ADAPTER = "$PRIV/sft/seed0/adapter"
+export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # freeze-day.md step 2 sets it too
 python -m splinter.eval.replay run --arm A3 --generator local --base-model "$BASE_MODEL" --adapter "$A3_ADAPTER" --decoding "$PRIV/a3_decoding.json" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --items "$PRIV/replay_items.jsonl" --roster "$PRIV/roster.jsonl" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --out "$PRIV/results_a3.jsonl" --max-cost-usd 20
 ```
 
@@ -271,7 +271,7 @@ DPO: the only measured DPO figure is a step time on the A10 (6.38 s per step for
 
 Laptop thermal throttling during multi-hour runs is a known risk (`training-protocol.md` section 4); it makes a run slower and its tokens/s not comparable with Modal's. Start this in a second terminal before each training or generation command and stop it (Ctrl+C) when the run ends. It samples every 30 seconds into one CSV per run.
 
-Linux/WSL and Windows PowerShell (the same command; change the file name per run):
+Change the file name per run:
 
 ```bash
 nvidia-smi --query-gpu=timestamp,temperature.gpu,clocks.sm,clocks.max.sm,clocks.mem,power.draw,utilization.gpu,memory.used,clocks_throttle_reasons.active --format=csv -l 30 -f "$PRIV/gpu_log_sft_seed0.csv"

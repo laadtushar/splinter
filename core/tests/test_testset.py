@@ -348,8 +348,31 @@ def test_cli_writes_manifest_and_prints_hash(tmp_path, capsys):
     h1 = json.loads(dst.read_text(encoding="utf-8"))
     out = capsys.readouterr().out
     assert FrozenTestSet.load(dst).sha256 in out
-    main(args)
-    assert json.loads(dst.read_text(encoding="utf-8")) == h1
+    again = tmp_path / "again.json"
+    main([str(again) if a == str(dst) else a for a in args])
+    assert json.loads(again.read_text(encoding="utf-8")) == h1
+
+
+@pytest.mark.parametrize("existing", ["manifest.json", "counts.json"])
+def test_cli_never_replaces_an_earlier_manifest_or_counts_file(tmp_path, capsys, existing):
+    src, roster = tmp_path / "records.jsonl", tmp_path / "roster.jsonl"
+    write_jsonl(src, synth_candidates())
+    roster.write_text('{"rater_id": "s1", "group": "stranger"}\n')
+    (tmp_path / existing).write_bytes(b"an earlier output\n")
+    with pytest.raises(SystemExit) as e:
+        main(["--records", str(src), "--out", str(tmp_path / "manifest.json"), "--counts-out", str(tmp_path / "counts.json"),
+              "--seed", "9", "--floor", "5", "--total", "50", "--min-tokens", "1", "--last-month-complete", "--roster", str(roster)])
+    assert e.value.code == 2
+    got = capsys.readouterr()
+    assert f"error: {existing} already exists; outputs are never overwritten" in got.err and not got.out  # refused before any work
+    assert (tmp_path / existing).read_bytes() == b"an earlier output\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([existing, "records.jsonl", "roster.jsonl"])
+
+
+def test_cli_refuses_one_file_for_the_manifest_and_its_counts(tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["--records", str(tmp_path / "r.jsonl"), "--out", str(tmp_path / "m.json"), "--counts-out", str(tmp_path / "m.json")])
+    assert e.value.code == 2 and "two files" in capsys.readouterr().err and not (tmp_path / "m.json").exists()
 
 
 def test_count_table_and_stratum_label():
@@ -388,3 +411,18 @@ def test_exchange_context_comes_from_the_retrieval_exchange_unit():
     ctx = exchange_context(rows)
     assert ctx[rows[0].content_hash] == [rows[1].content_hash]
     assert ctx[rows[3].content_hash] == [rows[2].content_hash]
+
+
+def test_t_is_one_instant_in_utc_for_the_freeze_the_training_export_the_brief_and_the_bio():
+    """Counted in the message's own zone, the first hours after T were test period to the freeze and training text to the export."""
+    from datetime import timedelta, timezone
+
+    from splinter.eval.strata import utc_month
+    from splinter.twin.brief import t_instant
+
+    start = t_instant("2026-04")
+    for hours in (1, 5.5, -8):
+        zone = timezone(timedelta(hours=hours))
+        for d in (start, start - timedelta(seconds=1)):
+            local = d.astimezone(zone)
+            assert (utc_month(local) >= "2026-04") == (local >= start)

@@ -12,6 +12,8 @@ anchors (`devset`) are any quotable pre-T Record. This module adds no authorship
   the freeze builder's own Records file (a test item missing from it refuses the run: it is not the freeze input);
 * the exclusions: `testset.eligible` with the manifest's own `min_tokens` (the test items passed it already; it is
   re-applied so the rule is visibly the dev set's) and a check that each is dated at or after T;
+* one item per source exchange, picked by the seed (Amendment 2k): two questions about one exchange are not independent,
+  and H3a's test treats them as if they were;
 * the sampler: `testset.sample` (relationship class x channel x style pool, proportional, the manifest's own floor,
   the same upward pooling), with its own seed;
 * the item: `testset.memory_qa_item`, the format `retrieval_select` and `replay` read and the dev set uses; its
@@ -50,7 +52,7 @@ from pathlib import Path
 
 from ..private_files import PublicRepoError, refuse_public_repo, write_private
 from . import counterpart_qa
-from .devset import frozen_t, load_queries, strata_mix, write_anchors
+from .devset import frozen_t, load_queries, load_said_before, strata_mix, write_anchors
 from .frozen import FreezeError, VerifiedFreeze, is_sha256, load_verified
 from .testset import (
     manifest_counts,
@@ -67,15 +69,16 @@ from .testset import (
     manifest_hash,
     memory_qa_item,
     month_of,
+    one_per_exchange,
     sample,
 )
 
 FROZEN_QA_KIND = "frozen_memory_qa"
-FROZEN_QA_VERSION = 2  # 2: As-of is one microsecond after the answer's exchange (`testset.answerable_as_of`), 2026-12-20
+FROZEN_QA_VERSION = 3  # 2: As-of is one microsecond after the answer's exchange (`testset.answerable_as_of`), 2026-12-20; 3: one item per exchange
 DEFAULT_SIZE = 320  # §3/§4: 245 for +-5 pp at 80% accuracy, x1.3 for clustering by source exchange = 319, as the dev set
 PURPOSE = ("frozen memory-QA items: answerable questions on the frozen manifest's own test items (preregistration §3, "
            "Memory QA); scored, never used to choose anything")
-EXCLUSIONS = ("ineligible_or_duplicate", "before_t")
+EXCLUSIONS = ("ineligible_or_duplicate", "before_t", "same_exchange")
 
 
 @dataclass(frozen=True)
@@ -149,6 +152,9 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
             kept.append(c)
     if not kept:
         raise ValueError("no frozen test item qualifies for a memory-QA anchor")
+    # one item per source exchange (Amendment 2k): H3a's McNemar treats items as independent, and two questions about one exchange are not
+    recent, kept = kept, one_per_exchange(kept, {rid: min([rid, *ctx]) for rid, ctx in tests.items()}, seed=seed)
+    excluded["same_exchange"] = len(recent) - len(kept)
     s = sample(kept, total=size, floor=floor, seed=seed)
     frozen_mix: dict[str, int] = {}
     for c in kept:
@@ -162,9 +168,10 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
                           len(tests), {c.content_hash: c for c in kept}, tests, dict(sorted(frozen_mix.items())), as_of)
 
 
-def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> Frozen:
+def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str], said_before: frozenset[str] = frozenset()) -> Frozen:
     """The frozen memory-QA manifest and its sha256. An anchor without an Owner-approved question is left out and
-    counted (`no_query`); a question for a Record that is not an anchor is ignored and counted."""
+    counted (`no_query`); a question for a Record that is not an anchor is ignored and counted. `said_before`: the Records whose
+    question the Owner marked as answered earlier too; their items say so, and `must_abstain` never asks them before the answer."""
     items, no_query = [], 0
     for key, rid in s.anchors():
         q = queries.get(rid)
@@ -172,7 +179,7 @@ def build_frozen_qa_manifest(s: FrozenQASample, queries: Mapping[str, str]) -> F
             no_query += 1
             continue
         items.append(memory_qa_item(key, rid, s.context.get(rid, []), item_id=f"{counterpart_qa.ANSWERABLE_PREFIX if s.sample else 'mqa'}:{len(items) + 1:04d}", query=q.strip(),
-                                    as_of=s.as_of[rid]))
+                                    as_of=s.as_of[rid]) | ({"said_before": True} if rid in said_before else {}))
     if not items:
         raise ValueError("no memory-QA anchor has a question")
     anchor_ids = {rid for _, rid in s.anchors()}
@@ -310,7 +317,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"anchors": len(s.anchors()), "pool": s.pool_size, "test_items": s.test_items, "excluded": s.excluded,
                               "t": s.t, "frozen_manifest_sha256": s.frozen_sha256, "seed": s.seed, "out": str(args.out)}, sort_keys=True))
             return 0
-        qa = build_frozen_qa_manifest(s, load_queries(args.queries))
+        qa = build_frozen_qa_manifest(s, load_queries(args.queries), load_said_before(args.queries))
         write_private(args.out, canonical_bytes(qa.manifest))
         if args.counts_out is not None:
             write_counts(args.counts_out, manifest_counts(qa.manifest, qa.sha256))

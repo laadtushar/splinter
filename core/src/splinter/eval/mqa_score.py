@@ -42,7 +42,7 @@ A1, the persona prompt on the Twin's own model, Amendment 2e):
   share (and answerable accuracy, if it is on that sheet) with Wilson and cluster-bootstrap intervals; it is never paired into H3a.
 * H3c (estimation): the Twin's answerable accuracy, abstention recall (H3a successes / must-abstain items) and abstention
   precision (ABSTAINs on must-abstain items / all ABSTAINs across both sheets), each with a Wilson interval and a
-  cluster-bootstrap interval, the cluster being the source exchange (the sorted record ids of the key row).
+  cluster-bootstrap interval, the cluster being the source exchange (the key row's `exchanges`: rows that share one are one cluster).
 * Leak rate (descriptive, in no family; Amendment 1j): per arm, must-abstain rows with `leaked` true / all must-abstain rows
   of that arm, with a Wilson interval and the cluster bootstrap, and the leaked counts by kind. A label alone is not a leak:
   WRONG may be any wrong value and CORRECT on a historical-state item is the *old* value, hence the separate field.
@@ -133,15 +133,30 @@ def is_abstain_sheet(rows: Sequence[Mapping]) -> bool:
     return has == {True}
 
 
-def exchange_id(record_ids: Sequence[str]) -> str:
-    """The cluster of a row: its source exchange, the sorted record ids the key holds (an answerable item and its future-leak
-    twin share one)."""
+def records_id(record_ids: Sequence[str]) -> str:
+    """A digest of a row's answer Records, to match it with its manifest item (`by_class`). Not its cluster: two Records of one exchange differ."""
     return hashlib.sha256("|".join(sorted(record_ids)).encode("utf-8")).hexdigest()[:16]
+
+
+def exchange_clusters(rows: Sequence[Sequence[str]]) -> list[str]:
+    """One cluster name per row, from the exchanges each row's answer Records are in (the key's `exchanges`): rows that share an exchange,
+    directly or through a third row (an Owner-written item may cite several), are one cluster."""
+    parent: dict[str, str] = {}
+
+    def root(x: str) -> str:
+        while parent.setdefault(x, x) != x:
+            x = parent[x]
+        return x
+
+    for names in rows:
+        for other in names[1:]:
+            parent[root(other)] = root(names[0])
+    return [root(names[0]) for names in rows]
 
 
 def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Sequence[str], *, abstain: bool, what: str,
          sample_label: str | None = None) -> list[dict]:
-    """Labelled rows joined to the key: {arm, item_id, label, cluster, kind, leaked}. Refuses a null or unknown label, an unmarked
+    """Labelled rows joined to the key: {arm, item_id, label, cluster, records, kind, leaked}. Refuses a null or unknown label, an unmarked
     or contradictory `leaked` on a must-abstain sheet, a sheet and a key that do not pair row for row, and results files that
     are not the ones the key was written for."""
     check_labels(sheet, what)
@@ -156,8 +171,11 @@ def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Seque
     if recorded != set(results_sha256):
         raise ScoreError(f"{what}: the results files hash to {sorted(x[:12] for x in results_sha256)}, "
                          f"the key recorded {sorted(x[:12] for x in recorded)}: refusing to score")
+    named = [by_key[r["row_id"]].get("exchanges") for r in sheet]
+    if any(not isinstance(x, list) or not x or not all(isinstance(e, str) for e in x) for x in named):
+        raise ScoreError(f"{what}: a key row does not name its source exchanges (rewrite the sheet with the current sheet command)")
     out = []
-    for r in sheet:
+    for r, cluster in zip(sheet, exchange_clusters(named)):
         k = by_key[r["row_id"]]
         if not isinstance(k.get("arm"), str) or not isinstance(k.get("item_id"), str) or not isinstance(k.get("record_ids"), list):
             raise ScoreError(f"{what}: a key row lacks arm, item_id or record_ids")
@@ -167,7 +185,7 @@ def join(sheet: Sequence[Mapping], key: Sequence[Mapping], results_sha256: Seque
         kind = k.get("abstain_kind")
         if abstain and kind not in KINDS:
             raise ScoreError(f"{what}: a must-abstain key row has no known abstain_kind")
-        out.append({"arm": k["arm"], "item_id": k["item_id"], "label": r["label"], "kind": kind, "cluster": exchange_id(k["record_ids"]),
+        out.append({"arm": k["arm"], "item_id": k["item_id"], "label": r["label"], "kind": kind, "cluster": cluster, "records": records_id(k["record_ids"]),
                     "leaked": r["leaked"] if abstain else None})
     return out
 
@@ -433,7 +451,7 @@ def by_class(rows: Sequence[Mapping], items: Mapping, who: Mapping, *, abstain: 
 
     for r in rows:
         it = items.get(r["item_id"])
-        if it is None or exchange_id(it.record_ids) != r["cluster"]:
+        if it is None or records_id(it.record_ids) != r["records"]:
             raise ScoreError("a row's item is not an item of the manifest given: give the sheet's own manifest")
     good = (lambda r: success(r["kind"], r["label"], r["leaked"])) if abstain else (lambda r: r["label"] == "CORRECT")
 
