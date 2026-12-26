@@ -50,7 +50,7 @@ from ..privacy.process import RecordOut
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from .retrieval_bench import Record as _ThreadRecord
 from .retrieval_bench import build_units
-from .strata import OWN_WRITING, OWNER
+from .strata import OWN_WRITING, OWNER, utc_month
 
 KIND = "style_pairwise"
 STYLE_TOPIC_KIND = "style_topic"  # Amendment 1f: the Owner's own writing, prompted by an Owner-approved topic
@@ -161,7 +161,7 @@ def style_frame(candidates: Iterable[Candidate], *, min_tokens: int = 3) -> Styl
 
 
 def month_of(c: Candidate) -> str:
-    return f"{c.event_date.year:04d}-{c.event_date.month:02d}"
+    return utc_month(c.event_date)
 
 
 def count_table(candidates: Iterable[Candidate]) -> dict[str, dict[str, int]]:
@@ -364,6 +364,22 @@ def exchange_context(candidates: Iterable[Candidate]) -> dict[str, list[str]]:
         for i in u.record_ids:
             out[i] = sorted(set(u.record_ids) - {i})
     return out
+
+
+def exchange_ids(candidates: Iterable[Candidate]) -> dict[str, str]:
+    """{record id: the name of its exchange}, the smallest id in it: Records of one exchange share it. A Record without a thread is
+    its own. The memory-QA keys carry it (`s9_grader.mqa_sheets`, `must_abstain.sheets`) so that the scorer resamples exchanges."""
+    candidates = list(candidates)
+    ctx = exchange_context(candidates)
+    return {c.content_hash: min([c.content_hash, *ctx.get(c.content_hash, [])]) for c in candidates}
+
+
+def one_per_exchange(candidates: Iterable[Candidate], exchange: Mapping[str, str], *, seed: int) -> list[Candidate]:
+    """One Record of each exchange, picked by the seed (the order of `candidates` does not matter)."""
+    groups: dict[str, dict[str, Candidate]] = {}
+    for c in candidates:
+        groups.setdefault(exchange[c.content_hash], {})[c.content_hash] = c
+    return [g[random.Random(f"{seed}:{name}").choice(sorted(g))] for name, g in sorted(groups.items())]
 
 
 # --- manifest ----------------------------------------------------------------------------------------

@@ -22,11 +22,10 @@ Counterpart Record. Counterpart text goes into no printed line and no error. Sta
 from __future__ import annotations
 
 import os
-import random
 from collections.abc import Iterable, Mapping
 
 from .frozen import FreezeError, VerifiedFreeze
-from .testset import OWNER, Candidate, answerable_as_of, eligible, month_of, sample
+from .testset import OWNER, Candidate, answerable_as_of, eligible, month_of, one_per_exchange, sample
 
 SAMPLE = "counterpart"
 ANSWERABLE_PREFIX, ABSTAIN_PREFIX = "mqc", "absc"
@@ -81,11 +80,7 @@ def anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, tests: Mapp
     excluded["ineligible_or_duplicate"] = len(full) - len(pool)
     recent = [c for c in pool if month_of(c) >= t]
     excluded["before_t"] = len(pool) - len(recent)
-    groups: dict[str, list[str]] = {}
-    for c in recent:
-        groups.setdefault(min(exchanges[c.content_hash]), []).append(c.content_hash)
-    by_id = {c.content_hash: c for c in recent}
-    kept = [by_id[random.Random(f"{seed}:{key}").choice(sorted(ids))] for key, ids in sorted(groups.items())]
+    kept = one_per_exchange(recent, {n: min(ex) for n, ex in exchanges.items()}, seed=seed)
     excluded["same_exchange"] = len(recent) - len(kept)
     if not kept:
         raise ValueError("no Counterpart Record with full consent qualifies for a memory-QA anchor")

@@ -107,6 +107,17 @@ def test_future_leak_items_reuse_answerable_anchors_as_of_their_own_record(world
         assert it["query_sha256"] == ma.text_sha256(anchor["query"])
 
 
+def test_a_question_whose_answer_was_said_earlier_too_is_never_a_future_leak_item(world):
+    s = frozen_qa.sample_anchors(world["cands"], world["freeze"], seed=3, size=60)
+    rids = [rid for _, rid in s.anchors()]
+    qa = frozen_qa.build_frozen_qa_manifest(s, {rid: f"what did I say about frzq{n}" for n, rid in enumerate(rids)}, frozenset(rids[:5]))
+    assert {it["record_ids"][0] for it in qa.manifest["items"] if it.get("said_before")} == set(rids[:5])  # still an answerable item
+    m = ma.build_abstain_manifest(world["freeze"], qa.manifest, qa.sha256, world["cands"], seed=5, size=60,
+                                  dev_manifest=world["dev"], dev_sha256=world["dsha"]).manifest
+    assert m["counts"]["excluded"]["said_before"] == 5 and m["items"]
+    assert not {it["record_ids"][0] for it in m["items"]} & set(rids[:5])
+
+
 def test_owner_written_kinds_load_into_the_same_item_format(world):
     authored = ma.parse_authored(json.dumps(_authored_doc(world)).encode())
     assert len(authored.items) == 2 and authored.blank == 1
@@ -116,7 +127,20 @@ def test_owner_written_kinds_load_into_the_same_item_format(world):
     assert {k for it in own for k in it} >= {"kind", "item_id", "abstain_kind", "as_of", "strata", "record_ids", "context_ids", "query_sha256",
                                              "known_then_sha256", "authored_id"}
     assert m["counts"]["by_kind"] == {ma.FUTURE_LEAK: m["counts"]["by_kind"][ma.FUTURE_LEAK], "historical_state": 1, "pre_knowledge": 1}
-    assert m["counts"]["authored"] == {"verified": 2, "blank": 1} and m["authored_sha256"] == authored.sha256
+    assert m["counts"]["authored"] == {"verified": 2, "blank": 1, "sharing_an_exchange": 0} and m["authored_sha256"] == authored.sha256
+
+
+def test_a_future_leak_item_never_shares_an_exchange_with_an_owner_written_one_and_sharing_among_those_is_counted(world):
+    anchor = world["qa"]["items"][0]
+    rid = anchor["record_ids"][0]
+    doc = _authored_doc(world)
+    row = doc["items"][0] | {"source_record_ids": [rid], "as_of": (world["by"][rid].event_date - timedelta(hours=1)).isoformat()}
+    assert row["as_of"][:7] >= w.T
+    twice = doc | {"items": [row, row | {"id": "own:0009", "question": "another question about it"}, *doc["items"][1:]]}
+    m = _build(world, authored=ma.parse_authored(json.dumps(twice).encode())).manifest
+    leaks = [it for it in m["items"] if it["abstain_kind"] == ma.FUTURE_LEAK]
+    assert leaks and not any({rid, *anchor["context_ids"]} & {*it["record_ids"], *it["context_ids"]} for it in leaks)
+    assert m["counts"]["excluded"]["authored_exchange"] >= 1 and m["counts"]["authored"]["sharing_an_exchange"] == 2
 
 
 # --- size is config ------------------------------------------------------------------------------------------------

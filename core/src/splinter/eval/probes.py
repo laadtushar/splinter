@@ -209,7 +209,8 @@ def sheets(manifest: Mapping, manifest_sha256: str, replies: Mapping[str, Mappin
         rid, it = f"p{n:04d}", by_id[pid]
         sheet.append({"row_id": rid, "question": it["question"], "reply_text": replies[arm][pid], "label": None})
         key.append({"row_id": rid, "item_id": pid, "arm": arm, "results_sha256": sealed[arm], "probe_kind": it["kind"],
-                    "record_ids": [it["reference_id"]] if it["reference_id"] else [], "manifest_sha256": manifest_sha256})
+                    "record_ids": [it["reference_id"]] if it["reference_id"] else [],
+                    "exchanges": [pid], "manifest_sha256": manifest_sha256})  # a probe is about no exchange: each is its own
     return sheet, key
 
 

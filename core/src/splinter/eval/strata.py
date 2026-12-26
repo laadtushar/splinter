@@ -28,6 +28,8 @@ Imports no database driver.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from ..twin.stylepool import CASUAL, CHANNEL_KINDS, PROFESSIONAL
 
 OWNER = "owner"  # the author the ingestion parsers write for the Owner's own Records
@@ -46,3 +48,10 @@ def style_pool_of(channel: str) -> str:
 def is_own_writing(source_kind: str, author: str | None) -> bool:
     """The Owner's own writing: Owner-authored and of an Owner-only kind (a post, a comment, a document)."""
     return author == OWNER and source_kind in OWN_WRITING_KINDS
+
+
+def utc_month(d: datetime) -> str:
+    """`YYYY-MM` in UTC. T is the first instant of its month in UTC, everywhere: the freeze, the training export, the brief and
+    the bio. Counted in each message's own zone, the first hours after T would be test period to one and training text to another."""
+    d = d if d.tzinfo is None else d.astimezone(timezone.utc)
+    return f"{d.year:04d}-{d.month:02d}"
