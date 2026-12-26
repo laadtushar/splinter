@@ -1893,3 +1893,14 @@ A review of all work so far, from ten angles. This entry holds the faults in tim
 - FOUND: a test reply whose words an earlier message of the Owner's already holds can be handed back by retrieval, which no arm without retrieval can do. The comparison of 2026-12-24 looked at training text only, and it missed a reply sent again inside a longer message. FIXED: both are flagged, and H1 and H2a are reported a second time without the flagged items.
 - LIMITATION: a reply that the Owner had sent earlier split over two messages is not found.
 - NEXT: the stored WhatsApp and document Records are written again with their new times, and the plan says all this in its next amendment.
+
+## 2026-12-26: review, part 6: could somebody else repeat this?
+
+One reviewer read the public repository as a researcher at another university would, and tried to run it with an invented second person.
+
+- FOUND [Certain: run]: the code installs and its tests run from a clean copy, but nothing said how. ADDED: `docs/REPLICATE.md`, with the commands, each run on this day.
+- FOUND: the paper draft said that another person needs only a configuration file. That holds for money, limits and the notice. The prompts, the search words and the lists of sensitive words assume English or romanised Hindi, and the phone and address patterns assume India and the UK. For another country a phone number or an address can stay readable, with no warning. The paper draft and the new page say so. Making them settings is tracked as an issue.
+- FOUND: the questions about the Owner's life are private and nothing said whether they would be published. They will not be; the plan says so (Amendment 2k).
+- FOUND: there is no licence, so nobody may reuse the code. OPEN: the Owner's choice. One library in use is under GPL-3.0 only.
+- CORRECTED: lines in the README, the requirements, the training protocol and the paper plan that were true once.
+- NOT CHECKED: the reviewer did not read every document in full. The list of stale lines may be longer.

@@ -43,7 +43,7 @@ EXP-001 (pre-registered; partly run on 2026-12-22, no decision yet) tests Qwen3-
 - Anthropic: a docs search for fine-tuning returned no such page ([docs](https://platform.claude.com/docs/en/models/overview)); I found no first-party fine-tuning API. [Likely]
 - Vertex AI: Gemini SFT on seven models, preference tuning on only 2.5 Flash and 2.5 Flash-Lite; the page names no open models ([docs](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/tune-models)). [Certain] Weights are not ours.
 - Fireworks: "Managed SFT and DPO no longer accept new jobs" ([docs](https://docs.fireworks.ai/fine-tuning/fine-tuning-models)). [Certain]
-- Together: LoRA and DPO on Qwen3.5 4B/9B, Llama 3.1 8B ([models](https://docs.together.ai/docs/fine-tuning-models)). Not used: real text is never sent to a vendor.
+- Together: LoRA and DPO on Qwen3.5 4B/9B, Llama 3.1 8B ([models](https://docs.together.ai/docs/fine-tuning-models)). Not used. Real text goes only where the plan names it: to Modal's cloud GPUs (Amendment 1l), to AutoScientist within the limits above, and to Anthropic for the live Twin's replies.
 - Adaption AutoScientist: see §4.
 
 Open weights on the Owner's own GPU give pinned artefacts and per-Owner replication.
