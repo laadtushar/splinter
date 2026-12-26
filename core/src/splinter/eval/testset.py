@@ -366,6 +366,22 @@ def exchange_context(candidates: Iterable[Candidate]) -> dict[str, list[str]]:
     return out
 
 
+def exchange_ids(candidates: Iterable[Candidate]) -> dict[str, str]:
+    """{record id: the name of its exchange}, the smallest id in it: Records of one exchange share it. A Record without a thread is
+    its own. The memory-QA keys carry it (`s9_grader.mqa_sheets`, `must_abstain.sheets`) so that the scorer resamples exchanges."""
+    candidates = list(candidates)
+    ctx = exchange_context(candidates)
+    return {c.content_hash: min([c.content_hash, *ctx.get(c.content_hash, [])]) for c in candidates}
+
+
+def one_per_exchange(candidates: Iterable[Candidate], exchange: Mapping[str, str], *, seed: int) -> list[Candidate]:
+    """One Record of each exchange, picked by the seed (the order of `candidates` does not matter)."""
+    groups: dict[str, dict[str, Candidate]] = {}
+    for c in candidates:
+        groups.setdefault(exchange[c.content_hash], {})[c.content_hash] = c
+    return [g[random.Random(f"{seed}:{name}").choice(sorted(g))] for name, g in sorted(groups.items())]
+
+
 # --- manifest ----------------------------------------------------------------------------------------
 
 def canonical_bytes(manifest: Mapping) -> bytes:
@@ -466,8 +482,8 @@ def manifest_counts(manifest: Mapping, sha256: str, per_grantee_top_ups: Sequenc
     return out
 
 
-def write_counts(path: Path, counts: Mapping) -> None:
-    write_private(path, (json.dumps(counts, sort_keys=True, indent=1) + "\n").encode("utf-8"), replace=True)
+def write_counts(path: Path, counts: Mapping, *, replace: bool = True) -> None:
+    write_private(path, (json.dumps(counts, sort_keys=True, indent=1) + "\n").encode("utf-8"), replace=replace)
 
 
 def manifest_item(kind: str, cell: Sequence[str], record_ids: Sequence[str], context_ids: Sequence[str], **extra) -> dict:
@@ -689,6 +705,12 @@ def main(argv: Sequence[str] | None = None) -> None:
                     refuse_public_repo(path.parent)
         except PublicRepoError as e:
             ap.exit(2, f"error: {e}\n")
+    if args.out is not None and not args.counts_only:  # before any work: a registered manifest is never replaced
+        for path in (args.out, args.counts_out):
+            if path is not None and path.exists():
+                ap.exit(2, f"error: {path.name} already exists; outputs are never overwritten\n")
+        if args.counts_out is not None and args.counts_out.resolve() == args.out.resolve():
+            ap.exit(2, "error: --out and --counts-out must be two files\n")
     from .rating_trials import allocation, load_roster, prompts_needed
 
     try:
@@ -727,10 +749,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(format_pools(rows, ("eligible", "distinct_prompts", "sampled", "top_up", "rated", "not_showable"), needed))
     for r in rows:
         print(f"allocation {r['rater_id']}: " + " ".join(f"{a} {n}" for a, n in allocation(r["rated"]).items()))
-    write_private(args.out, canonical_bytes(frozen.manifest), replace=True)
+    write_private(args.out, canonical_bytes(frozen.manifest))
     if args.counts_out is not None:
         write_counts(args.counts_out, manifest_counts(frozen.manifest, frozen.sha256, [r["top_up"] for r in rows],
-                                                      frame_by_stratum(frame, frozen.manifest["t"])))
+                                                      frame_by_stratum(frame, frozen.manifest["t"])), replace=False)
     by_kind = {k: sum(it["kind"] == k for it in frozen.manifest["items"]) for k in STYLE_KINDS}
     print(f"T = {frozen.manifest['t']}  items = {len(items)}  "
           f"({', '.join(f'{k} {n}' for k, n in by_kind.items())}; rating top-ups {frozen.manifest['rating_top_up']['items']})  "

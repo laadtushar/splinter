@@ -12,6 +12,8 @@ anchors (`devset`) are any quotable pre-T Record. This module adds no authorship
   the freeze builder's own Records file (a test item missing from it refuses the run: it is not the freeze input);
 * the exclusions: `testset.eligible` with the manifest's own `min_tokens` (the test items passed it already; it is
   re-applied so the rule is visibly the dev set's) and a check that each is dated at or after T;
+* one item per source exchange, picked by the seed (Amendment 2k): two questions about one exchange are not independent,
+  and H3a's test treats them as if they were;
 * the sampler: `testset.sample` (relationship class x channel x style pool, proportional, the manifest's own floor,
   the same upward pooling), with its own seed;
 * the item: `testset.memory_qa_item`, the format `retrieval_select` and `replay` read and the dev set uses; its
@@ -67,15 +69,16 @@ from .testset import (
     manifest_hash,
     memory_qa_item,
     month_of,
+    one_per_exchange,
     sample,
 )
 
 FROZEN_QA_KIND = "frozen_memory_qa"
-FROZEN_QA_VERSION = 2  # 2: As-of is one microsecond after the answer's exchange (`testset.answerable_as_of`), 2026-12-20
+FROZEN_QA_VERSION = 3  # 2: As-of is one microsecond after the answer's exchange (`testset.answerable_as_of`), 2026-12-20; 3: one item per exchange
 DEFAULT_SIZE = 320  # §3/§4: 245 for +-5 pp at 80% accuracy, x1.3 for clustering by source exchange = 319, as the dev set
 PURPOSE = ("frozen memory-QA items: answerable questions on the frozen manifest's own test items (preregistration §3, "
            "Memory QA); scored, never used to choose anything")
-EXCLUSIONS = ("ineligible_or_duplicate", "before_t")
+EXCLUSIONS = ("ineligible_or_duplicate", "before_t", "same_exchange")
 
 
 @dataclass(frozen=True)
@@ -149,6 +152,9 @@ def sample_anchors(candidates: Iterable[Candidate], freeze: VerifiedFreeze, *, s
             kept.append(c)
     if not kept:
         raise ValueError("no frozen test item qualifies for a memory-QA anchor")
+    # one item per source exchange (Amendment 2k): H3a's McNemar treats items as independent, and two questions about one exchange are not
+    recent, kept = kept, one_per_exchange(kept, {rid: min([rid, *ctx]) for rid, ctx in tests.items()}, seed=seed)
+    excluded["same_exchange"] = len(recent) - len(kept)
     s = sample(kept, total=size, floor=floor, seed=seed)
     frozen_mix: dict[str, int] = {}
     for c in kept:

@@ -100,7 +100,7 @@ def test_the_pool_of_a_pooled_cell_and_the_people_of_a_record(tmp_path):
 
 def qa_rows(labels):
     """One key row and one sheet row per (item_id, record id, arm, label)."""
-    return [{"arm": arm, "item_id": i, "label": label, "kind": None, "cluster": mqa_score.exchange_id([rid]), "leaked": None}
+    return [{"arm": arm, "item_id": i, "label": label, "kind": None, "cluster": rid, "records": mqa_score.records_id([rid]), "leaked": None}
             for i, rid, arm, label in labels]
 
 
