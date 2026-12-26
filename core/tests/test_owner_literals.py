@@ -50,7 +50,7 @@ def find_literals(roots, literals: set[str]) -> list[tuple[str, str]]:
 
 def test_denylist_is_real_and_covers_both_owners():
     b = owner_literals(OWNER_B)
-    assert {"wrenfield orlowe", "orlowe.desk@example.org", "ysolde", "quillmate", "orlowe-notice-v3"} <= b
+    assert {"wrenfield orlowe", "orlowe.desk@example.org", "ysolde", "quillmate", "orlowe-notice-v4"} <= b
     assert owner_literals(OWNER_A).isdisjoint(b)
 
 

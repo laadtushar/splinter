@@ -119,7 +119,7 @@ class AskService:
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
         `extractor` is required when `config.extract_untagged_claims` is on, and unused otherwise.
         `vault` is the keyed hash index of the Vault's wording (optional; `leak.VaultIndex`).
-        `mailer` sends the Owner's budget alerts (None: no alerts). `budget_settings` is called once per turn for
+        `mailer` sends the Owner's budget alerts and withdrawal notices (None: neither). `budget_settings` is called once per turn for
         the ceiling, alert levels and models (serve.py passes a re-read of the Owner's file, so a raised ceiling
         applies on the next turn); by default the settings in `config` are used.
         `brief` is the sealed Self-model brief (`twin.brief.load_brief`): its text joins every turn's system prompt whose
@@ -199,14 +199,29 @@ class AskService:
     def withdraw(self, caller: GrantCaller) -> bool:
         """The Grantee's one withdrawal action (spec §8): Grant revoked, `withdrawn` consent record, text of
         their turns erased and their feedback deleted, a tombstone with counts. `GrantInactive` if the Grant
-        is not active; Records are untouched."""
+        is not active; Records are untouched. The Owner is then mailed, because what is left to do is by hand."""
         with self.database.session() as conn:
             access = self.database.access_store(conn, self.config.owner_id)
             if not access.withdraw(caller, scope_version=self.config.consent_scope_version,
                                    notice_version=self.config.notice_version, language=LANGUAGE, purpose=PURPOSE):
                 raise GrantInactive(caller.grant_id)
         log_event("withdrawal", grant_id=caller.grant_id)
+        self._tell_owner_of_withdrawal(caller)
         return True
+
+    def _tell_owner_of_withdrawal(self, caller: GrantCaller) -> None:
+        """One mail after the withdrawal is committed, with the Grant id and the date and nothing about the person. It never
+        fails the withdrawal; `withdrawal_alert_failed` is logged when no mail went out."""
+        try:
+            if self.mailer is None:
+                log_event("withdrawal_alert_failed", grant_id=caller.grant_id, error="no_mailer")
+                return
+            day = self.clock().astimezone(timezone.utc).date().isoformat()
+            self.mailer.send(to=self._budget_settings().alert_email, subject="A Grant was withdrawn",
+                             text=f"Grant {caller.grant_id} was withdrawn on {day} (UTC). Now follow docs/runbooks/withdrawal.md.\n",
+                             idempotency_key=f"twin-withdrawal-{self.config.owner_id}-{caller.grant_id}")
+        except Exception as e:  # noqa: BLE001 - a mail problem must not fail a withdrawal
+            log_event("withdrawal_alert_failed", grant_id=caller.grant_id, error=type(e).__name__)
 
     def ask(self, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
             relationship: str | None = None, agree: bool = False, replay: bool = False, reader: Reader | None = None) -> AskResult:

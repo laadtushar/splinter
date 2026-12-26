@@ -1881,3 +1881,10 @@ Found while applying the answers in the entry above. No name is given here.
 - FIXED: `Detector` gives Presidio its own engine that does nothing (`NoOpNlpEngine`, added in 2.2.364, now the oldest version allowed). A test fails if any language model is loaded or downloaded.
 - CHECKED [Certain: run on the stored raw messages, December exports excluded]: the old and the new engine found the same spans in all 24,897 texts, repeats within a source left out (1,611 spans: 1411 names, 110 phone numbers, 79 emails, 11 addresses). So no stored Record or label changes. One `Detector` now needs about 650 MB less memory.
 - NOTE: the live service never builds a `Detector`, so it never made this download.
+
+## 2026-12-26: seven promises to friends and raters made true
+
+- FOUND [Certain: read in the code, and reproduced for the rating page]: the Owner was not told of a withdrawal although part of it is done by hand; the rating page accepted answers after the ratings were released; the withdrawal page said only counts and times are kept; no notice or command asked for an age of 18; the rating notice gave no period of keeping.
+- BUILT [Certain: tests]: one mail to the Owner per withdrawal (Grant id and date only); rating closes at release (`20261226000100_rating_closes_at_release.sql`); `grants create --adult`; `[notice] study_ends` in the Owner's config, stated in the rating notice; true words on the withdrawal pages; runbook steps for exported ratings, sign-in users and names, and `docs/runbooks/study-end.md`.
+- FOUND [Certain: test]: deleting a withdrawn rater's trial file, as `freeze-day.md` said, makes the scorer refuse. The runbook now takes the texts out and keeps the ids.
+- FIXED on reading it over: the hash of the email goes with the name (an address can be found again from its hash); the rating notice's version follows its text as shown, so a changed last day is agreed to again; the notice asks raters not to open their own chats, says that the Owner could still tell whose choices are whose, and no longer says that analysis copies are on GitHub.

@@ -107,7 +107,8 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
       the most likely real answer first]}; 200 as `next`. A saved rating cannot be changed: 409 `already_rated`; also 409
       `covariates_first`, `notice_first` (a rater who has not agreed), `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
       (no such item of this rater, so another rater's too); 422 `invalid` or `invalid_request`; and 409 `seen_first` while the last
-      topic trial's recognition question is unanswered.
+      topic trial's recognition question is unanswered. Once the ratings are released (`rating_site release`) this route,
+      `covariates`, `seen` and `closing` answer 409 `rating_closed`.
   POST /v1/rating/seen        {"id", "seen": "yes"|"no"|"unsure"}   once per saved topic trial (Amendment 2g); 200 as `next`.
   POST /v1/rating/closing     {"looked_up": true|false}   once, after every item; 200 as `next`; 409 `out_of_order` before that.
 

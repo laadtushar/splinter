@@ -34,7 +34,7 @@ from test_owner_grants import world as grants_world  # noqa: E402,F401
 from test_rating_site import G0, G1, G_NONE, load_topic, trials, world as rating_world  # noqa: E402,F401
 from test_review_queue import BANK, STEPPED  # noqa: E402
 from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, config, contract  # noqa: E402
-from twin_fixtures import TEST_OWNER  # noqa: E402
+from twin_fixtures import OWNER_A, TEST_OWNER  # noqa: E402
 
 pytestmark = [
     pytest.mark.needs_pgvector_08,
@@ -198,6 +198,9 @@ def collect_rating(out: Collected, db_url, world, tmp_path):
         state = rate("seen", G_NONE, {"id": iid, "seen": "no"})
     out.add("rating_closing", state)
     out.add("rating_done", rate("closing", G_NONE, {"looked_up": False}))
+    with psycopg.connect(db_url, autocommit=True) as conn:  # the ratings are released: nothing more is saved
+        conn.execute("insert into twin.rating_release (owner_id, analysis_commit) values (%s, repeat('a', 40))", [OWNER_A])
+    out.add("error_rating_closed", rate("answer", G0, answer), 409)
 
 
 def test_the_web_apps_example_replies_are_what_the_service_says(grants_world, pg_server, request, tmp_path, monkeypatch):

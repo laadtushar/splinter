@@ -6,7 +6,8 @@ hours, at most 256 characters) so a retried send is not delivered twice
 (https://resend.com/docs/api-reference/emails/send-email, read 2026-12-19) [Certain].
 
 The key is handed in by `serve.py` from the environment; it is never logged, put in an exception or
-repr'd here. Alert mail says the level, the month and the spend, never conversation text.
+repr'd here. Alert mail says the level, the month and the spend; a withdrawal notice says the Grant id and the date.
+Neither holds conversation text.
 """
 
 from __future__ import annotations
@@ -66,6 +67,6 @@ def mailer_from_env(env: Mapping[str, str], *, friend_chat: bool) -> ResendMaile
     if not key:
         if friend_chat:
             raise RuntimeError("friend chat is on (SPLINTER_FROZEN_MANIFEST is set): set RESEND_API_KEY and "
-                               "SPLINTER_ALERT_FROM, or SPLINTER_ALERT_FROM=none to run without budget alerts on purpose")
+                               "SPLINTER_ALERT_FROM, or SPLINTER_ALERT_FROM=none to run without budget alerts and withdrawal mails on purpose")
         return None
     return ResendMailer(key, sender)

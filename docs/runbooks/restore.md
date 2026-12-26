@@ -16,6 +16,8 @@ Expect data loss up to one day: the dump runs daily in your private data reposit
 
 ## 1. Stop writes
 
+First, if the old database still answers, run the withdrawal check of `withdrawal.md` ("How you learn of a withdrawal"): `psql "$ADMIN_DATABASE_URL" -At -c "select grant_id, at from access.erasure_tombstone order by at"`. Copy what is missing into your private withdrawal log. The dump you restore does not hold the newer lines.
+
 1. Pause the service by removing public access: `gcloud run services remove-iam-policy-binding <SERVICE_NAME> --region <REGION> --member=allUsers --role=roles/run.invoker`. Done when `curl -s -o /dev/null -w "%{http_code}" $API/healthz` prints `403`.
 2. Write the time down (UTC). Done when it is in the private note.
 
@@ -63,7 +65,7 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
 
    It finds the Grant by a hash of the email, makes the Auth user and prints the Grant's id; the Grant, its Facets and the agreement stay as they were. It refuses an address with no Grant and a revoked Grant. A rating-only Grant works the same way. Done when it has printed one id for every row that `python -m splinter.twin.grants list` shows as `active` or `invited`, and one of them can sign in and chat.
    **The Owner's own Auth user** is not in the dump either. Make it again by hand, with `app_metadata.owner_id` (`docs/ops/supabase-setup.md` step 4). Done when the Owner can sign in.
-5. **Withdrawals made since the dump.** From your private withdrawal log, run `withdrawal.md` step 2 for each Grant withdrawn after the dump date. Done when each prints `turns_still_holding_text = 0`. This step is not optional: a restore otherwise brings back text someone had erased.
+5. **Withdrawals made since the dump.** From your private withdrawal log, filled from the mails and the tombstone check (`withdrawal.md`, "How you learn of a withdrawal"), run `withdrawal.md` step 2 for each Grant withdrawn after the dump date, then point 2 of its section 7 (the dump brings their name back). Done when each prints `turns_still_holding_text = 0` and the name is blank. This step is not optional: a restore otherwise brings back text someone had erased.
 6. **Revocations made since the dump.** Re-run `SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
 
 ## 7. Embeddings

@@ -7,6 +7,7 @@ through the service, with the fake model), and must leave the same state as the 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -142,3 +143,51 @@ def test_the_withdrawal_counts_come_from_the_tombstones_the_withdrawal_leaves(db
         got = Database.withdrawals(conn, OWNER_A, OwnerCaller(OWNER_A, claims(OWNER_A)))
     assert [(r[0], r[1]) for r in got] == [("grantee", 1)] and got[0][2] == 2
     assert withdrawal_counts(got) == {"grantees": 1, "strangers": 0, "erased": None}
+
+
+def commands(name: str) -> list[str]:
+    """Every `psql ... -c "..."` statement of a runbook."""
+    return re.findall(r'-c "((?:select|update)[^"]*)"', (RUNBOOKS / name).read_text(encoding="utf-8"))
+
+
+def run_sql(psql, db_url: str, sql: str, **ids) -> str:
+    for key, value in {"<OWNER_ID>": OWNER_A, **{f"<{k.upper()}>": v for k, v in ids.items()}}.items():
+        sql = sql.replace(key, value)
+    done = subprocess.run([psql, db_url, "-v", "ON_ERROR_STOP=1", "-X", "-At", "-c", sql], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def test_the_tombstone_check_lists_withdrawals_and_the_name_is_blanked_only_after_one(db_url, psql):
+    seed(db_url)
+    second_grantee(db_url)
+    svc = http(service(db_url, FakeAnthropic()))
+    talk(db_url, GRANT, svc)
+    (check,) = [s for s in commands("withdrawal.md") if s.startswith("select grant_id, at")]
+    (blank,) = [s for s in commands("withdrawal.md") if s.startswith("update access.grant set grantee_display_name")]
+    assert check in commands("restore.md")
+    assert run_sql(psql, db_url, blank, grant_id=GRANT) == "UPDATE 0"  # still active: left alone
+    assert post(svc, {}, "/v1/withdraw").status_code == 200
+    assert [line.split("|")[0] for line in run_sql(psql, db_url, check).splitlines()] == [GRANT]
+    assert run_sql(psql, db_url, blank, grant_id=GRANT).splitlines()[0] == GRANT
+    assert rows(db_url, "select grantee_display_name, grantee_email_hash from access.grant where id = %s", [GRANT]) == [("", f"deleted:{GRANT}")]
+    assert rows(db_url, "select count(*) from access.consent_record where grant_id = %s", [GRANT]) == [(2,)]
+    assert rows(db_url, "select grantee_display_name from access.grant where id = %s", [GRANT_2]) == [("Sam",)]
+
+
+def test_the_study_end_statements_withdraw_every_grant_and_clear_every_name(db_url, psql):
+    seed(db_url)
+    second_grantee(db_url)  # never agreed: an invitation nobody took up
+    svc = http(service(db_url, FakeAnthropic(reply="private reply text")))
+    talk(db_url, GRANT, svc)
+    sql = commands("study-end.md")
+    agreed, = [s for s in sql if s.startswith("select id from access.grant g")]
+    revoke, = [s for s in sql if "set status = 'revoked'" in s]
+    blank, = [s for s in sql if s.startswith("update access.grant set grantee_display_name")]
+    assert run_sql(psql, db_url, agreed).splitlines() == [GRANT]
+    assert run_withdraw_sql(psql, db_url, GRANT).returncode == 0
+    run_sql(psql, db_url, revoke)
+    run_sql(psql, db_url, blank)
+    counts = [run_sql(psql, db_url, s) for s in sql if s.startswith("select count(*)")]
+    assert len(counts) == 3 and counts == ["0", "0", "0"]
+    assert rows(db_url, "select status, grantee_display_name from access.grant") == [("revoked", "")] * 2

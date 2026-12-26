@@ -4,6 +4,19 @@ Follow this when a Grantee withdraws, or asks you to stop using what they said i
 
 Terms (Owner, Grantee, Grant, Record, Vault, Transcript) are in `CONTEXT.md`. Use Grant ids and names only from your private notes, never in this repo.
 
+## How you learn of a withdrawal
+
+- **A mail.** When somebody presses the button, the service sends one mail to the `alert_email` of your config (the contact address if it is unset), subject "A Grant was withdrawn". It holds the Grant id, the date (UTC) and this file's name, nothing else. A mail that could not be sent does not stop the withdrawal: the service logs `withdrawal_alert_failed` with the Grant id. Because a mail can be lost, the check below is still needed.
+- **A check, every week and before any restore.** This lists every withdrawal the database has done:
+
+  ```
+  psql "$ADMIN_DATABASE_URL" -At -c "select grant_id, at from access.erasure_tombstone order by at"
+  ```
+
+  Copy every line that is not yet there into your private withdrawal log. A restore from an older dump loses the newer lines, so this is the only record of them outside the database. Done when every line is in the log.
+
+For each new line or mail, do steps 1 and 3 to 8. Step 2 is already done when the button was used.
+
 ## 0. Two routes, one effect
 
 | Route | Who acts | What runs |
@@ -68,15 +81,48 @@ A Grantee's message can be in a trained version of the model in one way: the Own
 
 The study's own arms hold no such row: with its default dates the export leaves out every turn after the start of the test period, and Grantees chat after it.
 
-1. **List their turns.** `psql "$ADMIN_DATABASE_URL" -At -c "select id from twin.twin_turn where grant_id = '<GRANT_ID>'" > their-turns.txt`, in the private data repository. Done when it has as many lines as `select turns from access.erasure_tombstone where grant_id = '<GRANT_ID>'` says. An empty file: they never chatted, so go to step 6.
-2. **Find the exports that hold them.** `grep -rlFf their-turns.txt --include='*.meta.jsonl' "$PRIV"` (`$PRIV` is the folder of `laptop-training.md`, with every export and run in it). It prints the files with one of their turns. Nothing printed: delete `their-turns.txt`, note "no training text held their chats" for step 6, and go there.
+1. **List their turns.** `psql "$ADMIN_DATABASE_URL" -At -c "select id from twin.twin_turn where grant_id = '<GRANT_ID>'" > their-turns.txt`, in the private data repository. Done when it has as many lines as `select turns from access.erasure_tombstone where grant_id = '<GRANT_ID>'` says. An empty file: they never chatted, so go to section 6.
+2. **Find the exports that hold them.** `grep -rlFf their-turns.txt --include='*.meta.jsonl' "$PRIV"` (`$PRIV` is the folder of `laptop-training.md`, with every export and run in it). It prints the files with one of their turns. Nothing printed: delete `their-turns.txt`, note "no training text held their chats" for section 8, and go to section 6.
 3. **Find the versions trained on those exports.** For each export: `PYTHONPATH=core/src python -c "import json, sys; from splinter.eval.testset import manifest_hash; print(manifest_hash(json.load(open(sys.argv[1]))))" <EXPORT>/manifest.json`, then `grep -rl <THAT_SHA256> --include=run.json "$PRIV"` (the run's `data.manifest_sha256`). Done when every export of point 2 has its list of runs, or "none".
 4. **Take those versions out of use** the same day: point the Twin at the version before, or stop it. Done when no running program loads one of them.
 5. **Export and train again.** Run the export into a new directory. It holds none of their turns: step 2 deleted the feedback that made the rows, and the export refuses a withdrawn Grant as well. Train with the old run's settings (`config` in its `run.json`). Done when the `grep` of point 2 prints nothing for the new export and the new `run.json` names the new export's sha256.
 6. **Delete** the old exports and the old versions' folders. Done when the `grep` of point 2 finds no file; then delete `their-turns.txt` too.
 
-## 6. Record it
+## 6. Take their ratings out of the exported files
 
-1. In the private note: date, Grant id, which route (button or Owner), the printed result row, the dump decision, and what step 5 found. Done when it exists.
+Do this if they rated and you have already exported or scored (`freeze-day.md`, step 27). The withdrawal erased their answers from the database, not from your copies. Otherwise go to section 7.
+
+`<CODE>` is their rater code (`g1`, `s1`, ...). The database forgets it at the withdrawal, so take it from your private note of the `--assign` pairs.
+
+1. **Delete** the ratings file (`ratings.jsonl`), the covariates file (`covariates.jsonl`) and every report made from them (`rating_score.json`, `mixed_model.csv`, `mixed_model.json`). Done when none is left in `$PRIV`.
+2. **Take the texts out of their trial file.** It holds what they were shown. Keep its ids: the scorer refuses to run when a trial of the key is in no file, so do not delete the file.
+
+   ```
+   python3 -c 'import json, sys; p = sys.argv[1]; head, *rows = [json.loads(line) for line in open(p, encoding="utf-8")]; rows = [{k: r[k] for k in ("type", "trial_id", "pool_id") if k in r} for r in rows]; open(p, "w", encoding="utf-8").write("".join(json.dumps(r) + "\n" for r in [head, *rows]))' "$PRIV/rating_trials/trials_<CODE>.jsonl"
+   ```
+
+   Done when `grep -c '"prompt"' "$PRIV/rating_trials/trials_<CODE>.jsonl"` prints `0`.
+3. **Export and score again** with the commands of `freeze-day.md`, step 27. Keep every `--trials`: a rater with no ratings is left out of every test. Done when `score` exits 0 and `grep -c '"rater_id": "<CODE>"' "$PRIV/ratings.jsonl" "$PRIV/covariates.jsonl"` prints `0` for both.
+
+Exports are never committed to any repository, the private one included. A committed copy stays in git history until the history is rewritten (`git filter-repo --invert-paths --path <file>`, then a forced push and a fresh clone everywhere).
+
+## 7. Delete their sign-in and their name, within 7 days
+
+The withdrawal page says their name and sign-in email are deleted by hand within 7 days. Do both.
+
+1. **Sign-in user.** Supabase dashboard of your project, **Authentication**, **Users**, search for their address (from your private invitation notes), open the row's menu, **Delete user**. Done when the search finds nothing. Then delete the address from your private notes.
+2. **Name, and the hash of the email** (somebody who knows an address can find it again from its hash).
+
+   ```
+   psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -At -c "update access.grant set grantee_display_name = '', grantee_email_hash = 'deleted:' || id where id = '<GRANT_ID>' and status = 'revoked' returning id"
+   ```
+
+   Done when it prints the Grant id. The Grant id, their Pseudonym and the records of what they agreed to stay.
+
+A restore from an older dump brings the name back: do point 2 again (`restore.md`, step 6).
+
+## 8. Record it
+
+1. In the private note: date, Grant id, which route (button or Owner), the printed result row (Owner route), the dump decision, what step 5 found, and that sections 6 and 7 are done. Done when it exists.
 2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `python3 scripts/leak_guard.py` passes.
 3. Reply to the Grantee: withdrawn, what was erased, what was not (step 4), the date the last backup copy expires, and whether a version of the model is trained again without them (step 5). Done when sent and logged.

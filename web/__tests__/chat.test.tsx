@@ -155,6 +155,10 @@ describe("withdraw", () => {
     expect(dialog).toHaveTextContent(/chats with the Twin and any feedback/);
     expect(dialog).toHaveTextContent(/backups may hold them for up to 30 days/);
     expect(dialog).toHaveTextContent(/Owner.s own Records.*not.*erased/s);
+    expect(dialog).toHaveTextContent(/Counts and times are kept, and so is the record that you agreed and left/);
+    expect(dialog).toHaveTextContent(/name and sign-in email are deleted by hand within 7 days/);
+    expect(dialog).toHaveTextContent(/correction the Owner wrote to their own Records after reading a chat is not erased/);
+    expect(dialog).not.toHaveTextContent(/Only counts/);
     expect(fetchMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();

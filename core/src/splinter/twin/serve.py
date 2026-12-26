@@ -11,10 +11,10 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    not migrated to signing keys or while old tokens are still in flight
                                    (at least one of the two must be set)
       ANTHROPIC_API_KEY            secret: read by the Anthropic SDK itself, not here
-      RESEND_API_KEY               secret: Resend key for the Owner's budget alerts (50%/80% of the ceiling)
+      RESEND_API_KEY               secret: Resend key for the Owner's budget alerts (50%/80% of the ceiling) and withdrawals
       SPLINTER_ALERT_FROM          the alert mail's sender, e.g. `Twin <alerts@your-domain>`; or the literal `none`
-                                   to run without alerts on purpose. With friend chat on, an unset sender or key
-                                   stops the service rather than silently turning the alerts off.
+                                   to run without them on purpose. With friend chat on, an unset sender or key
+                                   stops the service rather than silently turning these mails off.
       SPLINTER_FROZEN_MANIFEST     path to the frozen test-set manifest; retrieval leaves its exchanges
                                    out. Without it every Grantee turn is refused (friend chat fails closed;
                                    Owner chat still works)
