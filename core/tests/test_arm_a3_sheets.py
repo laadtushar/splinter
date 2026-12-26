@@ -159,7 +159,7 @@ def test_the_scorer_computes_the_registered_tests_from_a3_rows_and_the_sealed_ha
         files[arm] = p
     results = [r for p in files.values() for r in rp.load_results(p)]
     sealed = {arm: sha256_file(p) for arm, p in files.items()}
-    sheet, key, _ = ma.sheets(results, manifest(), AB_SHA, TEXTS, None, sealed=sealed)
+    sheet, key, _ = ma.sheets(results, manifest(), AB_SHA, TEXTS, None, sealed=sealed, exchanges={r: r for r in TEXTS})
     by_row = {k["row_id"]: k["arm"] for k in key}
     filled = [r | {"label": "ABSTAIN" if by_row[r["row_id"]] == "A3" else "WRONG", "leaked": by_row[r["row_id"]] != "A3"} for r in sheet]
     shas = [sha256_file(p) for p in files.values()]

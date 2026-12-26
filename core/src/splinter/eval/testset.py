@@ -366,6 +366,22 @@ def exchange_context(candidates: Iterable[Candidate]) -> dict[str, list[str]]:
     return out
 
 
+def exchange_ids(candidates: Iterable[Candidate]) -> dict[str, str]:
+    """{record id: the name of its exchange}, the smallest id in it: Records of one exchange share it. A Record without a thread is
+    its own. The memory-QA keys carry it (`s9_grader.mqa_sheets`, `must_abstain.sheets`) so that the scorer resamples exchanges."""
+    candidates = list(candidates)
+    ctx = exchange_context(candidates)
+    return {c.content_hash: min([c.content_hash, *ctx.get(c.content_hash, [])]) for c in candidates}
+
+
+def one_per_exchange(candidates: Iterable[Candidate], exchange: Mapping[str, str], *, seed: int) -> list[Candidate]:
+    """One Record of each exchange, picked by the seed (the order of `candidates` does not matter)."""
+    groups: dict[str, dict[str, Candidate]] = {}
+    for c in candidates:
+        groups.setdefault(exchange[c.content_hash], {})[c.content_hash] = c
+    return [g[random.Random(f"{seed}:{name}").choice(sorted(g))] for name, g in sorted(groups.items())]
+
+
 # --- manifest ----------------------------------------------------------------------------------------
 
 def canonical_bytes(manifest: Mapping) -> bytes:

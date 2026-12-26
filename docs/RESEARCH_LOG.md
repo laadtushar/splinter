@@ -1894,6 +1894,14 @@ A review of all work so far, from ten angles. This entry holds the faults in tim
 - LIMITATION: a reply that the Owner had sent earlier split over two messages is not found.
 - NEXT: the stored WhatsApp and document Records are written again with their new times, and the plan says all this in its next amendment.
 
+## 2026-12-26: review, part 4: one memory question per conversation
+
+- FOUND [Certain: the project's own builder, sheet and scorer run on invented chats]: the plan resamples memory questions by source exchange, because questions about one exchange rise and fall together. The scorer took the "exchange" from the key's record ids, and a key holds only the answer Record. So every question was its own exchange. In one invented world 320 questions came from 218 exchanges, and the scorer counted 320. The entry of 2026-12-20 that says "the cluster is the source exchange, taken from the key row's record ids" was wrong.
+- EFFECT [Certain on the simulation; the correlation in real data is unknown]: at a true difference of exactly -5 points and nominal .05, H3b would have passed .069 to .116 of the time in that world, and .138 to .200 if questions came in fours. Resampled by exchange, as registered, it passes .051 to .065. H3a's McNemar test has the same weakness: at Holm's first step (.0125) it passed .021 to .038 of the time instead of .010.
+- DECISION: the answerable draw now takes one Record per exchange, picked by the seed (`testset.one_per_exchange`, which the Counterpart sample already did). A future-leak item is never drawn from an exchange that an Owner-written item uses. Owner-written items may still share one, because the Owner chooses them; the manifest counts them (`sharing_an_exchange`) and the guide asks for different conversations.
+- DECISION: the sheet's key now names each row's exchanges, read from the Records file, and the scorer joins rows that share one into one cluster. A key without them is refused. The memory-QA manifest's version is 3.
+- CHECKED: nothing real was scored with the old rule. No manifest, reply or label from real data exists.
+
 ## 2026-12-26: seven promises to friends and raters made true
 
 - FOUND [Certain: read in the code, and reproduced for the rating page]: the Owner was not told of a withdrawal although part of it is done by hand; the rating page accepted answers after the ratings were released; the withdrawal page said only counts and times are kept; no notice or command asked for an age of 18; the rating notice gave no period of keeping.
