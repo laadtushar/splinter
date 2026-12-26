@@ -231,3 +231,4 @@ def test_only_another_friends_long_wording_is_verbatim():
     assert verbatim_other_friend(said, LABEL, [(b"a", MAPPED, line)]) == (b"a",)
     assert verbatim_other_friend(said, LABEL, [(b"a", "owner", line), (b"b", FRIEND, line)]) == ()  # the Owner's and the Grantee's own words
     assert verbatim_other_friend("the old harbour bakery closes at seven", LABEL, [(b"a", MAPPED, line)]) == ()  # seven words: a phrase
+    assert verbatim_other_friend(said, None, [(b"a", MAPPED, line), (b"b", "owner", line)]) == (b"a",)  # a rater has no Grant: everybody is another person

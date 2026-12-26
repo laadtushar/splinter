@@ -187,6 +187,8 @@ def test_token_labels_mask_everything_outside_the_span():
     assert text[kept[0]:kept[-1] + 1] == " cd<|endoftext|>" and len(kept) == len(" cd<|endoftext|>")
     with pytest.raises(render.RenderError):
         render.token_labels([1], [], spans)
+    # a token that runs past the end of the span is not learned (the template never makes one: a span ends on the end token)
+    assert render.token_labels([7, 8], [(0, 4), (4, 9)], [(0, 6)]) == [7, render.IGNORE]
 
 
 # --- manifest -------------------------------------------------------------------------------------------------------------
