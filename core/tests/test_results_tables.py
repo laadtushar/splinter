@@ -414,6 +414,18 @@ def test_h1t_and_the_added_intervals_are_printed_with_the_scorers_numbers(tmp_pa
     assert "| Must-abstain success, A1o (the persona prompt on Claude) | 0.7500 | 3 of 4 | 95% [0.3000, 0.9500] | 95% [0.2500, 1.0000] |" in text
 
 
+def test_h6a_needs_five_points_and_not_only_a_small_p(tmp_path, reports):
+    b = json.loads(reports["decisions-b"].read_text())
+    b["secondary_family_input"]["H6a"] = 1e-9
+    verdicts = []
+    for points in (0.049, 0.05):
+        b["h6_tests"]["H6a"] |= {"difference": points, "difference_at_least_5pp": points >= 0.05}
+        p = tmp_path / f"b{points}.json"
+        p.write_text(json.dumps(b))
+        verdicts.append(rows(make(tmp_path, {**reports, "decisions-b": p}, f"h6a{points}.md")[1])["H6a"]["Verdict"])
+    assert verdicts == ["not held (significant, below the registered 5 points)", "held"]
+
+
 def test_the_data_counts_and_the_per_rater_checks_are_aggregates(tmp_path, reports):
     text = make(tmp_path, reports)[1]
     counts = json.loads(reports["freeze-counts"].read_text())

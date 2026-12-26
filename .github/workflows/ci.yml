@@ -29,6 +29,22 @@ jobs:
       - run: uv venv --python 3.12
       - run: uv pip install -e '.[dev]'
       - run: uv run --no-sync pytest -q
+  # The training loops and the two-adapter loading, run for real on a tiny model on the CPU (no 4-bit weights, no download
+  # of a model). Without this job nothing in CI computes a training loss: a preference step that learned the rejected
+  # replies would pass. SPLINTER_REQUIRE_TORCH turns a missing library into a failure instead of a skip.
+  voice:
+    runs-on: ubuntu-latest
+    env:
+      SPLINTER_REQUIRE_TORCH: "1"
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.13 && uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install -e '.[dev,train]'
+      - run: uv run --no-sync pytest -q tests/test_voice_loops.py tests/test_voice_stack.py
   # The database tests (RLS, Record load, embedding, dump and restore) against a real
   # pgvector. SPLINTER_REQUIRE_DB turns "no database" into a failure instead of a skip.
   core-db:
