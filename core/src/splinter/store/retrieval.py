@@ -76,6 +76,7 @@ class Line:
     event_date: datetime
     author: str  # 'owner' or a Pseudonym: the speaker, named
     text: str
+    quotable: bool = False  # False unless the store says so: only a quotable Record's words may be repeated to a reader
 
 
 @dataclass(frozen=True)

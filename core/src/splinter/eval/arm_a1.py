@@ -128,7 +128,7 @@ class PersonaReplayBackend:
         svc, cfg, caller = self.ask, self.ask.config, self.caller
         bs = svc._budget_settings()  # the Twin's per-turn read: a raised ceiling applies on the next item
         template, system, messages, used_brief = self.prompt(item)
-        with svc.paid(caller) as paid, svc.database.session() as conn:
+        with svc.paid(caller, replay=True) as paid, svc.database.session() as conn:
             budget = Budget(svc.database.budget_store(conn, cfg.owner_id), svc.mailer)
             turns = svc.database.twin_store(conn, cfg.owner_id)
             now = svc.clock()

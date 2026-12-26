@@ -29,6 +29,22 @@ jobs:
       - run: uv venv --python 3.12
       - run: uv pip install -e '.[dev]'
       - run: uv run --no-sync pytest -q
+  # The training loops and the two-adapter loading, run for real on a tiny model on the CPU (no 4-bit weights, no download
+  # of a model). Without this job nothing in CI computes a training loss: a preference step that learned the rejected
+  # replies would pass. SPLINTER_REQUIRE_TORCH turns a missing library into a failure instead of a skip.
+  voice:
+    runs-on: ubuntu-latest
+    env:
+      SPLINTER_REQUIRE_TORCH: "1"
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.13 && uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install -e '.[dev,train]'
+      - run: uv run --no-sync pytest -q tests/test_voice_loops.py tests/test_voice_stack.py
   # The database tests (RLS, Record load, embedding, dump and restore) against a real
   # pgvector. SPLINTER_REQUIRE_DB turns "no database" into a failure instead of a skip.
   core-db:
@@ -164,6 +180,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/leak_guard.py
+      # Without the name list (the secret is not set, or the pull request comes from a fork or Dependabot) names cannot
+      # be checked here. The job then says so in a warning, so that a green tick is not read as "no names".
+      - run: |
+          if [ -n "$LEAK_DENYLIST" ]; then
+            python3 scripts/leak_guard.py
+          else
+            echo "::warning title=Names were not checked::The LEAK_DENYLIST secret is empty here, so only e-mail addresses and phone numbers were checked."
+            python3 scripts/leak_guard.py --no-names
+          fi
         env:
           LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}

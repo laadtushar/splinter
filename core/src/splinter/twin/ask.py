@@ -13,11 +13,11 @@ caller is the Owner: no guidance, the default Facet alone, the Vault, sensitive 
 style pool when the reader is one. Grant, notice, caps and disclosure belong to a real Grantee only.
 
 One regeneration in total per turn (spec §12 item 11), shared by the claim check and the leak checks (a Grantee or a reader, `leak.py`):
-  * a failed claim, a Pseudonym that cannot be swapped for a role, or something sensitive about a third person -> regenerate once, naming what
-    failed; the retry is checked the same way and nothing else gets a second chance;
+  * a failed claim, a Pseudonym that cannot be swapped for a role, something sensitive about a third person, or words of a Record that is not
+    quotable -> regenerate once, naming what failed; the retry is checked the same way and nothing else gets a second chance;
   * a Vault flag -> the dodge line at once, no regeneration (`guard_outcome` 'dodged');
-  * claims still failing, or the sensitive passage still there, after the retry -> the dodge line ('dodged');
-  * another friend's words repeated -> shown as they are, logged only (#53);
+  * claims still failing, or the sensitive passage or the non-quotable words still there, after the retry -> the dodge line ('dodged');
+  * another friend's quotable words repeated -> shown as they are, logged only (#53);
   * a Pseudonym still unswappable after the retry -> the refusal line, `blocked` true ('refused');
   * a Commitment in the reply that would be shown -> the deferral line ('deferred'), no regeneration spent;
   * otherwise the reply as generated, after the name swap: 'ok', or 'regenerated' if the retry produced it.
@@ -38,7 +38,7 @@ from ..store.facets import DEFAULT_FACET
 from ..store.twin_log import ConversationRow, FailureRow, TurnRecord
 from .caller import Caller, GrantCaller, OwnerCaller
 from .budget import Budget, BudgetState
-from .claimcheck import ClaimChecker, ClaimExtractor
+from .claimcheck import ClaimChecker, ClaimExtractor, SensitiveChecker
 from .config import BudgetSettings, OwnerConfig, OwnerConfigError
 from .errors import ConversationNotFound, FriendChatClosed, GrantInactive, TurnNotFound, TurnNotRatable
 from .expand import QueryExpander
@@ -87,7 +87,9 @@ class _Draft:
     ev: Evaluation | None  # None when the Vault flag ended the draft before the claim check
     swap: SwapResult
     vault: tuple[bytes, ...] = ()
-    sensitive: tuple[bytes, ...] | None = None  # `leak.sensitive_third_party`: None when nothing was found
+    sensitive: tuple[bytes, ...] | None = None  # `leak.sensitive_third_party` or the model's check: None when nothing was found
+    copied: tuple[bytes, ...] = ()  # other friends' quotable Records the draft repeats
+    unquotable: tuple[bytes, ...] = ()  # other friends' Records that are not quotable and that it repeats
 
 
 def _usage_dict(usage: Usage, cost: float) -> dict:
@@ -113,11 +115,14 @@ class AskService:
                  templates: PromptTemplates | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  k: int = RETRIEVE_K, frozen=None, vault: VaultIndex | None = None, mailer: Mailer | None = None,
                  budget_settings: Callable[[], BudgetSettings] | None = None, brief: SelfModelBrief | None = None,
-                 guidance: GuidanceInput | None = None, style_layer: bool = True, turn_seconds: float | None = None):
+                 guidance: GuidanceInput | None = None, style_layer: bool = True, turn_seconds: float | None = None,
+                 sensitive_checker: SensitiveChecker | None = None):
         """`frozen` is the frozen test set (`FrozenTestSet`) once the freeze addendum exists;
         retrieval then leaves its exchanges out. None before the freeze: Owner testing only, and every
         Grantee turn is refused (`FriendChatClosed`, spec §12 item 3).
         `extractor` is required when `config.extract_untagged_claims` is on, and unused otherwise.
+        `sensitive_checker` is asked about every draft somebody other than the Owner will read and the word lists passed
+        (`leak.py`). A turn with such a reader is refused without it; an Owner chat does not use it.
         `vault` is the keyed hash index of the Vault's wording (optional; `leak.VaultIndex`).
         `mailer` sends the Owner's budget alerts and withdrawal notices (None: neither). `budget_settings` is called once per turn for
         the ceiling, alert levels and models (serve.py passes a re-read of the Owner's file, so a raised ceiling
@@ -134,7 +139,7 @@ class AskService:
             raise ValueError("config.extract_untagged_claims is on but no claim extractor was given")
         self.config, self.database, self.embedder, self.frozen = config, database, embedder, frozen
         self.expander, self.generator, self.clock, self.k, self.vault = expander, generator, clock, k, vault
-        self.checker = checker
+        self.checker, self.sensitive_checker = checker, sensitive_checker
         self.extractor = extractor if config.extract_untagged_claims else None
         self.templates = templates or BundledPromptTemplates()
         self.mailer, self._budget_source, self._budget_last_good = mailer, budget_settings, config.budget
@@ -144,18 +149,18 @@ class AskService:
         self.turn_seconds = turn_seconds
 
     @contextmanager
-    def paid(self, caller: Caller) -> Iterator[PaidCalls]:
+    def paid(self, caller: Caller, *, replay: bool = False) -> Iterator[PaidCalls]:
         """The model calls of one request, within `turn_seconds`. When the request fails, what they had cost is charged to
         `conversation_id` of the block, if one is set: the code inside sets it once it knows the conversation and clears it
-        when it has written the cost itself."""
+        when it has written the cost itself. `replay` keeps a failed eval replay out of the daily caps, as its turns are."""
         with paid_calls(self.turn_seconds) as calls:
             try:
                 yield calls
             except BaseException as e:
-                self._charge_failed(caller, calls, type(e).__name__)
+                self._charge_failed(caller, calls, type(e).__name__, replay)
                 raise
 
-    def _charge_failed(self, caller: Caller, paid: PaidCalls, error: str) -> None:
+    def _charge_failed(self, caller: Caller, paid: PaidCalls, error: str, replay: bool) -> None:
         """On a connection of its own (the request's may be what broke). A charge that cannot be written is logged with its
         amount and never hides the error the request failed with."""
         if paid.conversation_id is None or not paid.calls:
@@ -164,7 +169,7 @@ class AskService:
         try:
             with self.database.session() as conn:
                 store = self.database.budget_store(conn, self.config.owner_id)
-                charged = store.charge_failed_turn(caller, paid.conversation_id, usage)
+                charged = store.charge_failed_turn(caller, paid.conversation_id, usage, replay=replay)
                 Budget(store, self.mailer).alert(caller, self.clock(), self._budget_settings())
         except Exception as e:  # noqa: BLE001
             problem = type(e).__name__
@@ -237,7 +242,7 @@ class AskService:
             raise ValueError("a reader is for an eval replay run as the Owner")
         if reader is not None and conversation_id is not None:  # earlier turns may have been written with the Owner's full access
             raise ValueError("a reply with a reader starts a new conversation")
-        with self.paid(caller) as paid:
+        with self.paid(caller, replay=replay) as paid:
             return self._turn(paid, caller, conversation_id, message, as_of, relationship, agree, replay, reader)
 
     def _turn(self, paid: PaidCalls, caller: Caller, conversation_id: str | None, message: str, as_of: datetime | None,
@@ -256,6 +261,8 @@ class AskService:
         friend = grantee or reader is not None  # a Grantee's content rules: somebody other than the Owner reads the reply
         if grantee and self.frozen is None:
             raise FriendChatClosed("no frozen test set is loaded")  # before any database work
+        if friend and self.sensitive_checker is None:
+            raise RuntimeError("a reply that somebody else reads needs a sensitive-detail checker")
 
         with self.database.session() as conn:
             access = self.database.access_store(conn, cfg.owner_id)
@@ -306,7 +313,7 @@ class AskService:
             state = budget.state(caller, now, bs)
             paused = self._pause_reason(access, budget, caller, grantee, conversation_id, cid, state, bs)
             if paused:
-                return self._paused(turns, caller, cid, message, effective, paused, disclosure, replay=replay)
+                return self._paused(turns, caller, cid, effective, paused, disclosure, replay=replay)
             if grantee:
                 pool = pools.choose(caller, effective, grantee=label)
                 if conv.style_pool_id is None:
@@ -342,6 +349,7 @@ class AskService:
 
             checks: list[dict] = []
             shown = [(ln.record_id, ln.author, ln.text) for u in units for ln in u.lines]
+            unquotable = {ln.record_id for u in units for ln in u.lines if not ln.quotable}
 
             def attempt(msgs) -> _Draft:
                 draft = sum(1 for c in calls if c.purpose == "generation")
@@ -355,8 +363,17 @@ class AskService:
                 calls.extend(ev.calls)
                 checks.extend({"draft": draft, "text": c.text, "record_ids": [bytes(i).hex() for i in c.record_ids],
                                "passed": c.passed, "reason": c.reason, "source": c.source} for c in ev.claims)
-                return _Draft(gen, ev, swap_names(gen.reply, label, cfg),
-                              sensitive=sensitive_third_party(gen.reply, label, shown) if friend else None)
+                swap = swap_names(gen.reply, label, cfg)
+                if not friend:
+                    return _Draft(gen, ev, swap)
+                sensitive = sensitive_third_party(gen.reply, label, shown)
+                if sensitive is None:  # the word lists read Latin letters only; a model reads the rest
+                    found = self.sensitive_checker.check(gen.reply, label.pseudonym if label else None)
+                    calls.append(CallRecord("sensitive_check", found.model, found.usage))
+                    sensitive = () if found.sensitive else None
+                repeated = verbatim_other_friend(gen.reply, label, shown)
+                return _Draft(gen, ev, swap, sensitive=sensitive, copied=tuple(i for i in repeated if i not in unquotable),
+                              unquotable=tuple(i for i in repeated if i in unquotable))
 
             d = attempt(messages)
             failures: list[FailureRow] = []
@@ -364,7 +381,8 @@ class AskService:
             regenerations = 0
             name_flagged = False
             sensitive_flagged: tuple[bytes, ...] | None = None
-            if d.ev is not None and (d.ev.failed or d.swap.survivors or d.sensitive is not None):  # the one regeneration of the turn
+            unquotable_flagged: tuple[bytes, ...] = ()
+            if d.ev is not None and (d.ev.failed or d.swap.survivors or d.sensitive is not None or d.unquotable):  # the one regeneration of the turn
                 notes, why = [], []
                 if d.ev.failed:
                     why.append("claims")
@@ -382,6 +400,11 @@ class AskService:
                     sensitive_flagged = d.sensitive
                     failures.append(FailureRow("sensitive_third_party", "regenerated", d.sensitive))
                     notes.append(self._line("retry_sensitive"))
+                if d.unquotable:
+                    why.append("quotes")
+                    unquotable_flagged = d.unquotable
+                    failures.append(FailureRow("non_quotable_verbatim", "regenerated", d.unquotable))
+                    notes.append(self._line("retry_quotes"))
                 failures.append(FailureRow("regeneration", "+".join(why)))
                 retry_messages = messages[:-1] + [{"role": "user", "content": messages[-1]["content"] + "\n\n" + "\n\n".join(notes)}]
                 d = attempt(retry_messages)
@@ -399,6 +422,10 @@ class AskService:
                 reply, guard = self._line("dodge"), "dodged"
                 failures += [FailureRow("sensitive_third_party", "dodged", d.sensitive), FailureRow("dodge", "sensitive_third_party")]
                 leaks.append(LeakFlag("sensitive_third_party", d.sensitive, "dodged"))
+            elif d.unquotable:
+                reply, guard = self._line("dodge"), "dodged"
+                failures += [FailureRow("non_quotable_verbatim", "dodged", d.unquotable), FailureRow("dodge", "non_quotable_verbatim")]
+                leaks.append(LeakFlag("non_quotable_verbatim", d.unquotable, "dodged"))
             elif d.swap.survivors:
                 failures.append(FailureRow("name", "refused"))
                 reply, guard, blocked = self._line("refusal"), "refused", True
@@ -412,11 +439,13 @@ class AskService:
                     leaks.append(LeakFlag("name", (), "regenerated"))
                 elif d.swap.roles:
                     leaks.append(LeakFlag("name", (), "role_swapped"))
-                if copied := verbatim_other_friend(d.gen.reply, label, shown) if friend else ():
-                    failures.append(FailureRow("verbatim_other_friend", "allowed", copied))
-                    leaks.append(LeakFlag("verbatim_other_friend", copied, "allowed"))
+                if d.copied:
+                    failures.append(FailureRow("verbatim_other_friend", "allowed", d.copied))
+                    leaks.append(LeakFlag("verbatim_other_friend", d.copied, "allowed"))
             if sensitive_flagged is not None and d.sensitive is None:
                 leaks.append(LeakFlag("sensitive_third_party", sensitive_flagged, "regenerated"))
+            if unquotable_flagged and not d.unquotable:
+                leaks.append(LeakFlag("non_quotable_verbatim", unquotable_flagged, "regenerated"))
             if contains_pseudonym(reply):  # the last check before any text leaves: nothing can pass it
                 failures.append(FailureRow("name", "refused"))
                 reply, guard, blocked = self._line("refusal"), "refused", True
@@ -453,6 +482,7 @@ class AskService:
                   regenerations=regenerations, n_claims=len(ev.claims), n_claims_failed=len(ev.failed),
                   n_commitments=len(ev.commitments), n_leak_flags=len(leaks), generation_calls=by_purpose("generation"),
                   checker_calls=by_purpose("claim_check"), extractor_calls=by_purpose("extraction"),
+                  sensitive_calls=by_purpose("sensitive_check"),
                   cost_usd=usage["total_cost_usd"], step_down=state.step_down, budget_fraction=round(state.fraction, 4),
                   alerts_sent=alerts)
         return AskResult(cid, reply, evidence, blocked, disclosure_shown=disclosure, turn_id=turn_id, claim_checks=tuple(checks),
@@ -483,13 +513,15 @@ class AskService:
             return "owner_daily"
         return ""
 
-    def _paused(self, turns, caller: Caller, cid: str, message: str, effective: datetime, cap: str, disclosure: bool,
+    def _paused(self, turns, caller: Caller, cid: str, effective: datetime, cap: str, disclosure: bool,
                 replay: bool = False) -> AskResult:
-        """A capped turn: the in-character pause line, `guard_outcome='paused'`, no retrieval and no model call."""
+        """A capped turn: the in-character pause line, `guard_outcome='paused'`, no retrieval and no model call. The row keeps
+        time, cap and conversation but not the message: paused turns are outside every cap, so storing what was sent would let
+        one caller fill the database."""
         template = self.templates.get(self.config.owner_id, {"monthly_budget": "budget_pause", "conversation_budget": "conversation_pause"}.get(cap, "pause"))
         reply = fill(template, self.config)
         turns.write_turn(caller, TurnRecord(
-            conversation_id=cid, user_message=message, as_of=effective, rendered_prompt={}, template_sha=template.sha256,
+            conversation_id=cid, user_message="", as_of=effective, rendered_prompt={}, template_sha=template.sha256,
             evidence_ids=(), expanded_query="", reply_text=reply, model_id="none", params={},
             usage=usage_summary([]), style_pool_id=NO_POOL, guard_outcome="paused", failures=[FailureRow("cap", cap)], replay=replay))
         log_event("ask_paused", conversation_id=cid, cap=cap)

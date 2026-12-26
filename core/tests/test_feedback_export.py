@@ -475,6 +475,24 @@ def test_the_cli_takes_the_three_exemplar_files_together(tmp_path, capsys):
     assert "go together" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("basis", ["as_of", "created_at"])
+def test_a_grantees_turn_is_never_dated_before_it_was_typed(basis):
+    """A back-dated As-of would put a friend's words into the train window."""
+    t = dataclasses.replace(fx.turn(1, conv=fx.uid(960), grant=fx.G_OK, when=fx.VAL_END + timedelta(days=1)), as_of=fx.day(1))
+    b = build(fx.source([t], [fx.thumb(1, t)]), date_basis=basis)
+    assert not b.rows and b.excluded["outside_windows"] == 1
+    forward = dataclasses.replace(t, created_at=fx.day(1), as_of=fx.VAL_END + timedelta(days=1))
+    assert not build(fx.source([forward], [fx.thumb(1, forward)]), date_basis=basis).rows  # nor before its As-of
+
+
+def test_a_paused_turn_is_not_part_of_a_later_prompt():
+    c = fx.uid(961)
+    ts = [fx.turn(i, conv=c, idx=i, user=f"u{i}", reply=f"r{i}") for i in range(3)]
+    ts[1] = dataclasses.replace(ts[1], guard_outcome="paused", user_message="", reply_text="pause line")
+    prompt = build(fx.source(ts, [fx.rewrite(1, ts[2], "style")], agreed=())).rows[0].body["prompt"]
+    assert [m["content"] for m in prompt] == ["u0", "r0", "u2"]
+
+
 # --- an export is never overwritten ---------------------------------------------------------------------------------------
 
 def test_the_cli_refuses_an_out_that_holds_an_export_before_it_reads_the_database(tmp_path, monkeypatch, capsys):

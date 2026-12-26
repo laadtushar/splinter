@@ -230,11 +230,13 @@ Supabase Free keeps no backups. The dump runs in your **private data repository*
      contents: read
    jobs:
      dump:
-       uses: laadtushar/splinter/.github/workflows/db-dump.yml@main
+       uses: laadtushar/splinter/.github/workflows/db-dump.yml@<40-character commit>
        secrets:
          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
          DUMP_PASSPHRASE: ${{ secrets.DUMP_PASSPHRASE }}
    ```
+
+   Put a full commit hash of this repository's `main` after the `@`, not a branch: the job gets the database password and the passphrase, so it must run only code you have read. To move it, read what changed in `db-dump.yml` and `scripts/db_dump.sh` since the old commit, then put the new hash.
 
 3. Run it once by hand from the Actions page.
 

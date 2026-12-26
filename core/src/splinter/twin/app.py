@@ -1,7 +1,7 @@
 """The HTTP surface: `POST /v1/ask`, `POST /v1/feedback` and `POST /v1/withdraw`. Starlette, no pydantic.
 
 POST /v1/ask   (Owner or Grantee bearer token)
-  Request:  {"conversation_id": uuid|null, "message": str, "as_of": ISO-8601 with offset (optional),
+  Request:  {"conversation_id": uuid|null, "message": str, "as_of": ISO-8601 with offset (optional, Owner only: 422 for a Grantee),
              "relationship": str (optional, Owner chats), "agree": bool (optional, Grantees)}
   Reply:    {"conversation_id", "reply", "evidence_ids": [hex], "blocked", "disclosure_shown", "turn_id"}
             `turn_id` is the written turn, what `/v1/feedback` rates; null for the notice and for the pause line.
@@ -112,6 +112,8 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
   POST /v1/rating/seen        {"id", "seen": "yes"|"no"|"unsure"}   once per saved topic trial (Amendment 2g); 200 as `next`.
   POST /v1/rating/closing     {"looked_up": true|false}   once, after every item; 200 as `next`; 409 `out_of_order` before that.
 
+Every body goes through `_json`: nesting past 16 levels, or a NUL or lone surrogate in any string, is 422 `invalid_request`.
+
 A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is
 read, or as it streams in when no length is given; it never reaches a route.
 
@@ -150,10 +152,33 @@ from .review import DEFAULT_LIMIT, ReviewService
 from .telemetry import log_event
 
 MAX_MESSAGE_CHARS = 4000
+MAX_JSON_DEPTH = 16  # no route's body is deeper than 3
 
 
 def _error(status: int, code: str, headers: dict | None = None) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status, headers=headers)
+
+
+async def _json(request: Request) -> object:
+    """The request's JSON, for every route. ValueError for bad JSON, for nesting past `MAX_JSON_DEPTH`, and for a string
+    that neither Postgres nor the model API takes (a NUL, a lone surrogate): those are a 422, not a 500."""
+    try:
+        body = await request.json()
+    except RecursionError:
+        raise ValueError("nesting") from None
+    stack = [(body, 0)]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, str):
+            if "\x00" in value:
+                raise ValueError("NUL")
+            value.encode("utf-8")  # a lone surrogate raises UnicodeEncodeError, a ValueError
+        elif isinstance(value, (dict, list)):
+            if depth == MAX_JSON_DEPTH:
+                raise ValueError("nesting")
+            inner = [*value, *value.values()] if isinstance(value, dict) else value
+            stack += [(v, depth + 1) for v in inner]
+    return body
 
 
 def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | None, str, datetime | None, str | None, bool]:
@@ -163,15 +188,19 @@ def _parse(body: object, relationship_classes: frozenset[str]) -> tuple[str | No
         raise ValueError("body")
     conversation_id, message, as_of = body.get("conversation_id"), body.get("message"), body.get("as_of")
     if conversation_id is not None:
-        conversation_id = str(uuid.UUID(str(conversation_id)))
+        if not isinstance(conversation_id, str):
+            raise ValueError("conversation_id")
+        conversation_id = str(uuid.UUID(conversation_id))
     if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_CHARS:
         raise ValueError("message")
     if as_of is not None:
-        as_of = datetime.fromisoformat(str(as_of))
+        if not isinstance(as_of, str):
+            raise ValueError("as_of")
+        as_of = datetime.fromisoformat(as_of)
         if as_of.tzinfo is None:
             raise ValueError("as_of needs a UTC offset")
     relationship = body.get("relationship")
-    if relationship is not None and relationship not in relationship_classes:
+    if relationship is not None and (not isinstance(relationship, str) or relationship not in relationship_classes):
         raise ValueError("relationship")
     agree = body.get("agree", False)
     if not isinstance(agree, bool) or (agree and conversation_id is None):
@@ -191,6 +220,8 @@ def _parse_feedback(body: object) -> tuple[str, str, str | None]:
     if not isinstance(turn_id, str):
         raise ValueError("turn_id")
     turn_id = str(uuid.UUID(turn_id))
+    if not isinstance(thumb, str) or not (reason is None or isinstance(reason, str)):
+        raise ValueError("thumb")
     if thumb not in THUMBS or (reason is not None and (reason not in THUMB_REASONS or thumb != "down")):
         raise ValueError("thumb")
     return turn_id, thumb, reason
@@ -235,9 +266,11 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
         if failure:
             return failure
         try:
-            conversation_id, message, as_of, relationship, agree = _parse(await request.json(), classes)
+            conversation_id, message, as_of, relationship, agree = _parse(await _json(request), classes)
         except ValueError:  # includes bad JSON, a bad UUID and a bad date
             return _error(422, "invalid_request")
+        if as_of is not None and isinstance(caller, GrantCaller):
+            return _error(422, "invalid_request")  # a Grantee's chat is dated now: a chosen date would put it in another window
         try:
             result = await run_in_threadpool(service.ask, caller, conversation_id, message, as_of, relationship, agree)
         except ConversationNotFound:
@@ -260,7 +293,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
         if failure:
             return failure
         try:
-            turn_id, thumb, reason = _parse_feedback(await request.json())
+            turn_id, thumb, reason = _parse_feedback(await _json(request))
         except ValueError:  # includes bad JSON and a bad UUID
             return _error(422, "invalid_request")
         try:
@@ -295,7 +328,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
             if not isinstance(caller, GrantCaller):
                 return _error(403, "forbidden")  # the Owner does not rate: nothing is read
             try:
-                call = handler(caller, await request.json())
+                call = handler(caller, await _json(request))
             except ValueError:  # includes bad JSON
                 return _error(422, "invalid_request")
             try:
@@ -343,7 +376,7 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
             if not isinstance(caller, OwnerCaller):
                 return _error(403, "forbidden")  # a Grantee's token: nothing is read
             try:
-                body = _review_body(await request.json())
+                body = _review_body(await _json(request))
                 call = handler(caller, body)
             except (ValueError, TypeError, KeyError):  # includes bad JSON, a bad UUID, a bad date
                 return _error(422, "invalid_request")

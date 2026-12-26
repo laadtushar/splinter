@@ -162,13 +162,13 @@ def test_the_evaluation_index_serves_the_owner_only_and_keeps_style_pools_clean(
 
 def _service(db_url, database, client, frozen):
     from splinter.twin.ask import AskService
-    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor
+    from splinter.twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker
     from splinter.twin.expand import HaikuQueryExpander
     from splinter.twin.generate import ClaudeGenerator
     from twin_ask_fixtures import config
 
     return AskService(config=config(), database=database, embedder=FakeEmbedder(), expander=HaikuQueryExpander(client),
-                      generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client),
+                      generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client), extractor=HaikuClaimExtractor(client),
                       frozen=frozen)
 
 

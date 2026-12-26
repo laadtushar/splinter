@@ -66,7 +66,7 @@ Whether to erase the paused Grants' Transcripts is a separate decision with the 
 
 ## 6. Record it
 
-Add to `docs/RESEARCH_LOG.md`: the new notice version name, the date it went live and the counts (agreed, withdrawn, paused). No names. Done when `python3 scripts/leak_guard.py` passes.
+Add to `docs/RESEARCH_LOG.md`: the new notice version name, the date it went live and the counts (agreed, withdrawn, paused). No names. Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes.
 
 ## Limits
 

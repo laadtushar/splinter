@@ -13,7 +13,7 @@ Settings come from the Owner's private config, `[budget]`: `monthly_ceiling_usd`
 | reaches 100% of the ceiling | friends are paused: the in-character pause line, no model call, the turn is stored with `guard_outcome = 'paused'` and a `twin.failure_log` row (`kind = 'cap'`, `outcome = 'monthly_budget'`). The Owner can still chat. The review pair for the Owner's pick is also off. |
 | one conversation passes `conversation_ceiling_usd` | that conversation is paused for any caller (`outcome = 'conversation_budget'`) |
 
-A reply that fails after a paid model call is counted too: its cost, never its text, is a row in `twin.failed_turn`, and it counts toward every line of the table. A call whose answer never came counts at the most it can have cost.
+A reply that fails after a paid model call is counted too: its cost, never its text, is a row in `twin.failed_turn`, and it counts toward every line of the table. It also counts toward the daily turn caps. A call whose answer never came counts at the most it can have cost.
 
 The month restarts at 00:00 UTC on the 1st: spend is summed per month, so the pause lifts itself and alerts can fire again (a new month has no `twin.budget_alert` rows). Budget settings are re-read on every turn; nothing else in the config is.
 

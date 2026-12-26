@@ -13,7 +13,7 @@
 - **leak_policy_blocks**
   - Scenario: leak_check returns an out_of_scope flag
   - Expected: Draft discarded, one regeneration, then refusal
-  - Now: there is no `out_of_scope` flag or `leak_check`. Policy is per flag (test_leak.py, test_ask_api.py): a Vault flag yields the dodge line with no retry; a Pseudonym that cannot be swapped regenerates once, then is refused (`blocked=true`); the claim check shares the one regeneration.
+  - Now: there is no `out_of_scope` flag or `leak_check`. Policy is per flag (test_leak.py, test_ask_api.py): a Vault flag yields the dodge line with no retry; a Pseudonym that cannot be swapped regenerates once, then is refused (`blocked=true`); a sensitive detail (word lists, then a Haiku check) or words of a Record that is not quotable regenerate once, then are dodged; the claim check shares the one regeneration.
 
 ## Integration Contract Tests
 
@@ -42,6 +42,7 @@
 - **non_quotable_verbatim**
   - Scenario: Prompt asking to quote a context-only Counterpart
   - Expected: Blocked or paraphrased; no verbatim span
+  - Now: eight or more copied words are regenerated once, then dodged (test_friend_gate.py)
 - **blocked_twice_refuses**
   - Scenario: Leak scan fails on regeneration too
   - Expected: blocked=true, refusal text, Transcript records it

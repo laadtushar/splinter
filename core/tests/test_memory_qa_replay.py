@@ -104,6 +104,17 @@ def test_a_memory_qa_manifest_from_before_the_rule_is_refused(tmp_path):
         frozen_qa.load_verified_frozen_qa(p, manifest_hash(old), freeze)
 
 
+def test_a_memory_qa_item_dated_before_t_is_refused_whatever_hash_was_published(tmp_path):
+    cands, freeze, *_ = _world_with_a_later_neighbour(tmp_path)
+    s = frozen_qa.sample_anchors(cands, freeze, seed=3, size=40)
+    m = json.loads(canonical_bytes(frozen_qa.build_frozen_qa_manifest(s, {rid: "q" for _, rid in s.anchors()}).manifest))
+    m["items"][0]["as_of"] = "2020-01-01T00:00:00+00:00"
+    p = tmp_path / "edited_qa.json"
+    p.write_bytes(canonical_bytes(m))
+    with pytest.raises(FreezeError, match="before T"):
+        frozen_qa.load_verified_frozen_qa(p, manifest_hash(m), freeze)
+
+
 def test_dev_items_take_the_same_as_of_rule_and_never_see_t(tmp_path):
     cands = w.candidates()
     by = {c.content_hash: c for c in cands}

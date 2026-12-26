@@ -87,9 +87,9 @@ def test_n_effective_is_capped_at_n_and_set_to_n_at_zero_events():
     # events spread evenly: variance 0 -> n* = n
     even = iv.effective_sample([(4, 1)] * 5)
     assert even.variance == 0 and even.n_eff == 20.0
-    # negative clustering would give n* > n: capped
-    spread = iv.effective_sample([(2, 1)] * 10)
-    assert spread.n_eff == 20.0
+    # events spread more evenly than chance would: p(1 - p) / variance is far above n, and n* is capped
+    spread = iv.effective_sample([(4, 1)] * 19 + [(4, 2)])
+    assert spread.variance > 0 and spread.n_eff == 80.0
     zero = iv.effective_sample([(3, 0), (5, 0), (2, 0)])
     assert zero.n_eff == 10.0 and zero.x_eff == 0.0
     # zero events: plain Clopper-Pearson on n (59 claims bound the rate under 5%)

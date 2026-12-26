@@ -487,7 +487,8 @@ def _need(name: str):
 
 class TorchBackend:
     """QLoRA SFT and DPO with torch, transformers, peft and bitsandbytes (all imported here, when a job runs). Needs a CUDA GPU.
-    Written against transformers 4.57.6, peft 0.22.0, bitsandbytes 0.51.0, accelerate 1.16.0; not run in CI (no GPU there)."""
+    Written against transformers 4.57.6, peft 0.22.0, bitsandbytes 0.51.0, accelerate 1.16.0. CI has no GPU: it runs the loops on
+    a tiny model without the 4-bit loading (`tests/test_voice_loops.py`, job `voice`); `_load` runs on a GPU only."""
 
     def environment(self) -> Environment:
         torch = _need("torch")

@@ -125,7 +125,7 @@ class PostgresTwinStore:
         with as_caller(self.conn, caller):
             rows = self.conn.execute(
                 "select user_message, reply_text from twin.twin_turn where conversation_id = %s and owner_id = %s "
-                "and erased_at is null order by turn_index desc limit %s", [conversation_id, self.owner_id, limit]).fetchall()
+                "and erased_at is null and guard_outcome <> 'paused' order by turn_index desc limit %s", [conversation_id, self.owner_id, limit]).fetchall()
         return [PriorTurn(u, r) for u, r in reversed(rows)]
 
     def write_turn(self, caller: Caller, turn: TurnRecord) -> tuple[str, int]:
@@ -133,6 +133,8 @@ class PostgresTwinStore:
         if not turn.style_pool_id:
             raise ValueError("a twin_turn records the id of its style pool")
         with as_caller(self.conn, caller):
+            # two requests of one conversation would pick the same turn_index; the second waits here until the first commits
+            self.conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [turn.conversation_id])
             row = self.conn.execute(
                 """insert into twin.twin_turn
                      (conversation_id, owner_id, grant_id, turn_index, user_message, as_of, rendered_prompt, template_sha,

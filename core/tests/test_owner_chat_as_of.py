@@ -20,7 +20,7 @@ from splinter.store.postgres import PostgresRecordStore  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.auth import TokenVerifier  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
 from splinter.twin.generate import ClaudeGenerator  # noqa: E402
 
@@ -49,7 +49,7 @@ def test_owner_chat_as_of_serves_only_records_dated_before_it(db_url):
         store.build_index(embedder)
     client = FakeAnthropic(reply="synthetic reply")
     service = AskService(config=config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=embedder,
-                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client))
+                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client))
     http = TestClient(create_app(service, verifier=TokenVerifier(legacy_secret=JWT_SECRET)))
 
     def ask(as_of):

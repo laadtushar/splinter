@@ -158,10 +158,10 @@ class PostgresRecordStore:
             return []
         with as_caller(self.conn, caller):
             rows = self.conn.execute(
-                "select id, event_date, author, text from records.record "
+                "select id, event_date, author, text, quotable from records.record "
                 f"where owner_id = %s and id = any(%s) and event_date < %s{self._facet_clause()} order by event_date, id",
                 [self.owner_id, ids, as_of, *self._facet_args()]).fetchall()
-        return [Line(bytes(i), d, a, t) for i, d, a, t in rows]
+        return [Line(bytes(i), d, a, t, q) for i, d, a, t, q in rows]
 
     def retrieve(self, caller: Caller, query: str, as_of: datetime, k: int) -> list[RetrievedUnit]:
         """Hybrid search over exchange units as `caller` (RLS applies), strictly before `as_of`.
@@ -212,13 +212,13 @@ class PostgresRecordStore:
             ranked = rank_candidates([[index[i] for i in leg] for leg in legs], [rows[u][1] for u in candidates], as_of,
                                      depth=LEG_DEPTH)
             wanted = [(candidates[n], score) for n, score in ranked[: k * SLACK]]
-            members = {bytes(i): (d, a, t) for i, d, a, t in self.conn.execute(
-                f"select id, event_date, author, text from records.record where owner_id = %s and id = any(%s){self._facet_clause()}",
+            members = {bytes(i): (d, a, t, q) for i, d, a, t, q in self.conn.execute(
+                f"select id, event_date, author, text, quotable from records.record where owner_id = %s and id = any(%s){self._facet_clause()}",
                 [self.owner_id, [bytes(r) for uid, _ in wanted for r in rows[uid][0]], *self._facet_args()])}
         out: list[RetrievedUnit] = []
         for uid, score in wanted:
             ids, start, thread = rows[uid]
-            lines = tuple(Line(bytes(r), members[bytes(r)][0], members[bytes(r)][1], members[bytes(r)][2])
+            lines = tuple(Line(bytes(r), *members[bytes(r)])
                           for r in ids if bytes(r) in members and not is_empty_media(members[bytes(r)][2]))
             if lines:
                 out.append(RetrievedUnit(uid, start, thread, score, lines))
@@ -301,7 +301,7 @@ class PostgresRecordStore:
                 for i, d, a, t, kind, thread in page:
                     if (self.frozen is not None and self.frozen.blocks(bytes(i))) or is_empty_media(t):
                         continue
-                    out.append(StyleCandidate(Line(bytes(i), d, a, t), kind, thread))
+                    out.append(StyleCandidate(Line(bytes(i), d, a, t, True), kind, thread))  # the query takes quotable rows only
                     if len(out) == limit:
                         break
                 if len(page) < STYLE_PAGE:
