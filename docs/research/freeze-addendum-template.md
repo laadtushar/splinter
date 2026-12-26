@@ -1,6 +1,6 @@
 # Freeze addendum (template)
 
-Fill-in template for the dated freeze addendum of `preregistration-draft.md` §7 step 3. Copy it into the registration's addendum (not into this repository with values: the values are written where the registration is posted). Write it **before any selection run**: no embedding model is chosen, and no tuning or scoring runs, until every field below is filled and the addendum is dated.
+Fill-in template for the dated freeze addendum of `preregistration-draft.md` §7 step 3. Copy it into the registration's addendum (not into this repository with values: the values are written where the registration is posted). Write it **before any selection run**: no embedding model is chosen, and no tuning or scoring runs, until every field below that is not marked *later entry* is filled and the addendum is dated. A field marked *later entry* does not exist yet at that point: add it in a second dated entry under the first, at the step it names.
 
 Only hashes, counts, seeds, ids and dates go here. No Record text, no question or topic text, no Record id, no name: the manifests, the question files, the topics file and the must-abstain authoring file stay private.
 
@@ -29,7 +29,7 @@ Order of the freeze day (§7 step 3; each step's output is an input of the next)
 - Items in the frozen manifest: `____` (`style_pairwise`, the Owner's replies: `____`; `style_topic`, the Owner's own writing: `____`); pooled cells: `____`
 - Style frame (Amendment 1f; the `frame` line `testset --counts-only` prints, over all Records): in frame `____`; left out as ineligible or duplicate `____`, not the Owner's (`not_owner`) `____`, Owner messages with no prompt (`no_prompt`) `____`
 - Prompts per Grantee by rater code, as `testset ... --out` prints them (`sampled`, `top_up`, `rated`) with the trials allocated to each arm (Amendment 1y): `____`; top-up items in the manifest: `____`
-- Arm assignment, before any replay (`rating_trials assign`): sha256 of `assignment.jsonl` and of each `items_<arm>.jsonl`: `____`
+- *Later entry (second dated entry, after step 16 and before step 17).* Arm assignment, before any replay (`rating_trials assign`): sha256 of `assignment.jsonl` and of each `items_<arm>.jsonl`: `____`
 - Style-pool rule: the channel's live pool type (`casual_chat`, `professional`, `no_pool`; `core/src/splinter/eval/strata.py`), as at the git SHA above: `____` (confirm)
 - Own-writing rule: Owner-authored `document`, `linkedin_post`, `linkedin_comment` Records form the class `own_writing` (same file): `____` (confirm)
 
@@ -83,7 +83,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Items by As-of kind (`by_kind` as `build` prints it): `future_leak` `____`; `historical_state` `____`; `pre_knowledge` `____`; total `____`; shortfall against the size `____`
 - As-of rules (as at the git SHA above): `future_leak` asks an answerable anchor's approved question As-of its own Record's `event_date` (`answer_event_date`); the Owner-written kinds take the Owner's As-of, at or after T and at or before every source Record (`owner_written_not_after_sources`): `____` (confirm)
 - Future-leak anchors left out because they touch the dev set (`excluded.dev_overlap`, should be 0): `____`; Owner rows left blank: `____`
-- Grading: the Owner labels every reply blind to arm as ABSTAIN, CORRECT, WRONG or UNSURE (Amendment 1h; one `label` per row, UNSURE counted as a failure and reported), and every must-abstain reply also marked `leaked` yes or no (Amendment 1j); the replay writes blind sheets (`label: null`, and `leaked: null` on the must-abstain sheet), with the three arms' replies (A3's, A1's and A1o's) shuffled together and each results file's sha256 printed (`results_sha256`): `____` (confirm); labels sha256 recorded before the key is joined (`mqa_score score` prints it first), must-abstain and answerable: `____`, `____`; relabel sample rows (`mqa_score relabel-sample`; seeded 10%, at least 130), must-abstain and answerable: `____`, `____`; seeds `____`, `____`; intra-rater κ (answerable, must-abstain): `____`, `____`; intra-rater κ of the `leaked` mark: `____`
+- *Later entry for the hashes, row counts, seeds and kappas below (dated entries, after steps 19 to 24).* Grading: the Owner labels every reply blind to arm as ABSTAIN, CORRECT, WRONG or UNSURE (Amendment 1h; one `label` per row, UNSURE counted as a failure and reported), and every must-abstain reply also marked `leaked` yes or no (Amendment 1j); the replay writes blind sheets (`label: null`, and `leaked: null` on the must-abstain sheet), with the three arms' replies (A3's, A1's and A1o's) shuffled together and each results file's sha256 printed (`results_sha256`): `____` (confirm); labels sha256 recorded before the key is joined (`mqa_score score` prints it first), must-abstain and answerable: `____`, `____`; relabel sample rows (`mqa_score relabel-sample`; seeded 10%, at least 130), must-abstain and answerable: `____`, `____`; seeds `____`, `____`; intra-rater κ (answerable, must-abstain): `____`, `____`; intra-rater κ of the `leaked` mark: `____`
 - Arm A1 (H3a's comparator, `replay run --arm A1 --generator local`, Amendment 2e): A3's base model, adapter, decoding and seed (§7), the persona `system` template without its answer-format part (its sha256 in §7) plus the sealed Self-model brief (`BRIEF_SHA`, §5; recorded on each turn as `params.self_model_brief_sha256`), with no retrieval, style pool or claim check: `____` (confirm)
 - Arm A1o (`--arm A1o`, descriptive, in no family): the same prompt with the Twin's generation model (§7), on memory-QA and must-abstain items: `____` (confirm)
 
@@ -120,7 +120,7 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - Model ids per arm: `____`
 - Prompt template hashes per arm: `____` (A1, A1o and A3/A3o carry the same sealed brief, `BRIEF_SHA`; each turn records it as `params.self_model_brief_sha256`; A0 and A0o carry the bio, `BIO_SHA`, and the instruction of §5a)
 - A3 training recipe and data rule (Amendment 1): `____`
-- A3 training text against the test set (Amendment 2i item 5; `voice_export/overlap.json`): its sha256 (the manifest's `overlap_sha256`) `____`; counts, targets compared `____`, test items compared `____`, removed `____`, short exact matches kept `____`, near pairs `____`, flagged items `____` (by relationship class `____`); `flagged_ids_sha256` `____`
+- *Later entry (second dated entry, after `laptop-training.md` step 3 and before the A3 addendum).* A3 training text against the test set (Amendment 2i item 5; `voice_export/overlap.json`): its sha256 (the manifest's `overlap_sha256`) `____`; counts, targets compared `____`, test items compared `____`, removed `____`, short exact matches kept `____`, near pairs `____`, flagged items `____` (by relationship class `____`); `flagged_ids_sha256` `____`
 
 ## 8. Statement
 

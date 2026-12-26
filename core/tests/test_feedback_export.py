@@ -398,7 +398,7 @@ def test_the_cli_refuses_an_output_inside_the_public_repo(capsys, monkeypatch, t
     for sub in ("export-out", "core/tests/out", "docs/examples/preference-export", "."):
         target = REPO / sub
         before = target.exists()
-        rc = exp.main(["--out", str(target), "--frozen", str(tmp_path / "m.json"), "--owner-id", fx.OWNER, "--claims-json", str(claims),
+        rc = exp.main(["--out", str(target), "--frozen", str(tmp_path / "m.json"), "--expect-sha256", "0" * 64, "--owner-id", fx.OWNER, "--claims-json", str(claims),
                        "--validation-start", "2026-03-01"])
         assert rc == 1 and "public repo" in capsys.readouterr().err
         assert target.exists() == before
@@ -417,7 +417,7 @@ def test_the_cli_fails_closed_without_a_readable_frozen_manifest(capsys, monkeyp
     claims = tmp_path / "claims.json"
     claims.write_text("{}")
     out = tmp_path / "private" / "out"
-    rc = exp.main(["--out", str(out), "--frozen", str(tmp_path / "missing.json"), "--owner-id", fx.OWNER, "--claims-json", str(claims),
+    rc = exp.main(["--out", str(out), "--frozen", str(tmp_path / "missing.json"), "--expect-sha256", "0" * 64, "--owner-id", fx.OWNER, "--claims-json", str(claims),
                    "--validation-start", "2026-03-01"])
     assert rc == 1 and "frozen" in capsys.readouterr().err and not out.exists()
 
@@ -468,7 +468,7 @@ def test_an_exemplar_pair_holding_frozen_text_is_dropped_and_none_left_is_refuse
 
 def test_the_cli_takes_the_three_exemplar_files_together(tmp_path, capsys):
     with pytest.raises(SystemExit):
-        exp.main(["--out", str(tmp_path / "o"), "--frozen", "m", "--owner-id", fx.OWNER, "--claims-json", "c", "--validation-start", "2026-05-01",
+        exp.main(["--out", str(tmp_path / "o"), "--frozen", "m", "--expect-sha256", "0" * 64, "--owner-id", fx.OWNER, "--claims-json", "c", "--validation-start", "2026-05-01",
                   "--exemplar-bank", "b"])
     assert "go together" in capsys.readouterr().err
 
@@ -489,3 +489,32 @@ def test_a_paused_turn_is_not_part_of_a_later_prompt():
     ts[1] = dataclasses.replace(ts[1], guard_outcome="paused", user_message="", reply_text="pause line")
     prompt = build(fx.source(ts, [fx.rewrite(1, ts[2], "style")], agreed=())).rows[0].body["prompt"]
     assert [m["content"] for m in prompt] == ["u0", "r0", "u2"]
+
+
+# --- an export is never overwritten ---------------------------------------------------------------------------------------
+
+def test_the_cli_refuses_an_out_that_holds_an_export_before_it_reads_the_database(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "export"
+    out.mkdir()
+    (out / "manifest.json").write_bytes(b"an earlier export\n")
+    mpath = tmp_path / "frozen.json"
+    mpath.write_text('{"t": "2026-06", "items": [{"record_ids": ["aa"]}]}', encoding="utf-8")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
+
+    def read(*a):
+        raise AssertionError("the database was read")
+
+    monkeypatch.setattr(exp, "_source_from_db", read)
+    rc = exp.main(["--out", str(out), "--frozen", str(mpath), "--expect-sha256", "0" * 64, "--owner-id", fx.OWNER, "--claims-json", "c", "--validation-start", "2026-05-01"])
+    assert rc == 2 and "export/manifest.json already exists; outputs are never overwritten" in capsys.readouterr().err
+    assert [p.name for p in out.iterdir()] == ["manifest.json"] and (out / "manifest.json").read_bytes() == b"an earlier export\n"
+
+
+def test_no_file_of_an_earlier_export_is_replaced(tmp_path):
+    out = tmp_path / "export"
+    write(fx.mixed_source(), out)
+    (out / "manifest.json").unlink()  # as an export that stopped before its last file leaves it
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    with pytest.raises(FileExistsError):
+        write(fx.source([], []), out)
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before

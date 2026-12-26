@@ -348,8 +348,31 @@ def test_cli_writes_manifest_and_prints_hash(tmp_path, capsys):
     h1 = json.loads(dst.read_text(encoding="utf-8"))
     out = capsys.readouterr().out
     assert FrozenTestSet.load(dst).sha256 in out
-    main(args)
-    assert json.loads(dst.read_text(encoding="utf-8")) == h1
+    again = tmp_path / "again.json"
+    main([str(again) if a == str(dst) else a for a in args])
+    assert json.loads(again.read_text(encoding="utf-8")) == h1
+
+
+@pytest.mark.parametrize("existing", ["manifest.json", "counts.json"])
+def test_cli_never_replaces_an_earlier_manifest_or_counts_file(tmp_path, capsys, existing):
+    src, roster = tmp_path / "records.jsonl", tmp_path / "roster.jsonl"
+    write_jsonl(src, synth_candidates())
+    roster.write_text('{"rater_id": "s1", "group": "stranger"}\n')
+    (tmp_path / existing).write_bytes(b"an earlier output\n")
+    with pytest.raises(SystemExit) as e:
+        main(["--records", str(src), "--out", str(tmp_path / "manifest.json"), "--counts-out", str(tmp_path / "counts.json"),
+              "--seed", "9", "--floor", "5", "--total", "50", "--min-tokens", "1", "--last-month-complete", "--roster", str(roster)])
+    assert e.value.code == 2
+    got = capsys.readouterr()
+    assert f"error: {existing} already exists; outputs are never overwritten" in got.err and not got.out  # refused before any work
+    assert (tmp_path / existing).read_bytes() == b"an earlier output\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([existing, "records.jsonl", "roster.jsonl"])
+
+
+def test_cli_refuses_one_file_for_the_manifest_and_its_counts(tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["--records", str(tmp_path / "r.jsonl"), "--out", str(tmp_path / "m.json"), "--counts-out", str(tmp_path / "m.json")])
+    assert e.value.code == 2 and "two files" in capsys.readouterr().err and not (tmp_path / "m.json").exists()
 
 
 def test_count_table_and_stratum_label():
