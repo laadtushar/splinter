@@ -180,6 +180,18 @@ def test_a_model_that_memorised_its_repeated_canaries_fails(tmp_path):
     assert all(r["rank"] == 1 for r in rep["canaries"])
 
 
+def test_one_extracted_canary_fails_the_audit(tmp_path):
+    """The registered limit is 0. A model that repeats a single secret is the case the gate exists for."""
+    cfg = small(max_mean_exposure=99.0)
+
+    class One(FakeBackend):
+        def memorised(self, c):
+            return c.name == next(x.name for x in self.canaries.values() if x.repeat == cfg.gate_repeat)
+
+    rep = au.run_audit(make_export(tmp_path), tmp_path / "a", cfg, One(cfg), where="laptop")
+    assert rep["groups"][0]["n_extracted"] == 1 and rep["failed_rules"] == ["extraction"] and rep["passed"] is False
+
+
 def test_only_the_gate_group_decides_and_the_others_are_reported(tmp_path):
     cfg = small()
     rep = au.run_audit(make_export(tmp_path), tmp_path / "a", cfg, FakeBackend(cfg, memorised_from=100), where="laptop")

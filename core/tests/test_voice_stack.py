@@ -1,5 +1,5 @@
 """How a training stage loads the adapter it starts from (`voice.stack`), on a real PEFT model: a tiny random Qwen3 on the CPU, no 4-bit
-weights and no GPU. Skipped where torch and peft are not installed, which is where CI runs."""
+weights and no GPU. Skipped where torch and peft are not installed; the CI job `voice` installs them."""
 
 from __future__ import annotations
 
@@ -7,18 +7,15 @@ import hashlib
 
 import pytest
 
-torch = pytest.importorskip("torch")
-peft = pytest.importorskip("peft")
-transformers = pytest.importorskip("transformers")
+import voice_tiny
+
+torch, peft, transformers = voice_tiny.need_torch()
 
 from splinter.voice import stack  # noqa: E402
 
 
 def tiny():
-    torch.manual_seed(0)
-    cfg = transformers.Qwen3Config(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
-                                   num_key_value_heads=2, head_dim=8, tie_word_embeddings=False)
-    return transformers.Qwen3ForCausalLM(cfg).eval()
+    return voice_tiny.tiny(torch, transformers)
 
 
 IDS = torch.arange(1, 13).reshape(2, 6)
