@@ -16,8 +16,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from ..eval.freeze_input import RecordsError
-from .load import records_of
+from .load import RecordsError, records_of
 from .postgres import PostgresRecordStore
 
 
