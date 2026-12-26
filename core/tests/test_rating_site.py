@@ -4,8 +4,11 @@ analysis commit. Needs Postgres; no network."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
+import subprocess
+import sys
 from collections import Counter
 
 import pytest
@@ -23,11 +26,12 @@ from splinter.twin.auth import TokenVerifier  # noqa: E402
 from splinter.twin.rating import RatingService  # noqa: E402
 from splinter.twin.ratelimit import IpRateLimiter  # noqa: E402
 
+import pg_harness  # noqa: E402
 from pg_harness import as_session, claims  # noqa: E402
 from test_friend_gate import post, rows, service  # noqa: E402
 from test_rating_sittings_topic import build as build_topic, topic_world  # noqa: E402
 from test_rating_trials import build, make_world, roster  # noqa: E402
-from twin_ask_fixtures import JWT_SECRET, FakeAnthropic  # noqa: E402
+from twin_ask_fixtures import JWT_SECRET, FakeAnthropic, config  # noqa: E402
 from twin_fixtures import OWNER_A, OWNER_B  # noqa: E402
 from file_modes import owner_only  # noqa: E402
 
@@ -366,6 +370,73 @@ def test_withdrawal_erases_the_raters_trials_and_ratings(world):
     assert saved(db_url) == 0 and rows(db_url, "select rater_id, count(*) from twin.rating_item group by 1") == [("g1", 360)]
     assert rows(db_url, "select kind, event from access.consent_record where grant_id = %s order by 1, 2", [G0]) \
         == [("rating", "agreed"), ("rating", "withdrawn"), ("twin_chat", "withdrawn")]
+
+
+def test_no_answer_is_taken_once_the_ratings_are_released(world):
+    """Two exports of one study must be the same: after the release every function that saves an answer refuses, over HTTP and
+    by SQL. A rater still reads its own rows and can still withdraw."""
+    db_url, tmp, cli = world
+    c = api(db_url)
+    state = start(c)
+    for n in range(5):
+        state = call(c, "answer", answer_for(state["item"], n)).json()
+    agree(c, G1)  # a rater who has not answered the two questions yet
+    assert cli("release", "--analysis-commit", COMMIT)[0] == 0
+    assert cli("export", "--out", tmp / "look1.jsonl")[1]["ratings"] == 5
+
+    closed = {"error": "rating_closed"}
+    for path, body, grant in (("answer", answer_for(state["item"], 5), G0), ("seen", {"id": state["item"]["id"], "seen": "no"}, G0),
+                              ("closing", {"looked_up": False}, G0), ("covariates", {"texting_frequency": 1, "ai_familiarity": 1}, G1)):
+        r = call(c, path, body, grant)
+        assert (r.status_code, r.json()) == (409, closed), path
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        as_session(conn, claims(OWNER_A, G0))
+        for sql in ("select twin.record_covariates(1, 1)", "select twin.record_rating('g0-p006', null, null, '[]'::jsonb)",
+                    "select twin.record_seen('g0-t001', 'no')", "select twin.record_closing(false)"):
+            assert conn.execute(sql).fetchone() == ("rating_closed",), sql
+        assert conn.execute("select count(*) from twin.rating_response").fetchone() == (5,)
+    assert saved(db_url) == 5 and rows(db_url, "select count(*) from twin.rating_closing") == [(0,)]
+    assert rows(db_url, "select covariates_at from twin.rating_rater where grant_id = %s", [G1]) == [(None,)]
+    assert cli("export", "--out", tmp / "look2.jsonl")[1]["ratings"] == 5
+    assert (tmp / "look2.jsonl").read_bytes() == (tmp / "look1.jsonl").read_bytes()
+    assert call(c, "next").json()["state"] == "item"
+    assert post(c, {}, "/v1/withdraw", grant=G0).status_code == 200
+    assert saved(db_url) == 0
+
+
+def test_another_owners_release_closes_nothing(world):
+    db_url, *_ = world
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        conn.execute("insert into twin.rating_release (owner_id, analysis_commit) values (%s, %s)", [OWNER_B, COMMIT])
+    start(api(db_url))
+
+
+def test_the_rating_notice_states_the_age_and_the_last_day_from_the_config(world):
+    db_url, *_ = world
+    text = call(api(db_url), "next").json()["notice"]["text"]
+    assert "You must be 18 or over to take part" in text and "until the study ends on 31 December 2028" in text
+    assert "{" not in text
+
+
+def test_a_changed_last_day_is_a_new_notice():
+    first = RatingService(None, config()).notice
+    later = RatingService(None, dataclasses.replace(config(), study_ends="2029-06-30")).notice
+    assert first.version != later.version and first.text != later.text  # so it is agreed to again
+
+
+def test_a_trial_file_stripped_by_the_runbooks_command_still_scores(world):
+    """A rater who withdrew after an export: the runbook takes the texts out of their trial file, and the file must stay, because
+    the scorer refuses a key whose trials are in no file."""
+    db_url, tmp, cli = world
+    runbook = (pg_harness.ROOT / "docs" / "runbooks" / "withdrawal.md").read_text(encoding="utf-8")
+    (script,) = re.findall(r"python3 -c '([^']+)' \"\$PRIV/rating_trials/trials_<CODE>\.jsonl\"", runbook)
+    target = tmp / "trials_g1.jsonl"
+    subprocess.run([sys.executable, "-c", script, str(target)], check=True)
+    assert '"prompt"' not in target.read_text() and '"left"' not in target.read_text()
+    key, both = (tmp / "key.jsonl").read_bytes(), [(tmp / f"trials_{r}.jsonl").read_bytes() for r in ("g0", "g1")]
+    assert rs.join(both, key, b"")["raters_in_key"] == 2
+    with pytest.raises(rs.RatingScoreError, match="do not hold the same trials"):
+        rs.join(both[:1], key, b"")
 
 
 # --- the loader never takes the key ------------------------------------------------------------------------------------

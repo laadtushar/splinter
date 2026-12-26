@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from splinter.learners import Learner
-from splinter.twin.config import DEFAULT_EMBED_MODEL, ENV_DIR, OwnerConfig, OwnerConfigError
+from splinter.twin.config import DEFAULT_EMBED_MODEL, ENV_DIR, OwnerConfig, OwnerConfigError, long_date
 from splinter.twin.prompts import BundledPromptTemplates
 from splinter.twin.seams import BehaviourGuidance, NoOpLearner
 
@@ -25,6 +25,10 @@ def test_two_synthetic_owners_load_with_their_own_values():
     assert (a.monthly_ceiling_usd, b.monthly_ceiling_usd) == (75.0, 40.0)
     assert a.embed_targets == ("unit",) and b.embed_targets == ("unit", "record")
     assert a.embed_model == DEFAULT_EMBED_MODEL  # bge-m3 until S9
+
+
+def test_the_last_day_is_written_out_without_the_machines_locale():
+    assert long_date("2028-12-31") == "31 December 2028" and long_date("2029-03-01") == "1 March 2029"
 
 
 def test_directory_from_environment(monkeypatch):
@@ -55,6 +59,11 @@ def test_file_for_another_owner_is_refused(tmp_path):
     (('targets = ["unit"]', 'targets = ["chunk"]'), "targets"),
     (("1111111111111111111111111111111111111111111111111111111111111111", "xyz"), "sha256"),
     (("[budget]", "[nothing]"), "missing"),
+    (('study_ends = "2028-12-31"', ""), "missing \\[notice\\] study_ends"),
+    (('study_ends = "2028-12-31"', 'study_ends = "31 December 2028"'), "ISO date"),
+    (('study_ends = "2028-12-31"', 'study_ends = "20281231"'), "ISO date"),
+    (('study_ends = "2028-12-31"', 'study_ends = "2028-02-30"'), "ISO date"),
+    (('study_ends = "2028-12-31"', "study_ends = 2028-12-31"), "ISO date"),
 ])
 def test_invalid_config_is_rejected(tmp_path, edit, message):
     text = (CONFIG_DIR / f"{OWNER_A}.toml").read_text()

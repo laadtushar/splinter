@@ -2,18 +2,20 @@
 
 A rater holds a Grant: a Grantee's, or a stranger's rating-only one (`access.grant.kind`, preregistration H8). The sign-in
 is the chat's. The chat's notice does not name rating answers, so before anything else every rater gets the rating notice
-(`templates/rating_notice.txt`; its version is its hash, so a changed text is agreed to again), and nothing is saved until
+(`templates/rating_notice.txt`; its version is the hash of the text as shown, so a changed text or date is agreed to again), and nothing is saved until
 the agreement is recorded as a consent record. The Owner's token is `GranteeOnly` (HTTP 403 `forbidden`)
 before anything is read. A response holds the next unrated item and counts, never an arm, a real side or a score; a
-saved rating cannot be changed. Which item is next, and what may be saved, is decided in the database
+saved rating cannot be changed, and once the ratings are released no answer is taken (`rating_closed`). Which item is next, and what may be saved, is decided in the database
 (`supabase/migrations/20261221000100_rating_sessions.sql`), as the rater's own JWT.
 """
 
 from __future__ import annotations
 
+import hashlib
+
 from ..store.database import Database
 from .caller import Caller, GrantCaller
-from .config import OwnerConfig
+from .config import OwnerConfig, long_date
 from .errors import GranteeOnly, GrantInactive, RatingRefused
 from .notice import LANGUAGE, Notice
 from .prompts import BundledPromptTemplates, fill
@@ -22,15 +24,15 @@ from .telemetry import log_event
 PURPOSE = "rating: blind rating of replies, and study use of the saved answers"
 
 _REFUSED = {"not_assigned": 404, "not_found": 404, "already_rated": 409, "already_answered": 409, "covariates_first": 409,
-            "out_of_order": 409, "seen_first": 409, "notice_first": 409, "invalid": 422}
+            "out_of_order": 409, "seen_first": 409, "notice_first": 409, "rating_closed": 409, "invalid": 422}
 
 
 class RatingService:
     def __init__(self, database: Database, config: OwnerConfig):
         self.database, self.config, self.owner_id = database, config, config.owner_id
         template = BundledPromptTemplates().get(self.owner_id, "rating_notice")
-        text = fill(template, config, contact=config.contact_email)
-        self.notice = Notice(f"rating-{template.sha256[:12]}", LANGUAGE, text)
+        text = fill(template, config, contact=config.contact_email, study_ends=long_date(config.study_ends))
+        self.notice = Notice(f"rating-{hashlib.sha256(text.encode()).hexdigest()[:12]}", LANGUAGE, text)
 
     def _run(self, caller: Caller, write=None, agree: str | None = None) -> dict:
         if not isinstance(caller, GrantCaller):

@@ -11,6 +11,7 @@ import os
 import tomllib
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
@@ -29,6 +30,22 @@ DEFAULT_PAIR_SAMPLING_RATE = 0.2
 
 class OwnerConfigError(ValueError):
     pass
+
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def long_date(iso: str) -> str:
+    """"2028-12-31" as "31 December 2028", with our own month names so that the machine's locale does not change a notice."""
+    day = date.fromisoformat(iso)
+    return f"{day.day} {_MONTHS[day.month - 1]} {day.year}"
+
+
+def _is_iso_date(value: object) -> bool:
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except (TypeError, ValueError):
+        return False
 
 
 @dataclass(frozen=True)
@@ -65,6 +82,7 @@ class OwnerConfig:
     notice_version: str
     notice_template: str
     consent_scope_version: str
+    study_ends: str  # ISO date: the study's last day, which the rating notice states
     # Prompts: version label and the sha of the template set recorded on each twin_turn
     prompt_version: str
     prompt_sha256: str
@@ -158,6 +176,7 @@ class OwnerConfig:
             notice_version=need("notice", "version"),
             notice_template=need("notice", "template"),
             consent_scope_version=need("notice", "consent_scope_version"),
+            study_ends=need("notice", "study_ends"),
             prompt_version=need("prompts", "version"),
             prompt_sha256=need("prompts", "sha256"),
             embed_model=embed.get("model", DEFAULT_EMBED_MODEL),
@@ -203,6 +222,8 @@ class OwnerConfig:
             problems.append("prompts.sha256 must be 64 hex characters")
         if "{contact}" not in self.notice_template:
             problems.append("notice.template must contain {contact}: the notice names the Owner's contact")
+        if not _is_iso_date(self.study_ends):
+            problems.append("notice.study_ends must be a quoted ISO date, such as \"2028-12-31\"")
         if self.ip_requests_per_minute < 1 or self.ip_burst < 1 or self.ip_trusted_hops < 1:
             problems.append("limits.ip_requests_per_minute, ip_burst and ip_trusted_hops must be at least 1")
         if not 0.0 <= self.pair_sampling_rate <= 1.0:
