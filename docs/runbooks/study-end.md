@@ -37,7 +37,7 @@ Do `withdrawal.md`, section 5, for every Grant that chatted. Done when its `grep
 ## 6. Clean the exported files
 
 1. Take the texts out of every trial file (the command of `withdrawal.md`, section 6, point 2, once per file). Done when `grep -l '"prompt"' "$PRIV"/rating_trials/*` prints nothing.
-2. Keep from `covariates.jsonl` only each code's closing answer, then delete the file: `python3 -c 'import json, sys; [print(json.dumps({k: r[k] for k in ("rater_id", "looked_up")})) for r in map(json.loads, open(sys.argv[1], encoding="utf-8"))]' "$PRIV/covariates.jsonl" > "$PRIV/looked_up.jsonl" && rm "$PRIV/covariates.jsonl"`. Done when `covariates.jsonl` is gone and `grep -c familiarity "$PRIV/looked_up.jsonl"` prints `0`.
+2. Keep from `covariates.jsonl` only each code's closing answers, then delete the file: `python3 -c 'import json, sys; [print(json.dumps({k: r[k] for k in ("rater_id", "looked_up", "remembered")})) for r in map(json.loads, open(sys.argv[1], encoding="utf-8"))]' "$PRIV/covariates.jsonl" > "$PRIV/looked_up.jsonl" && rm "$PRIV/covariates.jsonl"`. Done when `covariates.jsonl` is gone and `grep -c familiarity "$PRIV/looked_up.jsonl"` prints `0`.
 3. Delete the list that links codes to people: `roster.jsonl`, `assignment/`, and the `--assign` pairs in your private note. Done when none of them is left.
 4. Delete `ratings.jsonl` copies outside `$PRIV`, and any feedback or training export that holds their chats. **Keep** `ratings.jsonl`, the stripped trial files, the returned key and `rating_score.json`: they hold the choices and no name, and the figures can be checked from them. The trial ids still point at items of your own message history, so keep these files private.
 5. If any of the files of this step was ever committed (the roster is archived at `freeze-day.md`, step 21), rewrite the history: `git filter-repo --invert-paths --path <file>`, then a forced push, and delete old clones. Done when `git log --all --oneline -- <file>` prints nothing.
@@ -48,4 +48,4 @@ Disable the "Twin backup" workflow of your private data repository. Then delete 
 
 ## 8. Record it
 
-In the private note: the date, how many Grants were withdrawn and what was kept. In `docs/RESEARCH_LOG.md`: the date the study ended, and nothing about people. Done when both exist and `python3 scripts/leak_guard.py` passes. Your Records are not part of the study's data and stay.
+In the private note: the date, how many Grants were withdrawn and what was kept. In `docs/RESEARCH_LOG.md`: the date the study ended, and nothing about people. Done when both exist and `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes. Your Records are not part of the study's data and stay.

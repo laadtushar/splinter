@@ -75,6 +75,7 @@ class FakeAnthropic:
                  A str is returned verbatim (so tests can send invalid output).
       judge:     callable(claim_text, cited_lines) -> 'supported' | 'unsupported' | 'contradicted'
       extracted: claims the extractor reports as untagged
+      sensitive: callable(reply_text) -> the sensitive-detail check's answer (default: never); `check_usage` is its usage
       question:  memory-QA question drafting (`eval.questions`): dict | str | callable(kw) -> dict | str
                  (a str is returned verbatim); `question_usage` its usage; `model` is echoed as the served model
       topic:     own-writing topic drafting (`eval.questions`, the topic kind), as `question`; same usage
@@ -83,12 +84,13 @@ class FakeAnthropic:
     def __init__(self, *, expansion: str = "dentist appointment thursday", reply: str = "synthetic reply", gen=None,
                  judge=None, extracted=(), gen_usage: dict | None = None, exp_usage: dict | None = None,
                  check_usage: dict | None = None, extract_usage: dict | None = None, question=None,
-                 question_usage: dict | None = None, topic=None):
+                 question_usage: dict | None = None, topic=None, sensitive=None):
         self.calls: list[dict] = []
         self.expansion, self.reply = expansion, reply
         self.gen = gen if gen is not None else contract(reply)
         self.judge = judge or (lambda claim, lines: "supported")
         self.extracted = list(extracted)
+        self.sensitive = sensitive or (lambda reply: False)
         self.gen_usage = gen_usage or dict(input_tokens=1000, cache_read_input_tokens=4000, cache_creation_input_tokens=500, output_tokens=200)
         self.exp_usage = exp_usage or _usage(100, 20)
         self.check_usage = check_usage or _usage(300, 30)
@@ -100,13 +102,13 @@ class FakeAnthropic:
         self.messages = SimpleNamespace(create=self._create)
 
     def of(self, kind: str) -> list[dict]:
-        """The recorded calls of one kind: generation, claim_check, extraction or expansion."""
+        """The recorded calls of one kind: generation, claim_check, sensitive_check, extraction or expansion."""
         return [c for c in self.calls if self._kind(c) == kind]
 
     @staticmethod
     def _kind(kw: dict) -> str:
         props = kw.get("output_config", {}).get("format", {}).get("schema", {}).get("properties", {})
-        return ("generation" if "reply_text" in props else "claim_check" if "verdicts" in props
+        return ("generation" if "reply_text" in props else "sensitive_check" if "sensitive" in props else "claim_check" if "verdicts" in props
                 else "extraction" if "untagged_claims" in props or "claims" in props else "question" if "question" in props
                 else "topic" if "topic" in props else "expansion")
 
@@ -127,6 +129,9 @@ class FakeAnthropic:
             self._n_gen += 1
             item = item(kw) if callable(item) else item
             return _response(item if isinstance(item, str) else json.dumps(item), usage=self.gen_usage)
+        if kind == "sensitive_check":
+            reply = kw["messages"][0]["content"].partition("Reply:\n")[2]
+            return _response(json.dumps({"sensitive": self.sensitive(reply)}), usage=self.check_usage)
         if kind == "claim_check":
             import re
 

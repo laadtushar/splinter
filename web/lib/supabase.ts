@@ -1,10 +1,13 @@
-import { createBrowserClient } from "@supabase/ssr";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readConfig } from "./config";
 
-/** The browser client (a singleton inside @supabase/ssr). Holds only the publishable key. */
+let client: SupabaseClient | undefined;
+
+/** The browser client, one per page. Holds only the publishable key. The session stays in localStorage: the pages have no
+ *  server code, and a cookie would send the sign-in tokens to the web host with every page request. */
 export function getSupabase(): SupabaseClient {
   const config = readConfig();
   if (!config) throw new Error("missing public configuration");
-  return createBrowserClient(config.supabaseUrl, config.supabaseKey);
+  client ??= createClient(config.supabaseUrl, config.supabaseKey);
+  return client;
 }

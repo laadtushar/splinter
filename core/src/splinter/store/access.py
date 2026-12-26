@@ -63,7 +63,7 @@ class PostgresAccessStore:
         return bool(done)
 
     def turns_today(self, caller: Caller, day_start: datetime) -> tuple[int, int]:
-        """(this caller's own turns, all turns of this Owner) since `day_start`, paused turns not counted."""
+        """(this caller's own turns, all turns of this Owner) since `day_start`: finished and failed ones, paused and replayed not."""
         with as_caller(self.conn, caller):
             row = self.conn.execute("select grant_turns, owner_turns from twin.turns_today(%s)", [day_start]).fetchone()
         return row[0], row[1]

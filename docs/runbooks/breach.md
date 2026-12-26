@@ -25,7 +25,7 @@ The data stores in scope:
 | Artifact `splinter-db-dump` of the private data repo | encrypted daily dump, 30 days, of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
 | Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
 | Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
-| Vercel (the web pages) | the pages and visitors' connection data; no message: the browser talks to the service and to Supabase directly | Vercel email (not checked) |
+| Vercel (the web pages) | the pages and visitors' connection data; no message and no sign-in token: the session stays in the browser's localStorage, and the browser talks to the service and to Supabase directly | Vercel email (not checked) |
 
 Also a breach: a reply that quotes another person's words or a Vault detail to a Grantee. Log it as in `docs/incidents.md` and handle it with step 6; it only becomes a notifiable breach if you decide so in step 4.
 
@@ -133,7 +133,7 @@ Done when the Board has both parts and you have the acknowledgement in the priva
 
 ## 8. Record it without personal data
 
-Add an entry to `docs/incidents.md`: date, which store, what kind of data (categories, not values), number of people as a count, what was done, whether the ICO or Board was told (yes/no and date), what changed. No names, no emails, no Grantee ids, no Transcript text. Done when `python3 scripts/leak_guard.py` passes on the entry and the entry has none of those.
+Add an entry to `docs/incidents.md`: date, which store, what kind of data (categories, not values), number of people as a count, what was done, whether the ICO or Board was told (yes/no and date), what changed. No names, no emails, no Grantee ids, no Transcript text. Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes on the entry and the entry has none of those.
 
 Put the real details (who, what, when, vendor notice, ICO reference, send log) in the private data repo, in a file named for the incident date.
 

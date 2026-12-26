@@ -28,7 +28,7 @@ from splinter.store.session import as_caller  # noqa: E402
 from splinter.twin.ask import AskService  # noqa: E402
 from splinter.twin.budget import Budget, month_bounds, month_of  # noqa: E402
 from splinter.twin.caller import GrantCaller, OwnerCaller  # noqa: E402
-from splinter.twin.claimcheck import HaikuClaimChecker  # noqa: E402
+from splinter.twin.claimcheck import HaikuClaimChecker, HaikuSensitiveChecker  # noqa: E402
 from splinter.twin.config import OwnerConfig, OwnerConfigError  # noqa: E402
 from splinter.twin.errors import UpstreamError  # noqa: E402
 from splinter.twin.expand import HaikuQueryExpander  # noqa: E402
@@ -98,7 +98,7 @@ def ledger(db_url, cost: float, *, owner=OWNER_A, step_down=False, when: datetim
 def service(db_url, client=None, *, cfg=None, mailer=None, clock=lambda: NOW, budget_settings=None):
     client = client or FakeAnthropic()
     return AskService(config=cfg or config(), database=Database(connect=lambda: psycopg.connect(db_url, autocommit=True)), embedder=FakeEmbedder(),
-                      expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client),
+                      expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client), checker=HaikuClaimChecker(client), sensitive_checker=HaikuSensitiveChecker(client),
                       frozen=FrozenTestSet([]), clock=clock, mailer=mailer, budget_settings=budget_settings)
 
 

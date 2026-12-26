@@ -11,7 +11,7 @@ Splinter: a Twin of one person built from their own data, and a research study. 
 ## Rules
 - Reuse first: a maintained open-source library before our own code; record its licence. GPL code is server-side only.
 - Real Owner or Counterpart data never enters this repo (it is public), its tests, fixtures, PR text or CI logs; use `splinter.synthetic` and invented names. Real data, labels and consent records live only in the private `laadtushar/splinter-data`; only aggregate counts cross into `docs/RESEARCH_LOG.md`.
-- `scripts/leak_guard.py` (CI job `leak-guard`) fails on real-looking emails, phone numbers and the names in the `LEAK_DENYLIST` secret. Add a Counterpart's name to that secret the day they are added to `consent.tsv`; never write the list into the repo.
+- `scripts/leak_guard.py` (CI job `leak-guard`) fails on real-looking emails, phone numbers and the names in the `LEAK_DENYLIST` secret. The secret is not set (found on 2026-12-26: CI had never checked a name), so CI checks only emails and phones and shows a warning: run the guard with the private list before every push. Add a Counterpart's name to that list the day they are added to `consent.tsv`; never write the list into the repo.
 - Every decision, experiment and deviation is appended to `docs/RESEARCH_LOG.md` with a [Certain]/[Likely]/[Guessing] tag.
 - Keep every status line true in the same PR that changes it: the README status table, a design doc, a runbook step, the paper plan (`docs/research/paper-method.md` and its "Last updated" line for any change to method, ethics, evaluation or related work). Done when a grep for each name the PR adds, renames or finishes finds no line that still calls it planned, missing or by its old name.
 - Build for more than one Owner: the system will be replicated for other Owners and later offered as a hosted service. Per-Owner things (pseudonym key, Records, Grants, Facets, style pools, prompts, consent text, behaviour learners) are keyed by Owner behind a seam; code names no specific Owner. This Owner's data still never leaves the private repo.
@@ -20,7 +20,7 @@ Splinter: a Twin of one person built from their own data, and a research study. 
 Done when every line that applies to the change passes.
 - Core: `cd core && uv venv && uv pip install -e '.[dev,db,serve]' && SPLINTER_REQUIRE_DB=1 SPLINTER_TEST_DATABASE_URL=<postgres with pgvector> uv run --no-sync pytest -q`. Without `SPLINTER_REQUIRE_DB=1` the database tests skip and the run still looks green. CI runs the suite again as a second Owner (`SPLINTER_TEST_OWNER=B`); run that too when a change touches per-Owner code.
 - Web, when `web/` changes: `cd web && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test`.
-- Leak guard, from the repo root: `LEAK_DENYLIST=<the private name list> python3 scripts/leak_guard.py`. With the variable unset it checks only emails and phone numbers.
+- Leak guard, from the repo root: `LEAK_DENYLIST=<the private name list> python3 scripts/leak_guard.py`. With the variable unset it stops with an error; `--no-names` checks only emails and phone numbers.
 
 ## Agent skills
 

@@ -1,6 +1,6 @@
 """Leak checks on a draft reply to a Grantee, and the name swap (spec §6 steps 9 and 10, §7, S4).
 
-The four flags of §7's table (decided in #53):
+The flags of §7's table (decided in #53):
 
   * `vault`: the draft repeats wording from a Vault item. The Vault never reaches Postgres or the core
     host (ADR 0002), so the only thing the host can hold is a keyed hash index of word n-grams of the
@@ -16,8 +16,11 @@ The four flags of §7's table (decided in #53):
     Pseudonym the swap could place, and `contains_pseudonym` is the last check before any text goes out.
   * `sensitive_third_party`: the draft puts health, sex life, religion or caste, or money trouble next to someone who is
     neither the Owner nor the Grantee. One regeneration without it, then the dodge. A word list, so it favours recall: a
-    false hit costs one regeneration. It does not see a plain first name (the evidence holds Pseudonyms, not names).
+    false hit costs one regeneration. It does not see a plain first name (the evidence holds Pseudonyms, not names). The
+    lists read Latin letters only, so a draft they pass is also asked of a model (`claimcheck.HaikuSensitiveChecker`).
   * `verbatim_other_friend`: the draft repeats a long run of words another friend wrote. Allowed and logged only.
+  * `non_quotable_verbatim`: the same, where the Record is not quotable (its writer agreed to `context-only`). One
+    regeneration, then the dodge.
 
 Nothing here logs or stores text. A flag carries a kind, Record ids and an outcome.
 """
@@ -255,8 +258,9 @@ def verbatim_other_friend(draft: str, grantee: GranteeLabel | None, evidence: It
 
 # every kind a flag can have, with the outcomes it can have; `eval.data_counts` counts these and nothing else
 FLAG_OUTCOMES = {"vault": ("dodged",), "name": ("role_swapped", "regenerated", "refused"),
-                 "sensitive_third_party": ("regenerated", "dodged"), "verbatim_other_friend": ("allowed",)}
-OWNER_CHAT_KINDS = ("name",)  # the other three checks run on a Grantee's turn only
+                 "sensitive_third_party": ("regenerated", "dodged"), "verbatim_other_friend": ("allowed",),
+                 "non_quotable_verbatim": ("regenerated", "dodged")}
+OWNER_CHAT_KINDS = ("name",)  # the other checks run on a Grantee's turn (or a reader's) only
 
 
 @dataclass(frozen=True)
