@@ -75,7 +75,7 @@ def refuse_doubled(messages: Iterable[tuple[str, datetime, str, str]]) -> None:
     size, where = Counter(), defaultdict(Counter)
     for thread, when, author, text in messages:
         size[thread] += 1
-        where[when.timestamp(), author, text][thread] += 1
+        where[int(when.timestamp()), author, text][thread] += 1  # whole seconds: the parser's order inside a minute is no part of the date
     shared = Counter()
     for threads in where.values():
         for a, b in combinations(sorted(threads), 2):

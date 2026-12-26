@@ -13,6 +13,9 @@ from splinter.ingestion import RawRecord, ingest
 from splinter.ingestion.ingest import UnknownFormat
 from splinter.ingestion.model import content_hash
 from splinter.ingestion.parsers.whatsapp import WhatsAppParser
+from splinter.privacy.detect import Detector
+from splinter.privacy.process import RecordOut, process
+from splinter.privacy.pseudonyms import Pseudonymiser
 
 LONDON = ZoneInfo("Europe/London")
 OWNER = {"Owner A"}
@@ -125,6 +128,20 @@ def test_repeats_in_the_same_minute_are_kept(tmp_path):
     assert report.duplicate == 0
     assert len(recs) == 6
     assert [r.ordinal for r in recs[:5]] == [0, 1, 0, 1, 2]
+
+
+def test_messages_of_one_minute_keep_the_exports_order_and_their_ids(tmp_path):
+    """An Android export prints minutes only. Sorted by hash inside a minute, the answer to a message became its prompt."""
+    chat = "".join(f"1/13/24, 9:{5 + k // 6:02d} PM - {'Owner A' if k % 2 else 'Friend B'}: message number {k}\n" for k in range(12))
+    _, recs = _run(_write(tmp_path, "o.txt", chat))
+    assert {r.event_date.microsecond for r in recs} == {0} and len({r.event_date for r in recs}) == 2  # what the source printed
+    assert [r.content_hash for r in recs] == [content_hash("whatsapp", r.thread_ref, r.author_handle, r.event_date, r.body, 0) for r in recs]
+    rows: list[RecordOut] = []
+    process(recs[::-1], detector=Detector([]), pseudonyms=Pseudonymiser(b"k" * 32), consent={r.author_handle: "full" for r in recs}
+            | {"name:friend b": "full"}, write=rows.append, vault=rows.append)
+    assert len(rows) == 12
+    assert [r.text for r in sorted(rows, key=lambda r: r.event_date)] == [f"message number {k}" for k in range(12)]
+    assert len({r.event_date.strftime("%H:%M") for r in rows}) == 2
 
 
 def test_reimport_of_repeats_is_still_a_no_op(tmp_path):

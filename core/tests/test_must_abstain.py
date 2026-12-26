@@ -107,6 +107,17 @@ def test_future_leak_items_reuse_answerable_anchors_as_of_their_own_record(world
         assert it["query_sha256"] == ma.text_sha256(anchor["query"])
 
 
+def test_a_question_whose_answer_was_said_earlier_too_is_never_a_future_leak_item(world):
+    s = frozen_qa.sample_anchors(world["cands"], world["freeze"], seed=3, size=60)
+    rids = [rid for _, rid in s.anchors()]
+    qa = frozen_qa.build_frozen_qa_manifest(s, {rid: f"what did I say about frzq{n}" for n, rid in enumerate(rids)}, frozenset(rids[:5]))
+    assert {it["record_ids"][0] for it in qa.manifest["items"] if it.get("said_before")} == set(rids[:5])  # still an answerable item
+    m = ma.build_abstain_manifest(world["freeze"], qa.manifest, qa.sha256, world["cands"], seed=5, size=60,
+                                  dev_manifest=world["dev"], dev_sha256=world["dsha"]).manifest
+    assert m["counts"]["excluded"]["said_before"] == 5 and m["items"]
+    assert not {it["record_ids"][0] for it in m["items"]} & set(rids[:5])
+
+
 def test_owner_written_kinds_load_into_the_same_item_format(world):
     authored = ma.parse_authored(json.dumps(_authored_doc(world)).encode())
     assert len(authored.items) == 2 and authored.blank == 1
