@@ -67,6 +67,7 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
    **The Owner's own Auth user** is not in the dump either. Make it again by hand, with `app_metadata.owner_id` (`docs/ops/supabase-setup.md` step 4). Done when the Owner can sign in.
 5. **Withdrawals made since the dump.** From your private withdrawal log, filled from the mails and the tombstone check (`withdrawal.md`, "How you learn of a withdrawal"), run `withdrawal.md` step 2 for each Grant withdrawn after the dump date, then point 2 of its section 7 (the dump brings their name back). Done when each prints `turns_still_holding_text = 0` and the name is blank. This step is not optional: a restore otherwise brings back text someone had erased.
 6. **Revocations made since the dump.** Re-run `SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
+7. **Records taken out since the dump** (somebody from the old chats said no, or messages moved to the Vault): `withdrawal.md`, section 9, step 2. The files in the private data repository are the truth, so no log is needed. Done when `store.prune` prints `"not_in_the_files": 0`.
 
 ## 7. Embeddings
 

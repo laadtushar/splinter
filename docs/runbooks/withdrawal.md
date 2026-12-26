@@ -1,6 +1,6 @@
 # Withdrawal runbook
 
-Follow this when a Grantee withdraws, or asks you to stop using what they said in the Twin chat. Work top to bottom. Each step ends with a "done when" you can check. Withdrawal is the Grantee's right at any time, as easy as agreeing; do not ask why.
+Follow this when a Grantee withdraws, or asks you to stop using what they said in the Twin chat. For somebody who never used the Twin and does not want their old messages kept, go to section 9. Work top to bottom. Each step ends with a "done when" you can check. Withdrawal is the Grantee's right at any time, as easy as agreeing; do not ask why.
 
 Terms (Owner, Grantee, Grant, Record, Vault, Transcript) are in `CONTEXT.md`. Use Grant ids and names only from your private notes, never in this repo.
 
@@ -69,7 +69,7 @@ Done when the printed row reads `grant_status = revoked`, `turns_still_holding_t
 
 State these to the Grantee in your reply, plainly:
 
-- **Records about them in the Owner's own message history** are a separate consent with a separate process (`docs/research/paper-method.md`, the Records and pseudonymisation pipeline). Withdrawing from the chat does not remove them. If they ask for that too, follow "Removing one person" in the private data repo's README: one line and one command take their messages out of the Records for good, and it lists the copies to remove by hand. Then load the Records into the live database again. Done when you have asked them whether they want it and written their answer in the private note.
+- **Records about them in the Owner's own message history** are a separate consent with a separate process (`docs/research/paper-method.md`, the Records and pseudonymisation pipeline). Withdrawing from the chat does not remove them. If they ask for that too, follow "Removing one person" in the private data repo's README: one line and one command take their messages out of the Records for good, and it lists the copies to remove by hand. Then take them out of the live database too: section 9, step 2. Done when you have asked them whether they want it and written their answer in the private note.
 - **Daily backups.** The encrypted dump artifact `splinter-db-dump` in your private data repository keeps 30 days of daily dumps, and an older dump still has the text. Either wait for them to expire (the oldest is gone 30 days after the withdrawal) and tell the Grantee that date, or delete them now: `gh api repos/<PRIVATE_REPO>/actions/artifacts --paginate --jq '.artifacts[] | select(.name=="splinter-db-dump") | .id'`, then `gh api -X DELETE repos/<PRIVATE_REPO>/actions/artifacts/<ARTIFACT_ID>` for each. Done when the list shows no artifact older than the withdrawal, or you have told the Grantee the expiry date.
 - **A restore brings the text back.** If you ever restore from a dump older than a withdrawal, run this step again for every withdrawal made since (`restore.md`, step 6, item 5). Keep a private log of withdrawals (date and Grant id) so that you can.
 - **Results already reported.** Paper tables made before the withdrawal are not recalled by this function; say in the paper's limitations how withdrawals are handled. A quote they had agreed to comes out of anything not yet published; a published one cannot be recalled, and they were told so when they agreed. Exports and trained versions of the model are step 5.
@@ -126,3 +126,13 @@ A restore from an older dump brings the name back: do point 2 again (`restore.md
 1. In the private note: date, Grant id, which route (button or Owner), the printed result row (Owner route), the dump decision, what step 5 found, and that sections 6 and 7 are done. Done when it exists.
 2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes.
 3. Reply to the Grantee: withdrawn, what was erased, what was not (step 4), the date the last backup copy expires, and whether a version of the model is trained again without them (step 5). Done when sent and logged.
+
+## 9. Somebody from the old chats says no
+
+This person never used the Twin: the Owner told them that their old messages are kept, and they said no. There is no Grant, so sections 1 to 8 do not apply.
+
+1. Add their line to `consent/withdrawn.txt` in the private data repository and run its import with `--keep-labels`. Their messages leave the Records. Done when the import's report counts none from them.
+2. Take them out of the live database: `python -m splinter.store.prune --records <every file that was loaded> --owner-id "$OWNER_ID"` prints how many Records the files no longer hold; the same with `--delete` takes them out. Loading again does not: it only adds. Then run the embedding job (`freeze-day.md`, step 14). Done when a second run prints `"not_in_the_files": 0`. Older dumps still hold them: section 4, "Daily backups".
+3. **Before the test set is sealed** (`freeze-day.md`, step 5) that is all. **After it**, Amendment 2k item 10 holds: every test item built from their conversation is dropped from every arm, counted and reported; no item replaces it; no arm runs again, except A3 if it was trained on their words (point 4). No command drops those items yet: issue #251. Score nothing until it exists.
+4. If a version of the model was trained with their messages in it, follow "Removing one person", point 5, in the private data repository's README: it finds the training sets and the versions by the person's code. Done when no running program loads one of those versions.
+5. Answer them: what was taken out, and that copies in the private repository's history stay until that history is rewritten. Done when sent and logged.
