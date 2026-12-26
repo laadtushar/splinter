@@ -14,7 +14,7 @@ Findings print as file:line and kind only, never the matched text: CI logs are p
 is printed by its position in `git ls-files`.
 Run: LEAK_DENYLIST="$(cat <the private name list>)" python3 scripts/leak_guard.py
 (standard library only; exit 1 on any finding; exit 2 when LEAK_DENYLIST is unset, unless --no-names says that names are
-not to be checked, as for a pull request from a fork, which has no secret)
+not to be checked, as in CI when the secret is empty)
 """
 
 from __future__ import annotations

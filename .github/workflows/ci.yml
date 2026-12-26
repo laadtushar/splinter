@@ -164,14 +164,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # A pull request from a fork, or from Dependabot, gets no secrets: names cannot be checked there, and the guard says so.
+      # Without the name list (the secret is not set, or the pull request comes from a fork or Dependabot) names cannot
+      # be checked here. The job then says so in a warning, so that a green tick is not read as "no names".
       - run: |
-          if [ "$NO_SECRET" = true ]; then
-            echo "This pull request has no access to the name list: checking without names (--no-names)."
-            python3 scripts/leak_guard.py --no-names
-          else
+          if [ -n "$LEAK_DENYLIST" ]; then
             python3 scripts/leak_guard.py
+          else
+            echo "::warning title=Names were not checked::The LEAK_DENYLIST secret is empty here, so only e-mail addresses and phone numbers were checked."
+            python3 scripts/leak_guard.py --no-names
           fi
         env:
           LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
-          NO_SECRET: ${{ github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]' }}
