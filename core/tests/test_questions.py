@@ -54,7 +54,8 @@ def _draft(tmp_path, cands, client, *, n=4, cap=1.0, out="drafts.jsonl", **kw):
 
 
 def _review(rows: list[dict]) -> list[dict]:
-    return [{"record_id": r["record_id"], "decision": r.get("decision", ""), "edited_query": r.get("edited_query", "")} for r in rows]
+    return [{"record_id": r["record_id"], "decision": r.get("decision", ""), "edited_query": r.get("edited_query", ""), "said_before": r.get("said_before", "")}
+            for r in rows]
 
 
 # --- the cost cap fails closed ---------------------------------------------------------------------------------
@@ -244,6 +245,19 @@ def test_apply_drops_rejected_unreviewed_and_invalid_rows_and_counts_them(world)
         questions.apply_review(review + review[:1], drafts)
 
 
+def test_a_question_marked_as_answered_earlier_too_says_so_and_nothing_else_does(world, tmp_path):
+    cands = world[0]
+    drafts = _drafts_for(cands, 3)
+    a = questions.apply_review(_review([{"record_id": c.content_hash, "decision": "approve", "said_before": s}
+                                        for c, s in zip(cands, ("Yes", "", "no"))]), drafts)
+    assert [q.get("said_before") for q in a.queries] == [True, None, None] and a.summary["said_before"] == 1
+    path = tmp_path / "q.jsonl"
+    path.write_text("".join(json.dumps(q) + "\n" for q in a.queries), encoding="utf-8")
+    assert devset.load_said_before(path) == {cands[0].content_hash} and len(devset.load_queries(path)) == 3
+    with pytest.raises(questions.QuestionsError, match="line 2: said_before"):
+        questions.apply_review(_review([{"record_id": cands[0].content_hash, "decision": "approve", "said_before": "maybe"}]), drafts)
+
+
 def test_the_owners_edited_text_wins_over_the_draft(world):
     cands = world[0]
     drafts = _drafts_for(cands, 4)
@@ -292,11 +306,11 @@ def test_draft_review_apply_round_trip_through_the_cli_feeds_devset_build(tmp_pa
     review = tmp_path / "dev_review.csv"
     assert questions.main(["review", "--drafts", str(drafts), "--records", str(records), "--out", str(review)]) == 0
     rows = list(csv.DictReader(io.StringIO(review.read_text(encoding="utf-8-sig"))))
-    assert tuple(rows[0]) == questions.REVIEW_COLUMNS and all(r["record_text"] for r in rows)
+    assert tuple(rows[0]) == questions.QUESTION_REVIEW_COLUMNS and all(r["record_text"] for r in rows)
     rows[0]["decision"], rows[1]["decision"], rows[1]["edited_query"], rows[2]["decision"] = "approve", "edit", "my wording", "reject"
     filled = tmp_path / "dev_review_filled.csv"
     with filled.open("w", encoding="utf-8", newline="") as f:
-        wr = csv.DictWriter(f, fieldnames=questions.REVIEW_COLUMNS)
+        wr = csv.DictWriter(f, fieldnames=questions.QUESTION_REVIEW_COLUMNS)
         wr.writeheader()
         wr.writerows(rows)
     queries = tmp_path / "dev_queries.jsonl"

@@ -39,7 +39,8 @@ The text is the pseudonymised Record text as stored; the pseudonym key is never 
 
 **The test set's text** (preregistration Amendment 2i, item 5; the rule is `overlap.py`): each training target, both splits, is
 compared with the Owner's real reply of every frozen style item, rating top-ups included. A target equal to one and `MIN_WORDS` words
-or longer is left out (`same_text_as_test_item`); a near one flags the test item. A style item whose Record is not in the corpus given
+or longer is left out (`same_text_as_test_item`); a near one flags the test item, and so does an earlier Record of the Owner's that
+already holds the reply's words, whatever its Facet or Grant, because retrieval can return it (Amendment 2k). A style item whose Record is not in the corpus given
 here refuses the export. `overlap.json` holds counts, thresholds and sha256 values; `overlap_flagged_items.txt` the flagged item ids,
 one per line. Only the targets are compared: the same words can still stand as another example's context, on which no loss is computed.
 
@@ -318,17 +319,17 @@ def check_example(ex: object, no: int, what: str = "example") -> None:
 
 def style_test_items(manifest: Mapping, records: Sequence[TrainRecord]) -> list[overlap.TestItem]:
     """The Owner's real reply of every frozen style item, rating top-ups included, under the id `replay.build_items` gives it."""
-    texts = {r.content_hash: r.text for r in records}
+    by_id = {r.content_hash: r for r in records}
     out, missing = [], 0
     for n, it in enumerate(manifest["items"]):
         if it.get("kind") not in STYLE_KINDS:
             continue
         for rid in it["record_ids"]:
-            if rid not in texts:
+            if rid not in by_id:
                 missing += 1
                 continue
             relationship = (it.get("strata") or {}).get("relationship_class") or "unknown"
-            out.append(overlap.TestItem(str(it.get("item_id", f"manifest:{n}")), texts[rid], relationship, it["kind"]))
+            out.append(overlap.TestItem(str(it.get("item_id", f"manifest:{n}")), by_id[rid].text, relationship, it["kind"], by_id[rid].event_date))
     if missing:
         raise ExportError(f"{missing} Record(s) of frozen style items are not in the Records given here: their text cannot be "
                           "compared with the training text")
@@ -343,10 +344,11 @@ def compare_with_test_set(records: Sequence[TrainRecord], grants: Sequence[Grant
     found = overlap.compare(targets, items)
     if found.removed:
         ts = build_training_set(records, grants, frozen, cutoff, settings, found.removed)
-    flagged = "".join(i + "\n" for i in found.flagged).encode("utf-8")
+    copies = overlap.earlier_copies({r.content_hash: (r.event_date, r.text) for r in records if r.author == OWNER}, items)
+    flagged = "".join(i + "\n" for i in sorted({*found.flagged, *copies})).encode("utf-8")
     report = {"format": OVERLAP_FORMAT,
-              "thresholds": {"min_words": overlap.MIN_WORDS, "char_ngram": overlap.NGRAM, "jaccard": overlap.JACCARD},
-              "counts": overlap.counts(targets, items, found), "frozen_manifest_sha256": frozen.sha256,
+              "thresholds": {"min_words": overlap.MIN_WORDS, "char_ngram": overlap.NGRAM, "jaccard": overlap.JACCARD, "inside": overlap.INSIDE},
+              "counts": overlap.counts(targets, items, found, copies), "frozen_manifest_sha256": frozen.sha256,
               "train_sha256": hashlib.sha256(train_bytes(ts.examples)).hexdigest(),
               "flagged_ids_sha256": hashlib.sha256(flagged).hexdigest()}
     return ts, (json.dumps(report, sort_keys=True, indent=2) + "\n").encode("utf-8"), flagged

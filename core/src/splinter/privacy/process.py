@@ -142,11 +142,11 @@ def process(
             report.dropped_by_rule += 1
             continue
         if kinds:
-            vault(VaultItem(kinds, r.event_date, thread, text,
+            vault(VaultItem(kinds, r.dated or r.event_date, thread, text,
                             new_hash(r, author, text, thread)))
             report.vault_items += 1
             continue
-        write(RecordOut(r.source_kind, r.event_date, author, thread, text, quotable, trainable,
+        write(RecordOut(r.source_kind, r.dated or r.event_date, author, thread, text, quotable, trainable,
                         new_hash(r, author, text, thread)))
         report.records_written += 1
     return report

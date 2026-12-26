@@ -1,11 +1,15 @@
-"""The training text against the frozen test set (pre-registration Amendment 2i, item 5). Pure: no I/O.
+"""The training text against the frozen test set (pre-registration Amendment 2i item 5, Amendment 2k). Pure: no I/O.
 
 Texts are compared after Unicode NFKC, case folding, removal of Pseudonyms and collapsing of whitespace. A word is a
 whitespace-separated token of that text (`\\w+` would cut a Devanagari word at its vowel signs). A training target equal to a test
 item's text is removed when it has `MIN_WORDS` words, and kept and counted when shorter. A kept target and a test item, both of
 `MIN_WORDS` words or more and not equal, are near when the Jaccard similarity of their character `NGRAM`-gram sets is at least
-`JACCARD`: the test item is flagged. The similarity is exact. To stay fast, only pairs that share one of each side's rarest grams are
-scored (prefix filtering: two sets that similar must share one).
+`JACCARD`, or when at least `INSIDE` of the item's grams are in the target (the reply sent again inside a longer message, which
+Jaccard scores low for its length alone): the test item is flagged. The similarity is exact. To stay fast, only pairs that share one
+of the item's rarest grams are scored (prefix filtering: sets that similar must share one).
+
+`earlier_copies` asks the same of the Records a reply may retrieve: a test item whose text an earlier Record of the Owner's already
+holds, word for word or nearly, is flagged too, because the arms with retrieval can hand it back and A0 cannot.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from ..eval.questions import fold
 from ..privacy.pseudonyms import PSEUDONYM
@@ -22,6 +27,7 @@ from ..privacy.pseudonyms import PSEUDONYM
 MIN_WORDS = 5
 NGRAM = 5
 JACCARD = 0.5
+INSIDE = 0.8
 BANDS = ((1, "1-4"), (MIN_WORDS, "5-9"), (10, "10-19"), (20, "20+"))
 
 
@@ -40,6 +46,7 @@ class TestItem:
     text: str  # the Owner's real reply
     relationship: str
     kind: str
+    date: datetime | None = None  # the reply's own; `earlier_copies` needs it
 
 
 @dataclass(frozen=True)
@@ -61,30 +68,52 @@ def compare(targets: Mapping[str, str], items: Sequence[TestItem]) -> Comparison
     removed = frozenset(t for t, n in mine.items() if n in same and len(n.split()) >= MIN_WORDS)
     short = frozenset(t for t, n in mine.items() if n in same and len(n.split()) < MIN_WORDS)
 
+    return Comparison(removed, short, frozenset(_near({t: n for t, n in mine.items() if t not in removed}, theirs)))
+
+
+def _near(mine: Mapping[str, str], theirs: Sequence[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The (id, item id) pairs of `MIN_WORDS` words or more that are near and not equal, over normalised texts."""
     long_items = [(i, n, grams(n)) for i, n in theirs if len(n.split()) >= MIN_WORDS]
     by_text: dict[str, list[str]] = defaultdict(list)
     for t, n in mine.items():
-        if t not in removed and len(n.split()) >= MIN_WORDS:
+        if len(n.split()) >= MIN_WORDS:
             by_text[n].append(t)
     seen_in = Counter(g for _, _, gs in long_items for g in gs)
 
-    def rarest(gs: set[str]) -> list[str]:
-        return sorted(gs, key=lambda g: (seen_in[g], g))[:len(gs) - math.ceil(JACCARD * len(gs)) + 1]
+    def rarest(gs: set[str], share: float) -> list[str]:
+        return sorted(gs, key=lambda g: (seen_in[g], g))[:len(gs) - math.ceil(share * len(gs)) + 1]
 
-    index: dict[str, list[int]] = defaultdict(list)
+    similar: dict[str, list[int]] = defaultdict(list)
+    inside: dict[str, list[int]] = defaultdict(list)
     for k, (_, _, gs) in enumerate(long_items):
-        for g in rarest(gs):
-            index[g].append(k)
+        for g in rarest(gs, JACCARD):
+            similar[g].append(k)
+        for g in rarest(gs, INSIDE):
+            inside[g].append(k)
     near = set()
     for n, ids in by_text.items():
         gs = grams(n)
-        for k in {k for g in rarest(gs) for k in index.get(g, ())}:
+        for k in {k for g in rarest(gs, JACCARD) for k in similar.get(g, ())} | {k for g in gs for k in inside.get(g, ())}:
             item, other, hs = long_items[k]
             if other != n:
                 both = len(gs & hs)
-                if both >= JACCARD * (len(gs) + len(hs) - both):
+                if both >= JACCARD * (len(gs) + len(hs) - both) or both >= INSIDE * len(hs):
                     near.update((t, item) for t in ids)
-    return Comparison(removed, short, frozenset(near))
+    return near
+
+
+def earlier_copies(records: Mapping[str, tuple[datetime, str]], items: Sequence[TestItem]) -> list[str]:
+    """Ids of the items whose text stands in a Record dated before them: equal, near, or inside it. `records`: the Owner's own,
+    id -> (date, text)."""
+    mine = {r: normalise(text) for r, (_, text) in records.items()}
+    theirs = [(it.item_id, normalise(it.text)) for it in items]
+    by_text: dict[str, list[str]] = defaultdict(list)
+    for r, n in mine.items():
+        if len(n.split()) >= MIN_WORDS:
+            by_text[n].append(r)
+    pairs = _near(mine, theirs) | {(r, i) for i, n in theirs for r in by_text.get(n, ())}
+    date = {it.item_id: it.date for it in items}
+    return sorted({i for r, i in pairs if records[r][0] < date[i]})
 
 
 def _band(text: str) -> str:
@@ -97,12 +126,14 @@ def _tally(texts: Sequence[str]) -> dict:
     return {"n": len(texts), "by_words": {name: by[name] for _, name in BANDS}}
 
 
-def counts(targets: Mapping[str, str], items: Sequence[TestItem], c: Comparison) -> dict:
-    """Counts only, by word-length band (of the target; of the item for items; a near pair by its target)."""
-    flagged = set(c.flagged)
+def counts(targets: Mapping[str, str], items: Sequence[TestItem], c: Comparison, copies: Sequence[str] = ()) -> dict:
+    """Counts only, by word-length band (of the target; of the item for items; a near pair by its target). `copies`: the ids
+    `earlier_copies` gave, flagged with the comparison's own."""
+    flagged = {*c.flagged, *copies}
     hit = [it for it in items if it.item_id in flagged]
     return {"targets_compared": _tally(list(targets.values())), "items_compared": _tally([it.text for it in items]),
             "removed": _tally([targets[t] for t in c.removed]), "short_exact_kept": _tally([targets[t] for t in c.short_exact]),
             "near_pairs": _tally([targets[t] for t, _ in c.near]),
+            "items_with_an_earlier_copy": _tally([it.text for it in items if it.item_id in set(copies)]),
             "flagged_items": _tally([it.text for it in hit]) | {"by_relationship_class": dict(sorted(Counter(it.relationship for it in hit).items())),
                                                                "by_kind": dict(sorted(Counter(it.kind for it in hit).items()))}}
