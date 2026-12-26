@@ -165,11 +165,11 @@ def test_dev_inputs_load_the_dev_items_over_the_pre_t_corpus(world):
     assert inputs.corpus_dropped == {"at_or_after_t": len(cands) - len(pre_t_clear) - 3, "blocked": 3}
 
 
-def test_the_dev_corpus_needs_dates_and_cuts_by_ts_conservatively(world, tmp_path):
+def test_the_dev_corpus_needs_dates_and_cuts_by_ts_at_ts_first_instant_in_utc(world, tmp_path):
     cands, fpath, fsha, dpath, dsha, _, _ = world
     by_ts = rs.dev_inputs(fpath, fsha, dpath, dsha, w.write_corpus(tmp_path, cands, dates="ts"))
     ids = {r.id for r in by_ts.records}
-    assert w.rid("x0") not in ids and w.rid("y0") not in ids  # within 14 hours of T: not provably before it in every zone
+    assert ids == {r.id for r in rs.dev_inputs(fpath, fsha, dpath, dsha, w.write_corpus(tmp_path, cands)).records}
     assert w.rid("at_t") not in ids and all(c.event_date < w.T_START for c in cands if c.content_hash in ids)
     with pytest.raises(rs.InputError, match="event_date or ts"):
         rs.dev_inputs(fpath, fsha, dpath, dsha, w.write_corpus(tmp_path, cands, dates="none"))
