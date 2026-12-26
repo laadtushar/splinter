@@ -93,6 +93,7 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
   POST /v1/rating/next        {}
       200 {"state": "notice", "notice": {"version", "language", "text"}} (a rater who has not agreed to it) |
       {"state": "not_assigned"} | {"state": "covariates"} | {"state": "done", "done", "total"} |
+      {"state": "closed"} (the ratings are released and this rater has not finished, agreed to the notice or not) |
       {"state": "seen", "done", "total", "item": {"id", "session", "prompt", "left", "right"}} (a saved topic trial whose
        recognition question is unanswered) | {"state": "closing", "done", "total"} (every item saved, the last question left) |
       {"state": "item", "done", "total", "session_started", "sessions", "item": {"id", "kind": "trial"|"pool", "session": 1..4,
@@ -108,9 +109,12 @@ the database shows it nothing else, so `/v1/ask` and `/v1/feedback` answer 403 `
       `covariates_first`, `notice_first` (a rater who has not agreed), `out_of_order` (not the next item), `already_answered` (covariates); 404 `not_assigned` or `not_found`
       (no such item of this rater, so another rater's too); 422 `invalid` or `invalid_request`; and 409 `seen_first` while the last
       topic trial's recognition question is unanswered. Once the ratings are released (`rating_site release`) this route,
-      `covariates`, `seen` and `closing` answer 409 `rating_closed`.
+      `covariates`, `seen` and `closing` answer 409 `rating_closed`, and `next` and `agree` answer `closed` to a rater who had not
+      finished (`agree` records nothing then).
   POST /v1/rating/seen        {"id", "seen": "yes"|"no"|"unsure"}   once per saved topic trial (Amendment 2g); 200 as `next`.
-  POST /v1/rating/closing     {"looked_up": true|false}   once, after every item; 200 as `next`; 409 `out_of_order` before that.
+  POST /v1/rating/closing     {"looked_up": true|false, "remembered": "never"|"few"|"half"|"most"}   once, after every item;
+      200 as `next`; 409 `out_of_order` before that. `remembered` (Amendment 2k item 5: how often the rater remembered the real
+      reply) is a Grantee's: without it a Grantee gets 422 `invalid`, and so does a stranger who sends it.
 
 A body over 64 KiB (`bodylimit.py`) is 413 {"error": "payload_too_large"}, refused on its Content-Length before any byte is
 read, or as it streams in when no length is given; it never reaches a route.
@@ -327,8 +331,8 @@ def create_app(service: AskService, *, verifier: TokenVerifier, rate_limiter: Ip
         return lambda: rating.seen(caller, item_id, seen)
 
     def rating_closing_call(caller, body):
-        looked_up = parse_closing(body)
-        return lambda: rating.closing(caller, looked_up)
+        looked_up, remembered = parse_closing(body)
+        return lambda: rating.closing(caller, looked_up, remembered)
 
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})

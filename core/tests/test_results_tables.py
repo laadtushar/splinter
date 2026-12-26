@@ -787,3 +787,37 @@ def test_a_route_the_validation_contradicts_is_refused(tmp_path, reports):
     bad = _edited(tmp_path, {"h2a": h2a_path}, "h2a", lambda b: b.update(route=SECRET))
     rc, text, err = make(tmp_path, {**reports, "h2a": bad})
     assert rc == 2 and text is None and SECRET not in err
+
+
+def test_the_remembering_runs_the_h1_rule_and_the_text_differences_are_printed(tmp_path, reports):
+    """Amendment 2k item 5. The fixture's rating report was made without an answer on remembering, so the keys are planted."""
+    body = json.loads(reports["rating"].read_text())
+    body["rater_remembered"] = {"never": 4, "few": 2, "half": 1, "most": 1, "unanswered": 1}
+    body["H1_without_remembering_raters"] = body["H1"] | {"raters": 7}
+    body["H1b_without_remembering_raters"] = body["H1b"] | {"n": 2}
+    share = {"count": 1.5, "share": 0.5, "ci95": [0.1, 0.9]}
+    cell = {"trials": 3, "raters": 3, "texts_taken_out": 2, "real_longer": share, "different_scripts": share}
+    body["real_against_reply_descriptive"] = {"A0": cell, "A3": cell | {"raters": 2}}
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps(body))
+    rc, text, err = make(tmp_path, {**reports, "rating": p})
+    assert rc == 0, err
+    h = body["H1_without_remembering_raters"]
+    assert "how often they remembered the real reply | never 4, a few times 2, about half the time 1, most of the time 1, no answer 1 |" in text
+    assert f"never replaces H1) | A0 {h['accuracy_A0']:.4f}, A3 {h['accuracy_A3']:.4f}, A0 - A3 " in text and "; 7 raters |" in text
+    assert "never replaces H1b) | not shown: below 3 raters |" in text
+    assert "| A0 | 0.5000 (1.5000 of 3), Wilson 95% [0.1000, 0.9000] | 0.5000 (1.5000 of 3), Wilson 95% [0.1000, 0.9000] | 3 raters | 2 |" in text
+    assert "| A3 | not shown: below 3 raters | not shown: below 3 raters | not shown: below 3 raters | 2 |" in text
+    assert "H1 needs at least" not in text
+    # fewer than 5 Grantees: p = 1 with the rule under the primary table, and with fewer than 3 no figure of theirs
+    rule = "H1 needs at least 5 Grantees with 20 completed trials in both A0 and A3, and this run has 2: p = 1"
+    body["H1"] |= {"raters": 2, "p_one_sided": 1.0, "rule": rule}
+    body["primary_family_input"] = {"H1": 1.0}
+    p.write_text(json.dumps(body))
+    text = make(tmp_path, {**reports, "rating": p}, "few.md")[1]
+    assert f"{rule}.\n" in text and rows(text)["H1"]["p (unadjusted)"] == "1"
+    assert rows(text)["H1"]["Estimate"] == "not shown: below 3 raters" and rows(text)["H1"]["Verdict"] == "not held"
+    # a report made without the covariate answers says so
+    del body["rater_remembered"]
+    p.write_text(json.dumps(body))
+    assert "never replaces H1b) | not run: the rating report was made without the covariate answers |" in make(tmp_path, {**reports, "rating": p}, "without.md")[1]

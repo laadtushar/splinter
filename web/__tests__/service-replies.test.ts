@@ -37,6 +37,7 @@ declares<ItemState<"pool">>(replies.rating_item_pool.body);
 declares<State<"seen">>(replies.rating_seen.body);
 declares<State<"closing">>(replies.rating_closing.body);
 declares<State<"done">>(replies.rating_done.body);
+declares<State<"closed">>(replies.rating_closed.body);
 
 const asked = () => ask("tok", { conversationId: null, message: "hi there" });
 const rated = () => saveRating("tok", { id: "g0-t001", choice: "left", confidence: 3 });
@@ -76,6 +77,7 @@ const CASES: Case[] = [
   ["rating_seen", rated, () => ok("rating_seen")],
   ["rating_closing", rated, () => ok("rating_closing")],
   ["rating_done", rated, () => ok("rating_done")],
+  ["rating_closed", () => loadRating("tok"), () => ok("rating_closed")],
   ["error_unauthenticated", asked, () => fails("unauthenticated")],
   ["error_forbidden", () => loadQueue("tok"), () => fails("forbidden")],
   ["error_grant_inactive", asked, () => fails("grant_inactive")],

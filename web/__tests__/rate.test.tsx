@@ -87,10 +87,46 @@ describe("the rating page", () => {
     expect(await screen.findByRole("group", { name: /did you look up this study/ })).toBeInTheDocument();
     expect(save()).toBeDisabled(); // the last answer is not carried over
     await userEvent.click(screen.getByRole("radio", { name: "No" }));
+    expect(save()).toBeDisabled(); // a Grantee answers both
+    await userEvent.click(screen.getByRole("radio", { name: "A few times" }));
     await userEvent.click(save());
     expect(await screen.findByText(/All done/)).toBeInTheDocument();
     expect(sent(2)).toEqual(["rating/seen", { id: "g0-t001", seen: "unsure" }]);
-    expect(sent(3)).toEqual(["rating/closing", { looked_up: false }]);
+    expect(sent(3)).toEqual(["rating/closing", { looked_up: false, remembered: "few" }]);
+  });
+
+  it("asks a Grantee both closing questions, saved with one submit", async () => {
+    answer(served("rating_closing", { done: 1, total: 1 }), done(1));
+    render(<RateApp />);
+    const remembered = await screen.findByRole("group", { name: "Some of the messages were from your own chats. When you chose, how often did you remember the real reply?" });
+    expect(screen.getByText("Two last questions. Your answers count either way.")).toHaveFocus();
+    expect([...remembered.querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Never", "A few times", "About half the time", "Most of the time"]);
+    await userEvent.click(screen.getByRole("radio", { name: "Most of the time" }));
+    expect(save()).toBeDisabled();
+    await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    await userEvent.click(save());
+    await screen.findByText(/All done/);
+    expect(sent(1)).toEqual(["rating/closing", { looked_up: true, remembered: "most" }]);
+  });
+
+  it("asks a stranger only whether they looked the study up", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: STRANGER } });
+    answer(served("rating_closing", { done: 1, total: 1 }), done(1));
+    render(<RateApp />);
+    await screen.findByRole("group", { name: /did you look up this study/ });
+    expect(screen.queryByRole("group", { name: /remember the real reply/ })).not.toBeInTheDocument();
+    expect(screen.getByText("One last question. Your answers count either way.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "No" }));
+    await userEvent.click(save());
+    await screen.findByText(/All done/);
+    expect(sent(1)).toEqual(["rating/closing", { looked_up: false }]);
+  });
+
+  it("says that rating has closed as soon as the page is opened after the release", async () => {
+    answer(served("rating_closed"));
+    render(<RateApp />);
+    expect(await screen.findByText("Rating has closed. Thank you.")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Save and continue" })).not.toBeInTheDocument();
   });
 
   it("ranks a pool by tapping every reply in order", async () => {

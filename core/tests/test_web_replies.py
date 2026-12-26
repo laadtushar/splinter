@@ -201,6 +201,7 @@ def collect_rating(out: Collected, db_url, world, tmp_path):
     with psycopg.connect(db_url, autocommit=True) as conn:  # the ratings are released: nothing more is saved
         conn.execute("insert into twin.rating_release (owner_id, analysis_commit) values (%s, repeat('a', 40))", [OWNER_A])
     out.add("error_rating_closed", rate("answer", G0, answer), 409)
+    out.add("rating_closed", rate("next", G0))
 
 
 def test_the_web_apps_example_replies_are_what_the_service_says(grants_world, pg_server, request, tmp_path, monkeypatch):
