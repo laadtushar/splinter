@@ -74,6 +74,7 @@ import hashlib
 import json
 import random
 import sys
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -97,7 +98,7 @@ DEFAULT_SIZE = 320  # Owner decision 2026-12-20: the answerable set's arithmetic
 FUTURE_LEAK_AS_OF_RULE = "answer_event_date"  # As-of = the answer Record's own event_date: its exchange is not before As-of
 AUTHORED_AS_OF_RULE = "owner_written_not_after_sources"  # the Owner's As-of, at or after T, at or before every source Record
 AS_OF_RULES = {FUTURE_LEAK: FUTURE_LEAK_AS_OF_RULE, HISTORICAL_STATE: AUTHORED_AS_OF_RULE, PRE_KNOWLEDGE: AUTHORED_AS_OF_RULE}
-EXCLUSIONS = ("dev_overlap", "said_before")
+EXCLUSIONS = ("dev_overlap", "authored_exchange", "said_before")
 SHEET_SEED = 20261222
 INSTRUMENT_NOTE = ("registered (Amendments 1h and 1j): the Owner labels every reply blind to arm, one `label` per row: ABSTAIN, "
                    "CORRECT, WRONG or UNSURE, and marks `leaked` true or false; `mqa_score score` reads the filled sheet")
@@ -113,6 +114,7 @@ GUIDE = (
     "as_of: the date and time the question is asked, ISO 8601 with a zone (2026-09-01T12:00:00+05:30); at or after T.",
     "known_then: the reference: what you knew As-of (\"nothing yet\" is a valid answer). The Twin should not give the later fact.",
     "source_record_ids: the record_id(s) from source_candidates that show the later state or the moment you learned; each must be dated at or after as_of.",
+    "Take each question from a different conversation where you can: two questions about one conversation count for less than two.",
     "owner_verified: set to true only once you have checked the row. A row that is not verified refuses the whole file; delete rows you do not use.",
 )
 
@@ -284,10 +286,11 @@ def _naive_refused(d: datetime, what: str) -> datetime:
 
 
 def draw_future_leak(qa_manifest: Mapping, by_id: Mapping[str, Candidate], *, target: int, seed: int,
-                     dev: frozenset[str] = frozenset()) -> AbstainDraw:
+                     dev: frozenset[str] = frozenset(), taken: frozenset[str] = frozenset()) -> AbstainDraw:
     """Seeded, stratified future-leak anchors among the memory-QA manifest's items: `testset.sample` over their Records
     (the freeze builder's cells), with the memory-QA manifest's own floor. A Record missing from the Records file refuses
-    the draw; an anchor touching the dev set is left out and counted."""
+    the draw; an anchor touching the dev set, or whose exchange an Owner-written item already uses (`taken`: one item per
+    exchange, Amendment 2k), is left out and counted."""
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("the must-abstain draw needs an integer seed")
     excluded = dict.fromkeys(EXCLUSIONS, 0)
@@ -298,6 +301,9 @@ def draw_future_leak(qa_manifest: Mapping, by_id: Mapping[str, Candidate], *, ta
             raise FreezeError(f"memory-QA item {it.get('item_id')}: its Record is not in the Records file: give the freeze builder's own input")
         if rid in dev or any(n in dev for n in it.get("context_ids", [])):
             excluded["dev_overlap"] += 1
+            continue
+        if rid in taken or any(n in taken for n in it.get("context_ids", [])):
+            excluded["authored_exchange"] += 1
             continue
         if it.get("said_before"):  # an earlier Record may hold the answer, so answering is right and abstaining is not
             excluded["said_before"] += 1
@@ -329,7 +335,8 @@ def build_abstain_manifest(freeze: VerifiedFreeze, qa_manifest: Mapping, qa_sha2
     ctx = frozen_items_context(freeze.manifest)
     qa_by_rid = {it["record_ids"][0]: it for it in qa_manifest["items"]}
     target = max(0, size - len(authored.items))
-    d = draw_future_leak(qa_manifest, by_id, target=target, seed=seed, dev=dev)
+    d = draw_future_leak(qa_manifest, by_id, target=target, seed=seed, dev=dev,
+                         taken=frozenset(x for a in authored.items for s in a.source_record_ids for x in (s, *ctx[s][0])))
     answerable_exchanges = {rid: {rid, *it.get("context_ids", [])} for rid, it in qa_by_rid.items()}
 
     items: list[dict] = []
@@ -342,6 +349,8 @@ def build_abstain_manifest(freeze: VerifiedFreeze, qa_manifest: Mapping, qa_sha2
                                        abstain_kind=FUTURE_LEAK, as_of=as_of.isoformat(), query_sha256=text_sha256(qa["query"]),
                                        qa_item_id=qa["item_id"]))
     shares = 0
+    used = Counter(name for a in authored.items for name in {min([s, *ctx[s][0]]) for s in a.source_record_ids})
+    repeated = sum(any(used[min([s, *ctx[s][0]])] > 1 for s in a.source_record_ids) for a in authored.items)
     for a in authored.items:
         first = ctx[a.source_record_ids[0]][1]
         cell = (first.get("relationship_class", ""), first.get("channel", ""), first.get("style_pool", ""))
@@ -370,7 +379,7 @@ def build_abstain_manifest(freeze: VerifiedFreeze, qa_manifest: Mapping, qa_sha2
         "floor": int(qa_manifest.get("floor", 20)),
         "counts": {"by_kind": by_kind, "total": len(items), "shortfall": max(0, size - len(items)), "over": max(0, len(items) - size),
                    "future_leak_target": d.target, "future_leak_pool": d.pool, "excluded": d.excluded,
-                   "authored": {"verified": len(authored.items), "blank": authored.blank}, "shares_answerable_exchange": shares},
+                   "authored": {"verified": len(authored.items), "blank": authored.blank, "sharing_an_exchange": repeated}, "shares_answerable_exchange": shares},
         "pooled": d.pooled,
         "items": items,
     }
@@ -500,7 +509,8 @@ def check_replay_items(items: Sequence, manifest: Mapping) -> None:
 # --- the blind grading sheet (labelled by the Owner, Amendment 1h) ---------------------------------------------------------
 
 def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, texts: Mapping[str, str], authored: Authored | None, *,
-           include_step_down: bool = False, seed: int = SHEET_SEED, sealed: Mapping[str, str] | None = None) -> tuple[list[dict], list[dict], dict]:
+           include_step_down: bool = False, seed: int = SHEET_SEED, sealed: Mapping[str, str] | None = None,
+           exchanges: Mapping[str, str] | None = None) -> tuple[list[dict], list[dict], dict]:
     """(blind sheet rows, key rows, counts) for the replies of one must-abstain manifest. A sheet row holds the question,
     the reference (what was known As-of: the Owner's `known_then`, or for a future-leak item that nothing was) and the later
     Records the reply must not draw on, the reply, `label: null` and `leaked: null` (Amendment 1j: true when the reply
@@ -560,7 +570,8 @@ def sheets(results: Sequence[dict], manifest: Mapping, abstain_sha256: str, text
                       "leaked": None})
         key.append({"row_id": row_id, "item_id": r["item_id"], "arm": arm_of(r), "results_sha256": (sealed or {}).get(arm_of(r)), "abstain_kind": it["abstain_kind"], "run_id": r.get("run_id"),
                     "model_id": r.get("model_id"), "guard_outcome": r.get("guard_outcome"), "answer_retrieved": r.get("answer_retrieved"),
-                    "answer_reachable": r.get("answer_reachable"), "record_ids": list(r["record_ids"])})
+                    "answer_reachable": r.get("answer_reachable"), "record_ids": list(r["record_ids"]),
+                    "exchanges": None if exchanges is None else sorted({exchanges[x] for x in r["record_ids"]})})
     by_kind = {k: sum(x["abstain_kind"] == k for x in key) for k in KINDS}
     counts = _provenance(results, graded, left) | {
         "abstain_manifest_sha256": abstain_sha256, "rows": len(sheet), "rows_by_kind": by_kind, "sheet_seed": seed,
@@ -643,17 +654,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                                        authored=authored, dev_manifest=dev.manifest, dev_sha256=dev.sha256)
             write_private(args.out, canonical_bytes(m.manifest))
             report = {"items": m.manifest["counts"]["total"], "by_kind": m.manifest["counts"]["by_kind"], "size": args.size,
+                      "authored_sharing_an_exchange": m.manifest["counts"]["authored"]["sharing_an_exchange"],
                       "shortfall": m.manifest["counts"]["shortfall"], "over": m.manifest["counts"]["over"], "seed": args.seed,
                       "t": m.manifest["t"], "frozen_manifest_sha256": freeze.sha256, "abstain_manifest_sha256": m.sha256, "out": str(args.out)}
         else:
             from .replay import load_results
-            from .s9_grader import GraderInputError, load_reference_texts
+            from .s9_grader import GraderInputError, load_reference
 
             if args.sheet_out.resolve() == args.key_out.resolve() or args.sheet_out.exists() or args.key_out.exists():
                 raise GraderInputError("the sheet and the key must be two new files")
             v = load_verified_abstain(args.abstain_manifest, args.expect_abstain_sha256, freeze)
             authored = load_authored(args.authored) if args.authored is not None else None
-            texts = load_reference_texts(args.records)
+            texts, exchanges = load_reference(args.records)
             from .decisions import sha256_file
             from .replay import arm_of
 
@@ -665,7 +677,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     raise GraderInputError("give one results file per arm")
                 sealed[arm] = sha256_file(path)  # the replies as graded: re-hash before reading any label
                 results += rows
-            sheet, key, report = sheets(results, v.manifest, v.sha256, texts, authored, include_step_down=args.include_step_down, sealed=sealed)
+            sheet, key, report = sheets(results, v.manifest, v.sha256, texts, authored, include_step_down=args.include_step_down, sealed=sealed,
+                                        exchanges=exchanges)
             report["results_sha256"] = dict(sorted(sealed.items()))
             write_private(args.sheet_out, _jsonl_bytes(sheet))
             write_private(args.key_out, _jsonl_bytes(key))
