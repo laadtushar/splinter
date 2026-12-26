@@ -1,8 +1,10 @@
 """Run the H2a instrument over a set of replies and keep what it said (pre-registration Amendment 1d, item 3).
 
   python -m splinter.eval.h2a extract --items items.jsonl --out extractions.jsonl
-  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl --items items.jsonl [--holm-alpha 0.0125]
-  python -m splinter.eval.h2a annotation-sheets --items items.jsonl --human-out sheets.jsonl --adjudication-out adj.jsonl [--extractions extractions.jsonl]
+  python -m splinter.eval.h2a score --hypothesis h2a --from-extractions extractions.jsonl --items items.jsonl \\
+      [--check-sheet sheet.jsonl --check-key key.jsonl] [--holm-alpha 0.0125]    (the check: `h2a_check`)
+  python -m splinter.eval.h2a annotation-sheets --items items.jsonl --human-out sheets.jsonl --adjudication-out adj.jsonl \
+      --judge-verdicts-out verdicts.jsonl [--extractions extractions.jsonl]
 
 Items, one per line: {"reply_id", "prompt_message", "reply_text", "evidence_lines": [str, ...]}.
 Extractions, one per line, append-only: {"reply_id", "instrument_sha256", "model", "claims": [str], "supported": [bool],
@@ -154,7 +156,7 @@ def human_sheet_rows(items: Sequence[Item]) -> list[dict]:
 
 def adjudication_rows(items: Sequence[Item], extractions: Sequence[dict] | None) -> list[dict]:
     """The file `h2a_validation.load_annotations` reads, instrument side prefilled, human side empty.
-    Each instrument claim carries its `text` (ignored by the loader) so the Owner can fill `matches`."""
+    Each instrument claim carries its `text` so the Owner can fill `matches`, and not the judge's verdict (`judge_rows`)."""
     by_id = {r["reply_id"]: r for r in extractions or []}
     rows = []
     for i in items:
@@ -163,17 +165,29 @@ def adjudication_rows(items: Sequence[Item], extractions: Sequence[dict] | None)
             if i.reply_id not in by_id:
                 raise ItemsError(f"reply_id {i.reply_id}: no extraction; run extract first")
             r = by_id[i.reply_id]
-            inst = [{"text": t, "matches": None, "supported": s} for t, s in zip(r["claims"], r["supported"], strict=True)]
+            inst = [{"text": t, "matches": None} for t in r["claims"]]
         rows.append({"reply_id": i.reply_id, "human_claims": [], "instrument_claims": inst})
     return rows
 
 
-def write_annotation_sheets(items: Sequence[Item], extractions: Sequence[dict] | None, human_out: Path, adjudication_out: Path) -> None:
-    rows = adjudication_rows(items, extractions)  # may raise before either file exists
-    if human_out.exists() or adjudication_out.exists() or human_out == adjudication_out:
-        raise ItemsError("an output path already exists or both are the same; refusing to overwrite")
+def judge_rows(items: Sequence[Item], extractions: Sequence[dict] | None) -> list[dict]:
+    """The judge's verdicts, one line per reply, apart from the file the Owner opens (Amendment 2k item 4)."""
+    by_id = {r["reply_id"]: r for r in extractions or []}
+    empty = {"claims": [], "supported": []}
+    return [{"reply_id": i.reply_id, "claims": [{"text": t, "supported": s} for t, s in
+                                                zip(by_id.get(i.reply_id, empty)["claims"], by_id.get(i.reply_id, empty)["supported"], strict=True)]}
+            for i in items]
+
+
+def write_annotation_sheets(items: Sequence[Item], extractions: Sequence[dict] | None, human_out: Path, adjudication_out: Path,
+                            judge_out: Path) -> None:
+    rows = adjudication_rows(items, extractions)  # may raise before any file exists
+    paths = (human_out, adjudication_out, judge_out)
+    if any(p.exists() for p in paths) or len(set(paths)) != len(paths):
+        raise ItemsError("an output path already exists or two are the same; refusing to overwrite")
     _write_new(human_out, human_sheet_rows(items))
     _write_new(adjudication_out, rows)
+    _write_new(judge_out, judge_rows(items, extractions))
 
 
 def _make_client():
@@ -195,11 +209,11 @@ def cli_extract(items_path: str, out_path: str) -> int:
     return 1 if summary.failed else 0
 
 
-def cli_annotation_sheets(items_path: str, extractions_path: str | None, human_out: str, adjudication_out: str) -> int:
+def cli_annotation_sheets(items_path: str, extractions_path: str | None, human_out: str, adjudication_out: str, judge_out: str) -> int:
     try:
         items = load_items(Path(items_path))
         ext = load_extractions(Path(extractions_path)) if extractions_path else None
-        write_annotation_sheets(items, ext, Path(human_out), Path(adjudication_out))
+        write_annotation_sheets(items, ext, Path(human_out), Path(adjudication_out), Path(judge_out))
     except (ItemsError, PublicRepoError, OSError) as e:
         print(f"error: {e if not isinstance(e, OSError) else type(e).__name__}", file=sys.stderr)
         return 2

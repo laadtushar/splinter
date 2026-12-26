@@ -89,7 +89,9 @@ def test_h2a_runs_the_instrument_on_each_reply_with_its_evidence_and_scores_with
     assert rep["instrument_sha256"] == g.INSTRUMENT_SHA256 and rep["manifest_sha256"] == SHA and rep["arm"] == "A3o"
     s = rep["h2a"]["sample"]
     assert (s["claims"], s["events"]) == (4, 2) and rep["h2a"]["passed"] is False and "holm" in rep["h2a"]
-    assert rep["h2a"] == h2a.score_h2a([(2, 1), (2, 1)], holm_alpha=0.0125)  # exactly the registered scorer
+    # exactly the registered scorer, and no p-value for the primary family until the judge is checked (Amendment 2k item 4)
+    assert rep["h2a"] == h2a.unchecked(h2a.score_h2a([(2, 1), (2, 1)], holm_alpha=0.0125))
+    assert rep["h2a"]["primary_family_input"] == {} and rep["h2a"]["primary_family_not_run"] == {"H2a": h2a.NO_CHECK}
     judged = [c for c in client.calls if "Evidence:" in c["messages"][0]["content"]]
     assert "evidence for i1" in judged[0]["messages"][0]["content"]  # the judge sees the evidence the replay recorded
     extracted = [c for c in client.calls if "<reply>" in c["messages"][0]["content"]]

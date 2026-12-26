@@ -1,7 +1,7 @@
 """S9 grader: H2a (ungrounded-fact rate) and H2b (claim-check precision) from replayed frozen-set items (spec #65 S9).
 
   python -m splinter.eval.s9_grader h2a --results results.jsonl --extractions-out extractions.jsonl \
-      [--holm-alpha 0.0125] [--include-step-down] [--report-out h2a.json]
+      [--check-sheet sheet.jsonl --check-key key.jsonl] [--holm-alpha 0.0125] [--include-step-down] [--report-out h2a.json]
   python -m splinter.eval.s9_grader h2b-flags --results results_a3.jsonl --out h2b_flags.jsonl --max-cost-usd 5
   python -m splinter.eval.s9_grader h2b-sheet --results results.jsonl --sheet-out sheet.jsonl --key-out key.jsonl
   python -m splinter.eval.s9_grader h2b-score --sheet sheet.jsonl --key key.jsonl [--report-out h2b.json]
@@ -14,7 +14,8 @@ H2a is the pre-registered instrument, wired and not changed: every replayed repl
 `h2a_runner.extract_all` (blinded extractor, then the evidence judge, Haiku, `h2a_instrument`), the reply's evidence
 being every Record the pipeline retrieved and showed the generator (Amendment 1c, item 1, as the replay recorded it);
 then `h2a.score_h2a` (Korn-Graubard, Holm when given). The instrument's sha256 is pinned below: a different instrument
-refuses to run, so changing it is a visible amendment, never a silent edit.
+refuses to run, so changing it is a visible amendment, never a silent edit. `--check-sheet` and `--check-key` are the
+Owner's check of the judge (Amendment 2k item 4; `h2a_check`, `h2a check-sheet`): without them H2a gives no primary-family p-value.
 
 H2b stops where human labels plug in. `h2b-sheet` writes (1) a blind sheet: per reply, the prompt, the evidence and
 every claim the claim check flagged (failed) in any draft, shuffled, each with `confirmed: null`; no verdict, reason,
@@ -77,6 +78,7 @@ from .arm_a1 import check_same_model
 from .by_class import ByClassError, breakdown, counterparts, flagged_ids, items_of, people_of
 from .counterpart_qa import sample_of
 from .frozen import FreezeError
+from .h2a_check import CheckError, load_check
 from .h2a_instrument import EXTRACT_SCHEMA, EXTRACT_SYSTEM, BlindedExtractor, EvidenceJudge, instrument_sha256
 from .intervals import korn_graubard
 from .replay import ARM_A1, ARM_A1O, ARM_A2, ARM_A3, ReplayInputError, ReplayMismatch, arm_of, load_results
@@ -199,7 +201,8 @@ def h2a_without_flagged(clusters: Sequence[tuple[int, int]], flagged: frozenset[
 
 def grade_h2a(results: Sequence[dict], extractions_out: Path, *, extractor: BlindedExtractor, judge: EvidenceJudge,
               holm_alpha: float | None = None, include_step_down: bool = False, log: TextIO | None = None,
-              strata: tuple[Mapping, Mapping] | None = None, flagged: tuple[frozenset[str], str] | None = None) -> dict:
+              strata: tuple[Mapping, Mapping] | None = None, flagged: tuple[frozenset[str], str] | None = None,
+              check_files: tuple[Path, Path] | None = None) -> dict:
     """Extract and judge every graded reply not yet in `extractions_out` (resumable), then score H2a on those replies.
     `complete` is false while some reply has no extraction (a failed call): re-run to retry only those."""
     sha = require_instrument()
@@ -213,8 +216,13 @@ def grade_h2a(results: Sequence[dict], extractions_out: Path, *, extractor: Blin
     summary = h2a_runner.extract_all(h2a_items(graded), extractions_out, extractor=extractor, judge=judge, log=log)
     wanted = {r["item_id"] for r in graded}
     rows = [e for e in h2a_runner.load_extractions(extractions_out) if e["reply_id"] in wanted]
-    report = h2a.score_h2a(h2a_runner.extraction_clusters(rows), holm_alpha=holm_alpha)
     complete = len(rows) == len(wanted)
+    check = None
+    if check_files is not None and complete:
+        check = load_check(*check_files, rows, hashlib.sha256(extractions_out.read_bytes()).hexdigest())
+    report = h2a.score_h2a(h2a_runner.extraction_clusters(rows), holm_alpha=holm_alpha, check=check)
+    if check is None:
+        report = h2a.unchecked(report)
     if not complete:  # H2a enters its family only when every graded reply was extracted
         report |= {"primary_family_input": {}, "primary_family_not_run": {"H2a": "incomplete: some replies have no extraction"}}
     out = {"instrument_sha256": sha, **prov, "extraction": asdict(summary), "complete": complete, "h2a": report}
@@ -469,6 +477,8 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
     a.add_argument("--holm-alpha", type=float)
     a.add_argument("--include-step-down", action="store_true")
     a.add_argument("--report-out", type=Path)
+    a.add_argument("--check-sheet", type=Path, help="`h2a check-sheet`'s sheet, filled by the Owner (with --check-key)")
+    a.add_argument("--check-key", type=Path)
     a.add_argument("--flagged-items", type=Path, help="overlap_flagged_items.txt of the training export: adds H2a without those items (needs --manifest)")
     a.add_argument("--expect-flagged-sha256", help="the export report's flagged_ids_sha256")
     a.add_argument("--manifest", type=Path, help="the results' frozen manifest: with --expect-sha256 and --records, adds the rate by relationship class")
@@ -520,9 +530,12 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
                 if strata is None:
                     raise GraderInputError("--flagged-items needs --manifest, --expect-sha256 and --records: the flagged ids are the manifest's items'")
                 flagged = flagged_ids(args.flagged_items, args.expect_flagged_sha256, strata[0]), args.expect_flagged_sha256
+            if (args.check_sheet is None) != (args.check_key is None):
+                raise GraderInputError("--check-sheet and --check-key go together")
             client = (client_factory or h2a_runner._make_client)()
             report = grade_h2a(results, args.extractions_out, extractor=BlindedExtractor(client), judge=EvidenceJudge(client),
-                               holm_alpha=args.holm_alpha, include_step_down=args.include_step_down, strata=strata, flagged=flagged)
+                               holm_alpha=args.holm_alpha, include_step_down=args.include_step_down, strata=strata, flagged=flagged,
+                               check_files=None if args.check_sheet is None else (args.check_sheet, args.check_key))
             ok = report["complete"] and report["h2a"]["passed"]
         elif args.cmd == "h2b-flags":
             if not 0 < args.max_cost_usd < float("inf"):
@@ -559,7 +572,7 @@ def main(argv: Sequence[str] | None = None, *, client_factory=None) -> int:
             ok = report["h2b"]["passed"]
         if getattr(args, "report_out", None) is not None:
             _write_new(args.report_out, [report])
-    except (GraderInputError, ReplayInputError, h2a.ScoredSetError, h2a_runner.ItemsError, h2a_runner.InstrumentMismatch,
+    except (GraderInputError, ReplayInputError, h2a.ScoredSetError, h2a_runner.ItemsError, h2a_runner.InstrumentMismatch, CheckError,
             PublicRepoError, FileExistsError, ByClassError, FreezeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

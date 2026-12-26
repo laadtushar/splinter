@@ -184,15 +184,18 @@ def test_annotation_sheets_round_trip_through_load_annotations_and_validation_re
     items, ext = tmp_path / "items.jsonl", tmp_path / "e.jsonl"
     write_jsonl(items, [item("r1", text="reply one", evidence=("ev a", "ev b")), item("r2")])
     write_jsonl(ext, [extraction("r1", [True, False]), extraction("r2", [True])])
-    human, adj = tmp_path / "human.jsonl", tmp_path / "adj.jsonl"
-    args = ["annotation-sheets", "--items", str(items), "--extractions", str(ext), "--human-out", str(human), "--adjudication-out", str(adj)]
+    human, adj, judged = tmp_path / "human.jsonl", tmp_path / "adj.jsonl", tmp_path / "judged.jsonl"
+    args = ["annotation-sheets", "--items", str(items), "--extractions", str(ext), "--human-out", str(human), "--adjudication-out", str(adj),
+            "--judge-verdicts-out", str(judged)]
     assert h2a.main(args) == 0
     sheet = read_jsonl(human)
     assert sheet[0] == {"reply_id": "r1", "prompt_message": "prompt r1", "reply_text": "reply one",
                         "evidence_lines": ["ev a", "ev b"], "human_claims": []}
     text = human.read_text()
     assert "c0" not in text and "instrument" not in text and "supported" not in text  # blind: nothing from the instrument
-    rows = hv.load_annotations(adj)  # the empty file already loads
+    assert "supported" not in adj.read_text()  # the Owner opens it in guide §3 steps 2 and 3, without the judge's verdict
+    assert read_jsonl(judged)[0] == {"reply_id": "r1", "claims": [{"text": "c0", "supported": True}, {"text": "c1", "supported": False}]}
+    rows = hv.load_annotations(adj, judged)  # the empty file already loads
     assert [r["instrument_claims"] for r in rows][0] == [{"text": "c0", "matches": None, "supported": True},
                                                           {"text": "c1", "matches": None, "supported": False}]
     assert all(r["human_claims"] == [] for r in rows)
@@ -205,15 +208,17 @@ def test_annotation_sheets_round_trip_through_load_annotations_and_validation_re
     filled[1]["instrument_claims"][0]["matches"] = 0
     filled_path = tmp_path / "filled.jsonl"
     write_jsonl(filled_path, filled)
-    report = hv.validation_report(hv.load_annotations(filled_path))
+    report = hv.validation_report(hv.load_annotations(filled_path, judged))
     assert report["recall"] == 1.0 and report["precision"] == 1.0 and report["judge_pairs"] == 3
-    assert h2a.main(["validate", "--jsonl", str(filled_path)]) in (0, 1)  # the CLI reads it too
+    assert h2a.main(["validate", "--jsonl", str(filled_path), "--judge-verdicts", str(judged)]) in (0, 1)  # the CLI reads it too
 
 
 def test_annotation_sheets_without_extractions_leave_the_instrument_side_empty(tmp_path):
     items = tmp_path / "items.jsonl"
     write_jsonl(items, [item("r1")])
-    assert h2a.main(["annotation-sheets", "--items", str(items), "--human-out", str(tmp_path / "h"), "--adjudication-out", str(tmp_path / "a")]) == 0
+    assert h2a.main(["annotation-sheets", "--items", str(items), "--human-out", str(tmp_path / "h"), "--adjudication-out", str(tmp_path / "a"),
+                     "--judge-verdicts-out", str(tmp_path / "j")]) == 0
+    assert read_jsonl(tmp_path / "j") == [{"reply_id": "r1", "claims": []}]
     assert read_jsonl(tmp_path / "a") == [{"reply_id": "r1", "human_claims": [], "instrument_claims": []}]
 
 
@@ -221,7 +226,8 @@ def test_annotation_sheets_refuse_overwrite_and_a_missing_extraction(tmp_path, c
     items, ext = tmp_path / "items.jsonl", tmp_path / "e.jsonl"
     write_jsonl(items, [item("r1"), item("r2")])
     write_jsonl(ext, [extraction("r1", [True])])
-    base = ["annotation-sheets", "--items", str(items), "--human-out", str(tmp_path / "h"), "--adjudication-out", str(tmp_path / "a")]
+    base = ["annotation-sheets", "--items", str(items), "--human-out", str(tmp_path / "h"), "--adjudication-out", str(tmp_path / "a"),
+            "--judge-verdicts-out", str(tmp_path / "j")]
     assert h2a.main(base + ["--extractions", str(ext)]) == 2
     assert "reply_id r2" in capsys.readouterr().err and not (tmp_path / "h").exists()
     assert h2a.main(base) == 0

@@ -300,20 +300,21 @@ def test_the_chain_from_draw_to_validate(env, capsys, monkeypatch):
     assert env.join(a3, a3o)[0] == 2  # never overwritten
 
     monkeypatch.setattr(rn, "_make_client", lambda: FakeClient())
-    ext, sheet, adj = (env.tmp / n for n in ("ext.jsonl", "sheet.jsonl", "adj.jsonl"))
+    ext, sheet, adj, judged = (env.tmp / n for n in ("ext.jsonl", "sheet.jsonl", "adj.jsonl", "judged.jsonl"))
     assert h2a.main(["extract", "--items", str(items_path), "--out", str(ext)]) == 0
     assert h2a.main(["annotation-sheets", "--items", str(items_path), "--extractions", str(ext), "--human-out", str(sheet),
-                     "--adjudication-out", str(adj)]) == 0
+                     "--adjudication-out", str(adj), "--judge-verdicts-out", str(judged)]) == 0
+    validate = ["validate", "--judge-verdicts", str(judged), "--jsonl", str(env.tmp / "annotations.jsonl")]
     filled = rows(adj)
     for r in filled:
         r["human_claims"] = [{"supported": True}]
         r["instrument_claims"][0]["matches"] = 0
     write_rows(env.tmp / "annotations.jsonl", filled)
     capsys.readouterr()
-    h2a.main(["validate", "--jsonl", str(env.tmp / "annotations.jsonl")])
+    h2a.main(validate)
     out = json.loads(capsys.readouterr().out)
     assert out["replies"] == 100 and out["recall"] == 1.0 and out["recheck"] is None
-    recheck = ["validate", "--jsonl", str(env.tmp / "annotations.jsonl"), "--recheck-sheet", str(again_path)]
+    recheck = [*validate, "--recheck-sheet", str(again_path)]
     assert h2a.main(recheck) == 2 and "second pass" in capsys.readouterr().err
     ids = {r["reply_id"] for r in rows(again_path)}
     write_rows(env.tmp / "annotations.jsonl", [r | {"human_claims": [{"supported": True, "second": r["reply_id"] != min(ids)}]} if r["reply_id"] in ids else r
