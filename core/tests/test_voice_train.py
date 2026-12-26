@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from splinter.feedback.exemplars import is_choice
 from splinter.voice import audit as au
 from splinter.voice import export as ex
 from splinter.voice import render
@@ -93,9 +94,10 @@ def test_early_stopper_stops_after_patience_evaluations_without_a_new_best():
 
 
 def test_early_stop_summary_names_the_best_epoch_and_whether_it_stopped_early():
-    eps = [{"epoch": 1, "val_loss": 3.0}, {"epoch": 2, "val_loss": 2.0}, {"epoch": 3, "val_loss": 2.5}]
+    eps = [{"epoch": 1, "val_loss": 3.0, "improved": True}, {"epoch": 2, "val_loss": 2.0, "improved": True},
+           {"epoch": 3, "val_loss": 2.5, "improved": False}]
     assert tr.early_stop_summary(eps, 3, 10) == {"patience": 3, "evaluated_every": "epoch", "n_evaluations": 3, "best_epoch": 2,
-                                                 "best_val_loss": 2.0, "stopped_early": True}
+                                                 "best_val_loss": 2.0, "kept_epoch": 2, "stopped_early": True}
     assert tr.early_stop_summary(eps, 3, 3)["stopped_early"] is False
     assert tr.early_stop_summary([{"epoch": 1, "val_loss": None}], 3, 2)["best_epoch"] is None
 
@@ -243,7 +245,7 @@ def test_sft_run_writes_the_run_json_amendment_1l_requires(tmp_path):
     assert on_disk["wall_time_s"] == 7200.0 and on_disk["gpu_hours"] == 4.0
     assert [e["val_loss"] for e in on_disk["epochs"]] == [2.75, 2.5] and all(e["improved"] for e in on_disk["epochs"])
     assert on_disk["early_stopping"] == {"patience": 3, "evaluated_every": "epoch", "n_evaluations": 2, "best_epoch": 2, "best_val_loss": 2.5,
-                                         "stopped_early": True}  # 2 of the default 3 epochs ran
+                                         "kept_epoch": 2, "stopped_early": True}  # 2 of the default 3 epochs ran
     assert on_disk["adapter_sha256"] == hashlib.sha256(b"fake adapter weights").hexdigest()
     assert on_disk["base_model"] == "Qwen/Qwen3-4B-Base" and on_disk["base_revision"] == "rev123"
     assert on_disk["template_sha256"] == render.TEMPLATE_SHA256 and on_disk["code_version"]
@@ -398,3 +400,28 @@ def test_a_whole_dpo_completion_ending_on_the_untrained_newline_is_kept():
     cut = ([1, 2, 3, 4], [IGNORE, 7, 8, 9])
     assert not completion_is_whole(*cut, max_len=4)
     assert completion_is_whole(*cut, max_len=8)  # shorter than max_len: nothing was cut
+
+
+def test_a_decision_pair_is_scored_on_its_letter_alone():
+    # Found by the review of 2026-12-26 on a GPU: with the full stop and the end token in the loss, B3 lowered its loss by making those
+    # two unlikely after the wrong letter, and its choices did not change.
+    ids, labels = [5, 6, 32, 13, 9, 198], [tr.IGNORE, tr.IGNORE, 32, 13, 9, tr.IGNORE]
+    assert tr.letter_only(ids, labels) == [tr.IGNORE, tr.IGNORE, 32, tr.IGNORE, tr.IGNORE, tr.IGNORE]
+
+
+def test_only_a_pair_of_the_two_letters_is_a_choice():
+    def pair(a, b):
+        return {"chosen": [{"role": "assistant", "content": a}], "rejected": [{"role": "assistant", "content": b}]}
+    assert is_choice(pair("A.", "B.")) and is_choice(pair("B.", "A."))
+    assert not is_choice(pair("A.", "A.")) and not is_choice(pair("yes", "B.")) and not is_choice(pair("A", "B"))
+
+
+def test_a_validation_split_without_decisions_does_not_pick_the_epoch_of_a_run_that_trains_on_them():
+    letter = {"chosen": [{"role": "assistant", "content": "A."}], "rejected": [{"role": "assistant", "content": "B."}]}
+    rewrite = {"chosen": [{"role": "assistant", "content": "haan"}], "rejected": [{"role": "assistant", "content": "Yes, certainly."}]}
+    assert not tr.validation_picks([letter, rewrite], [rewrite])  # arm B3: every decision pair is a training pair
+    assert not tr.validation_picks([letter], [])
+    assert tr.validation_picks([letter], [letter, rewrite]) and tr.validation_picks([rewrite], [rewrite])
+    # every epoch runs and the last is kept, although the best loss was the first
+    eps = [{"epoch": n, "val_loss": float(n), "improved": True} for n in range(1, 9)]
+    assert (lambda s: (s["best_epoch"], s["kept_epoch"], s["stopped_early"]))(tr.early_stop_summary(eps, 3, 8)) == (1, 8, False)

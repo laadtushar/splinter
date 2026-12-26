@@ -20,6 +20,7 @@ from elicitation_fixtures import bank_files
 from splinter.eval.testset import FrozenTestSet
 from splinter.feedback import export as exp
 from splinter.feedback.build import REASONS, FrozenSetNotLoaded, build_export
+from splinter.feedback.exemplars import is_choice
 from splinter.feedback.model import ExportSource
 from splinter.private_files import PublicRepoError, refuse_public_repo
 from splinter.twin.guidance import ExemplarSet
@@ -451,6 +452,7 @@ def test_exemplar_pairs_join_the_dpo_train_file_in_both_orders_with_the_letter_a
     rows = [r for r, meta in zip(train, read_jsonl(out / "dpo.train.meta.jsonl")) if meta["source"] == "decision"]
     for r in rows:
         check_trl(r, "dpo")
+    assert [is_choice(r) for r in train] == [r in rows for r in train]  # what the trainer scores on the letter alone: these rows, no other
     assert sorted(r["chosen"][0]["content"] for r in rows) == ["A."] * n + ["B."] * n  # neither letter is favoured
     for e in ex.items:
         mine = {r["chosen"][0]["content"][0]: r["prompt"][0]["content"] for r in rows if e.scenario in r["prompt"][0]["content"]}

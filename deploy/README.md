@@ -29,7 +29,7 @@ Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.s
 | `ANTHROPIC_API_KEY` | always | secret | Read by the Anthropic SDK itself. |
 | `SPLINTER_WEB_ORIGINS` | for the web chat | not a secret (public) | Comma-separated `https://` origins of the Owner's web app. Without it the browser is refused. |
 | `RESEND_API_KEY` | with friend chat | secret | Resend key for the budget-alert email. |
-| `SPLINTER_ALERT_FROM` | with friend chat | not a secret | Sender of the alert mail, for example `Twin <alerts@your-domain>`, or the literal `none` to run without alerts on purpose (then no `RESEND_API_KEY`). |
+| `SPLINTER_ALERT_FROM` | with friend chat | not a secret | Sender of the alert mail (budget alerts, and one mail when somebody withdraws), for example `Twin <alerts@your-domain>`, or the literal `none` to run without them on purpose (then no `RESEND_API_KEY`). |
 | `SPLINTER_FROZEN_MANIFEST` | to open friend chat | not a secret (a path; the file is private) | Path of the frozen test-set manifest. Setting it turns friend chat on; unset, every Grantee turn is refused and the Owner chats as before. |
 | `SPLINTER_VAULT_INDEX` | with friend chat | not a secret (a path; the file is private) | Path of the keyed hash index of the Vault's wording, or the literal `none` to run without the Vault flag on purpose. |
 | `SPLINTER_VAULT_INDEX_KEY` | with the index | secret | The index's key, hex. |
@@ -43,7 +43,7 @@ With friend chat on (`SPLINTER_FROZEN_MANIFEST` set) the service **refuses to st
 
 ## Step 1. Write the Owner's private config
 
-Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the notice version and template (it must contain `{contact}` and say that this is an AI, the study purpose, what is stored, that the Owner can read it, which companies store or process it, how to complain and withdraw; the synthetic examples show one way), the prompt version and its sha256, and the embedding model **and its revision** (`[embedding] model = "..."` and `revision = "<40-hex Hub commit>"`, both from the S9 selection report; the deployed service refuses to start without the revision, and `python -m splinter.store.embedding --owner-id <OWNER_ID> --check-pin --selection-report <retrieval_selection.json>` checks the pair against the report). Do not commit it.
+Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the study's last day (`[notice] study_ends = "2028-12-31"`, a quoted ISO date; the rating notice states it), the notice version and template (it must contain `{contact}` and say that people must be 18 or over, that this is an AI, the study purpose, what is stored, that the Owner can read it, which companies store or process it, how to complain and withdraw; the synthetic examples show one way), the prompt version and its sha256, and the embedding model **and its revision** (`[embedding] model = "..."` and `revision = "<40-hex Hub commit>"`, both from the S9 selection report; the deployed service refuses to start without the revision, and `python -m splinter.store.embedding --owner-id <OWNER_ID> --check-pin --selection-report <retrieval_selection.json>` checks the pair against the report). Do not commit it.
 
 **Done when:** `SPLINTER_OWNER_CONFIG_DIR=<private dir> python -c "from splinter.twin.config import OwnerConfig as C; c = C.load('<OWNER_ID>'); print(c.owner_id, c.notice_version, c.monthly_ceiling_usd)"` (run from `core/` with `pip install -e .`) prints the id, the notice version and the ceiling, and no `OwnerConfigError`.
 
@@ -89,7 +89,7 @@ Build `DATABASE_URL` from that role and the direct host, or, if the direct host 
 
 ## Step 5. Resend: a sending domain and two keys
 
-In Resend, verify a sending domain, then make (a) SMTP credentials for Supabase sign-in mail and (b) an API key for the budget alerts. Do the Supabase side of (a) in step 6.
+In Resend, verify a sending domain, then make (a) SMTP credentials for Supabase sign-in mail and (b) an API key for the budget alerts and withdrawal mails. Do the Supabase side of (a) in step 6.
 
 **Done when:** the domain shows as verified in Resend, and `curl -s -o /dev/null -w "%{http_code}" https://api.resend.com/domains -H "Authorization: Bearer $RESEND_API_KEY"` prints `200`.
 
@@ -253,9 +253,9 @@ FROZEN_MANIFEST_SECRET=twin-<short>-frozen VAULT_INDEX_SECRET=twin-<short>-vault
 ALERT_FROM='Twin <alerts@your-domain>' RESEND_API_KEY_SECRET=twin-<short>-resend WEB_ORIGINS=https://<your-web-origin> scripts/deploy_owner.sh
 ```
 
-Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create ...`). The Grantee asks for a code on the web app. A stranger who only rates (preregistration H8) gets `create --rating-only`: the same sign-in, the rating page and nothing else (`docs/runbooks/freeze-day.md` step 27).
+Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create --adult ...`, only for people who are 18 or over). The Grantee asks for a code on the web app. A stranger who only rates (preregistration H8) gets `create --rating-only --adult`: the same sign-in, the rating page and nothing else (`docs/runbooks/freeze-day.md` step 27).
 
-**Done when:** the service starts (a missing friend-chat setting makes it exit with a message naming the variable), `python -m splinter.twin.grants list` shows the Grant `invited` and then `active` after the friend's first sign-in, and the friend sees the notice, agrees, and gets a reply. The runbooks for what can go wrong from here are in `docs/runbooks/`: `breach.md`, `withdrawal.md`, `restore.md`, `cost-pause.md`, `re-notice.md`.
+**Done when:** the service starts (a missing friend-chat setting makes it exit with a message naming the variable), `python -m splinter.twin.grants list` shows the Grant `invited` and then `active` after the friend's first sign-in, and the friend sees the notice, agrees, and gets a reply. The runbooks for what can go wrong from here are in `docs/runbooks/`: `breach.md`, `withdrawal.md`, `restore.md`, `cost-pause.md`, `re-notice.md`, `study-end.md`.
 
 ## Step 15. Smoke the edge
 

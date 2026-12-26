@@ -65,7 +65,7 @@ def grants(db_url):
 
 
 def test_create_inserts_an_invited_grant_over_the_default_facet_alone_and_creates_the_auth_user(world):
-    code, out, http = run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    code, out, http = run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
     (row,) = grants(world[0])
     assert code == 0 and out == f"created {row[0]} facets=1\nnot included: work (name a Facet with --facets to include it)\n"
     assert (str(row[1]), row[2], row[4], sorted(row[5]), row[6]) == (OWNER_A, email_hash(EMAIL), "Pat", ["general"], "invited")
@@ -79,31 +79,40 @@ def test_create_inserts_an_invited_grant_over_the_default_facet_alone_and_create
 
 def test_an_owner_with_nothing_in_the_default_facet_has_to_name_one(world, capsys):
     db_url, keyfile, env = world
-    code, out, http = run((db_url, keyfile, env | {"SPLINTER_OWNER_ID": OWNER_B}), ["create", "--email", EMAIL, "--display-name", "Pat"])
+    code, out, http = run((db_url, keyfile, env | {"SPLINTER_OWNER_ID": OWNER_B}), ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
     assert code == 1 and out == "" and http.calls == [] and grants(db_url) == []
     assert "load Records or pass --facets" in capsys.readouterr().err
 
 
 def test_a_rating_only_grant_has_no_facet_and_the_same_auth_user(world, capsys):
-    code, _, http = run(world, ["create", "--email", EMAIL, "--display-name", "Sam", "--rating-only", "--facets", "work"])
+    code, _, http = run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Sam", "--rating-only", "--facets", "work"])
     assert code == 1 and "no Facets" in capsys.readouterr().err and http.calls == []
-    code, out, http = run(world, ["create", "--email", EMAIL, "--display-name", "Sam", "--rating-only"])
+    code, out, http = run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Sam", "--rating-only"])
     (row,) = grants(world[0])
     assert code == 0 and out == f"created {row[0]} facets=0\n" and (row[5], row[6]) == ([], "invited")
     assert http.calls[0][3]["app_metadata"] == {"grantee_of": OWNER_A}
     assert run(world, ["list"])[1].splitlines()[0].endswith(" rating-only")
 
 
+@pytest.mark.parametrize("extra", [[], ["--rating-only"]])
+def test_create_without_the_age_confirmation_exits_2_and_writes_nothing(world, capsys, extra):
+    http = FakeAuth()
+    with pytest.raises(SystemExit) as stopped:
+        run(world, ["create", "--email", EMAIL, "--display-name", "Pat", *extra], http)
+    assert stopped.value.code == 2 and "--adult" in capsys.readouterr().err
+    assert http.calls == [] and grants(world[0]) == []
+
+
 def test_the_handle_fixes_the_pseudonym_and_explicit_facets_replace_the_default(world):
-    code, out, _ = run(world, ["create", "--email", EMAIL, "--display-name", "Pat", "--handle", "Patricia  Q", "--facets", "work", "work"])
+    code, out, _ = run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat", "--handle", "Patricia  Q", "--facets", "work", "work"])
     (row,) = grants(world[0])
     assert code == 0 and out.endswith("facets=1\n") and row[5] == ["work"]
     assert row[3] == Pseudonymiser(KEY).for_identity("contact:" + normalise_name("Patricia Q"))
 
 
 def test_nothing_the_cli_prints_holds_the_email_the_pseudonym_or_a_key(world, capsys):
-    for argv in (["create", "--email", EMAIL, "--display-name", "Pat"], ["list"], ["create", "--email", EMAIL, "--display-name", "Pat"],
-                 ["create", "--email", "not an email", "--display-name", "Pat"]):
+    for argv in (["create", "--adult", "--email", EMAIL, "--display-name", "Pat"], ["list"], ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"],
+                 ["create", "--adult", "--email", "not an email", "--display-name", "Pat"]):
         code, out, _ = run(world, argv)
         err = capsys.readouterr().err
         for text in (out, err):
@@ -114,22 +123,22 @@ def test_nothing_the_cli_prints_holds_the_email_the_pseudonym_or_a_key(world, ca
 
 
 def test_a_second_create_for_the_same_email_is_refused_and_calls_nothing(world, capsys):
-    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
-    code, _, http = run(world, ["create", "--email", EMAIL.upper(), "--display-name", "Pat"])
+    run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
+    code, _, http = run(world, ["create", "--adult", "--email", EMAIL.upper(), "--display-name", "Pat"])
     assert code == 1 and "already exists" in capsys.readouterr().err
     assert http.calls == [] and len(grants(world[0])) == 1
 
 
 @pytest.mark.parametrize("status,body", [(500, {}), (422, {"error_code": "email_exists", "msg": EMAIL}), (200, {})])
 def test_when_the_auth_user_cannot_be_created_no_grant_is_left_behind(world, capsys, status, body):
-    code, out, _ = run(world, ["create", "--email", EMAIL, "--display-name", "Pat"], FakeAuth(status, body))
+    code, out, _ = run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"], FakeAuth(status, body))
     assert code == 1 and out == "" and grants(world[0]) == []
     assert EMAIL not in capsys.readouterr().err  # an API body can echo the address: it is never printed
 
 
 def test_list_shows_ids_status_and_counts_only(world):
-    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
-    run(world, ["create", "--email", "two@example.org", "--display-name", "Two", "--facets", "work"])
+    run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
+    run(world, ["create", "--adult", "--email", "two@example.org", "--display-name", "Two", "--facets", "work"])
     code, out, _ = run(world, ["list"])
     ids = [str(r[0]) for r in grants(world[0])]
     lines = out.splitlines()
@@ -138,7 +147,7 @@ def test_list_shows_ids_status_and_counts_only(world):
 
 
 def test_relink_makes_the_auth_user_of_an_existing_grant_again_and_leaves_the_grant_alone(world, capsys):
-    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
     before = grants(world[0])
     code, out, http = run(world, ["relink", "--email", f" {EMAIL.upper()} "])
     assert (code, out) == (0, f"relinked {before[0][0]}\n") and grants(world[0]) == before
@@ -150,7 +159,7 @@ def test_relink_makes_the_auth_user_of_an_existing_grant_again_and_leaves_the_gr
 
 
 def test_relink_lets_nobody_in_who_has_no_open_grant(world, capsys):
-    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
     gid = str(grants(world[0])[0][0])
     assert run(world, ["relink", "--email", "stranger@example.org"])[2].calls == []
     other = (world[0], world[1], world[2] | {"SPLINTER_OWNER_ID": OWNER_B})
@@ -165,14 +174,14 @@ def test_relink_lets_nobody_in_who_has_no_open_grant(world, capsys):
 
 @pytest.mark.parametrize("status,body,says", [(422, {"error_code": "email_exists", "msg": EMAIL}, "nothing was changed"), (500, {}, "HTTP 500")])
 def test_relink_reports_a_refusal_by_the_auth_service(world, capsys, status, body, says):
-    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
     code, out, _ = run(world, ["relink", "--email", EMAIL], FakeAuth(status, body))
     err = capsys.readouterr().err
     assert code == 1 and out == "" and says in err and EMAIL not in err
 
 
 def test_revoke_sets_the_status_once_and_only_for_this_owner(world, capsys):
-    run(world, ["create", "--email", EMAIL, "--display-name", "Pat"])
+    run(world, ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"])
     gid = str(grants(world[0])[0][0])
     assert run(world, ["revoke", "--grant-id", gid])[:2] == (0, f"revoked {gid}\n")
     with psycopg.connect(world[0], autocommit=True) as c:
@@ -187,7 +196,7 @@ def test_revoke_sets_the_status_once_and_only_for_this_owner(world, capsys):
 
 
 def test_a_missing_key_a_short_key_or_a_missing_service_key_is_a_clear_error(world, capsys, tmp_path):
-    argv = ["create", "--email", EMAIL, "--display-name", "Pat"]
+    argv = ["create", "--adult", "--email", EMAIL, "--display-name", "Pat"]
     assert run(world, argv, with_key=False)[0] == 1 and "SPLINTER_PSEUDONYM_KEY_FILE" in capsys.readouterr().err
     short = tmp_path / "short.key"
     short.write_bytes(b"short")
@@ -201,7 +210,7 @@ def test_a_missing_key_a_short_key_or_a_missing_service_key_is_a_clear_error(wor
 
 def test_non_ascii_or_malformed_emails_are_refused(world):
     for bad in ("pät@example.org", "a b@example.org", "@example.org", "pat@", "a@b@c"):
-        assert run(world, ["create", "--email", bad, "--display-name", "Pat"])[0] == 1
+        assert run(world, ["create", "--adult", "--email", bad, "--display-name", "Pat"])[0] == 1
     assert grants(world[0]) == []
 
 

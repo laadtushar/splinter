@@ -7,7 +7,7 @@ docs/research/SYNTHESIS.md and docs/adr/.
 
 Build a Twin of one Owner (first Owner: Tushar) that answers, remembers,
 decides and writes as the Owner would at a given As-of date. v1 serves the
-Owner only. v2 is a SaaS where many Owners each build a Twin and grant other
+Owner and the few friends the Owner invites (Grantees). v2 is a SaaS where many Owners each build a Twin and grant other
 people scoped access. The build doubles as a research study, so every step must
 leave a measurable, reproducible trail.
 
@@ -77,7 +77,7 @@ leave a measurable, reproducible trail.
 5.5 Choose the base model by measured Hinglish register retention and
     serving support.
 
-## FR-6 Access (v2; designed now)
+## FR-6 Access (built for the Owner's own Grantees; v2 for many Owners)
 6.1 Owner defines Facets and Role templates.
 6.2 Owner creates Grants (Grantee + Facets + expiry); one Grantee may hold
     several separate Grants.

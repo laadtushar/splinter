@@ -174,9 +174,9 @@ Reuse first: a maintained open-source library before our own code, with its lice
 | 🎭 | [**Faker**](https://github.com/joke2k/faker) (MIT) | Indian names for the synthetic Owner corpus | ✅ in use |
 | <img src="https://cdn.simpleicons.org/supabase/3FCF8E" width="18"> | [**Supabase**](https://supabase.com) · Postgres · [**pgvector**](https://github.com/pgvector/pgvector) | Records, row-level security for Grants, HNSW retrieval, sign-in hook (the Vault is never in Postgres) | 🔨 migrations built and tested in CI on pgvector; no live project yet |
 | <img src="https://cdn.simpleicons.org/vercel/000000" width="18"> | [**Vercel**](https://vercel.com) · TypeScript · Next.js | Web chat, feedback and Owner review page; later Agency channel adapters | 🔨 web chat, Owner review page and Owner Grants page built and tested, not deployed; Agency adapters not built |
-| 🧪 | [**Adaption**](https://adaptionlabs.ai) | Dataset generation and LoRA training experiments, **synthetic data only** ([ADR 0003](docs/adr/0003-no-real-data-to-adaption.md)) | 🔨 made EXP-001's synthetic dataset; no training run there yet |
+| 🧪 | [**Adaption**](https://adaptionlabs.ai) | Dataset generation and LoRA training experiments on synthetic data; of real text, only the Owner's own pseudonymised outgoing messages may ever go there, for one secondary style run ([training protocol](docs/research/training-protocol.md)) | 🔨 made EXP-001's synthetic dataset; no training run there yet |
 | 🎙️ | [**vLLM**](https://github.com/vllm-project/vllm) · [**PEFT**](https://github.com/huggingface/peft) LoRA | Serving and training the style-only Voice model; release gated on an output diff against PEFT | 🔨 PEFT QLoRA trainer and local generator built, tested end to end on synthetic data on a Modal A10 (no real training yet); vLLM server not built |
-| 🧠 | Base model candidates: **Qwen3-4B-Base**, **Gemma 3 4B** | Chosen by a measured Hinglish register-retention test | 🔬 experiment |
+| 🧠 | Base model candidates: **Qwen3-4B-Base**, **Qwen3.5-4B-Base**, **Gemma 3 4B** | Chosen by a measured Hinglish register-retention test | 🔬 experiment |
 | 🛡️ | [**Presidio**](https://github.com/microsoft/presidio) · [**GLiNER-PII**](https://github.com/urchade/GLiNER) | Layered PII detection for Pseudonyms, recall measured on labelled data | ✅ in use (Presidio in Privacy; GLiNER for names outside the contact list; recall in the research log) |
 | 📊 | [**AgentDojo**](https://github.com/ethz-spylab/agentdojo)-style suite · LongMemEval / TimelineQA categories | Prompt-injection red-team and As-of memory evaluation | 🔨 memory-QA items and replay built, not yet run; prompt-injection threat tests built; AgentDojo-style suite planned |
 
@@ -251,6 +251,10 @@ Each phase builds on the one before. The paper runs alongside: the study is pre-
 | Agency | ⏳ planned |
 
 Real data never enters this public repository: it lives in a private one, and `scripts/leak_guard.py` checks every change: with the private name list before a push, and in CI for emails and phone numbers.
+
+## Try it
+
+The tests and an import of invented chats run on your own computer, with no key and no account: [docs/REPLICATE.md](docs/REPLICATE.md). It also says what the code assumes about language and country, and what somebody repeating the study has to write themselves.
 
 ## Find your way around
 
