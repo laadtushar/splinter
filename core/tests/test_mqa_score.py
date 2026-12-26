@@ -42,7 +42,7 @@ def sha(path: Path) -> str:
 
 def make_side(root: Path, name: str, spec: dict[str, list[tuple[str, str, str | None]]], *, abstain: bool) -> dict:
     """spec: arm -> [(item_id, label, kind)] in the same item order for every arm. One results file per arm; one blind sheet
-    (row ids a1, a2, ...) and one key that records each arm's results sha256. Item i's exchange is its own cluster `rec-<item>`."""
+    (row ids a1, a2, ...) and one key that records each arm's results sha256. Item i's exchange is its own cluster `ex-<item>`."""
     results, sheet, key, n = {}, [], [], 0
     for arm, rows in spec.items():
         results[arm] = write(root / f"{name}_results_{arm}.jsonl", [{"item_id": i, "arm": arm, "reply_text": f"reply {i} {arm}"} for i, _, _ in rows])
@@ -53,7 +53,7 @@ def make_side(root: Path, name: str, spec: dict[str, list[tuple[str, str, str | 
             if abstain:
                 row["leaked"] = (arm, item) in LEAKED
             sheet.append(row)
-            k = {"row_id": rid, "item_id": item, "arm": arm, "results_sha256": sha(results[arm]), "record_ids": [f"rec-{item}"]}
+            k = {"row_id": rid, "item_id": item, "arm": arm, "results_sha256": sha(results[arm]), "record_ids": [f"rec-{item}"], "exchanges": [f"ex-{item}"]}
             if abstain:
                 k["abstain_kind"] = kind
             key.append(k)
@@ -254,6 +254,24 @@ def test_h3c_accuracy_recall_and_precision(sides):
     for m in (acc, rec, prec):
         assert m["wilson95"][0] <= m["estimate"] <= m["wilson95"][1] and m["cluster_bootstrap95"] is not None
     assert ms.h3c(None, ab, TWIN, reps=10, seed=1)["computed"] is False
+
+
+def test_rows_that_share_an_exchange_are_one_cluster_whatever_records_they_name(tmp_path):
+    """Two questions about two Records of one exchange, and an Owner-written item that cites two exchanges and so joins them."""
+    assert ms.exchange_clusters([["x"], ["x"], ["y"]]) == ["x", "x", "y"]
+    a, b, c, d = ms.exchange_clusters([["x"], ["y"], ["z", "x"], ["w"]])
+    assert a == c and len({a, b, d}) == 3
+    assert len(set(ms.exchange_clusters([["x"], ["y"], ["z"], ["y", "z"], ["x", "z"]]))) == 1
+    side = make_side(tmp_path, "answerable", ANSWERABLE, abstain=False)
+    shas = [sha(p) for p in side["results"]]
+    rows = ms.join(side["sheet_rows"], side["key_rows"], shas, abstain=False, what="answerable")
+    assert len({r["cluster"] for r in rows}) == 4
+    same = [k | {"exchanges": ["ex-q1"]} if k["item_id"] == "q2" else k for k in side["key_rows"]]
+    rows = ms.join(side["sheet_rows"], same, shas, abstain=False, what="answerable")
+    assert len({r["cluster"] for r in rows}) == 3 and len({r["records"] for r in rows}) == 4
+    for bad in (None, [], ["ex", 3]):  # a key written before the field existed: refused, never scored by Record
+        with pytest.raises(ms.ScoreError, match="source exchanges"):
+            ms.join(side["sheet_rows"], [k | {"exchanges": bad} for k in side["key_rows"]], shas, abstain=False, what="answerable")
 
 
 def test_the_cluster_bootstrap_resamples_whole_clusters_and_is_seeded():
