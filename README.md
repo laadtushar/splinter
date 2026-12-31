@@ -3,7 +3,7 @@
 <p align="center">
   <b>A Twin of one person, built only from their own data.</b><br>
   It answers, remembers, decides and writes the way they would, <i>as of any date</i>,<br>
-  and the build is a pre-registered research study.
+  and the build is a research study with a plan fixed in public.
 </p>
 
 <p align="center">
@@ -62,7 +62,7 @@ flowchart TB
         TC["<b>Twin conversation</b><br/>answers · decide-action · leak policy"]
         SM["<b>Self-model</b><br/>Signatures · Decision ledger<br/>Decision models"]
         RS["<b>Record store</b><br/>As-of retrieval · Facts/Episodes<br/>leak_check"]
-        EV["<b>Evaluation</b><br/>pre-registered experiments"]
+        EV["<b>Evaluation</b><br/>experiments planned in public"]
     end
 
     subgraph Pipe["⚙️ Pipeline · Python workers"]
@@ -212,7 +212,7 @@ Every design choice cites its evidence; the full tracks are in [`docs/research/`
 
 ## Roadmap
 
-Each phase builds on the one before. The paper runs alongside: the study is pre-registered in [`preregistration-draft.md`](docs/research/preregistration-draft.md) and the base-model experiment in [`docs/experiments/`](docs/experiments/), each before it runs.
+Each phase builds on the one before. The paper runs alongside: the study's plan is fixed in public in [`preregistration-draft.md`](docs/research/preregistration-draft.md) and the base-model experiment in [`docs/experiments/`](docs/experiments/), each before it runs.
 
 | Phase | Modules | Outcome | State |
 |---|---|---|---|
@@ -222,7 +222,7 @@ Each phase builds on the one before. The paper runs alongside: the study is pre-
 | **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | 🔨 v0 built and tested (Owner chat, claim check, review queue); not deployed |
 | **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | 🔨 friend gate, sign-in, Grants CLI, notice and withdrawal built; not deployed; opens only once the frozen test set exists |
 | **6. It acts** | Agency | Acts for the Owner within code-enforced limits ([ADR 0005](docs/adr/0005-full-autonomy-with-code-limits.md)), red-team tested | ⏳ planned |
-| **Paper** | All | Pre-registered experiments, blinded "can friends tell?" tests, ethics route | 🔨 ongoing |
+| **Paper** | All | Experiments planned in public, blinded "can friends tell?" tests, ethics route | 🔨 ongoing |
 
 ## Status
 

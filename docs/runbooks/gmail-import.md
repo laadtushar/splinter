@@ -2,7 +2,7 @@
 
 A Gmail export holds every mail ever received, with attachments, and is often many GB. The import needs only the Owner's own words in mail they sent. `core/src/splinter/ingestion/gmail_sent.py` takes those out on the computer that holds the export, so neither other people's mail nor mail the Owner excludes is copied anywhere. It also solves a practical problem: a cloud session reads the Owner's Drive through a connector that did not download files over 10 MB (seen 2026-12-06), and every file the tool writes is smaller.
 
-**Not before the plan is posted.** Until the pre-registration is on OSF, no program opens the export (Amendment 2i, item 1). Only the download itself comes earlier, because Google's link ends after about a week.
+**No longer waits for the filing** (Amendment 2l, 2026-12-31). Google's download link ends after about a week.
 
 ## 1. Download the export **[HUMAN]**
 

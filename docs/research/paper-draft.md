@@ -1,10 +1,10 @@
 # Splinter: building and evaluating a personal digital twin of one person
 
-Working draft, last updated 2026-12-25. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is pre-registered in `preregistration-draft.md`; where the two disagree, the pre-registration governs.
+Working draft, last updated 2026-12-31. What exists is written in full; what waits on data is marked [PLACEHOLDER]. The design it reports is fixed in the public plan `preregistration-draft.md`; where the two disagree, the plan governs.
 
 ## Abstract
 
-**Background.** LLM digital twins of individuals are usually validated on survey answers pooled over many people, which says little about whether a twin is convincing as one specific person to those who know them. **What we built.** Splinter is a twin of one person, the Owner, built only from their own data. It combines dated, pseudonymised memory retrieval with an "as of" filter and a sealed brief of the Owner's dispositions, with per-friend Grants enforced before retrieval. A small style-only adapter is designed and its trainer is built, but no adapter has been trained on real text. The editable Self-model and the decision ledger are not built. **Design.** We pre-registered an N=1 evaluation before any rating: five main arms (the untrained 4B base model with a short bio, a persona prompt, retrieval without style, the full Twin with a fine-tuned 4B generator, and the Twin with a larger generator) and two descriptive arms on the larger model (one with the same bio, one with the persona prompt), nine consenting friends as blinded raters (220 forced-choice trials and 20 style pairs each from their own conversation, plus 60 trials on Owner-written prompts), at least six strangers, and 18 labelled hypotheses of which four are primary (voice, grounding, memory with abstention, decisions). Analysis is rater-level, with Holm adjustment and a power analysis at the planned allocation. **Results.** [PLACEHOLDER: headline results after unblinding] **Privacy and replication.** Third-party text is pseudonymised and a Vault is never served. The code checks each draft reply to a friend for repeated Vault wording, Pseudonyms, sensitive details about other people and other friends' words. A hit on the first three is rewritten, dodged or refused; the last is allowed and logged without its text. We release a replication kit in which a second, synthetic Owner with different settings runs the whole suite, so the pipeline can be reproduced without any real person's data.
+**Background.** LLM digital twins of individuals are usually validated on survey answers pooled over many people, which says little about whether a twin is convincing as one specific person to those who know them. **What we built.** Splinter is a twin of one person, the Owner, built only from their own data. It combines dated, pseudonymised memory retrieval with an "as of" filter and a sealed brief of the Owner's dispositions, with per-friend Grants enforced before retrieval. A small style-only adapter is designed and its trainer is built, but no adapter has been trained on real text. The editable Self-model and the decision ledger are not built. **Design.** We fixed an N=1 evaluation in a public plan before any rating: five main arms (the untrained 4B base model with a short bio, a persona prompt, retrieval without style, the full Twin with a fine-tuned 4B generator, and the Twin with a larger generator) and two descriptive arms on the larger model (one with the same bio, one with the persona prompt), nine consenting friends as blinded raters (220 forced-choice trials and 20 style pairs each from their own conversation, plus 60 trials on Owner-written prompts), at least six strangers, and 18 labelled hypotheses of which four are primary (voice, grounding, memory with abstention, decisions). Analysis is rater-level, with Holm adjustment and a power analysis at the planned allocation. **Results.** [PLACEHOLDER: headline results after unblinding] **Privacy and replication.** Third-party text is pseudonymised and a Vault is never served. The code checks each draft reply to a friend for repeated Vault wording, Pseudonyms, sensitive details about other people and other friends' words. A hit on the first three is rewritten, dodged or refused; the last is allowed and logged without its text. We release a replication kit in which a second, synthetic Owner with different settings runs the whole suite, so the pipeline can be reproduced without any real person's data.
 
 
 ## 1 Introduction
@@ -13,14 +13,14 @@ A personal digital twin is a system that answers, remembers, decides and writes 
 
 We are building such a system, Splinter, and have registered a plan to evaluate it on one person, the Owner. The design has four parts. Memory is retrieval over dated, pseudonymised Records, filtered by an "as of" date. A Self-model is to hold explicit, editable, evidence-linked claims; so far only a sealed brief is built. A Decisions ledger is to record real choices and is not built. A Voice layer is a small style-only adapter to be trained on the Owner's outgoing text; it has not been trained on real text.
 
-**Why N=1, and why pre-registered.** A twin is a claim about one person, so its fidelity is a per-person quantity. Pooling people hides the failure we care about, which is that a twin sounds plausible but is not this person. A single-Owner study cannot say how the Twin works for people in general. It can state a precise claim about one person's future messages and test it with raters who know that person.
+**Why N=1, and why a plan fixed in public.** A twin is a claim about one person, so its fidelity is a per-person quantity. Pooling people hides the failure we care about, which is that a twin sounds plausible but is not this person. A single-Owner study cannot say how the Twin works for people in general. It can state a precise claim about one person's future messages and test it with raters who know that person.
 
-The cost of N=1 is that the builder is also the subject and the main beneficiary. Pre-registration removes most of the freedom that this combination invites. We register hypotheses, arms, rater allocation, the test set (by hash) and the analysis before any rating exists. We declare that the authors have seen the corpus, but not the post-cutoff test set.
+The cost of N=1 is that the builder is also the subject and the main beneficiary. A public plan, dated before the test set exists, removes much of the freedom that this combination invites. It fixes hypotheses, arms, rater allocation, the test set (by hash) and the analysis before any rating exists. We declare that the authors have seen the corpus, but not the post-cutoff test set.
 
 **Contributions.**
 
 1. **A system.** A design for a Twin of one person with memory, self-model, decisions and voice, answering as of a date, with a fine-tuned small model as the generator in the primary arm. Memory, access control and the sealed brief are built; the adapter is not yet trained, and the decision ledger is not built.
-2. **A pre-registered design with blinded friend raters.** Nine consenting friends (Grantees) rate prompts from their own conversation, and Owner-written opinion prompts, in forced-choice trials against the real Owner reply. At least six strangers rate the Owner-written prompts. The design has five main arms, two descriptive arms and decision adapters, four primary hypotheses and 18 labelled hypotheses in all (plus H1t, the same voice contrast on the Owner's public writing, rated by Grantees and strangers, Amendment 2d), with a power analysis at the planned allocation.
+2. **A design fixed in public, with blinded friend raters.** Nine consenting friends (Grantees) rate prompts from their own conversation, and Owner-written opinion prompts, in forced-choice trials against the real Owner reply. At least six strangers rate the Owner-written prompts. The design has five main arms, two descriptive arms and decision adapters, four primary hypotheses and 18 labelled hypotheses in all (plus H1t, the same voice contrast on the Owner's public writing, rated by Grantees and strangers, Amendment 2d), with a power analysis at the planned allocation.
 3. **A privacy pipeline.** Records are pseudonymised before use. Grants scope what each friend can reach, enforced before retrieval. A separate Vault is never served. Every reply in which another friend's words appear word for word is logged, without storing the text (tested on invented text only).
 4. **An open replication kit.** One image, one migration set and one private configuration per Owner. A second, synthetic Owner with different settings runs the whole test suite, so others can reproduce the pipeline without any real person's data.
 
@@ -28,7 +28,7 @@ The cost of N=1 is that the builder is also the subject and the main beneficiary
 
 **Status.** This is a draft written before unblinding. Every result is a placeholder, and the text marks what each placeholder waits on. [PLACEHOLDER: one-sentence statement of the headline finding; waits on unblinding of the primary family H1, H2a, H3a, H5]
 
-**Structure.** Section 2 reviews related work and states the gaps. The following sections describe the system, the pre-registered design, the privacy pipeline, the replication kit, results, and limitations, including that the independent ethics opinion is to be sought in parallel with the first friend chats rather than before them.
+**Structure.** Section 2 reviews related work and states the gaps. The following sections describe the system, the design as planned, the privacy pipeline, the replication kit, results, and limitations, including that the independent ethics opinion is to be sought in parallel with the first friend chats rather than before them.
 
 
 ## 2 Related work
@@ -74,7 +74,7 @@ Recent work says what to elicit. In 845 adults a person's earlier answers predic
 | Gap in prior work | How this paper addresses it |
 |---|---|
 | Acquaintance tests use one volunteer with few raters, or many raters in 3-minute chats | Planned: nine disclosed Grantees over weeks, plus at least six strangers, with rater-level inference |
-| Few pre-registered per-person claims with a human test-retest ceiling | Four primary hypotheses, normalised to the Owner's own retest, frozen post-cutoff test set |
+| Few per-person claims fixed in advance and tested with a human test-retest ceiling | Four primary hypotheses, normalised to the Owner's own retest, frozen post-cutoff test set |
 | Scoped memory is shown only on benchmarks | Grants enforced before retrieval, to be tested with real friends; leak flags reported by kind (five flags built) |
 | Consent for third parties is argued, not built | Separate, revocable consents for Grantees and for Counterparts' messages |
 | No controlled test of weight-level adapters against retrieval on one person's decisions | H6a and H6b, with elicited-answer arms H9 to H10a |
@@ -172,7 +172,7 @@ Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 000
 
 ## 4 Study design
 
-The study is a pre-registered N=1 evaluation: one Owner, nine friend raters and at least six stranger raters. The pre-registration is drafted and will be filed on OSF before the freeze: [PLACEHOLDER: OSF registration DOI and date]. Inference is to this Owner's future messages and to raters like these, not to people in general.
+The study is an N=1 evaluation with a public plan: one Owner, nine friend raters and at least six stranger raters. The plan is not filed in a registry, so we do not call the study pre-registered (Amendment 2l). It has been public in the project's repository since 18 December 2026, and GitHub records when each change to it was merged. "Registered", "primary" and "confirmatory" mean fixed in that plan before the test set was made. This is weaker than a registry, because the owner of a repository can rewrite its history. Inference is to this Owner's future messages and to raters like these, not to people in general.
 
 ### 4.1 Design overview
 
@@ -221,7 +221,7 @@ Prompts and real replies come only from a Grantee's own conversation with the Ow
 
 ### 4.3 Hypotheses
 
-Primary family: H1, H2a, H3a, H5. All other rows are pre-registered secondaries, and no abstract claim may rest on them. H9 to H10a form their own Holm family.
+Primary family: H1, H2a, H3a, H5. All other rows are secondaries fixed in the plan, and no abstract claim may rest on them. H9 to H10a form their own Holm family.
 
 | Id | Statement | P/S | Test | Threshold |
 |---|---|---|---|---|
@@ -337,6 +337,7 @@ All amendments were made before the freeze and before any outcome existed.
 | 2i | 2026-12-23 | From this amendment on, no December export is opened, counted or imported before the plan is posted, and what had been read before is listed; email to some groups of recipients is never used; work calls are in no friend's Grant and not in the brief; a reply that a rater will read is written under the rules of a friend's chat; no rater is shown a text, real or generated, that holds a hidden name, number or address; the training text is compared with the test set before any training | The exports were about to arrive before the filing; the arms' replies were to be written with the Owner's full access although friends and strangers read them; such a code shows which reply is real; the training protocol promised a comparison that nobody had built |
 | 2j | 2026-12-24 | Every stored Record was read again by the three-model rule for the Vault; who ticked the names to hide and where private data is kept are stated as they are | The plan said that three models had sorted the stored Records; one had. Some statements described the intended process and not what was done |
 | 2k | 2026-12-26 | Four primary hypotheses need more than their own test: H5 also a steady Owner and a win over A0; H3a also that the Twin declines more often where it should; H2a also passes on an estimate corrected for what its judge misses; H1 at least 5 Grantees. H3b needs a comparator that answers something. The preference stage is trained on the letter alone. Several sentences corrected | A review from ten angles, before the filing: each condition closes a way in which a poor Twin could have passed |
+| 2l | 2026-12-31 | The December exports are opened although the plan is not filed; the study is not called pre-registered; no ethics approval exists | The Owner does not plan to file for now and wants the Twin to learn from the new messages |
 
 [PLACEHOLDER: later amendments, if any, before the OSF filing.]
 
@@ -479,7 +480,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 [PLACEHOLDER: estimate, CI, test statistic, decision vs threshold]
 [PLACEHOLDER: figure]
 
-### 6.6 Exploratory analyses (not pre-registered as tests)
+### 6.6 Exploratory analyses (not in the plan as tests)
 
 These are labelled as unplanned or descriptive, as the registration requires. No claim in the abstract rests on them.
 
@@ -568,11 +569,11 @@ The main limit is that this is one person, so every result is about this Owner's
 
 ## 9 Conclusion
 
-We set out to test whether a personal Twin, built from one person's own messages with consent-scoped memory, can be told apart from that person by friends who know them. The design is pre-registered, with a frozen post-cutoff test set, a rater-level confirmatory test and fixed thresholds. The Twin is to be a small (4B) model fine-tuned on a single GPU, compared with a base model, a persona prompt and retrieval alone.
+We set out to test whether a personal Twin, built from one person's own messages with consent-scoped memory, can be told apart from that person by friends who know them. The design was fixed in a public plan, with a frozen post-cutoff test set, a rater-level confirmatory test and fixed thresholds. The Twin is to be a small (4B) model fine-tuned on a single GPU, compared with a base model, a persona prompt and retrieval alone.
 
 [PLACEHOLDER: one-sentence result on H1, H2a, H3a and H5, with effect sizes and decisions; waits on the unblinded analysis.]
 
-Whatever the pattern, the paper reports every pre-registered test and labels the rest as exploratory. The result is about one Owner. What we offer beyond it is a protocol, a replication kit and a consent layer that another person could rerun on their own data.
+Whatever the pattern, the paper reports every test in the plan and labels the rest as exploratory. The result is about one Owner. What we offer beyond it is a protocol, a replication kit and a consent layer that another person could rerun on their own data.
 
 
 ## Appendix
@@ -584,7 +585,7 @@ The private data cannot be released, so we release everything needed to rerun th
 - code, configurations and the evaluation harness (prompts, retrieval settings, model ids, seeds, question generators, rating trial builder, scorer and rating page);
 - a synthetic persona corpus in WhatsApp's export form, and a synthetic world that runs every freeze-day step from sealing to scoring;
 - the feedback schema and export format (`twin_turn`, `feedback_event`, the DPO and KTO export); no rows are released;
-- the pre-registration, its amendments, and the power scripts with their outputs;
+- the plan, its amendments, and the power scripts with their outputs;
 - a model card, a datasheet and a data statement [PLACEHOLDER: links; waits on writing them];
 - aggregate metrics with confidence intervals. Rater-level responses stay private.
 
@@ -600,9 +601,9 @@ The private data cannot be released, so we release everything needed to rerun th
 6. Generate the arms for the frozen items, run the rating sessions and the scoring scripts, and compare the manifest hashes.
 7. On request, a trusted reviewer can rerun the harness on the private data under an agreement and check the frozen hashes.
 
-### B. Pre-registration deviations log
+### B. Deviations from the plan
 
-Nothing was posted when Amendments 1 to 2k were made, so they amend the draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
+The plan was never filed in a registry; Amendments 1 to 2l are dated changes to the public draft. Amendment 1 item 7, which lets a third-party training service train on Owner-only text, was also logged by the Owner as a deviation from the earlier laptop-only rule (2026-12-19). Any later deviation goes in a dated log before the affected analysis is unblinded.
 
 [PLACEHOLDER: dated deviations, each with reason and effect, for example a change of A3 seed rule, a fitted model that did not converge, or a failed adapter audit; waits on the study.]
 
@@ -656,9 +657,10 @@ Nothing was posted when Amendments 1 to 2k were made, so they amend the draft. A
 | 2026-12-24 | Amendment 2j: statements corrected after a check against the record of what was done; all stored Records were read again by three models for the Vault. |
 | 2026-12-26 | Amendment 2k: four primary hypotheses get a condition beside their test, after simulations showed that they could be passed for another reason; the Owner checks the judge. |
 | 2026-12-30 | A list of what each method decision rests on, and a check that looks for newer research before one changes; an extension, "guess first", simulated on invented people and not registered. |
+| 2026-12-31 | Amendment 2l: the December exports are opened without a filed plan, and what the paper can no longer claim. |
 
 ### D. Data and code availability
 
-The code, configurations, evaluation harness, synthetic corpus, pre-registration and power scripts are public [PLACEHOLDER: repository URL and release tag; OSF registration link]. Private, to protect the people in them: the Owner's Records, the Counterparts' text, the rater-level responses, the frozen items, and the study's own questions about the Owner's life (vignettes, habit questions, opinion prompts, the interviewer's brief), whose sha256 are in the addenda. Somebody repeating the study writes their own; the guides and the counts say how many of each kind. We publish only aggregates, confidence intervals and the sha256 of the frozen manifest, not row hashes. Withdrawn data is erased. Grantee transcripts are kept until withdrawal or the study's end on 31 December 2028, whichever is first.
+The code, configurations, evaluation harness, synthetic corpus, plan and power scripts are public [PLACEHOLDER: repository URL and release tag]. Private, to protect the people in them: the Owner's Records, the Counterparts' text, the rater-level responses, the frozen items, and the study's own questions about the Owner's life (vignettes, habit questions, opinion prompts, the interviewer's brief), whose sha256 are in the addenda. Somebody repeating the study writes their own; the guides and the counts say how many of each kind. We publish only aggregates, confidence intervals and the sha256 of the frozen manifest, not row hashes. Withdrawn data is erased. Grantee transcripts are kept until withdrawal or the study's end on 31 December 2028, whichever is first.
 
 
