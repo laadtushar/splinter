@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import tomllib
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from types import MappingProxyType
@@ -83,7 +83,7 @@ class OwnerConfig:
     notice_template: str
     consent_scope_version: str
     study_ends: str  # ISO date: the study's last day, which the rating notice states
-    # Prompts: version label and the sha of the template set recorded on each twin_turn
+    # Prompts: version label and the sha256 of the language pack (`language_pack` below), which must match it; not checked without a pack
     prompt_version: str
     prompt_sha256: str
     # Embeddings: the model id is data, so changing it is a config change (spec S0 item 7)
@@ -119,6 +119,11 @@ class OwnerConfig:
     # (spec §12 item 9: the Owner chose 20%). Logged with each pair as its sampling probability.
     pair_sampling_rate: float = DEFAULT_PAIR_SAMPLING_RATE
 
+    # `[prompts] pack`: the folder of the Owner's language pack (`prompts.LanguagePack`), relative to this file's own folder or absolute.
+    # '' = the shipped English and romanised Hindi texts and word lists. `[notice] language`: what `notice_template` is written in.
+    language_pack: str = ""
+    notice_language: str = "en"
+
     @property
     def budget(self) -> BudgetSettings:
         return BudgetSettings(self.monthly_ceiling_usd, self.alert_levels, self.step_down_at, self.generation_model,
@@ -146,7 +151,8 @@ class OwnerConfig:
             raise OwnerConfigError(f"no config for owner {oid} in {directory}") from None
         except tomllib.TOMLDecodeError as e:
             raise OwnerConfigError(f"{path.name} is not valid TOML: {e}") from None
-        return cls._from_dict(oid, raw, path.name)
+        cfg = cls._from_dict(oid, raw, path.name)
+        return replace(cfg, language_pack=str(path.parent / cfg.language_pack)) if cfg.language_pack else cfg
 
     @classmethod
     def _from_dict(cls, owner_id: str, raw: Mapping, source: str) -> OwnerConfig:
@@ -192,6 +198,8 @@ class OwnerConfig:
             embed_hosting=str(embed.get("hosting", "self_hosted")),
             api_terms_settled=str(embed.get("api_terms_settled", "")),
             api_selection_report_sha256=str(embed.get("api_selection_report_sha256", "")),
+            language_pack=str(raw["prompts"].get("pack", "")),
+            notice_language=str(raw["notice"].get("language", "en")),
         )
         cfg.validate(source)
         return cfg
