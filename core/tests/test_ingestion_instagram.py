@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from splinter.ingestion import RawRecord, ingest
 from splinter.ingestion.parsers import registry
 from splinter.ingestion.parsers.instagram import InstagramParser
@@ -115,6 +117,21 @@ def test_system_lines_skipped_and_media_kept_as_attachments(tmp_path):
     assert all("sent an attachment" not in r.body for r in recs)
     assert recs[1].attachments == ("photos",) and recs[1].body == ""
     assert recs[5].attachments == ("share",) and recs[5].body == ""
+
+
+@pytest.mark.parametrize("line,kept", [
+    ("friend.b reacted ❤️ to your message", False), ("friend.b liked a message", False), ("You changed the theme to Invented", False),
+    ("You added Kiran Mock to the group.", False), ("You requested friend.b's location.", False),
+    ("You can now call each other and see information such as Activity Status and when you've read messages.", False),
+    ("I liked a message from her", True), ("they changed the theme to something sad", True), ("she reacted badly to your message yesterday", True),
+])
+def test_a_notice_is_dropped_whoever_it_names_and_a_sentence_like_it_is_kept(tmp_path, line, kept):
+    folder = tmp_path / "friendb_1"
+    folder.mkdir()
+    message = {"sender_name": "Friend B", "timestamp_ms": 1704315933000, "content": line.encode("utf-8").decode("latin-1")}
+    (folder / "message_1.json").write_text(json.dumps({"participants": [{"name": "Friend B"}, {"name": "Owner A"}], "messages": [message], "thread_path": "inbox/friendb_1"}))
+    recs = [r for r in InstagramParser().parse(folder, frozenset(OWNER), LONDON)]
+    assert [r.body for r in recs] == ([line] if kept else [])
 
 
 def test_owner_role_and_thread_ref(tmp_path):

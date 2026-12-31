@@ -301,6 +301,23 @@ def test_address_shapes_that_are_not_addresses(detector):
         assert find_addresses(text) == [], text
 
 
+@pytest.mark.parametrize("place", [
+    "https://maps.google.com/?q=12.9716,77.5946", "https://maps.app.goo.gl/InventedCode123", "https://goo.gl/maps/InventedCode", "maps.apple.com/?ll=12.9716,77.5946",
+    "https://www.google.co.in/maps/place/Invented+Cafe/@12.9716,77.5946,17z", "12.9716, 77.5946", "-33.86882,151.20929",
+])
+def test_a_place_on_a_map_is_hidden_like_an_address_in_every_country(place):
+    from splinter.privacy.address import find_addresses
+    text = f"come to {place} at 6"
+    (a, b), = find_addresses(text, ())
+    assert text[a:b] == place
+
+
+def test_numbers_and_links_that_are_no_place_stay():
+    from splinter.privacy.address import find_addresses
+    for text in ["it is 12.97, 77.59 or so", "version 3.14159, 2 days", "https://www.google.com/search?q=maps", "google maps pe dekh", "0.12345 and 0.67891"]:
+        assert find_addresses(text) == [], text
+
+
 def test_process_replaces_address_and_the_name_inside_it(detector):
     out = []
     report = process([_rec("owner", "Me", "Rahul Verma, 3 Mock Lane, Sampleton, ZZ1 2AB pe aa jana")],

@@ -183,3 +183,54 @@ def test_author_role_ignores_unicode_form():
     from splinter.ingestion.model import author_role
     assert author_role("Café", frozenset({"Café"})) == "owner"
     assert author_role("Cafe", frozenset({"Café"})) == "counterpart"
+
+
+def _android(*lines: str) -> str:
+    return "".join(f"03/12/2025, 10:{i:02d} - Friend B: {b}\n" for i, b in enumerate(["hello", *lines]))
+
+
+def _iphone(*lines: str) -> str:
+    return "".join(f"[03/12/2025, 10:{i:02d}:00] Friend B: {b}\n" for i, b in enumerate(["hello", *lines]))
+
+
+@pytest.mark.parametrize("line", [
+    "null", "<Media omitted>", "<Multimedia omitido>", "<View once voice message omitted>", "live location shared",
+    "location: https://maps.google.com/?q=12.9716,77.5946", "ubicación: https://maps.google.com/?q=12.9716,77.5946",
+    "IMG-20251203-WA0001.jpg (file attached)", "IMG-20251203-WA0001.jpg (archivo adjunto)", "Invented CV.pdf (file attached)",
+    "Waiting for this message", "You received a view once voice message. For added security, you can only open it on your phone.",
+])
+def test_what_android_writes_in_place_of_a_message_is_nobodys_words(tmp_path, line):
+    _, recs = _run(_write(tmp_path, "a.txt", _android(line, "ok then")))
+    assert [r.body for r in recs] == ["hello", "", "ok then"] and recs[1].attachments and not recs[0].attachments
+
+
+@pytest.mark.parametrize("line", [
+    "\u200eimage omitted", "\u200eimagen omitida", "\u200esticker weggelassen", "\u200eVoice call, \u200e5 min", "\u200eLocation: https://maps.google.com/?q=12.9716,77.5946",
+    "\u200eWaiting for this message. This may take a while.", "\u200enotes.pdf • \u200e3 pages \u200edocument omitted", "notes.pdf • \u200e3 pages \u200edocument omitted",
+])
+def test_what_an_iphone_writes_is_known_by_its_mark_in_any_language(tmp_path, line):
+    _, recs = _run(_write(tmp_path, "i.txt", _iphone(line, "ok then")))
+    assert [r.body for r in recs] == ["hello", "", "ok then"] and recs[1].attachments
+
+
+def test_words_typed_beside_what_whatsapp_writes_are_kept(tmp_path):
+    _, recs = _run(_write(tmp_path, "i.txt", _iphone("look at this \u200eimage omitted", "fixed \u200e<Este mensaje fue editado>",
+                                                      "\u200ePOLL:\nWhere do we eat?\n\u200eOPTION: Here (\u200e2 votes)")))
+    assert [r.body for r in recs] == ["hello", "look at this", "fixed", "Where do we eat?"]
+    _, recs = _run(_write(tmp_path, "a.txt", _android("IMG-20251203-WA0001.jpg (file attached)\nlook at this")))
+    assert recs[1].body == "look at this" and recs[1].attachments == ("(file attached)",)
+
+
+@pytest.mark.parametrize("line", ["null and void", "that is null", "i <3 you", "a < b and c > d", "location: the old harbour", "image omitted from the slides",
+                                  "video call karte hai", "Waiting for this message since morning"])
+def test_a_typed_line_that_looks_like_one_of_them_is_kept(tmp_path, line):
+    for name, chat in (("a.txt", _android(line)), ("i.txt", _iphone(line))):
+        _, recs = _run(_write(tmp_path, name, chat))
+        assert recs[1].body == line and not recs[1].attachments
+
+
+def test_the_iphones_mark_before_a_message_or_a_name_does_not_become_part_of_either(tmp_path):
+    chat = "[03/12/2025, 10:00:00] Friend B: hello\n\u200e[03/12/2025, 10:01:00] Friend B: \u200e<attached: 00000012-PHOTO.jpg>\n[03/12/2025, 10:02:00] \u200eFriend B: bye\n"
+    _, recs = _run(_write(tmp_path, "m.txt", chat))
+    assert [(r.author_handle, r.body) for r in recs] == [("Friend B", "hello"), ("Friend B", ""), ("Friend B", "bye")]
+    assert recs[1].attachments == ("<attached:",)
