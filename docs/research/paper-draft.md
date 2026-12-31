@@ -49,7 +49,7 @@ The closest work imitates one person from private messages and lets acquaintance
 
 The Individual Turing Test used a decade of one volunteer's messages, seven acquaintances and five strangers, and found that current methods do not pass (Guo et al., 2026, arXiv 2603.01289). Strangers were fooled more easily than acquaintances. The Personal Imitation Game, with an undisclosed system chatting with an author's friends, found choices not distinguishable from chance at its sample size (Wellyanto et al., 2026, arXiv 2611.24888). PTT-Lab adds confidence ratings and explanations (Miao et al., 2026, arXiv 2612.06886).
 
-On style alone, few-shot prompting struggles with informal writing (Wang et al., 2025, arXiv 2509.14543), and calibrated models stay distinguishable in affective tone (Pagan et al., 2025, arXiv 2511.04195). TwinVoice finds weak syntactic style and memory recall (Du et al., 2025, arXiv 2510.25536). A persona-prompted model was judged human 73% of the time by strangers (Jones & Bergen, 2025, arXiv 2503.23674). Our design adds a disclosed, multi-week deployment to several real friends, relationship strata, and a rater-level pre-registered analysis.
+On style alone, few-shot prompting struggles with informal writing (Wang et al., 2025, arXiv 2509.14543), and calibrated models stay distinguishable in affective tone (Pagan et al., 2025, arXiv 2511.04195). TwinVoice finds weak syntactic style and memory recall (Du et al., 2025, arXiv 2510.25536). A persona-prompted model was judged human 73% of the time by strangers (Jones & Bergen, 2025, arXiv 2503.23674). Our design adds a disclosed, multi-week deployment to several real friends, relationship strata, and a rater-level analysis fixed in advance.
 
 ### 2.3 Personalisation benchmarks and per-user adapters
 
@@ -147,7 +147,7 @@ Elicitation adds Records after the cutoff. A typed interview, questionnaires and
 
 A monthly cost ceiling bounds spend (`twin/budget.py`, `store/budget.py`). Spend is the sum of recorded turn costs, failed turns included, over the UTC calendar month. At 50% and 80% of the ceiling the Owner gets one alert email each. At 80% generation steps down to a cheaper model. At 100% Grantees are paused with a fixed line, and the Owner can still chat. A per-conversation ceiling and a daily turn cap stop runaway use. Analyses exclude step-down and paused turns through a database view.
 
-Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 0005 records the Owner's decision to allow full autonomy in the closed test, bounded by limits enforced in code. These are plain-text replies, replies only to the verified sender, retrieval scoped by sender identity, a canary-triggered stop-all, no write-back from inbound messages, code-added disclosure, signed Tester agreements, and a pre-registered rule that any leak halts autonomy.
+Agency, meaning the Twin acting for the Owner, is planned and not built. ADR 0005 records the Owner's decision to allow full autonomy in the closed test, bounded by limits enforced in code. These are plain-text replies, replies only to the verified sender, retrieval scoped by sender identity, a canary-triggered stop-all, no write-back from inbound messages, code-added disclosure, signed Tester agreements, and a rule, fixed in the plan, that any leak halts autonomy.
 
 ### Component status
 
@@ -292,7 +292,7 @@ With nine raters, H1 is powered for a 15-point contrast but not a 10-point one (
 - **Corrections.** Holm within three families: primary (m = 4), secondary, and elicitation. Unadjusted p-values are also reported. Tests are one-sided where a direction is stated and two-sided otherwise.
 - **Stopping rules.** Fixed samples and no interim looks. Rating ends when each Grantee reaches the assigned count (220 trials and 20 pairs, or the allocation of Amendment 1y) or withdraws. The manifest is never extended after the freeze.
 - **Missing data.** Raters need at least 20 completed trials per primary arm. H7, H8, the confidence curves and the ranking contrast use the same rule for each arm compared (Amendment 1r). No attention check is registered. A Twin dodge counts as its reply, with a no-dodge sensitivity run. A withdrawing Grantee's data is erased, and k is reported.
-- **Deviations.** Every deviation goes in a dated `deviations.md` before the affected analysis is unblinded. Changing a primary outcome, a threshold or the arms after any outcome is seen needs a new registration.
+- **Deviations.** Every deviation goes in a dated `deviations.md` before the affected analysis is unblinded. Changing a primary outcome, a threshold or the arms after any outcome is seen needs a new plan.
 
 ### 4.7 Amendments
 
@@ -482,7 +482,7 @@ The Owner has no university affiliation, so an independent opinion is sought fro
 
 ### 6.6 Exploratory analyses (not in the plan as tests)
 
-These are labelled as unplanned or descriptive, as the registration requires. No claim in the abstract rests on them.
+These are labelled as unplanned or descriptive, as the plan requires. No claim in the abstract rests on them.
 
 - Texting-frequency and AI-familiarity covariates; A0o detection rate and its difference from A3, each with a 95% interval and no p-value. [PLACEHOLDER: results]
 - Calibration; frozen-set retrieval comparison. [PLACEHOLDER: results]
@@ -564,7 +564,7 @@ The main limit is that this is one person, so every result is about this Owner's
 
 **Ethics timing.** The independent ethics opinion runs in parallel with the first Grantee chats, so a reviewer may note that the study had already begun. [PLACEHOLDER: ethics opinion outcome and date.]
 
-**Power and measurement.** Nine friends power H1 only for a large contrast; a 10 pp contrast would need many more trials per rater. Each Grantee's planned trials take 240 distinct post-T prompts from their own conversation; a Grantee with fewer does fewer trials, losing A0o, A1 and A2 first, then A3o and the H4 pairs, then A0 and A3 (Amendment 1y), and so may leave a contrast. The held-out bank of 200 detects an elicitation lift of about 10 points, not 5. H2a depends on a language-model extractor, validated against one person, the Owner, on a sample of 100 replies. The second pass over 20 of them shows how steady that marking is, not whether another person would agree. The corpus was observed during cleaning, so the registration uses the limited-observation option, not "not observed".
+**Power and measurement.** Nine friends power H1 only for a large contrast; a 10 pp contrast would need many more trials per rater. Each Grantee's planned trials take 240 distinct post-T prompts from their own conversation; a Grantee with fewer does fewer trials, losing A0o, A1 and A2 first, then A3o and the H4 pairs, then A0 and A3 (Amendment 1y), and so may leave a contrast. The held-out bank of 200 detects an elicitation lift of about 10 points, not 5. H2a depends on a language-model extractor, validated against one person, the Owner, on a sample of 100 replies. The second pass over 20 of them shows how steady that marking is, not whether another person would agree. The corpus was observed during cleaning, and the plan was not filed in a registry before the newest exports were opened (Amendment 2l).
 
 
 ## 9 Conclusion
