@@ -85,7 +85,7 @@ The parsers, the name search, the judges and the coverage report are shared. The
 - how a person's withdrawal is applied to an import;
 - stopping when a chat holds a new name with no consent recorded;
 - which names count when two people share one;
-- reading a newer export without paying to judge old messages again.
+- reading a newer export without paying to judge old messages again (the public command gained its own way later the same day, in [#266](https://github.com/laadtushar/splinter/pull/266)).
 
 It also copies details of the public code: the marks that replace a phone number, email or address, and how many messages around each one the judge is shown.
 
