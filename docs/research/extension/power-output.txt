@@ -1,0 +1,6 @@
+50% of a choice comes from lasting weights; 200 invented people
+  guess first, plain choices: 68.4% and 64.8% right; shown in 32% of people by right or wrong, 60% by log score
+  after 300 answers, after 60: 70.2% and 65.8% right; shown in 43% of people by right or wrong, 74% by log score
+75% of a choice comes from lasting weights; 200 invented people
+  guess first, plain choices: 72.5% and 70.1% right; shown in 27% of people by right or wrong, 52% by log score
+  after 300 answers, after 60: 74.6% and 69.4% right; shown in 54% of people by right or wrong, 83% by log score

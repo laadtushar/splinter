@@ -67,6 +67,8 @@ On privacy, RAG assistants leak secrets in up to 26.56% of interactions (Mukhopa
 
 Because passive messages may not reveal decisions, we also test elicited answers, read in context or used to train an adapter. Edit-based preference learning (Yao et al., arXiv 2310.05857; CIPHER, arXiv 2404.15269) informs our split of style edits into preference pairs and fact edits into dated Records. Elicitation hypotheses H9 to H10a are secondary and run on decisions only. In published work, elicited self-report helps when a model reads it: across about 1,000 people, interview or survey answers in context raised held-out survey accuracy from 60.4% (demographics) to 69.4% and 69.3%, and 72.8% combined (Park et al., arXiv 2411.10109, v4), and raw answers beat an LLM summary, 71.72% against 68.0% (arXiv 2505.17479). Fine-tunes that learned from other people's data gave opposite results. In a single-author preprint on synthetic histories, a per-user adapter on a 4B model recalled stated facts (73.7% against 35.3% for retrieval) but answered "not mentioned" 8.7% of the time against 99.0% for retrieval told to abstain; with that instruction the adapter reached 53.3% (arXiv 2606.11712). A one-day search found no study that compares elicited answers with a twin that already reads the person's chat logs; absence is not proof.
 
+Recent work says what to elicit. In 845 adults a person's earlier answers predicted their held-out ones better than descriptions of them did: 28% of the informedness of a human retest against 7 to 12% (arXiv 2610.03998). Much of the accuracy that is reported for simulated people is the average answer: on four public datasets "LLM predictions explain little of the deviations" from it (arXiv 2608.29455), and on the purchases of 397 held-out people ignoring the person scored 86% of the retest level against 92% for the best twin (arXiv 2612.03130). Reasons that people write themselves improve prediction (94 people, arXiv 2607.24649), but thinking about reasons before a choice can shift it (Ng et al., 2023), so we ask for reasons after the choice.
+
 ### 2.6 Gaps and how this paper addresses them
 
 | Gap in prior work | How this paper addresses it |
@@ -526,6 +528,14 @@ For personal twins, the results say which layer carries voice, facts and decisio
 
 For replication as a product, the pipeline is configured per Owner, with one image and one configuration file each. A second Owner would need their own data, consent, a trained adapter and a fresh test set. [PLACEHOLDER: what the N=1 result predicts for a second Owner; the generalisation route is a plan of about five to twelve Owners, not yet run.]
 
+### 7.6 A planned extension: guess first (not registered)
+
+No real answer has been used for this section, and none of it is part of the registered study. After the registered questions the Owner can answer more decisions, and the question is how to use them. We propose to start from the typical person and learn only the difference. The untouched base model says what most people would choose; a small Bayesian model outside the weights learns how far this person follows it, and where their weights on 19 values differ. Before each block of 48 new decisions the Twin's probabilities are sealed; the Owner then answers without seeing them and says how sure they are, so each answer first tests a guess and then teaches.
+
+On 120 invented people the method was right on 69.8% of new questions after 300 answers, against 66.2% for plain choices (74.5% against 72.2% when choices rest more on lasting values). With a useless typical guess the gain falls to 0.8 and 0.9 points. About 120 answers did the work of 300 plain ones. A first design also showed the person the Twin's misses and asked for one sentence on each. We dropped it: with two options a list of the misses gives away every guess, and the sentences helped or harmed depending on whether they state a lasting reason (+1.8 points) or an excuse (−2.0).
+
+Each part has been published before: predictions sealed before a session, for one athlete (arXiv 2610.40370); predict, compare and update, for users of social media (arXiv 2612.16747); a prior that the person's own data can overrule, in clinical trials (Schmidli et al., 2014). We found no prior work that joins them for one person's everyday decisions. One person's 240 answers would show the gain over plain choices in only 52 to 60% of invented people, so a single Owner can estimate it but not settle it.
+
 
 ## 8 Limitations
 
@@ -644,6 +654,8 @@ Nothing was posted when Amendments 1 to 2k were made, so they amend the draft. A
 | 2026-12-22 | Amendment 2h: the Owner alone marks the H2a check, 20 of 100 replies twice; the habit probe (40 questions) and the diary are kept, both exploratory. |
 | 2026-12-23 | Amendment 2i: posting before the exports are opened, and what had been read before; which email is never used; replies that raters read follow the rules of a friend's chat; prompts and replies with a hidden name or number are not rated; the training text is compared with the test set. |
 | 2026-12-24 | Amendment 2j: statements corrected after a check against the record of what was done; all stored Records were read again by three models for the Vault. |
+| 2026-12-26 | Amendment 2k: four primary hypotheses get a condition beside their test, after simulations showed that they could be passed for another reason; the Owner checks the judge. |
+| 2026-12-30 | A list of what each method decision rests on, and a check that looks for newer research before one changes; an extension, "guess first", simulated on invented people and not registered. |
 
 ### D. Data and code availability
 

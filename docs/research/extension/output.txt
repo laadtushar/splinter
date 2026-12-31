@@ -1,0 +1,50 @@
+
+50% of a choice comes from lasting weights; 120 invented people; % right on new questions
+Knowing the weights exactly: 71.1. The person's own second answer: 78.0.
+answers:                                                        60    120    300   against the plain row, 60 and 300 (standard error)
+Choices only                                                  61.3   63.9   66.2   
++ how sure                                                    62.4   64.8   67.1   +1.0 (0.2)   +0.8 (0.1)
++ what most people would do (r .7)                            64.2   66.7   69.0   +2.9 (0.3)   +2.8 (0.2)
++ what most people would do (r .4)                            61.9   64.6   67.3   +0.6 (0.2)   +1.1 (0.2)
++ a useless guess (r 0)                                       60.6   63.4   66.0   -0.7 (0.2)   -0.2 (0.1)
+GUESS FIRST: what most people would do (r .7) + how sure      65.3   67.6   69.8   +4.0 (0.3)   +3.6 (0.2)
+  the same with a weak guess (r .4)                           62.9   65.5   67.9   +1.6 (0.3)   +1.7 (0.2)
+  the same with a useless guess (r 0)                         61.7   64.5   67.0   +0.4 (0.2)   +0.8 (0.2)
+  the same and a tap 'me / just this case', 75% right         65.5   67.9   70.1   +4.2 (0.3)   +3.9 (0.2)
++ the tap alone, 75% right                                    62.3   64.8   67.1   +0.9 (0.2)   +0.9 (0.2)
++ a sentence on misses: says the lasting part                 64.6   66.3   68.0   +3.2 (0.3)   +1.8 (0.2)
++ a sentence on misses: says what decided this one case       61.9   64.1   66.0   +0.6 (0.3)   -0.2 (0.2)
++ a sentence on misses: an excuse for the answer              60.9   62.8   64.3   -0.4 (0.3)   -2.0 (0.2)
++ a sentence on every answer: the lasting part                65.9   67.5   69.0   +4.5 (0.3)   +2.8 (0.2)
++ a sentence on every answer: this one case                   63.2   65.2   67.4   +1.8 (0.3)   +1.2 (0.2)
+Half as many questions, each asked twice                      59.9   62.3   65.3   -1.4 (0.3)   -1.0 (0.2)
+Amounts instead, as steady as choices                         62.9   65.2   67.2   +1.6 (0.3)   +1.0 (0.2)
+Amounts, twice the noise, 25% 'never', weights agree .9       59.9   61.8   64.0   -1.5 (0.4)   -2.2 (0.3)
+People share half of their weights: choices only              61.8   64.3   66.7   
+  start from the right crowd                                  64.6   65.8   67.2   +2.7 (0.3)   +0.5 (0.1)
+  start from a wrong crowd                                    57.0   61.6   66.1   -4.8 (0.4)   -0.6 (0.2)
+
+75% of a choice comes from lasting weights; 120 invented people; % right on new questions
+Knowing the weights exactly: 77.3. The person's own second answer: 78.2.
+answers:                                                        60    120    300   against the plain row, 60 and 300 (standard error)
+Choices only                                                  66.6   69.6   72.2   
++ how sure                                                    67.9   70.7   73.0   +1.3 (0.2)   +0.8 (0.1)
++ what most people would do (r .7)                            67.6   70.5   73.3   +1.0 (0.2)   +1.1 (0.2)
++ what most people would do (r .4)                            66.6   69.6   72.5   -0.0 (0.2)   +0.3 (0.1)
++ a useless guess (r 0)                                       66.1   69.3   72.1   -0.5 (0.2)   -0.1 (0.1)
+GUESS FIRST: what most people would do (r .7) + how sure      69.0   71.9   74.5   +2.4 (0.2)   +2.3 (0.2)
+  the same with a weak guess (r .4)                           68.0   70.9   73.6   +1.4 (0.2)   +1.4 (0.2)
+  the same with a useless guess (r 0)                         67.4   70.4   73.1   +0.8 (0.2)   +0.9 (0.1)
+  the same and a tap 'me / just this case', 75% right         69.8   72.3   74.9   +3.2 (0.3)   +2.7 (0.2)
++ the tap alone, 75% right                                    67.5   70.3   72.9   +0.9 (0.2)   +0.7 (0.1)
++ a sentence on misses: says the lasting part                 69.0   71.5   73.7   +2.3 (0.2)   +1.5 (0.2)
++ a sentence on misses: says what decided this one case       67.8   70.4   72.6   +1.2 (0.2)   +0.4 (0.2)
++ a sentence on misses: an excuse for the answer              66.7   68.9   70.6   +0.1 (0.2)   -1.6 (0.2)
++ a sentence on every answer: the lasting part                70.5   72.8   74.7   +3.8 (0.3)   +2.5 (0.2)
++ a sentence on every answer: this one case                   68.7   71.4   73.8   +2.1 (0.3)   +1.6 (0.2)
+Half as many questions, each asked twice                      64.5   67.6   71.1   -2.1 (0.3)   -1.1 (0.2)
+Amounts instead, as steady as choices                         68.6   71.1   73.5   +2.0 (0.3)   +1.3 (0.2)
+Amounts, twice the noise, 25% 'never', weights agree .9       63.9   66.3   68.6   -2.8 (0.4)   -3.6 (0.3)
+People share half of their weights: choices only              67.2   70.1   72.6   
+  start from the right crowd                                  69.4   70.8   72.8   +2.2 (0.2)   +0.3 (0.1)
+  start from a wrong crowd                                    62.2   67.6   72.2   -5.0 (0.4)   -0.4 (0.1)

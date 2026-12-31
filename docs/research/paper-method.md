@@ -1,6 +1,6 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-26 (true through Amendment 2k). What changed and when is in `docs/RESEARCH_LOG.md` and in the amendments of `preregistration-draft.md`; this file states only what holds now.
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2026-12-30 (true through Amendment 2k). What changed and when is in `docs/RESEARCH_LOG.md` and in the amendments of `preregistration-draft.md`; this file states only what holds now.
 
 ## 1. Venues
 
@@ -16,7 +16,7 @@ Status key: **[V]** checked against a source this session; **[U]** unverified, f
 
 **Recommendation.** The ARR (4 Jan) and ICWSM (15 Jan) deadlines cannot be met with results, so skip them. v1: an arXiv preprint of the protocol and harness, plus a CHI 2027 protocol poster (21 Jan, date [U]) only if it can be written without results; otherwise a CHI 2027 workshop paper. Full paper: CSCW (rolling) or CHI 2028. Privacy/grant results: ARR (ACL/EMNLP) or a PrivateNLP-type workshop. Consent/governance argument: FAccT 2028.
 
-Closest prior art to cite and position against. The full grouped draft and a 41-row source table are in [`related-work.md`](related-work.md) (2026-12-18); this list keeps the papers that bear most on our claims.
+Closest prior art to cite and position against. The full grouped draft and a 70-row source table are in [`related-work.md`](related-work.md) (2026-12-30); this list keeps the papers that bear most on our claims.
 - **Closest, found 2026-12-18, [V]: acquaintance-judged imitation of one person from private messages.**
   - *Individual Turing Test*, Guo et al., arXiv 2603.01289 (Mar 2026): a decade of one volunteer's messages, 7 acquaintances and 5 strangers; "current LLM-based simulation methods do not pass". Fine-tuning helps style, retrieval and memory help opinions.
   - *IMPersona*, Shi et al., arXiv 2504.04332 (2025): fine-tuned plus memory retrieval judged human in 44.44% of blind interactions against 25.00% for prompting.
