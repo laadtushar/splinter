@@ -2093,3 +2093,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - DIFFERENT from the private script, on purpose: that script works out which of a Counterpart's messages were dropped from a count, because nothing was saved at the time, and refuses a chat that ends in one. The public command saves the label instead, so it does not guess. The price: the file says of a dropped message that it was sensitive and of which kind, by hash only, as the saved judge replies already do by number.
 - REFUSED before anything is sent: an export in which messages of the last import are missing or changed, because the Records are written whole from it. `--max-changed N` accepts N of them.
 - NOT DONE: finding a label after the names list changed (the private script's `--renamed`): those messages count as changed. This Owner's stored messages were labelled by the private script and have no such file, so that script stays their route until the freeze.
+
+## 2026-12-31: second modularity review of the built code
+
+Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; the counts of stored messages are marked.
+
+- FOUND [Certain: test on a real Postgres]: a message's id is a hash of its cleaned text, so one more name on the list to hide gives it a new id. A sealed test item imported again that way is no longer blocked: the Twin's word search found it when it stood alone in its exchange, and `load_records` returned it even beside a blocked neighbour. No test set is sealed yet, so nothing is affected today.
+- COUNTED on the stored messages [Certain]: five of the six rewrites since 2026-12-23 changed ids. Of 33,762 ids stored that morning, 854 (2.5%) are gone, some because the message itself went; 456 ids are new.
+- FOUND [Certain: read]: voice training and the draw of the memory questions refuse to run when a sealed item is missing from the messages. The loader, `store.prune`, the embedding job and the live service do not look.
+- FOUND [Certain: read; 43 tests run by hand, all pass]: the private import script holds rules the public command lacks (a person's withdrawal, a new name with no consent), and no job runs its tests when the public code changes.
+- RECOMMENDED, not built: run those tests automatically before the December imports; before freeze day, one shared check that every sealed item is still there, and a rule that later imports use the freeze-day code. An id that does not depend on cleaning waits for a second Owner.
