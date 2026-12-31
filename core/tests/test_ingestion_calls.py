@@ -68,7 +68,7 @@ def test_calls_through_the_cli_give_the_owners_replies_a_prompt_and_the_other_pe
     key.write_bytes(b"k" * 32)
     excl.write_text(json.dumps([{"source": "calls", "thread": "left out – 2026_02_11 09_00 GMT", "reason": "not consented"}]), encoding="utf-8")
     assert main(["--source", "calls", "--input", str(folder), "--owner-handle", "Owner A", "--tz", "Europe/London", "--exclude", str(excl),
-                 "--counterpart-consent", "full", "--out", str(out), "--key-file", str(key), "--judge", "none"]) == 0
+                 "--counterpart-consent", "full", "--out", str(out), "--key-file", str(key), "--judge", "none", "--region", "IN", "--region", "GB"]) == 0
     rows = freeze_input.load_ingested(out)
     assert len(rows) == 4 and "Fenwick" not in out.read_text(encoding="utf-8") and "Harbour" not in out.read_text(encoding="utf-8")
     person = next(r["author"] for r in rows if r["author"] != "owner")
@@ -91,7 +91,7 @@ def test_a_ticked_names_list_hides_people_who_are_only_talked_about(tmp_path, ca
 
     def run(out, *extra):
         code = main(["--source", "calls", "--input", str(folder), "--owner-handle", "Owner A", "--tz", "Europe/London", "--exclude", str(excl),
-                     "--counterpart-consent", "full", "--out", str(out), "--key-file", str(key), "--judge", "none", *extra])
+                     "--counterpart-consent", "full", "--out", str(out), "--key-file", str(key), "--judge", "none", "--region", "IN", "--region", "GB", *extra])
         return code, [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()] if out.exists() else None
 
     assert "Tobbin" in run(tmp_path / "a.jsonl")[1][0]["text"]  # the gap the list closes

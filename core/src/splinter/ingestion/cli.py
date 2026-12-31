@@ -2,13 +2,20 @@
 
     python -m splinter.ingestion --source gmail --input All-mail.mbox \\
         --owner-address me@example.com [--owner-address other@example.com] \\
-        --exclude exclusions.txt --out records.jsonl --key-file pseudonym.key --judge none [--vault-out vault.jsonl]
+        --exclude exclusions.txt --out records.jsonl --key-file pseudonym.key --judge none --region IN --region GB \\
+        [--vault-out vault.jsonl]
 
 Raw text is read, passed through Privacy (`process`) and only then written, so the output holds
 Pseudonyms, never an address, phone number or contact name. Sensitive Owner Records go to `--vault-out`
 (or are counted and dropped when it is not given), never to `--out`; a Counterpart's are dropped. The
 pseudonym key must be the Owner's own, the same on every run (`--key-file`, or the
 SPLINTER_PSEUDONYM_KEY_FILE environment variable).
+
+Whose local phone numbers and street addresses Privacy looks for is stated on every run too: `--region CC`, an ISO
+two-letter country code, repeatable (where the Owner and the people they write to live). Numbers written with a country
+code and UK-style, Indian, US and Spanish addresses are covered per region (`privacy/address.py`). A region with no
+address pattern stops the run before anything is read, because its street addresses would stay readable;
+`--addresses-stay-readable` imports all the same and warns.
 
 Who decides what is sensitive is stated on every run, with no default (issue #103): `--judge none` uses the
 word list in `privacy/sensitive.py`; `--judge claude --judge-max-cost-usd USD` uses the context judge of
@@ -41,7 +48,7 @@ questionnaires and interviews); its Records are the Owner's alone, so it takes n
 or `--exclude` and its Records carry no `counterparts`.
 
     python -m splinter.ingestion --source elicitation --input answers/ --out records.jsonl \\
-        --key-file pseudonym.key --judge none [--vault-out vault.jsonl]
+        --key-file pseudonym.key --judge none --region IN [--vault-out vault.jsonl]
 
 Chat and document sources (issue #48). `--source whatsapp|instagram|linkedin|calls|documents` each pass the parser what it
 needs: `--owner-handle` (repeatable; the Owner's own name as the export writes it, required except for documents, where
@@ -50,7 +57,7 @@ LinkedIn and document dates carry their own zone, so `--tz` is refused for them)
 
     python -m splinter.ingestion --source instagram --input inbox/ --owner-handle "Owner A" --tz Europe/London \\
         --exclude chat-exclusions.json --counterpart-consent context-only --out records.jsonl --key-file pseudonym.key \\
-        --judge claude --judge-max-cost-usd 10 --vault-out vault.jsonl --coverage coverage.json
+        --judge claude --judge-max-cost-usd 10 --vault-out vault.jsonl --coverage coverage.json --region GB
 
 `--input` is one chat (a WhatsApp .txt or .zip, an Instagram thread folder, a Google Meet transcript) or a folder of them; the LinkedIn export
 folder and the documents folder (with `documents.json`) are one input each. Consent gate: the chat sources require
@@ -66,6 +73,19 @@ written.
 `--names REVIEW` (repeatable, every source) is a names list the Owner ticked (`privacy/names.py`): people who are only talked
 about. Without it Privacy knows by name only the people of the conversations themselves, and any other name stays unless the
 judge drops the message. A list with nothing ticked is refused, so an unreviewed one is not taken for a reviewed one.
+
+Two runs write a list for a person and stop: no Records, no judge, nothing sent, so they take no `--out`, `--judge` or
+`--region`. The source, input, exclusion and consent flags are those of the import, and what the import would not read
+(an excluded chat, a message with a credential, a Counterpart's messages with `--counterpart-consent none`) is not read.
+
+    python -m splinter.ingestion --source whatsapp --input chats/ --owner-handle "Owner A" --tz Europe/London \\
+        --exclude chat-exclusions.json --counterpart-consent context-only --propose-names names.md
+
+`--propose-names FILE` runs a name model over the messages and writes the tick list `--names` reads (needs the `names`
+extra; the model is downloaded once). An existing FILE is refused, so ticks are not lost. `--codes-out FILE` (with
+`--key-file` and any `--names` of the import) writes which code each person of the conversations and ticked lists is
+given: one JSON line each with handle, spellings and code. Both files are mode 600 and refused inside the public repo;
+only counts are printed.
 
 `--coverage OUT.json` (the report is always printed to stdout) writes, per source_kind, counts and the months between
 the first and last event, with no text, name, handle, thread or exclusion reason; mode 600, and a path inside the public
@@ -84,15 +104,15 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-
-from ..privacy.detect import Contact, Detector
+from ..privacy.address import ADDRESS_REGIONS
+from ..privacy.detect import Contact, Detector, region_code
 from ..privacy.judge import (ASSUMED_DISPUTED_RATE, CHARS_PER_TOKEN, MODEL as JUDGE_MODEL, OUTPUT_TOKENS_PER_MESSAGE,
                              OUTPUT_TOKENS_PER_REQUEST, PANEL_MODELS, CappedClient, CostCapReached, Judge, Turn,
                              claude_judge, estimate_usd, panel_judge, prompt_sha256)
-from ..privacy.names import read_review, with_ticked
+from ..privacy.names import Finder, gliner_finder, propose_names, read_review, with_ticked, write_review
 from ..privacy.process import ConsentStatus, RecordOut, VaultItem, process
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
-from ..privacy.sensitive import Kind
+from ..privacy.sensitive import Kind, looks_like_credential
 from ..private_files import PublicRepoError, write_private
 from .chat_exclusions import CHAT_SOURCES, ChatExclusions, ExclusionError, load_chat_exclusions
 from .coverage import Coverage, check_path, write_report
@@ -216,7 +236,34 @@ def _estimate_line(mode: str, turns: dict[int, Turn], threads: list[list[int]]) 
             f"holds back each request's worst case (up to ${worst:.2f}, times --judge-workers), so set it that much higher.")
 
 
-def main(argv: list[str] | None = None, *, client: Any = None) -> int:
+def _propose_names(raw: list[RawRecord], path: Path, *, finder: Finder | None) -> bool:
+    """Write the tick list from the messages the import would keep; False, after saying why, when the model cannot run."""
+    try:
+        found = propose_names([r.body for r in raw if not looks_like_credential(r.body)], finder or gliner_finder())
+    except ImportError:
+        print("error: --propose-names needs the name model, which is not installed: in core/, run "
+              "`uv pip install -e '.[names]'`; nothing written", file=sys.stderr)
+        return False
+    except Exception as exc:  # a model's error text can quote the message it was reading
+        print(f"error: the name model failed ({type(exc).__name__}); nothing written", file=sys.stderr)
+        return False
+    write_review(found, path)
+    print(f"{len(found)} proposed names written to {path}", file=sys.stderr)
+    return True
+
+
+def _write_codes(contacts: list[Contact], pseudonyms: Pseudonymiser, path: Path) -> None:
+    """One row per person, by identity as `process` codes them. To a file only: it undoes the pseudonyms."""
+    people: dict[str, dict] = {}
+    for c in contacts:
+        row = people.setdefault(c.identity, {"handle": c.handle, "spellings": [], "code": pseudonyms.for_identity(c.identity)})
+        row["spellings"] += [a for a in c.aliases if a not in row["spellings"]]
+    data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in people.values())
+    write_private(path, data.encode("utf-8"), replace=True)
+    print(f"{len(people)} codes written to {path}", file=sys.stderr)
+
+
+def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m splinter.ingestion", description=__doc__.split("\n")[0])
     ap.add_argument("--source", required=True, choices=SOURCES)
     ap.add_argument("--input", required=True, type=Path)
@@ -235,11 +282,21 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     ap.add_argument("--names", type=Path, action="append", default=[], metavar="REVIEW",
                     help="a ticked names list (privacy.names.write_review); repeatable. Hides people who are only talked about: "
                          "without it, only the people of the conversations themselves are known by name")
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--region", action="append", default=[], dest="regions", type=region_code, metavar="CC",
+                    help="ISO country code whose local phone numbers and street addresses are hidden; repeatable, stated on "
+                    f"every run. Address patterns exist for {', '.join(ADDRESS_REGIONS)}")
+    ap.add_argument("--addresses-stay-readable", action="store_true",
+                    help="import although a --region has no street-address pattern, and only warn")
+    stop = ap.add_mutually_exclusive_group()
+    stop.add_argument("--propose-names", type=Path, metavar="FILE", help="write the names a model finds, to tick for --names, "
+                      "and stop (no --out; needs the `names` extra)")
+    stop.add_argument("--codes-out", type=Path, metavar="FILE", help="write which code each person is given (handle, "
+                      "spellings, code; mode 600) and stop (no --out)")
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--vault-out", type=Path)
     ap.add_argument("--coverage", type=Path, help="write the aggregate date-coverage report here (mode 600, outside the public repo)")
     ap.add_argument("--key-file", type=Path, default=os.environ.get("SPLINTER_PSEUDONYM_KEY_FILE"))
-    ap.add_argument("--judge", required=True, choices=("claude", "panel", "none"),
+    ap.add_argument("--judge", choices=("claude", "panel", "none"),
                     help="who decides which Owner Records are sensitive: claude (the context judge reads each thread; sends "
                     "consented, credential-free, pseudonymised text to Anthropic), panel (two Claude models read each thread "
                     "and a third settles where they differ) or none (the word list); stated on every run")
@@ -255,6 +312,16 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
 
     source = args.source
     gmail, chat = source == "gmail", source in CHAT_SOURCES
+    listing = args.propose_names or args.codes_out
+    if listing:
+        if args.out or args.vault_out or args.coverage or args.judge not in (None, "none"):
+            ap.error("--propose-names and --codes-out write only their list: no --out, --vault-out, --coverage or judge")
+        args.judge = "none"
+    else:
+        missing = [f for f, v in (("--out", args.out), ("--judge", args.judge), ("--region", args.regions)) if not v]
+        if missing:
+            ap.error(f"the following arguments are required: {', '.join(missing)}")
+    args.regions = tuple(dict.fromkeys(args.regions))
     if gmail and not args.owners:
         ap.error("--owner-address is required for --source gmail")
     if not gmail and args.owners:
@@ -277,7 +344,7 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
         ap.error(f"--counterpart-consent is required for --source {source} (none, context-only or full: what the Counterparts agreed to)")
     if not chat and args.counterpart_consent is not None:
         ap.error(f"--counterpart-consent applies only to whatsapp, instagram, linkedin and calls, not {source}")
-    if args.key_file is None:
+    if args.key_file is None and not args.propose_names:
         ap.error("--key-file (or SPLINTER_PSEUDONYM_KEY_FILE) is required")
     if args.judge != "none":
         if not args.judge_estimate and (args.judge_max_cost_usd is None or not args.judge_max_cost_usd > 0):
@@ -291,13 +358,24 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     except (KeyError, ValueError, OSError):
         ap.error(f"--tz {args.tz!r} is not an IANA time zone")
     for flag, path in (("--out", args.out), ("--vault-out", args.vault_out), ("--coverage", args.coverage),
-                       ("--judge-replies", args.judge_replies)):
+                       ("--judge-replies", args.judge_replies), ("--propose-names", args.propose_names),
+                       ("--codes-out", args.codes_out)):
         if path is None:
             continue
         try:
             check_path(path)
         except PublicRepoError as exc:
             ap.error(f"{flag}: {exc}")
+    if args.propose_names and args.propose_names.exists():
+        ap.error("--propose-names: the file exists and may be ticked; name a new one")
+    bare = [r for r in args.regions if r not in ADDRESS_REGIONS]
+    if bare and not listing:
+        why = f"no street-address pattern for region {', '.join(bare)}: street addresses there would stay readable"
+        if not args.addresses_stay_readable:
+            print(f"error: {why} (patterns exist for {', '.join(ADDRESS_REGIONS)}); nothing written. "
+                  "--addresses-stay-readable imports all the same", file=sys.stderr)
+            return 2
+        print(f"warning: {why}", file=sys.stderr)
     chat_exclusions: ChatExclusions | None = None
     if chat:
         try:
@@ -327,7 +405,7 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
             print(f"error: the Claude client could not start ({type(exc).__name__}); nothing written", file=sys.stderr)
             return 2
 
-    pseudonyms = Pseudonymiser(Path(args.key_file).read_bytes())
+    pseudonyms = None if args.propose_names else Pseudonymiser(Path(args.key_file).read_bytes())
     owners = frozenset(a.strip().lower() for a in args.owners) if gmail else frozenset(h.strip() for h in args.handles)
     parser = {"gmail": lambda: GmailMboxParser(exclusions=load_exclusions(args.exclude) if gmail else None),
               "elicitation": ElicitationParser, "whatsapp": WhatsAppParser, "instagram": InstagramParser,
@@ -370,6 +448,12 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
               "(a misspelt name would import the chat it was meant to leave out)", file=sys.stderr)
         return 2
 
+    if args.propose_names:
+        if args.counterpart_consent == "none":  # the import drops their messages, so their words are not read here either
+            raw = [r for r in raw if r.author_role == "owner"]
+        if not _propose_names(raw, args.propose_names, finder=finder):
+            return 2
+        return 0 if not report.failed else 1
     if source == "linkedin":
         cov.chats = len({r.thread_ref for r in raw if r.source_kind == "linkedin_message"})  # conversations kept
     if chat:
@@ -383,7 +467,10 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
                 if gmail else [Contact(h) for h in counterparts])
     consent = {c.identity: args.counterpart_consent for c in contacts} if chat else {}
     contacts = with_ticked(contacts, ticked)
-    detector = Detector(contacts, own_profiles=args.owner_profile)
+    if args.codes_out:
+        _write_codes(contacts, pseudonyms, args.codes_out)
+        return 0 if not report.failed else 1
+    detector = Detector(contacts, phone_regions=args.regions, own_profiles=args.owner_profile)
     identity = {c.handle: c.identity for c in contacts}
     if args.judge_estimate:
         turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent)

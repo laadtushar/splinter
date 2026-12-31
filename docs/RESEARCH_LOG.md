@@ -2023,3 +2023,11 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - CONSIDERED, not changed: the start from a base model, the number of passes, short replies, two replies to choose from, codes in place of names. The evidence found is no better than what each rests on.
 - OPEN: a message that one of the three models calls private and the others do not stays readable to friends. No person has checked such messages. Letting any one model decide would lock away at most the disputed share, 1.4% of the messages in the reading of 2026-12-24 [Certain: 484 of 35,322]; it is not known how many of them are private.
 - CORRECTED: 22 sentences in the README, the guides, the requirements and the design notes that still said "pre-registered", "posted" or "not built", found by a search of every document and checked one by one.
+
+## 2026-12-31: the import asks which countries the person's messages come from (#248)
+
+- FOUND [Certain: read]: phone numbers and street addresses were looked for in Indian and British form only. For somebody elsewhere they would have stayed readable without a warning.
+- BUILT [Certain: tests on invented text]: `--region CC` on every import and on the export that makes W1's training text. Addresses are known for GB, IN, US and ES; any other country stops the import unless the person accepts that street addresses stay readable. Numbers shorter than ten digits are kept for a named country, because Spanish ones have nine.
+- BUILT: `--propose-names` writes the list of names for a person to tick, `--codes-out` writes which code each person was given. Both files are private, and only counts are printed.
+- UNCHANGED [Certain: the same result on the synthetic chats]: what is found with IN and GB, which is what this study's import uses.
+- NOT CHECKED: the US and Spanish forms on real messages; the name model itself, which is not installed here.

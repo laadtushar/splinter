@@ -31,7 +31,7 @@ echo '[]' > try/exclusions.json
 ```
 
 ```bash
-uv run --no-sync python -m splinter.ingestion --source whatsapp --input try/chats --owner-handle "Owner Synth" --tz Asia/Kolkata --exclude try/exclusions.json --counterpart-consent context-only --out try/records.jsonl --vault-out try/vault.jsonl --key-file try/pseudonym.key --judge none
+uv run --no-sync python -m splinter.ingestion --source whatsapp --input try/chats --owner-handle "Owner Synth" --tz Asia/Kolkata --exclude try/exclusions.json --counterpart-consent context-only --out try/records.jsonl --vault-out try/vault.jsonl --key-file try/pseudonym.key --judge none --region IN --region GB
 ```
 
 The web pages: `cd web && pnpm install --frozen-lockfile && pnpm test` (`web/README.md`). A Twin that answers needs accounts with Supabase, Google Cloud, Vercel, Resend and Anthropic: `deploy/README.md`. Nothing in this repo runs a whole Twin on one computer.
@@ -43,8 +43,8 @@ Check these before you use real messages. Where one does not hold, the code give
 | Assumption | Where | If it does not hold |
 |---|---|---|
 | The person writes English or romanised Hindi | `twin/templates/*.txt`, the search words in `twin/expand.py`, the word lists in `twin/leak.py` and `privacy/sensitive.py` | Change those texts. A configuration file cannot: it holds the person's names, limits, notice and budget, not the prompts |
-| Phone numbers are Indian or British, or are written with a country code | `privacy/detect.py`, `phone_regions` | A local number of another country can stay readable. Add the region |
-| Addresses hold a British postcode or an Indian PIN code | `privacy/address.py` | Other addresses stay readable |
+| Local phone numbers belong to the countries you name with `--region` (numbers written with a country code are found anyway) | `privacy/detect.py`, `phone_regions` | A local number of an unnamed country can stay readable. Name every country that occurs |
+| Addresses hold a British postcode, an Indian PIN code, a US state code and ZIP, or a Spanish postal code and place name, of a country you name with `--region` | `privacy/address.py` | Other addresses stay readable. The import stops for a `--region` without a pattern unless you pass `--addresses-stay-readable`. The US and Spanish patterns have been tried on invented text only |
 | Sensitive messages are found by `--judge claude` or `panel` | `ingestion/cli.py` | `--judge none` uses the word list, which reads English and Hinglish only |
 | Exports have the English names that WhatsApp, Instagram and LinkedIn give them | `ingestion/parsers/` | The import stops, or counts the lines it could not read |
 
@@ -53,7 +53,7 @@ Check these before you use real messages. Where one does not hold, the code give
 - **Consent and ethics.** An agreement with every person whose messages you use, an ethics opinion, a data protection assessment, the notices. `docs/research/legal-pii.md`, `docs/research/ethics-review-routes.md`, `docs/ethics/README.md`.
 - **A private place for the data**, with the exclusion file (`ingestion/chat_exclusions.py`) and a record of who agreed to what.
 - **The questions.** Decision questions (200 kept for the test, 60 with reasons for training), 60 opinion prompts, the interviewer's brief, the attitude items, and the questions about the past. Ours are about one person's life, so they are not published. Their number and kinds are in `docs/research/preregistration-draft.md`; the questionnaires we did not write are named there with their sources.
-- **The list of names** that the privacy step cannot know (`privacy/names.py` proposes, a person ticks). There is no command for it yet, nor one that prints which code a person was given (tracked in the issues).
+- **The list of names** that the privacy step cannot know. Run the import command with `--propose-names names.md` in place of `--out` and `--vault-out`, tick each real person in the file, and import with `--names names.md`. It needs a name model: `uv pip install -e '.[names]'` in `core/`, downloaded once. To see which code each person was given, run it with `--codes-out codes.jsonl` in the same way. Both files hold real names: keep them in your private place.
 
 ## What it takes
 

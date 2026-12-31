@@ -75,7 +75,7 @@ def _run(tmp_path: Path, *argv: str, client=None, consent="context-only", chats=
              "cov": tmp_path.parent / f"{tmp_path.name}-coverage.json"}
     code = main(["--source", "whatsapp", "--input", str(_chats(tmp_path, chats)), "--owner-handle", "Owner A", "--tz", TZ,
                  "--exclude", str(excl), "--counterpart-consent", consent, "--out", str(paths["out"]),
-                 "--vault-out", str(paths["vault"]), "--coverage", str(paths["cov"]), "--key-file", str(key), *argv],
+                 "--vault-out", str(paths["vault"]), "--coverage", str(paths["cov"]), "--key-file", str(key), "--region", "IN", "--region", "GB", *argv],
                 client=client)
     rows = {k: [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() and k != "cov" else None
             for k, p in paths.items()}
