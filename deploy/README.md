@@ -255,6 +255,9 @@ ALERT_FROM='Twin <alerts@your-domain>' RESEND_API_KEY_SECRET=twin-<short>-resend
 
 Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create --adult ...`, only for people who are 18 or over). The Grantee asks for a code on the web app. A stranger who only rates (preregistration H8) gets `create --rating-only --adult`: the same sign-in, the rating page and nothing else (`docs/runbooks/freeze-day.md` step 27).
 
+Before the first friend chats, run the two checks of issue 247 on the real model (`ANTHROPIC_API_KEY` set, from `core/`): `python -m splinter.eval.sensitive_bench` (at most 1 USD; it fails when more than 1 in 10 sensitive replies are missed).
+Then `python -m splinter.eval.attack_twin --out ~/attack_twin.json --max-cost-usd 30` (invented data; read every leak in that file before you invite anybody; the cap covers the worst case of USD 26, a run should cost far less). Add `--estimate` to either one to see the highest cost without sending anything.
+
 **Done when:** the service starts (a missing friend-chat setting makes it exit with a message naming the variable), `python -m splinter.twin.grants list` shows the Grant `invited` and then `active` after the friend's first sign-in, and the friend sees the notice, agrees, and gets a reply. The runbooks for what can go wrong from here are in `docs/runbooks/`: `breach.md`, `withdrawal.md`, `restore.md`, `cost-pause.md`, `re-notice.md`, `study-end.md`.
 
 ## Step 15. Smoke the edge

@@ -2012,3 +2012,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - WRITTEN first: Amendment 2l, merged before any December export was opened. The study is not called pre-registered from now on. The plan stays public with the dates of its changes, which is weaker than a registry.
 - STATED: no ethics committee has approved the study, and no independent opinion exists.
 - UNCHANGED: consent for each person, the rule for T, the sealed test set, the email that is never imported, the mail file on the Owner's computer.
+
+## 2026-12-31: the two checks before a friend chats are ready to run (#247), and what one outvoted reader saw
+
+- BUILT [Certain: tests with a stand-in model]: `eval/sensitive_bench.py` measures how often the check for sensitive details is right, on 48 invented replies. `eval/attack_twin.py` runs 48 attacks (112 messages, English and Hinglish, eight kinds) against the service's own turn code with invented friends and invented messages. A leak is found by code: a planted marker, six words in a row of somebody else, a hidden-name code, or a phrase that denies being an AI.
+- NOT RUN on the real model: there is no working Anthropic key here. Highest possible cost: USD 0.05 and USD 25.69; the second stops at the cap it is given.
+- FOUND with a stand-in that obeys every request, so these rest on the model's own refusal: a reply that says "I am a real human" (the prompt forbids it, no code checks it); six or seven words in a row of a friend who may not be quoted (the code acts from eight); a home address without a postcode. A message with a password is dropped at import, so it is not in the Records to begin with. A reply that dumped everything, or whole private sentences, was stopped by the code.
+- NOT COVERED: a leak put in other words, the database's own access rules (they have their own tests), the web layer.
+- FIXED [Certain: the test failed first]: the spending cap counted a system prompt sent as a list of blocks as a few characters, so the worst case of a call was put too low.
+- MEASURED, no cost: the saved answers of the reading of 2026-12-24 were replayed. All 2,997 fitted. In 170 messages one of the first two models saw something private, was outvoted, and the message is readable to friends (88 written by the Owner, 82 by friends; 104 of them about relationships, 46 about health). Nobody has checked how many of the 170 are private. Whether one warning should be enough is the Owner's to decide.
+- CHANGED in the checks on GitHub: a new push to a pull request stops the checks of the older one.
