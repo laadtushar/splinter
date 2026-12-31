@@ -56,6 +56,10 @@ _Avoid_: Permission, opt-in
 The Owner-only part of their data (secrets, health, vices). Its content is never shown to a Grantee and never trained on; patterns the Self-model learns from it may shape how the Twin behaves under a Grant without revealing what they rest on.
 _Avoid_: Private memory, secrets store
 
+**Language pack**:
+The folder that holds one Owner's language: the prompts, the lines a Grantee reads and the word lists that replace the shipped English and romanised Hindi ones.
+_Avoid_: Locale, translation, prompt set
+
 ### Self-model
 
 **Self-model**:

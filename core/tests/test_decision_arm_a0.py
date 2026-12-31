@@ -13,6 +13,7 @@ from splinter.eval import arm_a0
 from splinter.eval import decision_runner as dr
 from splinter.eval import decisions as d
 from splinter.eval import elicitation_arms as ea
+from splinter.twin.prompts import BundledPromptTemplates
 from splinter.voice import generate as vg
 from test_arm_a0 import GOOD_BIO, sealed_bio
 from test_eval_decisions import _files
@@ -36,7 +37,7 @@ class FakeText:
 
 def ctx_for(bio, adapter=None, text=None):
     gen = vg.LocalGenerator("/models/Qwen3-4B-Base", adapter, backend=text or FakeText())
-    return ea.build_arm("A0", SimpleNamespace(config=SimpleNamespace(owner_id="o"), generator=gen), bio=bio)
+    return ea.build_arm("A0", SimpleNamespace(config=SimpleNamespace(owner_id="o"), generator=gen, templates=BundledPromptTemplates()), bio=bio)
 
 
 def run(tmp_path, ctx):
@@ -55,7 +56,7 @@ def test_a0_sends_the_bio_the_as_of_and_the_decision_message_and_records_them(tm
     assert summary.written == 3 and summary.failed == 0 and text.sampled == 15 and len(text.scored) == 6
     system = arm_a0.system_text(bio, AS_OF, arm_a0.DECISION_INSTRUCTION)
     assert system.endswith("As-of date: 2026-01-15\n\nDescription:\n" + GOOD_BIO) and arm_a0.INSTRUCTION not in system
-    message = dr.render_decision(dr.BundledPromptTemplates().get("o", "decision").text, items[0])
+    message = dr.render_decision(BundledPromptTemplates().get("o", "decision").text, items[0])
     assert text.prompts[0] == vg.render_prompt([{"type": "text", "text": system}], [{"role": "user", "content": message}])
     for r in dr.load_rows(out):
         assert r["generator"]["adapter_sha256"] is None and r["choice"] == "B" and r["p_a"] == pytest.approx(0.5) and r["samples"] == ["B"] * 5

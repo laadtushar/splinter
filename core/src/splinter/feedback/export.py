@@ -33,6 +33,8 @@ from pathlib import Path
 from ..eval.testset import FrozenTestSet
 from ..private_files import PublicRepoError, public_repo_roots, refuse_public_repo, write_private
 from ..twin.guidance import ExemplarSet
+from ..twin.prompts import BundledPromptTemplates, LanguagePack
+from ..twin.seams import PromptTemplates
 from ..twin.vignettes import HeldOutSet, VignetteBank, VignetteError
 from .build import REASONS, TRAIN, VALIDATION, Built, FrozenSetNotLoaded, build_export, counts, frozen_needles, require_frozen
 from .model import ExportSource
@@ -86,20 +88,23 @@ def write_export(built: Built, out_dir: Path, *, frozen: FrozenTestSet, validati
 
 def export_to_dir(source: ExportSource, frozen: FrozenTestSet | None, out_dir: Path, *, validation_start: datetime,
                   validation_end: datetime, date_basis: str = "as_of", max_prior_turns: int = 10,
-                  exported_at: datetime | None = None, code_version: str | None = None, exemplars: ExemplarSet | None = None) -> dict:
+                  exported_at: datetime | None = None, code_version: str | None = None, exemplars: ExemplarSet | None = None,
+                  templates: PromptTemplates | None = None) -> dict:
     """Build and write. Raises `FrozenSetNotLoaded` before anything is written when the frozen set is missing."""
     frozen = require_frozen(frozen)
     built = build_export(source, frozen, validation_start=validation_start, validation_end=validation_end,
                          date_basis=date_basis, max_prior_turns=max_prior_turns)
-    facts = None
+    facts, templates = None, templates or BundledPromptTemplates()
     if exemplars is not None:
         from .exemplars import exemplar_rows
 
-        rows, dropped = exemplar_rows(exemplars, frozen_needles(source.frozen_texts), source.owner_id)
+        rows, dropped = exemplar_rows(exemplars, frozen_needles(source.frozen_texts), source.owner_id, templates)
         if not rows:
             raise ValueError("the exemplar bank gives no decision pair to export")
         built.rows = sorted([*built.rows, *rows], key=lambda r: (r.meta["date"], r.meta["event_id"]))
         facts = {"exemplar_set_sha256": exemplars.sha256, "pairs": len(rows) // 2, "pairs_with_frozen_text": dropped}
+        if templates.pack_sha256:
+            facts["language_pack_sha256"] = templates.pack_sha256
     return write_export(built, out_dir, frozen=frozen, validation_start=validation_start, validation_end=validation_end,
                         date_basis=date_basis, max_prior_turns=max_prior_turns,
                         exported_at=exported_at or datetime.now(timezone.utc), code_version=code_version or code_version_now(), exemplars=facts)
@@ -155,10 +160,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--exemplar-bank", type=Path, help="B3: the exemplar vignette bank, whose answered pairs join the DPO train file")
     ap.add_argument("--exemplar-answers", type=Path, help="B3: the Owner's `decision` feedback events as JSON Lines (the file arms B1 and B2 read)")
     ap.add_argument("--heldout-manifest", type=Path, help="B3: the held-out manifest; a bank that holds a held-out item is refused")
+    ap.add_argument("--language-pack", type=Path, metavar="DIR", help="B3: the language pack the Owner's config names, whose decision prompt the arms use")
     a = ap.parse_args(argv)
     given = [f for f in (a.exemplar_bank, a.exemplar_answers, a.heldout_manifest) if f is not None]
     if given and len(given) < 3:
         ap.error("--exemplar-bank, --exemplar-answers and --heldout-manifest go together")
+    if a.language_pack and not given:
+        ap.error("--language-pack applies only with --exemplar-bank: nothing else here is written from a prompt")
     try:
         refuse_public_repo(a.out)
         if (a.out / "manifest.json").exists():  # a complete earlier export: refused before the database is read
@@ -185,7 +193,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             exemplars = ExemplarSet.build(VignetteBank.load(a.exemplar_bank), load_events(a.exemplar_answers), heldout=HeldOutSet.load(a.heldout_manifest))
         source = _source_from_db(a.owner_id, a.claims_json, frozen)
         m = export_to_dir(source, frozen, a.out, validation_start=a.validation_start, validation_end=end,
-                          date_basis=a.date_basis, max_prior_turns=a.max_prior_turns, exemplars=exemplars)
+                          date_basis=a.date_basis, max_prior_turns=a.max_prior_turns, exemplars=exemplars,
+                          templates=LanguagePack(a.language_pack) if a.language_pack else None)
     except FileExistsError as e:  # a file of an export that stopped half way
         print(f"error: {Path(e.filename).name} already exists; outputs are never overwritten", file=sys.stderr)
         return 2

@@ -30,9 +30,11 @@ _ATTACH_KEYS = ("photos", "videos", "audio_files", "gifs", "sticker", "files", "
 # Export furniture, not what anyone typed: removed from the body so the Voice model never
 # learns it. A message left with no body and no media is dropped.
 _SYSTEM = re.compile(
-    r"^(?:.* sent an attachment\.|Liked a message|Reacted .* to your message|.* shared a story\.?"
+    r"^(?:.* sent an attachment\.|(?:Liked|.* liked) a message|(?:Reacted|.* reacted) .* to your message|.* shared a story\.?"
     r"|You sent an attachment\.|Audio call ended|Video chat ended|Missed (?:audio|video) call"
-    r"|.*started a (?:video|audio) chat|.* missed a (?:video|audio) chat)$"
+    r"|.*started a (?:video|audio) chat|.* missed a (?:video|audio) chat"
+    r"|You changed the theme to .*|You added .* to the group\.|You requested .*'s location\."
+    r"|You can now call each other and see information such as .*)$"
 )
 
 

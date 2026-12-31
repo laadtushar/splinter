@@ -38,15 +38,72 @@ The web pages: `cd web && pnpm install --frozen-lockfile && pnpm test` (`web/REA
 
 ## What the code assumes
 
-Check these before you use real messages. Where one does not hold, the code gives no warning.
+Check these before you use real messages. Unless the last column says that the import stops, nothing warns you when one does not hold.
 
 | Assumption | Where | If it does not hold |
 |---|---|---|
-| The person writes English or romanised Hindi | `twin/templates/*.txt`, the search words in `twin/expand.py`, the word lists in `twin/leak.py` and `privacy/sensitive.py` | Change those texts. A configuration file cannot: it holds the person's names, limits, notice and budget, not the prompts |
+| The person writes English or romanised Hindi | `twin/templates/*.txt` (the prompts, the search words, the lines a friend reads), the word lists in `twin/leak.py` and `privacy/sensitive.py` | Write a language pack and name it in the person's configuration file: "Another language" below. No code changes |
 | Local phone numbers belong to the countries you name with `--region` (numbers written with a country code are found anyway) | `privacy/detect.py`, `phone_regions` | A local number of an unnamed country can stay readable. Name every country that occurs |
+| The app that wrote the export was set to English | `ingestion/parsers/whatsapp.py`, `instagram.py` | What WhatsApp writes itself is left out in any language on an iPhone, and for photos, files and places on Android. Android's "message deleted" and Instagram's notices ("reacted to your message") are known in English only: in another language they stay, as if somebody had typed them. Look at the most repeated lines after the import |
 | Addresses hold a British postcode, an Indian PIN code, a US state code and ZIP, or a Spanish postal code and place name, of a country you name with `--region` | `privacy/address.py` | Other addresses stay readable. The import stops for a `--region` without a pattern unless you pass `--addresses-stay-readable`. The US and Spanish patterns have been tried on invented text only |
-| Sensitive messages are found by `--judge claude` or `panel` | `ingestion/cli.py` | `--judge none` uses the word list, which reads English and Hinglish only |
-| Exports have the English names that WhatsApp, Instagram and LinkedIn give them | `ingestion/parsers/` | The import stops, or counts the lines it could not read |
+| Sensitive messages are found by `--judge claude` or `panel` | `ingestion/cli.py` | `--judge none` uses the word list, which reads English and Hinglish only, or the language pack's with `--language-pack` |
+| Exports have the English names that Instagram and LinkedIn give their files and columns | `ingestion/parsers/` | The import stops, or counts the lines it could not read |
+
+## Another language
+
+A *language pack* is a folder with one person's texts and words. It stands beside their private configuration file, which names it:
+
+```toml
+[notice]
+language = "es"   # what you wrote the notice template in; the consent record states it
+
+[prompts]
+version = "ondina-prompts-v1"
+pack = "es"       # the folder, relative to this file
+sha256 = "..."    # the pack's own, printed by the command below
+```
+
+**`pack.toml`** (required) states the language and the words that the checks for sensitive messages look for:
+
+```toml
+language = "es"
+
+[replace]         # only these words
+health = ["depresión", "deprim*", "ataque de pánico"]
+secret = ["en secreto"]
+vice = ["borrach*"]
+intimate = ["mi novia", "mi novio"]
+religion_or_caste = ["católic*"]
+money_trouble = ["deuda*"]
+other_person = ["ella", "mi hermana", "mi primo"]   # words that show a draft is about somebody else
+
+[add]             # these beside the shipped ones
+password = ["contraseña"]                           # a message with a password next to this word is dropped
+```
+
+These are too short for real use: write every word the person and their friends use, slang too. The rules:
+
+- Every list must be there, under `[replace]` or `[add]`, with at least one word. A pack without them is refused, because the English lists would find next to nothing and say nothing about it. Only a pack in English or romanised Hindi (`en`, `hi-Latn`) may leave them out.
+- An entry is a plain word or phrase, not a pattern. It matches whole words, in any case and with or without accents. So leave out a word that is an ordinary word without its accent: `él` would match every `el`.
+- `*` at an end lets the word go on: `deprim*` finds "deprimida". A script written without spaces needs it at both ends: `*癌*`. In a script that writes vowels as signs, such as Devanagari, a word can also match the start of a longer one.
+
+**The texts** (optional) are files with the names of those in `core/src/splinter/twin/templates/`. Each replaces the shipped one; one you leave out stays the shipped English text, with no warning. Write at least `system`, `style`, `language`, `expand` (the search words; the shipped one asks for Latin letters), the four `retry` files, and every line a friend reads: `dodge`, `deferral`, `refusal`, `pause`, `conversation_pause`, `budget_pause`, `rating_notice`. Keep the marks the code fills in, such as `{scenario}`. In `system.txt` keep the last part, from the words `Answer format:` on, with its English field names. `decision.txt` must still ask for an answer that begins with A or B.
+
+Check the pack from `core/`. Done when it prints the language and the sha256, which goes into the configuration file; after any edit to the pack it is another one, and the service refuses to start until the file states it.
+
+```bash
+uv run --no-sync python -c "from splinter.twin.prompts import LanguagePack as P; p = P('/private/es'); print(p.language, p.pack_sha256)"
+```
+
+The live chat, the rating notice and the replays read the pack from the configuration file. Three commands read no configuration file, so give each of them `--language-pack /private/es`: `splinter.ingestion`, `splinter.voice.elicitation_export` and `splinter.feedback.export` (with `--exemplar-bank`). Without it they use the shipped words and texts, with no warning.
+
+What a pack does not change:
+
+- **Search.** The database splits text at spaces, does not know word forms and tells accents apart: "médica" does not find "médicas", nor "depresion" "depresión". The search by letter groups finds those two all the same. For Chinese, Japanese or Thai, which put no spaces between words, both find next to nothing, and only the search by meaning is left (BAAI/bge-m3, made for many languages; not measured here on any but the shipped two). Devanagari and other scripts with vowel signs lose the word search, because the question is cut at each sign.
+- **The checks for repeated wording** (the Vault index, another friend's words) count words between spaces, so they find nothing in a script without spaces.
+- **The instructions to the judges, the claim checker, the grader and the drafter of questions** stay English. They read any language, but were tried on English and romanised Hindi only.
+- **English that stays:** the web pages, the headings around the evidence in a prompt, "a" or "an" before the role that replaces a code name, and the study's registered prompts.
+- **The deployment.** `scripts/deploy_owner.sh` puts the configuration file on the service and not the folder, so a service with a pack refuses to start there. Getting the folder into the image or a mount is not built.
 
 ## What you write yourself
 

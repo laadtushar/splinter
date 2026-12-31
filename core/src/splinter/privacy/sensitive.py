@@ -11,6 +11,9 @@ real chat, not on the synthetic corpus these lists were written beside.
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Literal
 
 from .pseudonyms import PSEUDONYM
@@ -57,12 +60,86 @@ _PATTERNS: dict[Kind, re.Pattern[str]] = {
 
 _STRETCH = re.compile(r"(\w)\1{2,}")
 
+# --- another language's words (a language pack: `twin.prompts.LanguagePack`, docs/REPLICATE.md) ---------------------------------
+WORD_KINDS = (*KINDS_ORDER, "religion_or_caste", "money_trouble", "other_person", "password")
+"""Every list a pack states: the kinds above, the three of the leak check on a draft (`twin.leak`), and the words for "password"."""
+_SHIPPED_LANGUAGES = re.compile(r"(?:en|hi-latn)(?:-|$)", re.IGNORECASE)  # what the lists in this repository are written in
 
-def classify(text: str) -> tuple[Kind, ...]:
+
+def _plain(text: str) -> str:
+    """`text` with case, accents and the curly apostrophe left out, so that "DEPRESIÓN", "depresión" and "depresion" are one word. The vowel
+    signs of other scripts stay (combining class below 200): there they are letters, not accents."""
+    text = unicodedata.normalize("NFKD", text.replace("\u2019", "'")).casefold()
+    return unicodedata.normalize("NFC", "".join(c for c in text if unicodedata.combining(c) < 200))
+
+
+def _entry(entry: object) -> str:
+    """One plain word or phrase of a pack as a pattern over `_plain` text: whole words, any spacing between them. A `*` at an end lets the word go
+    on there ("deprim*"); a script written without spaces needs one at both ends ("*癌*"). ValueError on an entry that could not match as meant."""
+    word = _plain(entry).strip() if isinstance(entry, str) else ""
+    parts = word.strip("*").split()
+    if not parts or "*" in "".join(parts):
+        raise ValueError(f"{entry!r} is not a word or phrase (a * may stand only at its start or end)")
+    if _STRETCH.search(word):
+        raise ValueError(f"{entry!r} has one letter three times running, which is shortened in a message before it is read")
+    return ("" if word.startswith("*") else r"(?<!\w)") + r"\s+".join(map(re.escape, parts)) + ("" if word.endswith("*") else r"(?!\w)")
+
+
+@dataclass(frozen=True)
+class WordLists:
+    """Whose words the checks read: `SHIPPED` is the lists of this repository alone, as every check used them before there were packs."""
+
+    own: Mapping[str, re.Pattern[str]] = field(default_factory=dict)  # kind -> a pack's words
+    replaced: frozenset[str] = frozenset()  # kinds whose shipped list is not read
+
+    @classmethod
+    def of_pack(cls, language: str, add: Mapping[str, object], replace: Mapping[str, object]) -> WordLists:
+        """The lists a pack states: `replace` holds the kinds whose words stand alone, `add` those whose words join the shipped ones. ValueError when a
+        kind is missing, unless the shipped lists are in that language: in any other one they find next to nothing and say nothing about it."""
+        problems, own = [], {}
+        missing = [k for k in WORD_KINDS if k not in add and k not in replace]
+        if missing and not _SHIPPED_LANGUAGES.match(language):
+            problems.append(f"no word list for {', '.join(missing)}: the shipped lists are English and romanised Hindi and would not protect somebody who "
+                            f"writes {language!r}, so state each under [replace] or [add]")
+        for kind, entries in [*add.items(), *replace.items()]:
+            if kind not in WORD_KINDS:
+                problems.append(f"unknown word list {kind!r} (known: {', '.join(WORD_KINDS)})")
+            elif kind in own or (kind in add and kind in replace):
+                problems.append(f"{kind} is under both [add] and [replace]")
+            elif not isinstance(entries, list) or not entries:
+                problems.append(f"{kind} must be a list with at least one word")
+            else:
+                try:
+                    own[kind] = re.compile("|".join(map(_entry, entries)))
+                except ValueError as e:
+                    problems.append(f"{kind}: {e}")
+        if problems:
+            raise ValueError("; ".join(dict.fromkeys(problems)))
+        return cls(own, frozenset(replace))
+
+    def hit(self, kind: str, shipped: re.Pattern[str], text: str) -> bool:
+        """Whether `text` holds a word of `kind`; `shipped` is this repository's pattern for it."""
+        if kind not in self.replaced and shipped.search(text):
+            return True
+        return kind in self.own and bool(self.own[kind].search(_STRETCH.sub(r"\1", _plain(text))))
+
+    def beside_password(self, text: str) -> list[str]:
+        """The token before each of the pack's words for "password" and the four after it ("contraseña del wifi es ...")."""
+        if "password" not in self.own:
+            return []
+        plain = _plain(text)
+        near = [t for m in self.own["password"].finditer(plain) for t in (*plain[:m.start()].split()[-1:], *plain[m.end():].split()[:4])]
+        return [t for t in near if len(t) >= 6]
+
+
+SHIPPED = WordLists()
+
+
+def classify(text: str, words: WordLists = SHIPPED) -> tuple[Kind, ...]:
     """Every sensitive kind the text matches, in precedence order; empty if none.
     Stretched spellings ("drunkkkk") are squeezed first; doubled letters are kept."""
     text = _STRETCH.sub(r"\1", text)
-    return tuple(kind for kind, pattern in _PATTERNS.items() if pattern.search(text))
+    return tuple(kind for kind, pattern in _PATTERNS.items() if words.hit(kind, pattern, text))
 
 
 _URL_OR_EMAIL = re.compile(r"^(\w+://|www\.)|^[\w.+-]+@[\w-]+\.[\w.]+$")
@@ -81,7 +158,7 @@ def _class(c: str) -> str:
     return "u" if c.isupper() else "l" if c.islower() else "d" if c.isdigit() else "s"
 
 
-def looks_like_credential(text: str) -> bool:
+def looks_like_credential(text: str, words: WordLists = SHIPPED) -> bool:
     """A password-shaped token: 10+ characters once wrapping punctuation is stripped, no
     spaces, not a URL or email, both cases and a digit, and switching character
     class on at least 45% of steps (real words and promo codes switch far less). Also the
@@ -97,8 +174,8 @@ def looks_like_credential(text: str) -> bool:
     text = PSEUDONYM.sub("Person", text)
     if _NAME_SYMBOL_DIGITS.search(text):
         return True
-    for m in (m for rx in _NEAR_PASSWORD for m in rx.finditer(text)):
-        token = m.group(1).strip(_WRAP)
+    near = [] if "password" in words.replaced else [m.group(1) for rx in _NEAR_PASSWORD for m in rx.finditer(text)]
+    for token in (t.strip(_WRAP) for t in near + words.beside_password(text)):
         if not _URL_OR_EMAIL.search(token) and any(c.isalpha() for c in token) and any(c.isdigit() for c in token):
             return True
     lone = text.strip().strip(_WRAP)
@@ -106,8 +183,8 @@ def looks_like_credential(text: str) -> bool:
         kinds = [_class(c) for c in lone]
         if {"u", "l", "d"} <= set(kinds) and sum(a != b for a, b in zip(kinds, kinds[1:])) >= 4:
             return True
-    words = [w.strip(_WRAP) for w in text.split()]
-    for token in (part for w in words if not _URL_OR_EMAIL.search(w) for part in _JOINERS.split(w)):
+    tokens = [w.strip(_WRAP) for w in text.split()]
+    for token in (part for w in tokens if not _URL_OR_EMAIL.search(w) for part in _JOINERS.split(w)):
         token = token.strip(_WRAP)
         if len(token) < 10:
             continue
