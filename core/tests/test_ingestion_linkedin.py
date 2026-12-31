@@ -158,3 +158,31 @@ def test_missing_files_are_skipped(tmp_path):
     report, recs = _run(d)
     assert (report.parsed, report.failed) == (1, 0)
     assert recs[0].source_kind == "linkedin_comment"
+
+
+def _bodies(tmp_path: Path, *contents: str) -> list[str]:
+    rows = [_msg(f"conv-{i}", "Test Recruiter", "Test Owner", f"2024-05-0{i} 08:00:00 UTC", c) for i, c in enumerate(contents, 1)]
+    _write_csv(tmp_path / "messages.csv", [MSG_HEADER, *rows])
+    return [r.body for r in LinkedInParser().parse(tmp_path, frozenset(OWNER), LONDON)]
+
+
+def test_what_linkedin_adds_about_a_recommendation_is_nobodys_words(tmp_path):
+    link = "https://www.linkedin.com/in/example/edit/recommendation/write/"
+    got = _bodies(
+        tmp_path,
+        f"Ana sent you a recommendation\n\nReview Recommendation:\n{link}",
+        f"Ana Example sent you a recommendation.\n\nReview recommendation:\n{link}",
+        f"Hi Ben, would you write me a recommendation please?\n\nWrite Ana a recommendation:\n{link}",
+        f"<p>Hello Ben</p><p>Write Ana a recommendation:<br>{link}</p>",
+    )
+    assert got == ["Hi Ben, would you write me a recommendation please?", "Hello Ben"]
+
+
+def test_words_about_a_recommendation_that_a_person_typed_stay(tmp_path):
+    typed = (
+        "Ana sent you a recommendation",
+        "Review recommendation:\nhttps://example.com/a",
+        "Write Ana a recommendation: please do it today",
+        "Review recommendation:\nhttps://www.linkedin.com/in/example\nWhat do you think of it?",
+    )
+    assert _bodies(tmp_path, *typed) == list(typed)

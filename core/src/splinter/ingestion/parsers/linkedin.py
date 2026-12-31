@@ -19,6 +19,10 @@ Export quirks handled here:
 - SUBJECT is a conversation's subject, usually repeated on every row of it. It is put on its
   own line above the body only where it first appears or changes (in time order), so the
   same subject is not counted as typed text on every message.
+- LinkedIn writes the end of a message about a recommendation: "Write NAME a recommendation:" or
+  "Review recommendation:" and a link, the second under "NAME sent you a recommendation". That is
+  nobody's words, so it is taken off; a message with nothing else is left out. Only the English
+  wording is known.
 - FOLDER holds INBOX, ARCHIVE or nothing; none of these marks spam or sponsored mail, so no
   row is dropped on it.
 - ShareCommentary wraps each line of a multi-line post in quotes ('text."' / '""' / '"next'),
@@ -52,6 +56,12 @@ _BLOCK_END = re.compile(r"<br\s*/?>|</(?:p|div|li|ul|ol|h[1-6]|blockquote)\s*>",
 _LIST_ITEM = re.compile(r"<li(?:\s[^>]*)?>", re.IGNORECASE)
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")
 _BLANK_RUN = re.compile(r"\n{3,}")
+# The block LinkedIn adds itself. The link must be there: a person can type "Ana sent you a recommendation" too.
+_APP_BLOCK = re.compile(
+    r"(?:^|\n+)(?:[^\n]+ sent you a recommendation\.?\n+)?"
+    r"(?:Review recommendation|Write [^\n]+ a recommendation):\s*https?://(?:[\w-]+\.)*linkedin\.com/\S*\s*$",
+    re.IGNORECASE,
+)
 
 
 def _html_to_text(text: str) -> str:
@@ -134,7 +144,7 @@ class LinkedInParser:
             last_subject = ""
             for when, _line, row in sorted(items, key=lambda i: (i[0], i[1])):
                 subject = normalise_body(row.get("SUBJECT", ""))
-                body = _html_to_text(row.get("CONTENT", ""))
+                body = _APP_BLOCK.sub("", _html_to_text(row.get("CONTENT", "")))
                 new_subject = subject and subject != last_subject
                 last_subject = subject or last_subject
                 if not body:
