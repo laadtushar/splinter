@@ -2012,3 +2012,14 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - WRITTEN first: Amendment 2l, merged before any December export was opened. The study is not called pre-registered from now on. The plan stays public with the dates of its changes, which is weaker than a registry.
 - STATED: no ethics committee has approved the study, and no independent opinion exists.
 - UNCHANGED: consent for each person, the rule for T, the sealed test set, the email that is never imported, the mail file on the Owner's computer.
+- LOOKED AT, by name, size and date only: the Owner's Drive. None of the three December exports is there. The small daily Instagram files stay unopened; a full export holds the same messages.
+- CHECKED [Certain: on invented mail]: the program that takes the Owner's own words out of a mailbox. Mail to an excluded address, received mail and quoted text were left out. Not run on a real mailbox or on Windows by hand.
+
+## 2026-12-31: the import made ready, stale sentences corrected, and nine more decisions checked against the newest work
+
+- REHEARSED [Certain: tests on invented chats]: a full Instagram export after an old one. Only the new messages go to the models, and only chats already agreed to are read out of the export.
+- FOUND and fixed [Certain: the test failed first]: somebody who had changed their Instagram name since the last import would have lost their new messages without a word, because no consent is recorded under the new name. The import now stops and says which name it does not know. No stored message was affected: every stored chat was checked again, nothing was sent.
+- READ: 12 sources, rows 71 to 82 of `related-work.md`; nine new rows in `decision-evidence.md`. Two change the plan (Amendment 2m). A flat denial ("that never happened") would have passed H3a by the letter of Amendment 1h; it is now WRONG. The memorisation audit mixes secrets of different counts in one model, and those raise each other's reading (2610.20656), so its gate is strict and its number describes the audit model only.
+- CONSIDERED, not changed: the start from a base model, the number of passes, short replies, two replies to choose from, codes in place of names. The evidence found is no better than what each rests on.
+- OPEN: a message that one of the three models calls private and the others do not stays readable to friends. No person has checked such messages. Letting any one model decide would lock away at most the disputed share, 1.4% of the messages in the reading of 2026-12-24 [Certain: 484 of 35,322]; it is not known how many of them are private.
+- CORRECTED: 22 sentences in the README, the guides, the requirements and the design notes that still said "pre-registered", "posted" or "not built", found by a search of every document and checked one by one.

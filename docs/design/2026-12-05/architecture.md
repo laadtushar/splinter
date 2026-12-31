@@ -3,7 +3,7 @@
 > **Status (2026-12-21):** Built so far (core/src/splinter/**, supabase/migrations/**): Ingestion, Privacy `process`, the Record store (`records.*`), Access (`access.*` grants, consent records, sign-in hook, Owner CLI), Twin conversation (`/v1/ask`, `/v1/feedback`, `/v1/withdraw`, `/v1/review/*`, `/v1/grants/*`, `/v1/rating/*`, `/healthz`), the rating page for the study's raters, with rating-only Grants for strangers (`access.grant.kind`, `twin.rating_*`, web `/rate`), the learner seam (ADR 0006, with the learned-profile and reranker adapters and the decision arms B1 to B3) and parts of Evaluation. Voice exists offline only: training export, trainer, generator and memorisation audit. Not built: the Self-model beyond its sealed brief, Agency, Voice serving, Facts/Episodes, the Vault as a store. The text below is the 2026-12-05 design except where marked "Now:".
 
 ## Functional Requirements Summary
-Splinter builds a Twin of one Owner from their own data and answers, decides and writes as the Owner would As-of a date (docs/REQUIREMENTS.md FR-1…FR-8). v1: one Owner, cloud web app, closed testing group of Testers receiving autonomous Actions. v2: many Owners granting scoped access to Grantees. Every step feeds a pre-registered research study.
+Splinter builds a Twin of one Owner from their own data and answers, decides and writes as the Owner would As-of a date (docs/REQUIREMENTS.md FR-1…FR-8). v1: one Owner, cloud web app, closed testing group of Testers receiving autonomous Actions. v2: many Owners granting scoped access to Grantees. Every step feeds a research study with a public plan.
 
 ## Module Map
 | Module | One line | Subdomain | Deployment unit |
@@ -13,7 +13,7 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 | Record store | Pseudonymised Records, Facets, As-of retrieval under RLS | Core | Twin core (Python service) + Supabase |
 | Self-model | Evidence-linked Signatures, Relationship profiles, Decision ledger, As-of materialisation, briefs | Core | Twin core (only the sealed brief is built; behaviour guidance is the learner seam, ADR 0006) |
 | Twin conversation | Answers and Action decisions, disclosure, leak scan, Transcripts | Core | Twin core |
-| Evaluation | Pre-registered experiments on the production code path | Core | Twin core package, run offline |
+| Evaluation | Experiments fixed in a public plan, on the production code path | Core | Twin core package, run offline |
 | Access | Grants, consent records, `active_grant_facets()`, sign-in token hook; Facets are labels on Records and Role templates are not built | Core | SQL functions + Owner CLI (Python, `python -m splinter.twin.grants`) |
 | Agency | Channel adapters, Tester allowlist, Action log, stop-all | Supporting | Web (TypeScript, Vercel) (not built) |
 | Voice | Style LoRA training and serving | Generic | Voice server (GPU, vLLM) (not built). Now: offline LoRA training and generation on the Owner's laptop GPU or on Modal (Amendment 1l); no serving host |
