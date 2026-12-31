@@ -61,7 +61,7 @@ Estimates, not measurements, unless a source is named. Money: the training runs 
 
 ## The order
 
-1. Write and post your plan before you look at the test period. Ours is `docs/research/preregistration-draft.md`; its amendments record what was found to be missing, and when.
+1. Write your plan and make it public, best in a registry, before you look at the test period. Ours is public in this repository and not in a registry: `docs/research/preregistration-draft.md`; its amendments record what was found to be missing, and when.
 2. Import and check the messages (`python -m splinter.ingestion --help`; `docs/runbooks/gmail-import.md` for mail).
 3. Seal the test set and make the replies: `docs/runbooks/freeze-day.md`. Train the style adapter: `docs/runbooks/laptop-training.md`.
 4. Let friends in, collect the ratings, score them: `deploy/README.md`, then steps 21 to 27 of the freeze-day runbook.
