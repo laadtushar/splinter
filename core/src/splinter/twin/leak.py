@@ -17,7 +17,8 @@ The flags of §7's table (decided in #53):
   * `sensitive_third_party`: the draft puts health, sex life, religion or caste, or money trouble next to someone who is
     neither the Owner nor the Grantee. One regeneration without it, then the dodge. A word list, so it favours recall: a
     false hit costs one regeneration. It does not see a plain first name (the evidence holds Pseudonyms, not names). The
-    lists read Latin letters only, so a draft they pass is also asked of a model (`claimcheck.HaikuSensitiveChecker`).
+    shipped lists read Latin letters only, so a draft they pass is also asked of a model (`claimcheck.HaikuSensitiveChecker`);
+    a language pack brings its own (`words`).
   * `verbatim_other_friend`: the draft repeats a long run of words another friend wrote. Allowed and logged only.
   * `non_quotable_verbatim`: the same, where the Record is not quotable (its writer agreed to `context-only`). One
     regeneration, then the dodge.
@@ -37,7 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..privacy.pseudonyms import PREFIX
-from ..privacy.sensitive import classify
+from ..privacy.sensitive import SHIPPED, WordLists, classify
 from ..private_files import write_private
 from .config import OwnerConfig
 from .seams import GranteeLabel
@@ -221,15 +222,16 @@ _OTHER_PERSON = _any(r"he(?: is| was| has| had| got| took| told| said| can'?t| o
 _SENTENCE = re.compile(r"(?<=[.!?\n])\s+|\n+")
 
 
-def _sensitive_kinds(text: str) -> set[str]:
-    return ({"health", "intimate"} & set(classify(text))) | {k for k, p in _MORE_SENSITIVE.items() if p.search(text)}
+def _sensitive_kinds(text: str, words: WordLists) -> set[str]:
+    return ({"health", "intimate"} & set(classify(text, words))) | {k for k, p in _MORE_SENSITIVE.items() if words.hit(k, p, text)}
 
 
 def _is_other(author: str, grantee: GranteeLabel | None) -> bool:
     return author != "owner" and (grantee is None or canonical(author) != canonical(grantee.pseudonym))
 
 
-def sensitive_third_party(draft: str, grantee: GranteeLabel | None, evidence: Iterable[tuple[bytes, str, str]] = ()) -> tuple[bytes, ...] | None:
+def sensitive_third_party(draft: str, grantee: GranteeLabel | None, evidence: Iterable[tuple[bytes, str, str]] = (),
+                          words: WordLists = SHIPPED) -> tuple[bytes, ...] | None:
     """None when the draft has no such passage; else the ids of the evidence Records with the same categories (may be empty).
     A sentence counts with the one before it, so "met my cousin. depressed these days" is found. `evidence`: (id, author, text).
     `grantee` None: nobody in the draft but the Owner is the reader, so every named person is someone else."""
@@ -238,11 +240,11 @@ def sensitive_third_party(draft: str, grantee: GranteeLabel | None, evidence: It
     kinds: set[str] = set()
     for i, part in enumerate(parts):
         near = " ".join(parts[max(0, i - 1):i + 1])
-        if _OTHER_PERSON.search(near) or any(p != own for p in pseudonyms_in(near)):
-            kinds |= _sensitive_kinds(part)
+        if words.hit("other_person", _OTHER_PERSON, near) or any(p != own for p in pseudonyms_in(near)):
+            kinds |= _sensitive_kinds(part, words)
     if not kinds:
         return None
-    return tuple(dict.fromkeys(i for i, _, text in evidence if kinds & _sensitive_kinds(text)))
+    return tuple(dict.fromkeys(i for i, _, text in evidence if kinds & _sensitive_kinds(text, words)))
 
 
 def verbatim_other_friend(draft: str, grantee: GranteeLabel | None, evidence: Iterable[tuple[bytes, str, str]]) -> tuple[bytes, ...]:

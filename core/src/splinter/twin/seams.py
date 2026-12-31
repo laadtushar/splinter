@@ -19,6 +19,7 @@ from typing import Protocol, runtime_checkable
 
 from ..learners import Evidence, Grant, Guidance, Learner, OwnerId
 from ..privacy.process import RecordOut
+from ..privacy.sensitive import WordLists
 from ..store.retrieval import Line, RetrievedUnit, StyleCandidate
 from .caller import Caller, GrantCaller
 
@@ -56,6 +57,7 @@ class PromptTemplate:
     name: str
     text: str
     sha256: str  # recorded on every twin_turn
+    language: str = "en"  # what the text is written in (the consent record of a notice states it)
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,9 @@ class StylePool(Protocol):
 
 @runtime_checkable
 class PromptTemplates(Protocol):
+    words: WordLists  # the word lists of the same language, read by the leak check and the import
+    pack_sha256: str | None  # of the Owner's language pack; None for the shipped texts
+
     def get(self, owner_id: OwnerId, name: str) -> PromptTemplate: ...
 
 

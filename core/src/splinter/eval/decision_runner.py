@@ -69,7 +69,6 @@ from typing import Any, Protocol, TextIO
 from ..feedback.export import code_version_now
 from ..private_files import PublicRepoError, appending, read_rows, refuse_public_repo
 from ..twin.paid import paid_calls
-from ..twin.prompts import BundledPromptTemplates
 from ..twin.vignettes import MAX_FIELD_CHARS, CHOICES as OPTION_KEYS, HeldOutSet, VignetteError
 from . import arm_a0
 from . import elicitation_arms as ea
@@ -201,7 +200,7 @@ class ArmDecisionBackend:
         if ctx.spec.bio and ctx.generator.adapter_sha256 is not None:
             raise DecisionRunnerError("arm A0 is the untrained base model: it takes no adapter")
         self.ctx, self.caller, self.arm, self.targets = ctx, caller, ctx.arm, clen_targets
-        self.template = BundledPromptTemplates().get(ctx.service.config.owner_id, TEMPLATE_NAME)
+        self.template = ctx.service.templates.get(ctx.service.config.owner_id, TEMPLATE_NAME)
 
     def provenance(self) -> dict | None:
         return self.ctx.generator.provenance()

@@ -9,7 +9,7 @@ from ..ingestion.model import RawRecord, content_hash
 from .detect import Detector
 from .judge import Judge
 from .pseudonyms import Pseudonymiser, normalise_name
-from .sensitive import KINDS_ORDER, Kind, classify, looks_like_credential
+from .sensitive import KINDS_ORDER, SHIPPED, Kind, WordLists, classify, looks_like_credential
 
 ConsentStatus = Literal["none", "context-only", "full"]
 _PLACEHOLDER = {"phone": "<phone>", "email": "<email>", "address": "<address>"}
@@ -72,6 +72,7 @@ def process(
     write: Callable[[RecordOut], None],
     vault: Callable[[VaultItem], None],
     judge: Judge | None = None,
+    words: WordLists = SHIPPED,
 ) -> PrivacyReport:
     """Pseudonymise, apply Consent status and route sensitive content (FR-2.1 to 2.4).
 
@@ -83,7 +84,7 @@ def process(
     event), and in the Owner's professional writing such hits would move 121 of their own
     paragraphs into the Vault (docs/RESEARCH_LOG.md, 2026-12-06). The Owner's goes to `vault`, never to `write`; a
     Counterpart's is dropped, because it is their special-category data and the Owner cannot
-    consent for them.
+    consent for them. `words` are the word lists in use (a language pack's, for somebody who writes another language).
 
     `consent` is keyed by contact identity; a Counterpart with no entry is treated as "none".
     none → their messages are dropped (only the Owner's side remains); context-only → kept,
@@ -105,7 +106,7 @@ def process(
                 report.dropped_by_consent += 1
                 continue
             author, quotable, trainable = pseudonyms.for_identity(identity), status == "full", False
-        if looks_like_credential(r.body):
+        if looks_like_credential(r.body, words):
             report.dropped_by_rule += 1
             continue
         text = pseudonymise(r.body, detector, pseudonyms, report)
@@ -136,7 +137,7 @@ def process(
         return h
 
     for (r, author, quotable, trainable, text, thread), verdict in zip(kept, judged):
-        found = verdict if judge is not None else classify(r.body)
+        found = verdict if judge is not None else classify(r.body, words)
         kinds = tuple(k for k in KINDS_ORDER if k in found)
         if kinds and r.author_role != "owner":
             report.dropped_by_rule += 1

@@ -37,6 +37,7 @@ template = "You are talking to an AI, not to Tamsin. It is a stand-in built from
 [prompts]
 version = "halvorsen-prompts-v1"
 sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+# pack = "es"  # the folder of a language pack beside this file, for a person who does not write English or romanised Hindi; `sha256` must then be its own (docs/REPLICATE.md)
 
 [embedding]
 model = "BAAI/bge-m3"  # S9: set from the selection report's winner, then run `python -m splinter.store.embedding --swap`

@@ -1,6 +1,6 @@
 """The exemplar bank's decision pairs as DPO training rows, for arm B3 (pre-registration Amendment 1g item 7, Amendment 1t).
 
-The prompt is the decision runner's own (`twin/templates/decision.txt`), so B3 trains on the question it is later asked. Each pair
+The prompt is the decision runner's own (`twin/templates/decision.txt`, or the one of the Owner's language pack), so B3 trains on the question it is later asked. Each pair
 gives two rows, one per option order, and a completion is the letter alone: the letters are then balanced by construction and the
 only thing that separates chosen from rejected is the option's content. The Owner's reason is left out, because the rejected option
 has none and its absence would tell the two apart.
@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from datetime import timezone
 
 from ..twin.guidance import ExemplarSet
-from ..twin.prompts import BundledPromptTemplates
+from ..twin.seams import PromptTemplates
 from .build import TRAIN, Row, holds_frozen_text
 
 SOURCE = "decision"
@@ -27,11 +27,11 @@ def is_choice(row: Mapping) -> bool:
     return {row["chosen"][0]["content"], row["rejected"][0]["content"]} == set(LETTERS)
 
 
-def exemplar_rows(exemplars: ExemplarSet, needles: Sequence[str], owner_id: str) -> tuple[list[Row], int]:
+def exemplar_rows(exemplars: ExemplarSet, needles: Sequence[str], owner_id: str, templates: PromptTemplates) -> tuple[list[Row], int]:
     """(rows, pairs left out because their text holds a frozen test item's: `build.frozen_needles`)."""
     from ..eval.decision_runner import TEMPLATE_NAME, HeldOutItem, render_decision  # it imports the arms, which import this package's writer
 
-    template = BundledPromptTemplates().get(owner_id, TEMPLATE_NAME).text
+    template = templates.get(owner_id, TEMPLATE_NAME).text
     rows, dropped = [], 0
     for e in exemplars.items:
         pair = []

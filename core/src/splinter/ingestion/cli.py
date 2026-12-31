@@ -74,6 +74,10 @@ written.
 about. Without it Privacy knows by name only the people of the conversations themselves, and any other name stays unless the
 judge drops the message. A list with nothing ticked is refused, so an unreviewed one is not taken for a reviewed one.
 
+`--language-pack DIR` (every source) is the folder the Owner's config names under `[prompts] pack` (`twin.prompts.LanguagePack`), for
+somebody who does not write English or romanised Hindi: `--judge none` then reads its word lists, and a message with a password is
+found by its words. The pack's sha256 is printed, to compare with the config's.
+
 Two runs write a list for a person and stop: no Records, no judge, nothing sent, so they take no `--out`, `--judge` or
 `--region`. The source, input, exclusion and consent flags are those of the import, and what the import would not read
 (an excluded chat, a message with a credential, a Counterpart's messages with `--counterpart-consent none`) is not read.
@@ -112,8 +116,9 @@ from ..privacy.judge import (ASSUMED_DISPUTED_RATE, CHARS_PER_TOKEN, MODEL as JU
 from ..privacy.names import Finder, gliner_finder, propose_names, read_review, with_ticked, write_review
 from ..privacy.process import ConsentStatus, RecordOut, VaultItem, process
 from ..privacy.pseudonyms import Pseudonymiser, normalise_name
-from ..privacy.sensitive import Kind, looks_like_credential
+from ..privacy.sensitive import Kind, WordLists, looks_like_credential
 from ..private_files import PublicRepoError, write_private
+from ..twin.prompts import BundledPromptTemplates, LanguagePack
 from .chat_exclusions import CHAT_SOURCES, ChatExclusions, ExclusionError, load_chat_exclusions
 from .coverage import Coverage, check_path, write_report
 from .ingest import ImportReport, UnknownFormat, ingest
@@ -160,7 +165,7 @@ def _noop(_: object) -> None:
 
 
 def _kept_turns(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser,
-                consent: dict[str, ConsentStatus]) -> tuple[dict[int, Turn], list[list[int]]]:
+                consent: dict[str, ConsentStatus], words: WordLists) -> tuple[dict[int, Turn], list[list[int]]]:
     """What a judge is sent: the turn of every record Privacy keeps, by its index in `raw`, and each thread's
     indices in order.
 
@@ -173,7 +178,7 @@ def _kept_turns(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudon
             turns[i] = t[0]
             return [()]
 
-        process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=_noop, vault=_noop, judge=capture)
+        process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=_noop, vault=_noop, judge=capture, words=words)
     threads: dict[str, list[int]] = {}
     for i in turns:
         threads.setdefault(raw[i].thread_ref, []).append(i)
@@ -181,12 +186,12 @@ def _kept_turns(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudon
 
 
 def _judge_all(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser, consent: dict[str, ConsentStatus],
-               judge: Judge, cov: Coverage, stats: dict) -> dict[int, tuple[Kind, ...]]:
+               judge: Judge, cov: Coverage, stats: dict, words: WordLists) -> dict[int, tuple[Kind, ...]]:
     """The judge's verdict for every record Privacy keeps, by its index in `raw`, before anything is written.
 
     Turns are judged a whole thread at a time, as `process` does. Raises on any judge failure or on the spend
     cap; the caller writes nothing then."""
-    turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent)
+    turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, words=words)
     stats["messages_pending"] = len(turns)
     verdicts: dict[int, tuple[Kind, ...]] = {}
     for idx in threads:
@@ -236,10 +241,10 @@ def _estimate_line(mode: str, turns: dict[int, Turn], threads: list[list[int]]) 
             f"holds back each request's worst case (up to ${worst:.2f}, times --judge-workers), so set it that much higher.")
 
 
-def _propose_names(raw: list[RawRecord], path: Path, *, finder: Finder | None) -> bool:
+def _propose_names(raw: list[RawRecord], path: Path, *, finder: Finder | None, words: WordLists) -> bool:
     """Write the tick list from the messages the import would keep; False, after saying why, when the model cannot run."""
     try:
-        found = propose_names([r.body for r in raw if not looks_like_credential(r.body)], finder or gliner_finder())
+        found = propose_names([r.body for r in raw if not looks_like_credential(r.body, words)], finder or gliner_finder())
     except ImportError:
         print("error: --propose-names needs the name model, which is not installed: in core/, run "
               "`uv pip install -e '.[names]'`; nothing written", file=sys.stderr)
@@ -302,6 +307,8 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
                     "and a third settles where they differ) or none (the word list); stated on every run")
     ap.add_argument("--judge-max-cost-usd", type=float, help="spend cap for the judge on this run (required with --judge "
                     "claude or panel); a request that could pass it is not sent and nothing is written")
+    ap.add_argument("--language-pack", type=Path, metavar="DIR", help="the language pack the Owner's config names: its words decide with --judge none, "
+                    "and its words for \"password\" with any judge; without it the shipped English and romanised Hindi lists are used")
     ap.add_argument("--judge-workers", type=int, default=None, help="judge requests at once (--judge claude or panel; default 1)")
     ap.add_argument("--judge-replies", type=Path, metavar="FILE", help="save each judge reply here (no message text; "
                     "mode 600, outside the public repo), so a stopped run started again sends only what is missing; "
@@ -353,6 +360,14 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
             ap.error("--judge-workers must be at least 1")
     elif args.judge_max_cost_usd is not None or args.judge_workers is not None or args.judge_estimate or args.judge_replies:
         ap.error("--judge-max-cost-usd, --judge-workers, --judge-replies and --judge-estimate apply only with --judge claude or panel")
+    words = BundledPromptTemplates.words
+    if args.language_pack is not None:
+        try:
+            pack = LanguagePack(args.language_pack)
+        except ValueError as exc:
+            ap.error(f"--language-pack: {exc}")
+        words = pack.words
+        print(f"language pack {pack.language}, sha256 {pack.pack_sha256}", file=sys.stderr)
     try:
         tz = ZoneInfo(args.tz) if args.tz else ZoneInfo("UTC")
     except (KeyError, ValueError, OSError):
@@ -451,7 +466,7 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
     if args.propose_names:
         if args.counterpart_consent == "none":  # the import drops their messages, so their words are not read here either
             raw = [r for r in raw if r.author_role == "owner"]
-        if not _propose_names(raw, args.propose_names, finder=finder):
+        if not _propose_names(raw, args.propose_names, finder=finder, words=words):
             return 2
         return 0 if not report.failed else 1
     if source == "linkedin":
@@ -473,7 +488,7 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
     detector = Detector(contacts, phone_regions=args.regions, own_profiles=args.owner_profile)
     identity = {c.handle: c.identity for c in contacts}
     if args.judge_estimate:
-        turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent)
+        turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, words=words)
         print(f"{parser.source_kind}: parsed {report.parsed}, duplicate {report.duplicate}, failed {report.failed}",
               file=sys.stderr)
         print(_estimate_line(args.judge, turns, threads))
@@ -499,7 +514,7 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
 
         try:
             verdicts = _judge_all(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, judge=judge, cov=cov,
-                                  stats=stats)
+                                  stats=stats, words=words)
         except Exception as exc:  # fail closed: no verdict is guessed, nothing is written
             tally()
             why = f"spend cap: {exc}" if isinstance(exc, CostCapReached) else f"judge failed ({type(exc).__name__})"
@@ -523,7 +538,7 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
             vault_out.append(_row(x, extra) + "\n")
 
         rep = process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=write, vault=vault,
-                      judge=None if verdicts is None else _verdict(verdicts, i))
+                      judge=None if verdicts is None else _verdict(verdicts, i), words=words)
         written += rep.records_written
         vaulted += rep.vault_items
         cov.outcome(r.source_kind, written=rep.records_written, vault=rep.vault_items,
