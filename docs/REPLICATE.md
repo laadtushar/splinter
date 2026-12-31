@@ -46,7 +46,7 @@ Check these before you use real messages. Unless the last column says that the i
 | Local phone numbers belong to the countries you name with `--region` (numbers written with a country code are found anyway) | `privacy/detect.py`, `phone_regions` | A local number of an unnamed country can stay readable. Name every country that occurs |
 | Addresses hold a British postcode, an Indian PIN code, a US state code and ZIP, or a Spanish postal code and place name, of a country you name with `--region` | `privacy/address.py` | Other addresses stay readable. The import stops for a `--region` without a pattern unless you pass `--addresses-stay-readable`. The US and Spanish patterns have been tried on invented text only |
 | Sensitive messages are found by `--judge claude` or `panel` | `ingestion/cli.py` | `--judge none` uses the word list, which reads English and Hinglish only, or the language pack's with `--language-pack` |
-| Exports have the English names that WhatsApp, Instagram and LinkedIn give them | `ingestion/parsers/` | The import stops, or counts the lines it could not read |
+| Exports have the English names that Instagram and LinkedIn give their files and columns | `ingestion/parsers/` | The import stops, or counts the lines it could not read |
 
 ## Another language
 
