@@ -28,7 +28,7 @@ T = datetime(2026, 3, 1, tzinfo=timezone.utc)
 
 def record(n: int, *, author="owner", thread="Thread-aaaa", text=None, when=None) -> RecordOut:
     when = when or datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=n)
-    body = text or f"synthetic voice db message {n}"
+    body = text or f"synthetic voice db message {'first second third fourth fifth'.split()[n - 1]}"
     return RecordOut("whatsapp", when, author, thread, body, True, author == "owner", content_hash("whatsapp", thread, author, when, body))
 
 
@@ -75,7 +75,7 @@ def test_from_the_database_only_every_grants_facets_reach_the_set(world):
     ts = ex.build_training_set(src.records, src.grants, frozen(ids=["nothing-here"]), T)
     # G3 is revoked, so the scope is general+work intersect general = {general}; the work and Vault messages stay out
     assert ts.scope.facets == frozenset({"general"})
-    assert [e["messages"][-1]["content"] for e in ts.examples] == ["synthetic voice db message 2", "synthetic voice db message 5"]
+    assert [e["messages"][-1]["content"] for e in ts.examples] == ["synthetic voice db message second", "synthetic voice db message fifth"]
     assert [e["split"] for e in ts.examples] == ["train", "validation"]
     assert ts.pseudonyms == ["Pia-aaaa"] and ts.excluded["vault_facet"] == 1 and ts.excluded["facet_not_in_every_grant"] == 1
     narrower = ex.build_training_set(src.records, src.grants, frozen(ids=["nothing-here"]), T, ex.Settings(include_revoked_grants=True))

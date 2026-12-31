@@ -438,3 +438,32 @@ def test_parse_cutoff():
     for bad in ("2026-03-01T00:00:00", "march", "2026-13"):
         with pytest.raises(ex.ExportError):
             ex.parse_cutoff(bad)
+
+
+LETTER = "hi there, I got an offer to study at the university and would like to ask you a few questions"
+
+
+def test_a_letter_sent_to_many_people_is_one_example_and_short_replies_stay_as_often_as_they_were_sent():
+    many = [rec(f"copy{n}", n, thread=f"T-{n}", text=LETTER if n else "  " + LETTER.upper()) for n in range(4)]
+    short = [rec(f"ok{n}", 10 + n, thread=f"S-{n}", text="ok haan") for n in range(3)]
+    ts = build([*many, *short])
+    assert target_ids(ts) == [rid("copy0"), *(rid(f"ok{n}") for n in range(3))]  # the first copy, whatever the thread
+    assert ts.excluded["repeated_text"] == 3 and ts.n_records == 4 == len(ts.record_ids)
+
+
+def test_a_copy_is_still_the_context_of_the_message_after_it():
+    ts = build([rec("copy0", 0, thread="T-0", text=LETTER), rec("copy1", 1, thread="T-1", text=LETTER),
+                rec("next", 2, thread="T-1", text="any time this week works for me, thank you")])
+    assert target_ids(ts) == [rid("copy0"), rid("next")]
+    assert ts.examples[1]["context_ids"] == [rid("copy1")] and rid("copy1") in ts.record_ids
+
+
+def test_no_other_copy_takes_the_place_of_one_that_repeats_a_test_item(tmp_path):
+    test = [rec("a", thread="Test-a", when=T + timedelta(days=1), text=LETTER)]
+    mine = [rec(f"copy{n}", n, thread=f"T-{n}", text=LETTER) for n in range(3)] + [rec("o1", 9, text="something else that I wrote on that day"),
+                                                                                    rec("feb", thread="Feb-thread", when=T - timedelta(days=3))]
+    out = tmp_path / "out"
+    assert ex.main(["--out", str(out), *cli_inputs(tmp_path, records=mine, frozen_ids=("a",), extra=test)]) == 0
+    manifest, examples, _ = ex.load_training_dir(out)
+    assert [e["id"] for e in examples] == [rid("o1"), rid("feb")]
+    assert manifest["excluded_by_reason"]["same_text_as_test_item"] == 1 and manifest["excluded_by_reason"]["repeated_text"] == 2

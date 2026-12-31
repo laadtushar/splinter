@@ -10,6 +10,10 @@ of the item's rarest grams are scored (prefix filtering: sets that similar must 
 
 `earlier_copies` asks the same of the Records a reply may retrieve: a test item whose text an earlier Record of the Owner's already
 holds, word for word or nearly, is flagged too, because the arms with retrieval can hand it back and A0 cannot.
+
+`repeated` compares the training targets with one another (Amendment 2n): of a text of `MIN_WORDS` words or more sent several times,
+such as one letter to thirteen people, only the first is a target. "A sequence that is present 10 times in the training data is on
+average generated ~1000x more often than a sequence that is present only once" (arXiv 2202.06539).
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ MIN_WORDS = 5
 NGRAM = 5
 JACCARD = 0.5
 INSIDE = 0.8
+REPEAT = 0.8  # the Jaccard threshold of "Deduplicating Training Data Makes Language Models Better" (arXiv 2107.06499)
 BANDS = ((1, "1-4"), (MIN_WORDS, "5-9"), (10, "10-19"), (20, "20+"))
 
 
@@ -71,6 +76,32 @@ def compare(targets: Mapping[str, str], items: Sequence[TestItem]) -> Comparison
     return Comparison(removed, short, frozenset(_near({t: n for t, n in mine.items() if t not in removed}, theirs)))
 
 
+def _rarest(gs: set[str], share: float, seen_in: Mapping[str, int]) -> list[str]:
+    """The grams of `gs` of which a set must hold one if it is to share `share` of them: all but the most common ones."""
+    return sorted(gs, key=lambda g: (seen_in[g], g))[:len(gs) - math.ceil(share * len(gs)) + 1]
+
+
+def repeated(targets: Sequence[tuple[str, str]]) -> frozenset[str]:
+    """`targets`: (id, text) in time order. Ids of those of `MIN_WORDS` words or more that say what an earlier one said: the same
+    text, or at least `REPEAT` of all their grams shared with one that stays. Shorter ones repeat by nature and are left alone."""
+    mine = [(t, n, grams(n)) for t, n in ((t, normalise(text)) for t, text in targets) if len(n.split()) >= MIN_WORDS]
+    seen_in = Counter(g for _, _, gs in mine for g in gs)
+    texts: set[str] = set()
+    stay: list[set[str]] = []
+    holding: dict[str, list[int]] = defaultdict(list)  # gram -> the places in `stay` of the texts that have it among their rarest
+    again = set()
+    for t, n, gs in mine:
+        rare = _rarest(gs, REPEAT, seen_in)
+        if n in texts or any(len(gs & stay[k]) >= REPEAT * len(gs | stay[k]) for k in {k for g in rare for k in holding.get(g, ())}):
+            again.add(t)
+            continue
+        texts.add(n)
+        for g in rare:
+            holding[g].append(len(stay))
+        stay.append(gs)
+    return frozenset(again)
+
+
 def _near(mine: Mapping[str, str], theirs: Sequence[tuple[str, str]]) -> set[tuple[str, str]]:
     """The (id, item id) pairs of `MIN_WORDS` words or more that are near and not equal, over normalised texts."""
     long_items = [(i, n, grams(n)) for i, n in theirs if len(n.split()) >= MIN_WORDS]
@@ -79,21 +110,17 @@ def _near(mine: Mapping[str, str], theirs: Sequence[tuple[str, str]]) -> set[tup
         if len(n.split()) >= MIN_WORDS:
             by_text[n].append(t)
     seen_in = Counter(g for _, _, gs in long_items for g in gs)
-
-    def rarest(gs: set[str], share: float) -> list[str]:
-        return sorted(gs, key=lambda g: (seen_in[g], g))[:len(gs) - math.ceil(share * len(gs)) + 1]
-
     similar: dict[str, list[int]] = defaultdict(list)
     inside: dict[str, list[int]] = defaultdict(list)
     for k, (_, _, gs) in enumerate(long_items):
-        for g in rarest(gs, JACCARD):
+        for g in _rarest(gs, JACCARD, seen_in):
             similar[g].append(k)
-        for g in rarest(gs, INSIDE):
+        for g in _rarest(gs, INSIDE, seen_in):
             inside[g].append(k)
     near = set()
     for n, ids in by_text.items():
         gs = grams(n)
-        for k in {k for g in rarest(gs, JACCARD) for k in similar.get(g, ())} | {k for g in gs for k in inside.get(g, ())}:
+        for k in {k for g in _rarest(gs, JACCARD, seen_in) for k in similar.get(g, ())} | {k for g in gs for k in inside.get(g, ())}:
             item, other, hs = long_items[k]
             if other != n:
                 both = len(gs & hs)

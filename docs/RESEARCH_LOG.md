@@ -2061,3 +2061,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - TOGETHER with the countries (above): the list of proposed names also reads the pack's words for "password", so such a message is not shown to the name model [Certain: test].
 - TESTED end to end [Certain: `core/tests/test_second_person.py`]: an invented Spanish person in Spain is imported, frozen, replayed and scored with a configuration file and a pack, and no change in the code. The models are stand-ins; one frozen item is replayed. It fails without the pack or with the wrong country.
 - NOT DONE: getting the folder onto Cloud Run; a check of the judge or the claim checker in another language.
+
+## 2026-12-31: the stored messages were written again, and a text sent several times is one training example (Amendment 2n)
+
+- DONE [Certain: counted before and after]: the WhatsApp and Instagram messages were written again from the raw files with the reader of the entry "lines the app wrote". Records 33,734 to 33,374: 354 WhatsApp lines became empty messages, 193 of which were a second copy of a message in the other export and fell together with it, and 168 Instagram notices went. No "null" and no map link is left. Every privacy label was found again; nothing was judged and nothing was paid. One item left the Vault: a file's name, now an empty message.
+- FOUND [Certain: counted with the code of the rule]: of 14,592 messages and paragraphs of the Owner's that may be trained on, 313 of five words or more repeat an earlier one or nearly so. They hold 12,078 of 126,941 words (9.5%). On LinkedIn it is 131 of 652 messages and a third of the words: one letter to many people. In the two chat apps it is 16 of 10,013. This is before the friends' Grants and T narrow the set.
+- WHY IT MATTERS [Certain: read]: the memorisation audit passes on secrets inserted once, "as a real message is"; one letter was in the text up to 13 times. The training protocol of 18 December asked for the removal of such copies; Amendment 2i replaced that point and the removal was never built.
+- BUILT [Certain: tests, one of them against comparing every pair]: the export keeps the earliest copy (`overlap.repeated`). Shorter replies stay as often as they were sent. On the real messages it takes 1.6 seconds.
+- ALSO: the invented text for the trainer's check on Modal repeated itself, so it now has made-up words (`synthetic-verify-v2`). Results measured with the first version stand; they were about speed and memory.
+- READ: four papers, rows 83 to 86 of `related-work.md`.
+- NOT DONE: a comparison of a model trained with the copies and one without.

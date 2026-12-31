@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import string
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,7 +32,7 @@ FACET = "general"
 OWNER = "owner"
 COUNTERPART = "Pseudonym-0001"
 FROZEN_SHA = "f" * 64
-DATA_VERSION = "synthetic-verify-v1"
+DATA_VERSION = "synthetic-verify-v2"  # v2: no Owner message repeats another
 
 _THINGS = ["lantern", "kettle", "bicycle", "umbrella", "notebook", "teapot", "backpack", "ladder", "compass", "blanket", "radio", "puzzle"]
 _PLACES = ["the corner shop", "the old bridge", "the market", "the station", "the lake", "the library", "the garden", "the bakery"]
@@ -59,8 +60,13 @@ def _counterpart_text(rng: random.Random, repeat: int = 1) -> str:
     return " ".join(f"{rng.choice(_OPENERS)} the {rng.choice(_THINGS)} near {rng.choice(_PLACES)}?" for _ in range(repeat))
 
 
+def _made_up_word(rng: random.Random) -> str:
+    return "".join(rng.choices(string.ascii_lowercase, k=8))
+
+
 def _owner_text(rng: random.Random, repeat: int = 1) -> str:
-    return " ".join(f"{rng.choice(_OWNER_HEADS)} the {rng.choice(_THINGS)} is at {rng.choice(_PLACES)} {rng.choice(_OWNER_TAILS)}"
+    """Two made-up words in each sentence, so that no message repeats another: the export keeps only the first of those that do."""
+    return " ".join(f"{rng.choice(_OWNER_HEADS)} the {_made_up_word(rng)} {rng.choice(_THINGS)} is at {rng.choice(_PLACES)} {_made_up_word(rng)}"
                     for _ in range(repeat))
 
 

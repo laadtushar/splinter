@@ -110,3 +110,44 @@ def test_counts_hold_bands_classes_and_kinds_and_no_text():
     assert got["items_with_an_earlier_copy"]["n"] == 0
     assert ov.counts(targets, items, c, ["b"])["flagged_items"]["n"] == 2
     assert "bridge" not in str(got)
+
+
+def test_of_a_text_sent_several_times_only_the_first_is_kept():
+    letter = "Hi {}, I got an offer to study at the {} and would like to ask you a few questions about the course"
+    sent = [("first", letter.format("Person-abcdefgh", "University of Leeds")),
+            ("again", letter.format("Person-qrstuvwx", "University of  LEEDS")),  # another name and spacing: the same text
+            ("near", letter.format("Person-abcdefgh", "University of Bath")),  # one word changed
+            ("other", "Hi Person-abcdefgh, are you free on Sunday to look at the flat with me and my brother"),
+            ("ok1", "ok see you there"), ("ok2", "ok see you there"), ("ok3", "Ok see you there")]  # short: as often as they were sent
+    assert ov.repeated(sent) == {"again", "near"}
+    assert ov.repeated(sent[1:]) == {"near"}  # the first that is there stays, whichever it is
+    assert ov.repeated([]) == frozenset()
+
+
+def test_a_repeat_is_a_jaccard_of_four_fifths_or_more_with_a_text_that_stays():
+    base = "ab cd ef gh ij kl mn op"  # 19 distinct grams
+    assert len(ov.grams(base)) == 19
+    four, five = base + "αβγδ", base + "αβγδε"  # 19 of 23 and 19 of 24 grams shared: .83 and .79
+    assert ov.repeated([("a", base), ("b", four)]) == {"b"} and ov.repeated([("a", base), ("b", five)]) == frozenset()
+    chain = [("a", base), ("b", four), ("c", four + "εζηθ")]  # c is near b (.85), which left, and not near a (.70)
+    assert ov.repeated(chain) == {"b"}
+
+
+def test_the_repeats_found_are_those_of_comparing_every_pair():
+    rng = random.Random(3)
+    words = "we can meet near the old bridge at noon bring your blue folder please call me when train leaves tomorrow".split()
+    texts = [" ".join(rng.choices(words, k=rng.randint(3, 12))) for _ in range(120)]
+    for n in range(120, 260):
+        w = texts[rng.randrange(120)].split()
+        w[rng.randrange(len(w))] = rng.choice(words)
+        texts.append(" ".join(w))
+    stay, again = [], set()
+    for n, t in enumerate(texts):
+        g = ov.grams(t)
+        if len(t.split()) < ov.MIN_WORDS:
+            continue
+        if any(len(g & h) / len(g | h) >= ov.REPEAT for h in stay):
+            again.add(n)
+        else:
+            stay.append(g)
+    assert ov.repeated(list(enumerate(texts))) == again and 20 < len(again) < 140

@@ -64,7 +64,8 @@ def test_full_scale_export_hits_the_target_with_a_fake_tokenizer(cpt):
     assert s["max_example_tokens"] < 200 and s["n_train"] > 20_000 and s["n_validation"] > 0
     rows = vc.export_rows(s["files"])
     assert sum(vc.example_tokens(rows, count)) == s["train_tokens"]  # the reported total is a count of the files returned
-    assert s["files"] == vc.size_full_scale_export(count)["files"]  # deterministic
+    small = [vc.size_full_scale_export(count, vc.TARGET_TRAIN_TOKENS // 10)["files"] for _ in range(2)]
+    assert small[0] == small[1]  # deterministic, at every size
 
 
 def test_extrapolation_is_plain_arithmetic():
