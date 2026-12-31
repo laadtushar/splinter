@@ -3,7 +3,7 @@
 <p align="center">
   <b>A Twin of one person, built only from their own data.</b><br>
   It answers, remembers, decides and writes the way they would, <i>as of any date</i>,<br>
-  and the build is a pre-registered research study.
+  and the build is a research study with a plan fixed in public.
 </p>
 
 <p align="center">
@@ -62,7 +62,7 @@ flowchart TB
         TC["<b>Twin conversation</b><br/>answers · decide-action · leak policy"]
         SM["<b>Self-model</b><br/>Signatures · Decision ledger<br/>Decision models"]
         RS["<b>Record store</b><br/>As-of retrieval · Facts/Episodes<br/>leak_check"]
-        EV["<b>Evaluation</b><br/>pre-registered experiments"]
+        EV["<b>Evaluation</b><br/>experiments planned in public"]
     end
 
     subgraph Pipe["⚙️ Pipeline · Python workers"]
@@ -208,11 +208,11 @@ Every design choice cites its evidence; the full tracks are in [`docs/research/`
 - Nasr, Carlini, Tramèr et al. 2025: adaptive attacks bypass published defences, so limits live in code. [arXiv:2510.09023](https://arxiv.org/abs/2510.09023)
 - Hurshman, Nyholm, Savulescu et al. 2026, an international consensus on digital duplicates. [doi:10.1136/jmepb-2025-000054](https://doi.org/10.1136/jmepb-2025-000054)
 - Morris & Brubaker 2025, *Generative Ghosts*. [arXiv:2402.01662](https://arxiv.org/abs/2402.01662)
-- Acquaintances telling a person's real messages from an LLM imitation is already published, so the test format is not claimed as new: *Individual Turing Test* [arXiv:2603.01289](https://arxiv.org/abs/2603.01289), *IMPersona* [arXiv:2504.04332](https://arxiv.org/abs/2504.04332), *PTT-Lab* [arXiv:2612.06886](https://arxiv.org/abs/2612.06886) and *The Personal Imitation Game* [arXiv:2611.24888](https://arxiv.org/abs/2611.24888). What Splinter adds is the pre-registration, a consent and Grant layer tested with people, a disclosed multi-friend design over weeks, and one person's Hinglish style. Comparison: [`preregistration-draft.md`](docs/research/preregistration-draft.md).
+- Acquaintances telling a person's real messages from an LLM imitation is already published, so the test format is not claimed as new: *Individual Turing Test* [arXiv:2603.01289](https://arxiv.org/abs/2603.01289), *IMPersona* [arXiv:2504.04332](https://arxiv.org/abs/2504.04332), *PTT-Lab* [arXiv:2612.06886](https://arxiv.org/abs/2612.06886) and *The Personal Imitation Game* [arXiv:2611.24888](https://arxiv.org/abs/2611.24888). What Splinter adds is a plan fixed in public before the test data, a consent and Grant layer tested with people, a disclosed multi-friend design over weeks, and one person's Hinglish style. Comparison: [`preregistration-draft.md`](docs/research/preregistration-draft.md).
 
 ## Roadmap
 
-Each phase builds on the one before. The paper runs alongside: the study is pre-registered in [`preregistration-draft.md`](docs/research/preregistration-draft.md) and the base-model experiment in [`docs/experiments/`](docs/experiments/), each before it runs.
+Each phase builds on the one before. The paper runs alongside: the study's plan is fixed in public in [`preregistration-draft.md`](docs/research/preregistration-draft.md) and the base-model experiment in [`docs/experiments/`](docs/experiments/), each before it runs.
 
 | Phase | Modules | Outcome | State |
 |---|---|---|---|
@@ -222,7 +222,7 @@ Each phase builds on the one before. The paper runs alongside: the study is pre-
 | **4. The Twin** | Twin conversation | Talk to the Twin As-of any date, always disclosed as AI | 🔨 v0 built and tested (Owner chat, claim check, review queue); not deployed |
 | **5. Others use it** | Access | Counterparts with a Grant can talk to the Twin, within limits enforced in code | 🔨 friend gate, sign-in, Grants CLI, notice and withdrawal built; not deployed; opens only once the frozen test set exists |
 | **6. It acts** | Agency | Acts for the Owner within code-enforced limits ([ADR 0005](docs/adr/0005-full-autonomy-with-code-limits.md)), red-team tested | ⏳ planned |
-| **Paper** | All | Pre-registered experiments, blinded "can friends tell?" tests, ethics route | 🔨 ongoing |
+| **Paper** | All | Experiments planned in public, blinded "can friends tell?" tests, ethics route | 🔨 ongoing |
 
 ## Status
 

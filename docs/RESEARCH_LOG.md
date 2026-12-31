@@ -2006,6 +2006,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - CORRECTED: the second round of the sealed decisions was called due "by 4 January" in the issues and on the roadmap. The plan has no such date. The rule is a gap: at least 14 days after the last answer of the first round.
 - NOT CHECKED: conjoint analysis in marketing was hardly searched for prior work, so the paper says "we found no prior work" and never "the first".
 
+## 2026-12-31: the December exports are opened without filing the plan
+
+- DECIDED by the Owner: nothing is filed on OSF for now, and the December exports are used. The Owner was told what this costs and accepted it: the paper cannot say that the plan was filed before the data were opened.
+- WRITTEN first: Amendment 2l, merged before any December export was opened. The study is not called pre-registered from now on. The plan stays public with the dates of its changes, which is weaker than a registry.
+- STATED: no ethics committee has approved the study, and no independent opinion exists.
+- UNCHANGED: consent for each person, the rule for T, the sealed test set, the email that is never imported, the mail file on the Owner's computer.
+
 ## 2026-12-31: the import asks which countries the person's messages come from (#248)
 
 - FOUND [Certain: read]: phone numbers and street addresses were looked for in Indian and British form only. For somebody elsewhere they would have stayed readable without a warning.
