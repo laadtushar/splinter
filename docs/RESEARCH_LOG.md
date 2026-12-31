@@ -2078,3 +2078,10 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - FIXED [Certain: tests, and the same export read before and after]: the reader takes the added lines off and leaves out a message with nothing else. All 24 are found and no other message changes. Words a person types about a recommendation stay. Only the English wording is known.
 - NOTHING TO PAY [Certain: dry run]: a message that only lost its last lines keeps the privacy label of the longer text.
 - ALSO CHECKED, no change needed: the reader of sent email already drops "Sent from my ..." lines, signatures and quoted mail. Repeated texts (Amendment 2n) hardly touch the style examples (at most 6 of the 50 nearest professional messages) or the messages that can become test items (2 of the 618 since March 2026).
+
+## 2026-12-31: one warning alone does not lock a message away (Owner)
+
+- DECIDED (Owner): the 170 messages of the entry "the two checks before a friend chats are ready to run" stay readable, and the rule stays as it is, also for later imports: two of the three models must call a message sensitive. The advice was to lock them away.
+- WHAT THIS MEANS [Certain: read in the code]: a friend may get what such a message says through the Twin. The check of every reply looks for health, sex life, pregnancy, religion or caste and money trouble of people other than the Owner and the reader, so it can stop part of the friends' 82. It does not look for the Owner's own private details. How well it works on the real model is not measured yet (#247).
+- UNCHANGED: the plan, the stored messages and the code.
+- STILL OPEN: no person has marked a sample, so nobody knows how many of the 170 are private.
