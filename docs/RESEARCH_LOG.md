@@ -2071,3 +2071,10 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - ALSO: the invented text for the trainer's check on Modal repeated itself, so it now has made-up words (`synthetic-verify-v2`). Results measured with the first version stand; they were about speed and memory.
 - READ: four papers, rows 83 to 86 of `related-work.md`.
 - NOT DONE: a comparison of a model trained with the copies and one without.
+
+## 2026-12-31: LinkedIn's own lines about recommendations (#248)
+
+- FOUND [Certain: counted in the export]: 11 messages say only "... sent you a recommendation" with a link, 4 of them under the Owner's name and open to training; 13 more end in LinkedIn's line "Write ... a recommendation:" and a link. The fix for WhatsApp and Instagram had not looked at LinkedIn.
+- FIXED [Certain: tests, and the same export read before and after]: the reader takes the added lines off and leaves out a message with nothing else. All 24 are found and no other message changes. Words a person types about a recommendation stay. Only the English wording is known.
+- NOTHING TO PAY [Certain: dry run]: a message that only lost its last lines keeps the privacy label of the longer text.
+- ALSO CHECKED, no change needed: the reader of sent email already drops "Sent from my ..." lines, signatures and quoted mail. Repeated texts (Amendment 2n) hardly touch the style examples (at most 6 of the 50 nearest professional messages) or the messages that can become test items (2 of the 618 since March 2026).
