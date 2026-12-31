@@ -458,3 +458,9 @@ def test_panel_and_estimate_flags_are_checked(tmp_path, extra):
     with pytest.raises(SystemExit) as exc:
         _run(tmp_path, *extra, client=FakeClient())
     assert exc.value.code == 2 and not (tmp_path / "records.jsonl").exists()
+
+
+def test_a_system_prompt_sent_as_blocks_counts_in_full_towards_the_cap():
+    text = "rules " * 500
+    blocks = CappedClient.request_chars(system=[{"type": "text", "text": text}], messages=[{"role": "user", "content": "hi"}])
+    assert blocks > CappedClient.request_chars(system=text, messages=[{"role": "user", "content": "hi"}]) >= len(text)

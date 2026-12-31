@@ -5,6 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:  # a new push to a pull request stops the checks of the older one; every commit on main keeps its own
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
   core:
     runs-on: ubuntu-latest

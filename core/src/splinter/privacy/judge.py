@@ -147,9 +147,10 @@ class CappedClient:
     @staticmethod
     def request_chars(*, system: str = "", messages: Sequence[dict] = (), output_config: Any = None, **_: Any) -> int:
         """Every character a request sends: system, messages and output config."""
-        chars = len(system) + sum(len(m["content"]) if isinstance(m.get("content"), str) else len(json.dumps(m.get("content")))
-                                  for m in messages)
-        return chars + (len(json.dumps(output_config)) if output_config is not None else 0)
+        def size(content: Any) -> int:  # a string, or a list of blocks (`twin.generate` sends its system prompt as one)
+            return len(content) if isinstance(content, str) else len(json.dumps(content))
+
+        return size(system) + sum(size(m.get("content")) for m in messages) + (size(output_config) if output_config is not None else 0)
 
     @staticmethod
     def worst_case_usd(model: str, *, max_tokens: int, system: str = "", messages: Sequence[dict] = (),
