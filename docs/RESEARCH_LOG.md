@@ -2085,3 +2085,10 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - WHAT THIS MEANS [Certain: read in the code]: a friend may get what such a message says through the Twin. The check of every reply looks for health, sex life, pregnancy, religion or caste and money trouble of people other than the Owner and the reader, so it can stop part of the friends' 82. It does not look for the Owner's own private details. How well it works on the real model is not measured yet (#247).
 - UNCHANGED: the plan, the stored messages and the code.
 - STILL OPEN: no person has marked a sample, so nobody knows how many of the 170 are private.
+
+## 2026-12-31: which Claude plugins and connectors this project uses
+
+- DECIDED (drafter's; open to the Owner): of the 37 plugins on the account, `supermatt`, `modularity` and `claude-science` stay on here and 34 are turned off for this repository. The connectors a session may use, and what may go to each, are listed in `docs/agents/claude-setup.md`. Nothing is removed from the account.
+- MEASURED [Certain: run on Claude Code 2.1.358]: the repository's file alone changes nothing in a project's cloud thread (37 plugins, 276 skills). Copied to the user's settings by a setup script, it leaves 3 plugins and 81 skills.
+- LIMIT [Certain: read in Claude's documentation]: a connector cannot be switched off for one project, so that list is a rule and not a lock.
+- NOT DONE: the cloud environment with that setup script needs the Owner's approval.
