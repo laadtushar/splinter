@@ -2,7 +2,7 @@
 
   python -m splinter.voice.elicitation_export --elicited-records elicited.jsonl --expect-elicited-sha256 SHA --elicitation-closed E \\
       --vault elicited_vault.jsonl --exemplar-bank bank.json --exemplar-answers answers.jsonl --heldout-manifest heldout.json \\
-      --names names.txt [--language-pack DIR] [--seed N] --out <new private dir>
+      --names names.txt --region IN [--region GB] [--language-pack DIR] [--seed N] --out <new private dir>
 
 Writes `train.jsonl` and `manifest.json` (mode 600, never overwritten, refused inside the public repo) and prints counts and sha256 only.
 
@@ -24,7 +24,7 @@ the same message. No training example has them: that context is chat text outsid
 
 **Refused** (nothing is written): a Record that is not one of the four body forms or the five instruments, one that is also in the Vault
 file, a question that is a held-out scenario, and any text that looks like a credential. **Left out and counted:** an example whose text the
-Vault word list flags, or that holds a name of `--names`, an email address, a phone number or a postal address (item 6: an answer that names
+Vault word list flags, or that holds a name of `--names`, an email address, or a phone number or postal address of a `--region` (item 6: an answer that names
 a person is that person's Counterpart data).
 
 **Validation** is a tenth of the items (at least one), drawn from `--seed`; both option orders of a vignette stay on one side.
@@ -45,7 +45,7 @@ from pathlib import Path
 
 from ..eval.elicitation_arms import ArmError, load_elicited, load_events, parse_closed
 from ..eval.freeze_input import RecordsError, load_ingested
-from ..privacy.detect import Contact, Detector
+from ..privacy.detect import Contact, Detector, region_code
 from ..privacy.sensitive import classify, looks_like_credential
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..twin.guidance import ExemplarSet
@@ -88,12 +88,12 @@ def load_names(path: Path) -> list[str]:
 
 
 def build(records: Sequence[dict], vault_ids: frozenset[str], exemplars: ExemplarSet, heldout: HeldOutSet, names: Sequence[str],
-          *, seed: int = SEED, templates: PromptTemplates | None = None) -> tuple[list[dict], Counter, Counter]:
+          *, regions: Sequence[str], seed: int = SEED, templates: PromptTemplates | None = None) -> tuple[list[dict], Counter, Counter]:
     """(examples with their split, counts by kind, counts left out by reason). ExportError on anything that refuses the whole export."""
     from ..eval.decision_runner import TEMPLATE_NAME, HeldOutItem, render_decision
 
     templates = templates or BundledPromptTemplates()
-    detector = Detector([Contact(n) for n in names])
+    detector = Detector([Contact(n) for n in names], phone_regions=tuple(regions))
     left: Counter = Counter()
     groups: list[tuple[str, str, list[tuple[str, str, str, str]]]] = []  # (item, kind, [(id, date, user, assistant)])
 
@@ -161,6 +161,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--exemplar-answers", type=Path, required=True)
     ap.add_argument("--heldout-manifest", type=Path, required=True)
     ap.add_argument("--names", type=Path, required=True, help="the people the Owner may have named, one per line (private)")
+    ap.add_argument("--region", action="append", required=True, dest="regions", type=region_code, metavar="CC",
+                    help="ISO country code whose local phone numbers and street addresses count, as in the import; repeatable")
     ap.add_argument("--language-pack", type=Path, metavar="DIR", help="the language pack the Owner's config names; without it the shipped English and "
                     "romanised Hindi word lists and decision prompt are used")
     ap.add_argument("--seed", type=int, default=SEED, help="draws the validation tenth")
@@ -176,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         heldout = HeldOutSet.load(a.heldout_manifest)
         exemplars = ExemplarSet.build(VignetteBank.load(a.exemplar_bank), load_events(a.exemplar_answers), heldout=heldout)
         templates = LanguagePack(a.language_pack) if a.language_pack else BundledPromptTemplates()
-        examples, kinds, left = build(elicited.rows, vault, exemplars, heldout, load_names(a.names), seed=a.seed, templates=templates)
+        examples, kinds, left = build(elicited.rows, vault, exemplars, heldout, load_names(a.names), regions=a.regions, seed=a.seed, templates=templates)
         manifest = build_manifest(examples, kinds, left, elicited_sha256=elicited.sha256, exemplar_sha256=exemplars.sha256,
                                   closed=closed.isoformat(), seed=a.seed, language_pack_sha256=templates.pack_sha256)
         write_private(a.out / TRAIN_FILE, train_bytes(examples))

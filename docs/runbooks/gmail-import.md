@@ -2,7 +2,7 @@
 
 A Gmail export holds every mail ever received, with attachments, and is often many GB. The import needs only the Owner's own words in mail they sent. `core/src/splinter/ingestion/gmail_sent.py` takes those out on the computer that holds the export, so neither other people's mail nor mail the Owner excludes is copied anywhere. It also solves a practical problem: a cloud session reads the Owner's Drive through a connector that did not download files over 10 MB (seen 2026-12-06), and every file the tool writes is smaller.
 
-**Not before the plan is posted.** Until the pre-registration is on OSF, no program opens the export (Amendment 2i, item 1). Only the download itself comes earlier, because Google's link ends after about a week.
+**No longer waits for the filing** (Amendment 2l, 2026-12-31). Google's download link ends after about a week.
 
 ## 1. Download the export **[HUMAN]**
 
@@ -50,7 +50,7 @@ It writes `splinter-gmail/sent-01.mbox.zip`, `sent-02.mbox.zip` and so on. Each 
 
 ## 6. Import
 
-Unzip the parts and import them like a whole mailbox, with the same `gmail.txt` and own addresses. Until the freeze, use only the import script in the Owner's private data repository (`freeze-day.md` step 3 says why). The public command (`python -m splinter.ingestion`) also replaces an existing `--out` file, so one run per part into the same path keeps only the last. The parts give the same Records as the whole mailbox would (`core/tests/test_ingestion_gmail_sent.py`). Use `recipients.csv` for the names to hide (`gmail_sent.read_recipients`): it also names people whose mail was left out, and a message to a friend may mention them.
+Unzip the parts and import them like a whole mailbox, with the same `gmail.txt` and own addresses. Until the freeze, use only the import script in the Owner's private data repository (`freeze-day.md` step 3 says why). The public command (`python -m splinter.ingestion`) also needs `--region` for each country whose phone numbers and addresses to hide, and it replaces an existing `--out` file, so one run per part into the same path keeps only the last. The parts give the same Records as the whole mailbox would (`core/tests/test_ingestion_gmail_sent.py`). Use `recipients.csv` for the names to hide (`gmail_sent.read_recipients`): it also names people whose mail was left out, and a message to a friend may mention them.
 
 **Done when:** the import's count of Records plus its skipped duplicates equals `written`, and the check for readable names finds nobody.
 

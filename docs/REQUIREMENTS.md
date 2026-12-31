@@ -122,7 +122,7 @@ leave a measurable, reproducible trail.
     how to opt out); Grants (v2) require the Grantee's explicit opt-in.
 
 ## FR-8 Evaluation and research
-8.1 Pre-registered experiments with frozen, hashed test sets and a temporal
+8.1 Experiments fixed in a public plan, with frozen, hashed test sets and a temporal
     cutoff T.
 8.2 Metrics: voice (blinded pairwise, authorship distance), memory (QA with
     abstention), decisions (held-out post-T Decisions normalised by Owner

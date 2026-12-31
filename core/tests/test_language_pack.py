@@ -260,7 +260,7 @@ def import_answers(tmp_path, *more):
     (tmp_path / "key").write_bytes(b"synthetic-key-0123456789")
     out, vault = tmp_path / "records.jsonl", tmp_path / "vault.jsonl"
     assert cli.main(["--source", "elicitation", "--input", str(source), "--out", str(out), "--vault-out", str(vault), "--key-file", str(tmp_path / "key"),
-                     "--judge", "none", *map(str, more)]) == 0
+                     "--judge", "none", "--region", "ES", *map(str, more)]) == 0
     return [[json.loads(line)["text"].split("\n")[1] for line in p.read_text(encoding="utf-8").splitlines()] for p in (out, vault)]
 
 
@@ -272,6 +272,16 @@ def test_the_import_sends_a_spanish_sensitive_message_to_the_vault(tmp_path, cap
     with pytest.raises(SystemExit):
         import_answers(tmp_path, "--language-pack", pack)
     assert "--language-pack" in (said := capsys.readouterr().err) and "no word list for health" in said
+
+
+def test_the_list_of_proposed_names_leaves_out_a_message_with_a_password_in_the_packs_words(tmp_path):
+    from test_ingestion_regions import _chats, _run
+
+    folder = _chats(tmp_path, friend=[("Owner A", "Zubin llega tarde"), ("Owner A", "la contraseña del wifi es casa1234")])
+    for out, more in (("with.md", ("--language-pack", str(write_pack(tmp_path / "es")))), ("without.md", ())):
+        read: list[str] = []
+        assert _run(tmp_path, folder, "--propose-names", str(tmp_path / out), *more, finder=lambda t: read.append(t) or [(w, 0.9) for w in ("Zubin",) if w in t]) == 0
+        assert any("casa1234" in t for t in read) is (not more)  # the shipped lists do not know "contraseña"
 
 
 def test_the_decision_question_and_its_training_rows_use_the_packs_text(tmp_path):
@@ -295,7 +305,8 @@ def test_the_elicitation_export_reads_the_packs_words_and_names_the_pack(tmp_pat
     (tmp_path / "vault.jsonl").write_text("")
     (tmp_path / "names.txt").write_text("Zelda Quux\n")
     argv = ["--elicited-records", records, "--expect-elicited-sha256", digest, "--elicitation-closed", CLOSED.isoformat(), "--vault", tmp_path / "vault.jsonl",
-            "--exemplar-bank", files.bank, "--exemplar-answers", files.answers, "--heldout-manifest", files.manifest, "--names", tmp_path / "names.txt"]
+            "--exemplar-bank", files.bank, "--exemplar-answers", files.answers, "--heldout-manifest", files.manifest, "--names", tmp_path / "names.txt",
+            "--region", "ES"]
     manifests = []
     for out, more in (("with", ["--language-pack", pack]), ("without", [])):
         assert w1.main([str(x) for x in [*argv, "--out", tmp_path / out, *more]]) == 0, capsys.readouterr().err

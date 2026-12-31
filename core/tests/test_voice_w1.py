@@ -51,7 +51,7 @@ def run_export(tmp: Path, rows=None, *, answers=None, vault=(), names="Zelda Quu
     (tmp / "names.txt").write_text(names, encoding="utf-8")
     argv = {"--elicited-records": records, "--expect-elicited-sha256": sha, "--elicitation-closed": CLOSED.isoformat(), "--vault": tmp / "vault.jsonl",
             "--exemplar-bank": files.bank, "--exemplar-answers": files.answers, "--heldout-manifest": files.manifest, "--names": tmp / "names.txt",
-            "--out": tmp / out} | over
+            "--region": "GB", "--out": tmp / out} | over
     return w1.main([str(x) for pair in argv.items() for x in pair]), tmp / out, files
 
 
@@ -124,6 +124,14 @@ def test_an_answer_that_names_a_person_or_hits_the_word_list_is_left_out_and_cou
     assert manifest["left_out"] == {"names_a_person_or_contact_detail": 3, "vault_word_list": 1}
     text = (out / "train.jsonl").read_text()
     assert "Zelda" not in text and "example.org" not in text and "drunk" not in text and "weekend" not in text
+
+
+def test_a_local_number_and_address_count_in_the_named_country(tmp_path, capsys):
+    rows = [*package(), row('Asked "Q?", I answered:\nllama al 612 345 678', i=40), row('Asked "R?", I answered:\nCalle Falsa 3, 28013 Villaficticia', i=41)]
+    for region, left in (("GB", {}), ("ES", {"names_a_person_or_contact_detail": 2})):
+        rc, out, _ = run_export(tmp_path, rows, out=region, **{"--region": region})
+        assert rc == 0, capsys.readouterr().err
+        assert ex.load_training_dir(out)[0]["left_out"] == left
 
 
 # --- the trainer ----------------------------------------------------------------------------------------------------------------

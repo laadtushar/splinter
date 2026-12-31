@@ -12,7 +12,7 @@
 - Hinglish: `simple` text-search config plus trigram matching and an English-gloss key per chunk. Now: trigram is built; the gloss key is not.
 - Assign Facets to Records (rules + a classifier; Owner can relabel). Now: every Record gets the one Facet passed to `write_records` (`DEFAULT_FACET = "general"`), and the loader refuses work calls there (`facets.KEPT_APART`); a classifier and relabelling are not built.
 - Check a draft reply for leaks: `leak_check(caller, draft) -> LeakReport{flags: list[LeakFlag{kind: 'out_of_scope'|'non_quotable'|'vault'|'name', span}], record_ids_hashed}`. Runs as a narrowly privileged SQL function (`security definer`, n-gram index over all of the Owner's Records and Vault canary/hash index); returns flags and spans of the draft only, never Record text. Now: no such function; Twin conversation runs the Vault hash-index and Pseudonym-name checks in-process (twin/leak.py) and the claim check in twin/claimcheck.py.
-- Expose `delete_by_pseudonym(pseudonym)` for Privacy to call inside its consent transaction (the only delete path). Now: not built; withdrawal today is Grantee-side (`access.withdraw_grant()`).
+- Expose `delete_by_pseudonym(pseudonym)` for Privacy to call inside its consent transaction (the only delete path). Now: not built. A Counterpart's Records leave the store with `python -m splinter.store.prune` after a new import (docs/runbooks/withdrawal.md); a Grantee's own withdrawal is `access.withdraw_grant()`.
 
 ## Encapsulated Knowledge
 - Record table layout, embedding model and dimension, index type and partial indexes per Facet, iterative-scan settings, chunking, recency kernel parameters.

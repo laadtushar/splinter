@@ -2006,10 +2006,37 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - CORRECTED: the second round of the sealed decisions was called due "by 4 January" in the issues and on the roadmap. The plan has no such date. The rule is a gap: at least 14 days after the last answer of the first round.
 - NOT CHECKED: conjoint analysis in marketing was hardly searched for prior work, so the paper says "we found no prior work" and never "the first".
 
+## 2026-12-31: the December exports are opened without filing the plan
+
+- DECIDED by the Owner: nothing is filed on OSF for now, and the December exports are used. The Owner was told what this costs and accepted it: the paper cannot say that the plan was filed before the data were opened.
+- WRITTEN first: Amendment 2l, merged before any December export was opened. The study is not called pre-registered from now on. The plan stays public with the dates of its changes, which is weaker than a registry.
+- STATED: no ethics committee has approved the study, and no independent opinion exists.
+- UNCHANGED: consent for each person, the rule for T, the sealed test set, the email that is never imported, the mail file on the Owner's computer.
+- LOOKED AT, by name, size and date only: the Owner's Drive. None of the three December exports is there. The small daily Instagram files stay unopened; a full export holds the same messages.
+- CHECKED [Certain: on invented mail]: the program that takes the Owner's own words out of a mailbox. Mail to an excluded address, received mail and quoted text were left out. Not run on a real mailbox or on Windows by hand.
+
+## 2026-12-31: the import made ready, stale sentences corrected, and nine more decisions checked against the newest work
+
+- REHEARSED [Certain: tests on invented chats]: a full Instagram export after an old one. Only the new messages go to the models, and only chats already agreed to are read out of the export.
+- FOUND and fixed [Certain: the test failed first]: somebody who had changed their Instagram name since the last import would have lost their new messages without a word, because no consent is recorded under the new name. The import now stops and says which name it does not know. No stored message was affected: every stored chat was checked again, nothing was sent.
+- READ: 12 sources, rows 71 to 82 of `related-work.md`; nine new rows in `decision-evidence.md`. Two change the plan (Amendment 2m). A flat denial ("that never happened") would have passed H3a by the letter of Amendment 1h; it is now WRONG. The memorisation audit mixes secrets of different counts in one model, and those raise each other's reading (2610.20656), so its gate is strict and its number describes the audit model only.
+- CONSIDERED, not changed: the start from a base model, the number of passes, short replies, two replies to choose from, codes in place of names. The evidence found is no better than what each rests on.
+- OPEN: a message that one of the three models calls private and the others do not stays readable to friends. No person has checked such messages. Letting any one model decide would lock away at most the disputed share, 1.4% of the messages in the reading of 2026-12-24 [Certain: 484 of 35,322]; it is not known how many of them are private.
+- CORRECTED: 22 sentences in the README, the guides, the requirements and the design notes that still said "pre-registered", "posted" or "not built", found by a search of every document and checked one by one.
+
+## 2026-12-31: the import asks which countries the person's messages come from (#248)
+
+- FOUND [Certain: read]: phone numbers and street addresses were looked for in Indian and British form only. For somebody elsewhere they would have stayed readable without a warning.
+- BUILT [Certain: tests on invented text]: `--region CC` on every import and on the export that makes W1's training text. Addresses are known for GB, IN, US and ES; any other country stops the import unless the person accepts that street addresses stay readable. Numbers shorter than ten digits are kept for a named country, because Spanish ones have nine.
+- BUILT: `--propose-names` writes the list of names for a person to tick, `--codes-out` writes which code each person was given. Both files are private, and only counts are printed.
+- UNCHANGED [Certain: the same result on the synthetic chats]: what is found with IN and GB, which is what this study's import uses.
+- NOT CHECKED: the US and Spanish forms on real messages; the name model itself, which is not installed here.
+
 ## 2026-12-31: one person's language is a folder, not code (issue #248)
 
 - BUILT [Certain: tests]: a language pack (`twin.prompts.LanguagePack`): a private folder with the prompts to replace and the word lists for sensitive messages, named in the Owner's config and held to the sha256 stated there. For an Owner without one nothing changes: the sha256 of every shipped text and word list is pinned in `core/tests/test_language_pack.py`. How to write one: `docs/REPLICATE.md`, "Another language".
 - DECIDED (drafter's; open to the Owner): what a pack leaves out falls back to the shipped text, except the word lists, which it must state. An English list finds next to nothing in Spanish and says nothing about it.
 - READ: GraphRAG lets a config point to its own prompt files, one by one, and lists the tokens each must hold (https://microsoft.github.io/graphrag/prompt_tuning/manual_prompt_tuning/); Django looks for a text in the project's folders first and its own last (https://docs.djangoproject.com/en/stable/topics/i18n/translation/#how-django-discovers-translations); Vale keeps a project's words as a named folder of plain files, its newer format literal unless an entry says otherwise (https://docs.vale.sh/keys/vocabularies). Taken: override by file name, fallback to the shipped text, the marks as the contract, plain words. Not taken: patterns as entries, several folders searched in order.
 - MEASURED [Certain: run on PostgreSQL 16 with the tests' settings]: the `simple` text search does not match "depresion" to "depresión" or "médica" to "médicas" (trigram similarity 0.70 and 0.86, above our 0.3), and neither leg matches "癌症" inside an unspaced Chinese sentence. Our query tokeniser cuts Devanagari words at their vowel signs. Not changed; stated in the guide.
+- TOGETHER with the countries (above): the list of proposed names also reads the pack's words for "password", so such a message is not shown to the name model [Certain: test].
 - NOT DONE: getting the folder onto Cloud Run; a check of the judge or the claim checker in another language.
