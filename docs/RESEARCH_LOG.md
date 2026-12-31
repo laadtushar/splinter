@@ -2086,9 +2086,17 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - UNCHANGED: the plan, the stored messages and the code.
 - STILL OPEN: no person has marked a sample, so nobody knows how many of the 170 are private.
 
+## 2026-12-31: the public import command keeps the labels of the last import (#211, issue 1 step 2, in part)
+
+- BUILT [Certain: tests on invented chats]: `--judge-labels FILE`. Each import with a judge writes how every message was labelled; a newer export of the same chats keeps those labels and sends only the other messages, with the ten before and five after as context. A longer export ends with the same Records, Vault and labels as an import from nothing.
+- NOT CHANGED: who decides what is sensitive. A message with no label is judged by the judge of the run, and labels another judge made are refused.
+- DIFFERENT from the private script, on purpose: that script works out which of a Counterpart's messages were dropped from a count, because nothing was saved at the time, and refuses a chat that ends in one. The public command saves the label instead, so it does not guess. The price: the file says of a dropped message that it was sensitive and of which kind, by hash only, as the saved judge replies already do by number.
+- REFUSED before anything is sent: an export in which messages of the last import are missing or changed, because the Records are written whole from it. `--max-changed N` accepts N of them.
+- NOT DONE: finding a label after the names list changed (the private script's `--renamed`): those messages count as changed. This Owner's stored messages were labelled by the private script and have no such file, so that script stays their route until the freeze.
+
 ## 2026-12-31: which Claude plugins and connectors this project uses
 
 - DECIDED (drafter's; open to the Owner): of the 37 plugins on the account, `supermatt`, `modularity` and `claude-science` stay on here and 34 are turned off for this repository. The connectors a session may use, and what may go to each, are listed in `docs/agents/claude-setup.md`. Nothing is removed from the account.
 - MEASURED [Certain: run on Claude Code 2.1.358]: the repository's file alone changes nothing in a project's cloud thread (37 plugins, 276 skills). Copied to the user's settings by a setup script, it leaves 3 plugins and 81 skills.
 - LIMIT [Certain: read in Claude's documentation]: a connector cannot be switched off for one project, so that list is a rule and not a lock.
-- NOT DONE: the cloud environment with that setup script needs the Owner's approval.
+- DONE: the Owner approved a cloud environment with that setup script. NOT DONE: selecting it for the project, and a check in a new thread.
