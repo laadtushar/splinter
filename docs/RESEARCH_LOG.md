@@ -2085,3 +2085,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - WHAT THIS MEANS [Certain: read in the code]: a friend may get what such a message says through the Twin. The check of every reply looks for health, sex life, pregnancy, religion or caste and money trouble of people other than the Owner and the reader, so it can stop part of the friends' 82. It does not look for the Owner's own private details. How well it works on the real model is not measured yet (#247).
 - UNCHANGED: the plan, the stored messages and the code.
 - STILL OPEN: no person has marked a sample, so nobody knows how many of the 170 are private.
+
+## 2026-12-31: second modularity review of the built code
+
+Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; the counts of stored messages are marked.
+
+- FOUND [Certain: test on a real Postgres]: a message's id is a hash of its cleaned text, so one more name on the list to hide gives it a new id. A sealed test item imported again that way is no longer blocked: the Twin's word search found it when it stood alone in its exchange, and `load_records` returned it even beside a blocked neighbour. No test set is sealed yet, so nothing is affected today.
+- COUNTED on the stored messages [Certain]: five of the six rewrites since 2026-12-23 changed ids. Of 33,762 ids stored that morning, 854 (2.5%) are gone, some because the message itself went; 456 ids are new.
+- FOUND [Certain: read]: voice training and the draw of the memory questions refuse to run when a sealed item is missing from the messages. The loader, `store.prune`, the embedding job and the live service do not look.
+- FOUND [Certain: read; 43 tests run by hand, all pass]: the private import script holds rules the public command lacks (a person's withdrawal, a new name with no consent), and no job runs its tests when the public code changes.
+- RECOMMENDED, not built: run those tests automatically before the December imports; before freeze day, one shared check that every sealed item is still there, and a rule that later imports use the freeze-day code. An id that does not depend on cleaning waits for a second Owner.
