@@ -656,8 +656,10 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
     from ..twin.expand import HaikuQueryExpander
     from ..twin.generate import ClaudeGenerator
     from ..twin.mail import mailer_from_env
+    from ..twin.prompts import templates_for
 
     config = OwnerConfig.load(owner_id)
+    templates = templates_for(config)
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
     if evaluation_caller is None:
         database = Database(os.environ["DATABASE_URL"])
@@ -666,7 +668,8 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
 
         database = EvaluationDatabase(os.environ["DATABASE_URL"], caller=evaluation_caller)
     return AskService(config=config, database=database, embedder=embedder_for(config),
-                      expander=HaikuQueryExpander(client), generator=generator or ClaudeGenerator(client, model=config.generation_model),
+                      expander=HaikuQueryExpander(client, templates.get(config.owner_id, "expand").text), templates=templates,
+                      generator=generator or ClaudeGenerator(client, model=config.generation_model),
                       checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), sensitive_checker=HaikuSensitiveChecker(client),
                       frozen=frozen, vault=vault,
                       mailer=mailer_from_env(os.environ, friend_chat=False),  # replays are real spend: the alerts apply

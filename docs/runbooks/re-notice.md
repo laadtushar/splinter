@@ -11,7 +11,7 @@ Follow this when the Grantee notice changes (a new text, a new purpose, a new la
 
 ## 1. Prepare the new notice
 
-1. Write the new text in the private config as `[notice] template` and set a **new** `[notice] version` (for example the old name with the next number) and, if the scope of what is stored changed, a new `consent_scope_version`. A changed template with an unchanged version shows nothing new to people who agreed before. Done when `python -c "from splinter.twin.config import OwnerConfig as C; c=C.load('<OWNER_ID>'); print(c.notice_version, c.consent_scope_version)"` (with `SPLINTER_OWNER_CONFIG_DIR` set to the private directory) prints the new values and no `OwnerConfigError`.
+1. Write the new text in the private config as `[notice] template` and set a **new** `[notice] version` (for example the old name with the next number) and, if the scope of what is stored changed, a new `consent_scope_version`. If the text is not English, set `[notice] language` too (`"es"`): the consent records state it. A changed template with an unchanged version shows nothing new to people who agreed before. Done when `python -c "from splinter.twin.config import OwnerConfig as C; c=C.load('<OWNER_ID>'); print(c.notice_version, c.consent_scope_version)"` (with `SPLINTER_OWNER_CONFIG_DIR` set to the private directory) prints the new values and no `OwnerConfigError`.
 2. Have the ethics reviewer sign the text against `docs/ethics/re-notice-plan.md` ("What the re-notice must contain"). Done when the sign-off is in the private note.
 3. Write to every Grantee first, by the email they sign in with, that a new notice is coming, what changed, and (if you offer more than English) which language they want. Done when the count sent equals the count of Grants (`step 2`).
 

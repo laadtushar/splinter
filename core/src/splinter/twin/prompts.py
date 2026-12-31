@@ -5,34 +5,120 @@ cache breakpoint. Everything that changes per turn (the As-of date, the evidence
 so far, the question) comes after it, in the messages. `template_sha` is the sha256 of the template
 text and is stored on every twin_turn.
 
-S1 ships one generic bundled template; S2 adds the in-character dodge and deferral lines and the
-retry note, all behind the same seam. An Owner's private template set arrives behind the same
-`PromptTemplates` interface (spec S3/S4); `OwnerConfig.prompt_sha256` is not checked against the
-bundled text, which no private config has been written for.
+The shipped texts and word lists are English and romanised Hindi. An Owner who writes something else gets a
+language pack: a private folder that replaces them behind the same `PromptTemplates` interface
+(`LanguagePack`, named by `[prompts] pack` in the Owner's config; docs/REPLICATE.md says how to write one).
+`OwnerConfig.prompt_sha256` is the sha256 of that pack and is checked against it; without a pack it is
+not checked against the bundled text, which no private config has been written for.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
+import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from importlib import resources
+from pathlib import Path
 
+from ..privacy.sensitive import SHIPPED, WordLists
 from ..store.retrieval import Line, RetrievedUnit
-from .config import OwnerConfig
+from .config import OwnerConfig, OwnerConfigError
 from .seams import PromptTemplate
 
 
+ANSWER_FORMAT = "\n\nAnswer format:"  # where the persona template's last part starts: the JSON contract `ClaudeGenerator` parses
+_TEMPLATES = resources.files("splinter.twin").joinpath("templates")
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 class BundledPromptTemplates:
-    """`PromptTemplates` over the files shipped in `splinter/twin/templates`."""
+    """`PromptTemplates` over the files shipped in `splinter/twin/templates`, with the word lists shipped beside them."""
+
+    words: WordLists = SHIPPED
+    pack_sha256: str | None = None
 
     def get(self, owner_id: str, name: str) -> PromptTemplate:
-        text = resources.files("splinter.twin").joinpath("templates", f"{name}.txt").read_text(encoding="utf-8")
-        return PromptTemplate(name, text, hashlib.sha256(text.encode("utf-8")).hexdigest())
+        text = _TEMPLATES.joinpath(f"{name}.txt").read_text(encoding="utf-8")
+        return PromptTemplate(name, text, _sha256(text))
 
 
-ANSWER_FORMAT = "\n\nAnswer format:"  # where the persona template's last part starts: the JSON contract `ClaudeGenerator` parses
+PACK_FILE = "pack.toml"
+_MARKS = re.compile(r"\{[a-z_]+\}|\[\[/?[a-z]+\]\]")  # what the code fills in or cuts out of a template
+_MUST_SAY = {"system.txt": (ANSWER_FORMAT, "reply_text", "factual_claims", "commitments")}  # the contract `ClaudeGenerator` parses
+
+
+def _pack_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        raise OwnerConfigError(f"language pack {path.parent}: no {path.name}") from None
+    except (OSError, UnicodeDecodeError) as e:
+        raise OwnerConfigError(f"language pack {path.parent}: cannot read {path.name} as UTF-8 text ({type(e).__name__})") from None
+
+
+class LanguagePack(BundledPromptTemplates):
+    """One person's language, as a folder: `<name>.txt` replaces the shipped template of that name and `pack.toml` states the language and
+    the word lists (`WordLists.of_pack`). A template the folder leaves out is the shipped one.
+
+    The folder is read once, here, so the text sent and the sha256 recorded for it cannot part. What would otherwise fall back or break
+    unnoticed is refused with an `OwnerConfigError`: missing word lists, a file name that replaces nothing, a text without the marks the code
+    fills in, and a pack whose sha256 is not `expect_sha256` (`pack_sha256`: over every file's own sha256 and name, sorted by name)."""
+
+    def __init__(self, folder: str | Path, expect_sha256: str | None = None):
+        folder = Path(folder)
+        files = {PACK_FILE: _pack_text(folder / PACK_FILE)}
+        files |= {p.name: _pack_text(p) for p in folder.iterdir() if p.suffix.lower() == ".txt" and not p.name.startswith(".")}
+        try:
+            stated = tomllib.loads(files[PACK_FILE])
+        except tomllib.TOMLDecodeError as e:
+            raise OwnerConfigError(f"language pack {folder}: {PACK_FILE} is not valid TOML: {e}") from None
+        problems = [f"{PACK_FILE}: unknown setting {k!r} (known: language, add, replace)" for k in stated if k not in ("language", "add", "replace")]
+        self.language, add, replace = stated.get("language"), stated.get("add", {}), stated.get("replace", {})
+        if not isinstance(self.language, str) or not re.fullmatch(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*", self.language):
+            problems.append(f'{PACK_FILE}: language must be a language tag, such as "es"')
+        elif not isinstance(add, dict) or not isinstance(replace, dict):
+            problems.append(f"{PACK_FILE}: [add] and [replace] must be tables of word lists")
+        else:
+            try:
+                self.words = WordLists.of_pack(self.language, add, replace)
+            except ValueError as e:
+                problems.append(f"{PACK_FILE}: {e}")
+        shipped = {f.name: f.read_text(encoding="utf-8") for f in _TEMPLATES.iterdir() if f.name.endswith(".txt")}
+        for name in sorted(files.keys() - {PACK_FILE}):
+            text = files[name]
+            if name not in shipped:
+                problems.append(f"{name} replaces no shipped template (known: {', '.join(sorted(shipped))})")
+                continue
+            if not text.strip():
+                problems.append(f"{name} is empty")
+            here, there = set(_MARKS.findall(text)), set(_MARKS.findall(shipped[name]))
+            if lost := [*sorted(there - here - {"{owner_name}"}), *(s.strip() for s in _MUST_SAY.get(name, ()) if s not in text)]:
+                problems.append(f"{name} lacks {', '.join(lost)}, which the code needs")
+            if extra := sorted(here - there):
+                problems.append(f"{name} has {', '.join(extra)}, which the code does not fill in there")
+        if problems:
+            raise OwnerConfigError(f"language pack {folder}: " + "; ".join(problems))
+        self._texts = {name.removesuffix(".txt"): text for name, text in files.items() if name != PACK_FILE}
+        self.pack_sha256 = _sha256("".join(f"{_sha256(text)}  {name}\n" for name, text in sorted(files.items())))
+        if expect_sha256 is not None and expect_sha256 != self.pack_sha256:
+            raise OwnerConfigError(f"language pack {folder}: its sha256 is {self.pack_sha256}, not the {expect_sha256} the config states "
+                                   "under [prompts] sha256: put the right one there once you have checked the files")
+
+    def get(self, owner_id: str, name: str) -> PromptTemplate:
+        if name not in self._texts:
+            return super().get(owner_id, name)
+        return PromptTemplate(name, self._texts[name], _sha256(self._texts[name]), self.language)
+
+
+def templates_for(config: OwnerConfig) -> BundledPromptTemplates:
+    """The texts and word lists of this Owner: their language pack, checked against the config's sha256, or the shipped ones."""
+    return LanguagePack(config.language_pack, config.prompt_sha256) if config.language_pack else BundledPromptTemplates()
 
 
 def without_answer_format(template: PromptTemplate) -> PromptTemplate:
@@ -41,7 +127,7 @@ def without_answer_format(template: PromptTemplate) -> PromptTemplate:
     head, sep, _ = template.text.partition(ANSWER_FORMAT)
     if not sep:
         raise ValueError(f"the {template.name} template has no 'Answer format:' part to leave out")
-    return PromptTemplate(f"{template.name}_text", head, hashlib.sha256(head.encode("utf-8")).hexdigest())
+    return PromptTemplate(f"{template.name}_text", head, _sha256(head), template.language)
 
 
 def speaker_label(author: str, config: OwnerConfig) -> str:

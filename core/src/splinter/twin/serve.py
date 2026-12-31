@@ -70,6 +70,7 @@ from .generate import ClaudeGenerator
 from .leak import vault_from_env
 from .mail import mailer_from_env
 from .grantadmin import GrantAdminService
+from .prompts import templates_for
 from .rating import RatingService
 from .review import ReviewService
 from .telemetry import configure_logging, log_event
@@ -89,10 +90,12 @@ def build_app():
     frozen = FrozenTestSet.load(manifest) if manifest else None
     vault = vault_from_env(os.environ, friend_chat=frozen is not None)
     mailer = mailer_from_env(os.environ, friend_chat=frozen is not None)
+    templates = templates_for(config)  # a language pack that is missing, incomplete or not the one the config names stops the service here
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
     service = AskService(config=config, database=Database(os.environ["DATABASE_URL"], statement_seconds=STATEMENT_SECONDS),
                          embedder=embedder_for(config),  # CPU, in-process, self-hosted only (S9): loaded once at start
-                         expander=HaikuQueryExpander(client), generator=ClaudeGenerator(client, model=config.generation_model),
+                         expander=HaikuQueryExpander(client, templates.get(config.owner_id, "expand").text), templates=templates,
+                         generator=ClaudeGenerator(client, model=config.generation_model),
                          checker=HaikuClaimChecker(client), extractor=HaikuClaimExtractor(client), frozen=frozen, vault=vault,
                          sensitive_checker=HaikuSensitiveChecker(client),
                          mailer=mailer, budget_settings=lambda: OwnerConfig.load_budget(config.owner_id),  # re-read every turn
@@ -100,7 +103,7 @@ def build_app():
     verifier = TokenVerifier(supabase_url=os.environ.get("SUPABASE_URL"), legacy_secret=os.environ.get("SUPABASE_JWT_SECRET"))
     review = ReviewService(service, vignettes=bank_from_env(os.environ, frozen=frozen))
     grants = GrantAdminService(service.database, service.config.owner_id)
-    rating = RatingService(service.database, service.config)
+    rating = RatingService(service.database, service.config, service.templates)
     app = create_app(service, verifier=verifier, web_origins=web_origins_from_env(os.environ), review=review, grants=grants, rating=rating)
     model, revision = served_pair(config, service.embedder)
     log_event("service_started", embed_model=model, embed_revision=revision, friend_chat=frozen is not None,

@@ -18,8 +18,9 @@ from ..store.database import Database
 from .caller import Caller, GrantCaller
 from .config import OwnerConfig, long_date
 from .errors import GranteeOnly, GrantInactive, RatingRefused
-from .notice import LANGUAGE, Notice
-from .prompts import BundledPromptTemplates, fill
+from .notice import Notice
+from .prompts import fill, templates_for
+from .seams import PromptTemplates
 from .telemetry import log_event
 
 PURPOSE = "rating: blind rating of replies, and study use of the saved answers"
@@ -29,11 +30,11 @@ _REFUSED = {"not_assigned": 404, "not_found": 404, "already_rated": 409, "alread
 
 
 class RatingService:
-    def __init__(self, database: Database, config: OwnerConfig):
+    def __init__(self, database: Database, config: OwnerConfig, templates: PromptTemplates | None = None):
         self.database, self.config, self.owner_id = database, config, config.owner_id
-        template = BundledPromptTemplates().get(self.owner_id, "rating_notice")
+        template = (templates or templates_for(config)).get(self.owner_id, "rating_notice")
         text = fill(template, config, contact=config.contact_email, study_ends=long_date(config.study_ends))
-        self.notice = Notice(f"rating-{hashlib.sha256(text.encode()).hexdigest()[:12]}", LANGUAGE, text)
+        self.notice = Notice(f"rating-{hashlib.sha256(text.encode()).hexdigest()[:12]}", template.language, text)
 
     def _run(self, caller: Caller, write=None, agree: str | None = None) -> dict:
         if not isinstance(caller, GrantCaller):

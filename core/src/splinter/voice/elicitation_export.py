@@ -2,7 +2,7 @@
 
   python -m splinter.voice.elicitation_export --elicited-records elicited.jsonl --expect-elicited-sha256 SHA --elicitation-closed E \\
       --vault elicited_vault.jsonl --exemplar-bank bank.json --exemplar-answers answers.jsonl --heldout-manifest heldout.json \\
-      --names names.txt [--seed N] --out <new private dir>
+      --names names.txt [--language-pack DIR] [--seed N] --out <new private dir>
 
 Writes `train.jsonl` and `manifest.json` (mode 600, never overwritten, refused inside the public repo) and prints counts and sha256 only.
 
@@ -16,7 +16,7 @@ the answer only (`render.py`, the template A3 trains on and every local reply is
 * interview: the interviewer's question; the typed answer.
 * rating: `How well does "<item>" describe you?` or `How much is "<item>" like you?`; `<label> (<n> of <points>)`.
 * choice: the prompt and its two options; the chosen option's text.
-* exemplar vignette: the decision arms' own message (`twin/templates/decision.txt`, both option orders, as B3's data); `A. <reason>` or
+* exemplar vignette: the decision arms' own message (`twin/templates/decision.txt` or the Owner's language pack's, both option orders, as B3's data); `A. <reason>` or
   `B. <reason>`, the letter alone when no reason was given.
 
 **What these prompts cannot match.** At evaluation W1 is asked through the Twin: a system prompt and retrieved passive Records stand before
@@ -49,7 +49,8 @@ from ..privacy.detect import Contact, Detector
 from ..privacy.sensitive import classify, looks_like_credential
 from ..private_files import PublicRepoError, read_rows, refuse_public_repo, write_private
 from ..twin.guidance import ExemplarSet
-from ..twin.prompts import BundledPromptTemplates
+from ..twin.prompts import BundledPromptTemplates, LanguagePack
+from ..twin.seams import PromptTemplates
 from ..twin.vignettes import HeldOutSet, VignetteBank, VignetteError, scenario_digest
 from .export import FORMAT, MANIFEST_FILE, TRAIN_FILE, ExportError, train_bytes
 from .render import TEMPLATE_SHA256, TEMPLATE_VERSION
@@ -87,18 +88,19 @@ def load_names(path: Path) -> list[str]:
 
 
 def build(records: Sequence[dict], vault_ids: frozenset[str], exemplars: ExemplarSet, heldout: HeldOutSet, names: Sequence[str],
-          *, seed: int = SEED) -> tuple[list[dict], Counter, Counter]:
+          *, seed: int = SEED, templates: PromptTemplates | None = None) -> tuple[list[dict], Counter, Counter]:
     """(examples with their split, counts by kind, counts left out by reason). ExportError on anything that refuses the whole export."""
     from ..eval.decision_runner import TEMPLATE_NAME, HeldOutItem, render_decision
 
+    templates = templates or BundledPromptTemplates()
     detector = Detector([Contact(n) for n in names])
     left: Counter = Counter()
     groups: list[tuple[str, str, list[tuple[str, str, str, str]]]] = []  # (item, kind, [(id, date, user, assistant)])
 
     def keep(text: str, checked_for_names: str) -> bool:
-        if looks_like_credential(text):
+        if looks_like_credential(text, templates.words):
             raise ExportError("an answer looks like it holds a credential: nothing written")
-        if classify(checked_for_names):
+        if classify(checked_for_names, templates.words):
             left["vault_word_list"] += 1
         elif detector.find(checked_for_names):
             left["names_a_person_or_contact_detail"] += 1
@@ -117,7 +119,7 @@ def build(records: Sequence[dict], vault_ids: frozenset[str], exemplars: Exempla
             raise ExportError(f"elicited Records line {n}: its question is a held-out vignette")
         if keep(r["text"], r["text"]):
             groups.append((rid, kind, [(rid, r["event_date"], question, answer)]))
-    template = BundledPromptTemplates().get("owner", TEMPLATE_NAME).text
+    template = templates.get("owner", TEMPLATE_NAME).text
     for e in exemplars.items:
         if not keep(f"{e.scenario} {e.chosen} {e.rejected} {e.reason}", e.reason):
             continue
@@ -138,14 +140,15 @@ def build(records: Sequence[dict], vault_ids: frozenset[str], exemplars: Exempla
 
 
 def build_manifest(examples: Sequence[dict], kinds: Counter, left: Counter, *, elicited_sha256: str, exemplar_sha256: str,
-                   closed: str, seed: int) -> dict:
+                   closed: str, seed: int, language_pack_sha256: str | None = None) -> dict:
     data_sha = hashlib.sha256(train_bytes(examples)).hexdigest()
     return {"format": FORMAT, "source": ELICITATION_SOURCE, "data_version": f"w1-{data_sha[:12]}", "n_examples": len(examples),
             "examples_sha256": data_sha, "elicited_records_sha256": elicited_sha256, "exemplar_set_sha256": exemplar_sha256,
             "cutoff_T": closed, "frozen_manifest_sha256": None, "pseudonyms": [], "template": TEMPLATE_VERSION,
             "template_sha256": TEMPLATE_SHA256, "items_by_kind": dict(sorted(kinds.items())), "left_out": dict(sorted(left.items())),
             "validation": {"fraction": VALIDATION_FRACTION, "seed": seed, "n_train": sum(e["split"] == "train" for e in examples),
-                           "n_validation": sum(e["split"] == "validation" for e in examples)}}
+                           "n_validation": sum(e["split"] == "validation" for e in examples)}
+            } | ({"language_pack_sha256": language_pack_sha256} if language_pack_sha256 else {})
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -158,6 +161,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--exemplar-answers", type=Path, required=True)
     ap.add_argument("--heldout-manifest", type=Path, required=True)
     ap.add_argument("--names", type=Path, required=True, help="the people the Owner may have named, one per line (private)")
+    ap.add_argument("--language-pack", type=Path, metavar="DIR", help="the language pack the Owner's config names; without it the shipped English and "
+                    "romanised Hindi word lists and decision prompt are used")
     ap.add_argument("--seed", type=int, default=SEED, help="draws the validation tenth")
     ap.add_argument("--out", type=Path, required=True, help="a new directory, outside the public repo")
     a = ap.parse_args(argv)
@@ -170,9 +175,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         vault = frozenset(r["content_hash"] for _, r in read_rows(a.vault, "--vault", ExportError))
         heldout = HeldOutSet.load(a.heldout_manifest)
         exemplars = ExemplarSet.build(VignetteBank.load(a.exemplar_bank), load_events(a.exemplar_answers), heldout=heldout)
-        examples, kinds, left = build(elicited.rows, vault, exemplars, heldout, load_names(a.names), seed=a.seed)
+        templates = LanguagePack(a.language_pack) if a.language_pack else BundledPromptTemplates()
+        examples, kinds, left = build(elicited.rows, vault, exemplars, heldout, load_names(a.names), seed=a.seed, templates=templates)
         manifest = build_manifest(examples, kinds, left, elicited_sha256=elicited.sha256, exemplar_sha256=exemplars.sha256,
-                                  closed=closed.isoformat(), seed=a.seed)
+                                  closed=closed.isoformat(), seed=a.seed, language_pack_sha256=templates.pack_sha256)
         write_private(a.out / TRAIN_FILE, train_bytes(examples))
         write_private(a.out / MANIFEST_FILE, (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"))
     except (ArmError, ExportError, RecordsError, VignetteError, PublicRepoError, OSError, ValueError, KeyError) as e:

@@ -50,11 +50,11 @@ from .leak import (
     LeakFlag, SwapResult, VaultIndex, contains_pseudonym, sensitive_third_party, swap_names, verbatim_other_friend,
 )
 from .paid import PaidCalls, paid_calls
-from .notice import LANGUAGE, PURPOSE, Notice, current_notice, is_agreed
+from .notice import PURPOSE, Notice, current_notice, is_agreed
 from .pricing import Usage, cost_usd
 from .brief import SelfModelBrief, brief_for, with_brief_params
-from .prompts import (BundledPromptTemplates, fill, render_brief, render_evidence, render_record_line, render_style,
-                      system_blocks, user_block, without_answer_format)
+from .prompts import (fill, render_brief, render_evidence, render_record_line, render_style, system_blocks, templates_for, user_block,
+                      without_answer_format)
 from .seams import PromptTemplates, Reader
 from .stylepool import RecordStylePool, relationship_of
 from .telemetry import log_event
@@ -141,7 +141,7 @@ class AskService:
         self.expander, self.generator, self.clock, self.k, self.vault = expander, generator, clock, k, vault
         self.checker, self.sensitive_checker = checker, sensitive_checker
         self.extractor = extractor if config.extract_untagged_claims else None
-        self.templates = templates or BundledPromptTemplates()
+        self.templates = templates or templates_for(config)
         self.mailer, self._budget_source, self._budget_last_good = mailer, budget_settings, config.budget
         self.brief = brief
         self.guidance = guidance
@@ -208,7 +208,7 @@ class AskService:
         with self.database.session() as conn:
             access = self.database.access_store(conn, self.config.owner_id)
             if not access.withdraw(caller, scope_version=self.config.consent_scope_version,
-                                   notice_version=self.config.notice_version, language=LANGUAGE, purpose=PURPOSE):
+                                   notice_version=self.config.notice_version, language=self.config.notice_language, purpose=PURPOSE):
                 raise GrantInactive(caller.grant_id)
         log_event("withdrawal", grant_id=caller.grant_id)
         self._tell_owner_of_withdrawal(caller)
@@ -306,7 +306,7 @@ class AskService:
                         log_event("notice_returned", conversation_id=cid, notice_version=cfg.notice_version)
                         return AskResult(cid, "", (), notice=current_notice(cfg), disclosure_shown=True)
                     access.agree(caller, cid, scope_version=cfg.consent_scope_version, notice_version=cfg.notice_version,
-                                 language=LANGUAGE, purpose=PURPOSE)
+                                 language=cfg.notice_language, purpose=PURPOSE)
                     log_event("consent_agreed", conversation_id=cid, notice_version=cfg.notice_version)
                 disclosure = True
             now = self.clock()
@@ -366,8 +366,8 @@ class AskService:
                 swap = swap_names(gen.reply, label, cfg)
                 if not friend:
                     return _Draft(gen, ev, swap)
-                sensitive = sensitive_third_party(gen.reply, label, shown)
-                if sensitive is None:  # the word lists read Latin letters only; a model reads the rest
+                sensitive = sensitive_third_party(gen.reply, label, shown, self.templates.words)
+                if sensitive is None:  # the shipped word lists read Latin letters only; a model reads the rest
                     found = self.sensitive_checker.check(gen.reply, label.pseudonym if label else None)
                     calls.append(CallRecord("sensitive_check", found.model, found.usage))
                     sensitive = () if found.sensitive else None
