@@ -26,7 +26,7 @@ class Coverage:
         self.judge: dict = {"mode": "none"}
 
     def judged(self, kind: str, *, flagged: bool) -> None:
-        """One message the judge read (`flagged`: it named a sensitive kind)."""
+        """One message with a judge's label, made in this run or kept from the last import (`flagged`: it named a sensitive kind)."""
         self._outcome[kind]["judged"] += 1
         self._outcome[kind]["judge_flagged"] += flagged
 
@@ -63,6 +63,7 @@ class Coverage:
             out.append(f"  judge {j['mode']} ({models}): {j['messages_judged']} messages in {j['threads_judged']} threads, "
                        f"{j['messages_flagged']} flagged; {j['calls']} requests, ${j['spent_usd']:.4f} of ${j['max_cost_usd']:.2f}"
                        + (f", {j['replies_reused']} saved replies reused" if "replies_reused" in j else "")
+                       + (f", {j['labels_kept']} labels kept from the last import" if "labels_kept" in j else "")
                        + (f"; {j['disputed']} disputed, {j['undecided']} undecided; prompt sha256 {j['prompt_sha256']}"
                           if panel else ""))
         for kind, k in d["source_kinds"].items():

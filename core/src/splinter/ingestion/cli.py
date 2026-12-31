@@ -34,7 +34,14 @@ stops the run with exit code 3, writes no file and prints the counts judged so f
 never printed. `--judge-replies FILE` (JSON Lines, mode 600, refused inside the public repo) saves each reply as it
 arrives, as a hash of the request, its cost and the message numbers and kinds it named, with no message text; the
 same command again reuses them, sends only what is missing, and counts the file's spend towards the cap. Use one
-file for one import. The key is the Anthropic SDK's own environment variable, never read or printed here.
+file for one import. `--judge-labels FILE` (JSON Lines, mode 600, refused inside the public repo; `judge_labels.py`) is for
+a newer export of chats already imported: each import with a judge writes there how every message was labelled, as a hash and
+the kinds named, with no message text, and the next one, given the same file, keeps those labels and judges only the other
+messages, with the messages around them as context. Give it from the first import on, and keep a WhatsApp or call file's name,
+because the name is part of the hash. `--out` is written whole from the newer export, so a run is refused before anything is
+sent when messages of the last import are not in it as they were (an export that starts later, another phone's format, a changed
+names list, a message edited or deleted since); `--max-changed N` accepts up to N, and what then has no label is judged.
+The key is the Anthropic SDK's own environment variable, never read or printed here.
 `--judge-workers N` sends N requests at once. `--judge-estimate` (with claude or panel) stops before the judge,
 prints an estimated cost per model and in total under stated assumptions, sends nothing, writes no file, needs
 no API key and no cap, and exits 0. The coverage report then also holds the judge's counts:
@@ -122,6 +129,7 @@ from ..twin.prompts import BundledPromptTemplates, LanguagePack
 from .chat_exclusions import CHAT_SOURCES, ChatExclusions, ExclusionError, load_chat_exclusions
 from .coverage import Coverage, check_path, write_report
 from .ingest import ImportReport, UnknownFormat, ingest
+from .judge_labels import Label, LabelsError, read_labels, windows, write_labels
 from .model import RawRecord
 from .parsers.documents import DocumentsParser
 from .parsers.elicitation import ElicitationParser
@@ -165,46 +173,61 @@ def _noop(_: object) -> None:
 
 
 def _kept_turns(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser,
-                consent: dict[str, ConsentStatus], words: WordLists) -> tuple[dict[int, Turn], list[list[int]]]:
-    """What a judge is sent: the turn of every record Privacy keeps, by its index in `raw`, and each thread's
-    indices in order.
+                consent: dict[str, ConsentStatus], words: WordLists) -> tuple[dict[int, Turn], list[list[int]], dict[int, str]]:
+    """What a judge is sent: the turn of every record Privacy keeps, by its index in `raw`, each thread's
+    indices in order, and the content hash of each kept record.
 
     Each record first goes through `process` with a judge that only records the (speaker, text) turn it is handed, so
     the judge is sent exactly what `process` would send it: consented, credential-free, pseudonymised text, the
     speaker "owner" or a Pseudonym."""
     turns: dict[int, Turn] = {}
+    hashes: dict[int, str] = {}
     for i, r in enumerate(raw):
+        def keep(x: RecordOut, i=i) -> None:
+            hashes[i] = x.content_hash.hex()
+
         def capture(t, i=i):
             turns[i] = t[0]
             return [()]
 
-        process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=_noop, vault=_noop, judge=capture, words=words)
+        process([r], detector=detector, pseudonyms=pseudonyms, consent=consent, write=keep, vault=_noop, judge=capture, words=words)
     threads: dict[str, list[int]] = {}
     for i in turns:
         threads.setdefault(raw[i].thread_ref, []).append(i)
-    return turns, list(threads.values())
+    return turns, list(threads.values()), hashes
 
 
-def _judge_all(raw: list[RawRecord], *, detector: Detector, pseudonyms: Pseudonymiser, consent: dict[str, ConsentStatus],
-               judge: Judge, cov: Coverage, stats: dict, words: WordLists) -> dict[int, tuple[Kind, ...]]:
-    """The judge's verdict for every record Privacy keeps, by its index in `raw`, before anything is written.
+def _to_judge(turns: dict[int, Turn], idx: list[int], known: dict[int, Label]) -> list[tuple[list[Turn], list[tuple[int, int]]]]:
+    """What of one thread still has no label: slices of it, each with the (place in the slice, index in `raw`) of its
+    messages without one. A slice's other messages are there as context."""
+    wanted = [n for n, i in enumerate(idx) if i not in known]
+    return [([turns[i] for i in idx[a:b]], [(n - a, idx[n]) for n in new]) for a, b, new in windows(wanted, len(idx))]
 
-    Turns are judged a whole thread at a time, as `process` does. Raises on any judge failure or on the spend
-    cap; the caller writes nothing then."""
-    turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, words=words)
-    stats["messages_pending"] = len(turns)
-    verdicts: dict[int, tuple[Kind, ...]] = {}
+
+def _judge_all(raw: list[RawRecord], *, turns: dict[int, Turn], threads: list[list[int]], known: dict[int, Label],
+               judge: Judge, cov: Coverage, stats: dict) -> dict[int, tuple[Kind, ...]]:
+    """The verdict for every record Privacy keeps, by its index in `raw`, before anything is written: its label in `known`,
+    or else the judge's.
+
+    Turns are judged a whole thread at a time, as `process` does, or in slices where some have a label. Raises on any
+    judge failure or on the spend cap; the caller writes nothing then."""
+    stats["messages_pending"] = len(turns) - len(known)
+    verdicts: dict[int, tuple[Kind, ...]] = {i: x.kinds for i, x in known.items()}
+    for i, kinds in verdicts.items():
+        cov.judged(raw[i].source_kind, flagged=bool(kinds))
     for idx in threads:
-        found = judge([turns[i] for i in idx])
-        if len(found) != len(idx):
-            raise ValueError(f"judge returned {len(found)} verdicts for {len(idx)} messages")
-        for i, v in zip(idx, found):
-            verdicts[i] = tuple(v)
-            cov.judged(raw[i].source_kind, flagged=bool(v))
-        stats["threads_judged"] += 1
-        stats["messages_judged"] += len(idx)
-        stats["messages_flagged"] += sum(1 for v in found if v)
-        stats["messages_pending"] -= len(idx)
+        parts = _to_judge(turns, idx, known)
+        for part, wanted in parts:
+            found = judge(part)
+            if len(found) != len(part):
+                raise ValueError(f"judge returned {len(found)} verdicts for {len(part)} messages")
+            for n, i in wanted:
+                verdicts[i] = tuple(found[n])
+                cov.judged(raw[i].source_kind, flagged=bool(found[n]))
+                stats["messages_flagged"] += bool(found[n])
+            stats["messages_judged"] += len(wanted)
+            stats["messages_pending"] -= len(wanted)
+        stats["threads_judged"] += bool(parts)
     return verdicts
 
 
@@ -228,14 +251,15 @@ def _judge_line(stats: dict) -> str:
             f"{stats['calls']} requests, ${stats['spent_usd']:.4f} of ${stats['max_cost_usd']:.2f}{reused}{panel}")
 
 
-def _estimate_line(mode: str, turns: dict[int, Turn], threads: list[list[int]]) -> str:
+def _estimate_line(mode: str, turns: dict[int, Turn], threads: list[list[int]], known: dict[int, Label]) -> str:
     panel = mode == "panel"
-    usd, worst = estimate_usd(([turns[i] for i in idx] for idx in threads), panel=panel)
+    parts = [p for p in (_to_judge(turns, idx, known) for idx in threads) if p]
+    usd, worst = estimate_usd((part for thread in parts for part, _ in thread), panel=panel)
     third = (f", {PANEL_MODELS[2]} labelling an assumed {ASSUMED_DISPUTED_RATE:.0%} of messages, one a request"
              if panel else "")
     return (f"judge estimate ({mode}), nothing sent or written: "
             + ", ".join(f"{m} ${v:.2f}" for m, v in usd.items())
-            + f", total ${sum(usd.values()):.2f} for {len(turns)} messages in {len(threads)} threads. Assumes 1 token "
+            + f", total ${sum(usd.values()):.2f} for {len(turns) - len(known)} messages in {len(parts)} threads. Assumes 1 token "
             f"per {CHARS_PER_TOKEN} characters, {OUTPUT_TOKENS_PER_REQUEST} output tokens a request plus "
             f"{OUTPUT_TOKENS_PER_MESSAGE} a message labelled{third}, no caching; an estimate, not a bound. The cap also "
             f"holds back each request's worst case (up to ${worst:.2f}, times --judge-workers), so set it that much higher.")
@@ -313,6 +337,11 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
     ap.add_argument("--judge-replies", type=Path, metavar="FILE", help="save each judge reply here (no message text; "
                     "mode 600, outside the public repo), so a stopped run started again sends only what is missing; "
                     "the cap then covers every run that shares the file")
+    ap.add_argument("--judge-labels", type=Path, metavar="FILE", help="every message's label from the last import (no message "
+                    "text; mode 600, outside the public repo): a message in it is not judged again, and this import's "
+                    "labels are written to it. Created when missing")
+    ap.add_argument("--max-changed", type=int, default=None, metavar="N", help="with --judge-labels: how many messages of the last "
+                    "import may be missing or changed in this export before the run is refused (default 0)")
     ap.add_argument("--judge-estimate", action="store_true", help="print the judge's estimated cost and stop (--judge "
                     "claude or panel): sends nothing, writes nothing, needs no API key")
     args = ap.parse_args(argv)
@@ -358,8 +387,11 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
             ap.error(f"--judge-max-cost-usd (a positive number) is required with --judge {args.judge}: the judge's spend is capped")
         if args.judge_workers is not None and args.judge_workers < 1:
             ap.error("--judge-workers must be at least 1")
-    elif args.judge_max_cost_usd is not None or args.judge_workers is not None or args.judge_estimate or args.judge_replies:
-        ap.error("--judge-max-cost-usd, --judge-workers, --judge-replies and --judge-estimate apply only with --judge claude or panel")
+    elif args.judge_max_cost_usd is not None or args.judge_workers is not None or args.judge_estimate or args.judge_replies or args.judge_labels:
+        ap.error("--judge-max-cost-usd, --judge-workers, --judge-replies, --judge-labels and --judge-estimate apply only with "
+                 "--judge claude or panel")
+    if args.max_changed is not None and (args.judge_labels is None or args.max_changed < 0):
+        ap.error("--max-changed (0 or more) needs --judge-labels")
     words = BundledPromptTemplates.words
     if args.language_pack is not None:
         try:
@@ -373,7 +405,7 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
     except (KeyError, ValueError, OSError):
         ap.error(f"--tz {args.tz!r} is not an IANA time zone")
     for flag, path in (("--out", args.out), ("--vault-out", args.vault_out), ("--coverage", args.coverage),
-                       ("--judge-replies", args.judge_replies), ("--propose-names", args.propose_names),
+                       ("--judge-replies", args.judge_replies), ("--judge-labels", args.judge_labels), ("--propose-names", args.propose_names),
                        ("--codes-out", args.codes_out)):
         if path is None:
             continue
@@ -410,6 +442,14 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
             print("error: --names: a list has no ticked name; nothing written", file=sys.stderr)
             return 2
         ticked += people
+
+    labels: dict[str, Label] = {}
+    if args.judge_labels is not None and args.judge_labels.exists():
+        try:
+            labels = read_labels(args.judge_labels, args.judge)
+        except LabelsError as exc:
+            print(f"error: --judge-labels: {exc}; nothing written", file=sys.stderr)
+            return 2
 
     capped: CappedClient | None = None
     if args.judge != "none" and not args.judge_estimate:
@@ -487,12 +527,22 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
         return 0 if not report.failed else 1
     detector = Detector(contacts, phone_regions=args.regions, own_profiles=args.owner_profile)
     identity = {c.handle: c.identity for c in contacts}
+    if args.judge != "none":
+        turns, threads, hashes = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, words=words)
+        known = {i: labels[h] for i, h in hashes.items() if h in labels}
+        changed = len(labels.keys() - set(hashes.values()))
+        if args.judge_labels is not None:
+            print(f"labels: {len(known)} messages keep the last import's, {len(turns) - len(known)} have none; "
+                  f"{changed} of the last import's messages are missing or changed", file=sys.stderr)
     if args.judge_estimate:
-        turns, threads = _kept_turns(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, words=words)
         print(f"{parser.source_kind}: parsed {report.parsed}, duplicate {report.duplicate}, failed {report.failed}",
               file=sys.stderr)
-        print(_estimate_line(args.judge, turns, threads))
+        print(_estimate_line(args.judge, turns, threads, known))
         return 0
+    if args.judge != "none" and changed > (args.max_changed or 0):
+        print(f"error: {changed} messages of the last import are not in this export as they were, so --out would lose them or "
+              f"hold them changed; nothing sent or written. --max-changed {changed} accepts that", file=sys.stderr)
+        return 2
     verdicts: dict[int, tuple[Kind, ...]] | None = None
     if capped is not None:
         panel = args.judge == "panel"
@@ -513,8 +563,7 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
                 stats["disputed"], stats["undecided"] = counts.disputed, counts.undecided
 
         try:
-            verdicts = _judge_all(raw, detector=detector, pseudonyms=pseudonyms, consent=consent, judge=judge, cov=cov,
-                                  stats=stats, words=words)
+            verdicts = _judge_all(raw, turns=turns, threads=threads, known=known, judge=judge, cov=cov, stats=stats)
         except Exception as exc:  # fail closed: no verdict is guessed, nothing is written
             tally()
             why = f"spend cap: {exc}" if isinstance(exc, CostCapReached) else f"judge failed ({type(exc).__name__})"
@@ -523,6 +572,8 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
             return 3
         tally()
         cov.judge = {k: v for k, v in stats.items() if k != "messages_pending"}
+        if args.judge_labels is not None:
+            cov.judge |= {"labels_kept": len(known), "kept_models": sorted({m for x in known.values() for m in x.models})}
     written = vaulted = 0
     records_out: list[str] = []
     vault_out: list[str] = []
@@ -543,6 +594,9 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
         vaulted += rep.vault_items
         cov.outcome(r.source_kind, written=rep.records_written, vault=rep.vault_items,
                     consent=rep.dropped_by_consent, rule=rep.dropped_by_rule)
+    if args.judge_labels is not None:
+        new = Label((), args.judge, PANEL_MODELS if args.judge == "panel" else (JUDGE_MODEL,))
+        write_labels(args.judge_labels, ((hashes[i], known.get(i) or dataclasses.replace(new, kinds=v)) for i, v in verdicts.items()))
     # Written only now, each in one step, so a run that fails leaves each old file whole. The Vault first: a new Records
     # file is never beside an old Vault that lacks what this run held back.
     if args.vault_out:
