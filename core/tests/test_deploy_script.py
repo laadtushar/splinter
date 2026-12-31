@@ -82,7 +82,7 @@ def test_dry_run_prints_without_calling_gcloud(run):
 # --- S10: the friend-chat and web settings a fresh Owner's stack needs ---------------------------------------------
 
 FRIEND = ENV | {"WEB_ORIGINS": "https://chat.example.org,https://chat-preview.example.org", "ALERT_FROM": "Twin <alerts@example.org>",
-                "RESEND_API_KEY_SECRET": "twin-resend-key", "FROZEN_MANIFEST_SECRET": "twin-frozen", "VAULT_INDEX_SECRET": "twin-vault-index",
+                "RESEND_API_KEY_SECRET": "twin-resend-key", "FROZEN_MANIFEST_SECRET": "twin-frozen", "FROZEN_WITHDRAWN_SECRET": "twin-withdrawn", "VAULT_INDEX_SECRET": "twin-vault-index",
                 "VAULT_INDEX_KEY_SECRET": "twin-vault-key", "VIGNETTE_BANK_SECRET": "twin-vignettes",
                 "VIGNETTE_HELDOUT_SECRET": "twin-vignettes-heldout"}
 
@@ -110,6 +110,7 @@ def test_the_friend_chat_settings_are_passed_by_reference_and_origins_survive_th
     secrets = dict(kv.split("=", 1) for kv in _flag(args, "--set-secrets").split(","))
     assert secrets["RESEND_API_KEY"] == "twin-resend-key:latest" and secrets["SPLINTER_VAULT_INDEX_KEY"] == "twin-vault-key:latest"
     assert secrets["/etc/splinter/frozen/manifest.json"] == "twin-frozen:latest"
+    assert secrets[env["SPLINTER_FROZEN_WITHDRAWN"]] == "twin-withdrawn:latest"
     assert secrets["/etc/splinter/vault/index.json"] == "twin-vault-index:latest" and secrets["/etc/splinter/vignettes/bank.json"] == "twin-vignettes:latest"
     assert env["SPLINTER_VIGNETTE_HELDOUT"] == "/etc/splinter/vignettes-heldout/heldout.json"
     assert secrets["/etc/splinter/vignettes-heldout/heldout.json"] == "twin-vignettes-heldout:latest"

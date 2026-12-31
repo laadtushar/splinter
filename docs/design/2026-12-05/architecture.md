@@ -30,7 +30,7 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 **Experiment.** Evaluation registers (hash, cutoff T) → calls Twin conversation / Self-model / Record store in-process with As-of T and a read-only identity → writes `eval.result`, docs/experiments, RESEARCH_LOG. Now: there is no `eval` schema; results are written as files next to the frozen manifest, then docs/experiments and RESEARCH_LOG.
 
 ## Coupling Assessment
-> Now: the built code was reviewed on 2026-12-23 ([modularity review](../../modularity-review/2026-12-23/modularity-review.md)). and again on 2026-12-31 ([second review](../../modularity-review/2026-12-31/modularity-review.md)). The four rows marked "Now" at the end of the table come from them.
+> Now: the built code was reviewed on 2026-12-23 ([modularity review](../../modularity-review/2026-12-23/modularity-review.md)) and again on 2026-12-31 ([second review](../../modularity-review/2026-12-31/modularity-review.md)). The four rows marked "Now" at the end of the table come from them.
 
 | Integration | Strength | Distance | Volatility | Balanced? |
 |---|---|---|---|---|
@@ -49,7 +49,7 @@ Splinter builds a Twin of one Owner from their own data and answers, decides and
 | Now: private import script → Ingestion, Privacy (the same import steps written twice, in two repositories) | Functional | High | High until the December imports are done | No: the two name conversations differently, so message ids differ |
 | Now: Twin core → Evaluation (`FrozenTestSet`, and the search code in `eval/retrieval_bench.py`) | Functional and model | Low until the study closes | High | Not for long: the product depends on the study |
 | Now: Web → Twin core reply shapes (typed again by hand in `web/lib/twin-api.ts`) | Contract, checked since 2026-12-23: the service's tests save one real reply per shape and the web tests read them (`web/__tests__/service-replies.json`) | High | High | Yes |
-| Now: message cleaning (parsers, name lists) → the sealed test set, the live database and trained models (a Record's id is a hash of its cleaned text) | Functional, implicit | High | High | No: a better cleaning gives a sealed item a new id, and its guard no longer finds it. Needs a check before freeze day |
+| Now: message cleaning (parsers, name lists) → the sealed test set, the live database and trained models (a Record's id is a hash of its cleaned text) | Functional, implicit | High | High | No, but contained: a better cleaning gives a sealed item a new id, which its guard does not know. `store/sealed.py` makes the loader, `prune`, the embedding job, the replays, the exports and the live service refuse to run when a sealed id is missing (built 2026-12-31) |
 
 The decisive choice is co-locating the three most volatile, most knowledge-sharing core modules in one Python service (ADR 0004). Everything that crosses a language or deployment line is a contract.
 

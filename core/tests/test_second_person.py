@@ -129,7 +129,7 @@ def test_a_second_person_in_another_language_and_country_is_imported_frozen_and_
         monkeypatch.setenv(name, db_url)
     for name in ("SPLINTER_ALERT_FROM", "SPLINTER_VAULT_INDEX"):
         monkeypatch.setenv(name, "none")
-    rc, _, err = run(load.main, ["--records", ingested, "--owner-id", PERSON])
+    rc, _, err = run(load.main, ["--records", ingested, "--owner-id", PERSON, "--frozen", manifest, "--expect-sha256", sha])
     assert rc == 0, err
     rc, _, err = run(embedding.main, ["--owner-id", PERSON, "--frozen", manifest, "--expect-sha256", sha], embedder_factory=FakeEmbedder)
     assert rc == 0, err

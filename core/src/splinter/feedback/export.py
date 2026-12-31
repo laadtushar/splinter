@@ -139,11 +139,17 @@ def _first_of_month(t: str) -> datetime:
 
 def _source_from_db(owner_id: str, claims_json: str, frozen: FrozenTestSet) -> ExportSource:
     from ..store.database import Database  # the store package owns every database connection
+    from ..store.sealed import FreezeError, refuse_missing_from_store
     from ..twin.caller import OwnerCaller
 
     claims = json.loads(Path(claims_json).read_text(encoding="utf-8"))
     with Database(os.environ["DATABASE_URL"]).session() as conn:
-        return Database.feedback_export_reader(conn, owner_id).read(OwnerCaller(owner_id, claims), frozen)
+        caller = OwnerCaller(owner_id, claims)
+        try:
+            refuse_missing_from_store(conn, owner_id, frozen, caller=caller)
+        except FreezeError as e:
+            raise FrozenSetNotLoaded(str(e)) from None
+        return Database.feedback_export_reader(conn, owner_id).read(caller, frozen)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

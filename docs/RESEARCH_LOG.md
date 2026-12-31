@@ -2103,3 +2103,12 @@ Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; 
 - FOUND [Certain: read]: voice training and the draw of the memory questions refuse to run when a sealed item is missing from the messages. The loader, `store.prune`, the embedding job and the live service do not look.
 - FOUND [Certain: read; 43 tests run by hand, all pass]: the private import script holds rules the public command lacks (a person's withdrawal, a new name with no consent), and no job runs its tests when the public code changes.
 - RECOMMENDED, not built: run those tests automatically before the December imports; before freeze day, one shared check that every sealed item is still there, and a rule that later imports use the freeze-day code. An id that does not depend on cleaning waits for a second Owner.
+
+## 2026-12-31: nothing runs while a sealed test message is missing
+
+- BUILT [Certain: tests on a real Postgres, invented messages]: `store/sealed.py`, the check the second modularity review asked for. The loader, `store.prune`, the embedding job, the replays, both training exports from the database and the live service (at start) refuse to run when a sealed test item or a neighbour in its exchange is missing. A message cleaned another way gets a new id, so its old id is missing and the change shows before the Twin can find it.
+- CHANGED: `store.load` and `store.prune` now need `--frozen` with `--expect-sha256`, or `--before-freeze`, as the embedding job already did. The embedding job now needs the sha256 with `--frozen`.
+- ALLOWED, one case: `prune --withdrawn PERSON` lets go the sealed messages that person wrote and keeps their ids in a private file (`SPLINTER_FROZEN_WITHDRAWN`). The Owner's own words never qualify, so a style item always has to be there. The scorers still do not drop items built from that conversation (issue 251).
+- RULE, in the runbook: after the freeze, messages are imported only with the code of freeze day, whose two commits go in the private note.
+- LIMITS [Certain: read]: a first load into an empty store cannot tell that an item is missing, so there the embedding job and the service catch it. The voice export from two files (not the database) checks the style items only, as before. The service reads the ids as the Owner, once, before anybody has signed in; it reads no text.
+- UNCHANGED: the study plan, how ids are made and every stored message.
