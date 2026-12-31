@@ -141,7 +141,7 @@ def test_the_deploy_readme_lists_every_variable_the_service_reads_and_says_which
     for name in secrets:
         row = next(line for line in table if f"`{name}`" in line)
         assert "secret" in row.lower(), f"{name} must be marked as a secret"
-    for name in names - secrets - {"SPLINTER_VAULT_INDEX", "SPLINTER_FROZEN_MANIFEST", "SPLINTER_VIGNETTE_BANK", "SPLINTER_VIGNETTE_HELDOUT"}:  # file paths: the file is the secret
+    for name in names - secrets - {"SPLINTER_VAULT_INDEX", "SPLINTER_FROZEN_MANIFEST", "SPLINTER_FROZEN_WITHDRAWN", "SPLINTER_VIGNETTE_BANK", "SPLINTER_VIGNETTE_HELDOUT"}:  # file paths: the file is the secret
         row = next(line for line in table if f"`{name}`" in line)
         assert "not a secret" in row.lower() or "public" in row.lower(), f"{name} must be marked as not a secret"
 

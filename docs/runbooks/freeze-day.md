@@ -204,8 +204,8 @@ Read the printed counts. `own_writing` is the number of the Owner's documents, L
 Steps 14 to 18 search the store, not the files above. A store that holds only an older import would answer from older Records than the ones that are frozen. First the store must exist: `deploy/README.md` steps 1 to 4 (the Owner's config, the project, the migrations, the connection role). Then load both files with the Owner's admin connection (`SPLINTER_ADMIN_DATABASE_URL`, step 2). Loading a Record twice changes nothing. Skip the second command when the work file is empty.
 
 ```bash
-python -m splinter.store.load --records "$PRIV/ingested_general.jsonl" --owner-id "$OWNER_ID"
-python -m splinter.store.load --records "$PRIV/ingested_work.jsonl" --owner-id "$OWNER_ID" --facet work
+python -m splinter.store.load --records "$PRIV/ingested_general.jsonl" --owner-id "$OWNER_ID" --before-freeze
+python -m splinter.store.load --records "$PRIV/ingested_work.jsonl" --owner-id "$OWNER_ID" --facet work --before-freeze
 ```
 
 **Done when:** each command exits 0, a second run of each prints `"new": 0`, and these two lines print the same number (the query leaves out Owner corrections, which the store writes itself):
@@ -215,10 +215,10 @@ psql "$SPLINTER_ADMIN_DATABASE_URL" -At -c "select count(*) from records.record 
 wc -l < "$PRIV/ingested.jsonl"
 ```
 
-A lower count means a load was missed: run it. A higher count means the store holds Records that are no longer in the private files (somebody took their consent back, or a message moved to the Vault): loading adds and never takes out. This prints how many, by source, and `--delete` at its end takes them out. Once step 25 has loaded `elicited.jsonl` too, give that file as a second `--records`.
+A lower count means a load was missed: run it. A higher count means the store holds Records that are no longer in the private files (somebody took their consent back, or a message moved to the Vault): loading adds and never takes out. This prints how many, by source, and `--delete` at its end takes them out. Once step 25 has loaded `elicited.jsonl` too, give that file as a second `--records`. From step 5 on, the loader and `prune` take `--frozen "$PRIV/frozen.json" --expect-sha256 "$SHA"` in place of `--before-freeze`.
 
 ```bash
-python -m splinter.store.prune --records "$PRIV/ingested.jsonl" --owner-id "$OWNER_ID"
+python -m splinter.store.prune --records "$PRIV/ingested.jsonl" --owner-id "$OWNER_ID" --before-freeze
 ```
 
 ## Step 4. Count, and choose T by the rule **[HUMAN]**
@@ -246,9 +246,11 @@ chmod a-w "$PRIV/frozen.json"
 
 Then copy `frozen.json`, `records.jsonl`, `corpus.jsonl` and `roster.jsonl` into the private data repository (if `$PRIV` is inside its clone, they are there already) and commit and push them there, before step 6. They are the only way to rebuild the manifest.
 
+**From here on, import messages only with today's code.** A message's id is made from its cleaned text, so a later parser, name list or rule gives the same message a new id, and the test set no longer knows it. Write the commit of this repository (`git rev-parse HEAD`) and of the private data repository in the private note, and check both out for any later import. The loader, `prune`, the embedding job, the replays, the exports and the live service refuse to run when a sealed message is missing (`splinter.store.sealed`); the one allowed reason is a withdrawal (`withdrawal.md`, section 9).
+
 Copy the printed `manifest sha256 = …` into `SHA` (step 2's script), the private note and, in step 12, the addendum, with the printed number of items of each kind (`style_pairwise`, `style_topic`; both include the top-ups, whose number is printed beside them). A test item's whole exchange (the other Records of its retrieval unit, eligible or not) is listed in its `context_ids` and leaves retrieval, style pools and exports with it.
 
-**Done when:** `sha256sum "$PRIV/frozen.json"` prints the same value as `SHA` (the manifest is stored in canonical form, so the file's hash is the published hash), and `T` in the file equals the T from step 4 (`python -c "import json; print(json.load(open('$PRIV/frozen.json'))['t'])"`), and the four files are committed in the private data repository.
+**Done when:** `sha256sum "$PRIV/frozen.json"` prints the same value as `SHA` (the manifest is stored in canonical form, so the file's hash is the published hash), and `T` in the file equals the T from step 4 (`python -c "import json; print(json.load(open('$PRIV/frozen.json'))['t'])"`), the four files are committed in the private data repository, and the two commits are in the private note.
 
 ## Step 6. Draw the anchors for both question sets and the topics
 
@@ -827,7 +829,7 @@ Runs after Amendment 1g's elicitation (the interview, battery and exemplar answe
 
 ```bash
 python -m splinter.ingestion --source elicitation --input "$PRIV/elicitation" --judge none --region IN --region GB --out "$PRIV/elicited.jsonl" --vault-out "$PRIV/elicited_vault.jsonl"
-python -m splinter.store.load --records "$PRIV/elicited.jsonl" --owner-id "$OWNER_ID"
+python -m splinter.store.load --records "$PRIV/elicited.jsonl" --owner-id "$OWNER_ID" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA"
 DATABASE_URL="$SPLINTER_ADMIN_DATABASE_URL" python -m splinter.store.embedding --owner-id "$OWNER_ID" --frozen "$PRIV/frozen.json" --expect-sha256 "$SHA" --selection-report "$PRIV/selection/retrieval_selection.json"
 python -m splinter.eval.freeze_input --records "$PRIV/elicited.jsonl" --owner-id "$OWNER_ID" --candidates-out "$PRIV/elicited_records.jsonl" --corpus-out "$PRIV/elicited_corpus.jsonl"
 export PROBE_SEED=20261223

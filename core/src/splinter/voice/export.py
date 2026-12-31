@@ -489,13 +489,16 @@ def parse_cutoff(value: str) -> datetime:
     return when
 
 
-def _source_from_db(owner_id: str, claims_json: str) -> TrainingSource:
+def _source_from_db(owner_id: str, claims_json: str, frozen: FrozenTestSet) -> TrainingSource:
     from ..store.database import Database  # the store package owns every database connection
+    from ..store.sealed import refuse_missing_from_store
     from ..twin.caller import OwnerCaller
 
     claims = json.loads(Path(claims_json).read_text(encoding="utf-8"))
     with Database(os.environ["DATABASE_URL"]).session() as conn:
-        return Database.training_export_reader(conn, owner_id).read(OwnerCaller(owner_id, claims))
+        caller = OwnerCaller(owner_id, claims)
+        refuse_missing_from_store(conn, owner_id, frozen, caller=caller)
+        return Database.training_export_reader(conn, owner_id).read(caller)
 
 
 # --- CLI --------------------------------------------------------------------------------------------------------------
@@ -533,7 +536,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ap.error("--cutoff is required when the frozen manifest has no t")
         cutoff = parse_cutoff(str(t))
         settings = Settings(a.context_turns, a.min_context, a.include_revoked_grants, a.allow_no_grants, a.validation_weeks)
-        source = TrainingSource(load_records(a.records), load_grants(a.grants)) if a.records else _source_from_db(a.owner_id, a.claims_json)
+        source = TrainingSource(load_records(a.records), load_grants(a.grants)) if a.records else _source_from_db(a.owner_id, a.claims_json, verified.frozen)
         items = style_test_items(verified.manifest, source.records)
         ts, report, flagged = compare_with_test_set(source.records, source.grants, verified.frozen, cutoff, settings, items)
         if not ts.examples:
