@@ -36,6 +36,10 @@ _CAPITAL = r"[A-ZÀ-ÖØ-Þ][\w'’·-]*"
 _ES = re.compile(rf"(?<![\w+/=.-])((?:0[1-9]|[1-4][0-9]|5[0-2])[0-9]{{3}},?[ \t]+{_CAPITAL}"
                  rf"(?:[ \t]+(?:(?:de|del|la|las|los|y|i)[ \t]+){{0,2}}{_CAPITAL}){{0,4}})")
 _URL = re.compile(r"(https?://|www\.)\S+", re.IGNORECASE)
+# A link to a place on a map, or its coordinates to about ten metres, says where somebody lives or is as exactly as an
+# address does, in every country. The short links open to the same place.
+_PLACE = re.compile(r"(?:https?://)?(?:www\.)?(?:maps\.google\.[a-z.]{2,6}|google\.[a-z.]{2,6}/maps|maps\.app\.goo\.gl|goo\.gl/maps|maps\.apple(?:\.com)?)"
+                    r"[/?]\S*|(?<![\w.])[-+]?\d{1,2}\.\d{4,}°?\s?,\s?[-+]?\d{1,3}\.\d{4,}°?(?![\w.])", re.IGNORECASE)
 _CONTEXT = re.compile(
     r"\b(address|addr|ghar|flat|house|floor|tower|block|sector|road|rd|marg|nagar|colony|society|"
     r"apts?|apartments?|lane|ln|street|st|avenue|close|court|villas?|place|pl|park|estate|hostel|"
@@ -85,10 +89,10 @@ def _earlier_lines(text: str, start: int, anchor: int) -> int:
 
 
 def find_addresses(text: str, regions: Iterable[str] = ("IN", "GB")) -> list[tuple[int, int]]:
-    """Start and end of each postal address of `regions` in `text`, merged where they overlap. A region without a
-    pattern (`ADDRESS_REGIONS`) finds nothing."""
+    """Start and end of each postal address of `regions` in `text`, and of each place on a map, merged where they
+    overlap. A region without a pattern (`ADDRESS_REGIONS`) has no postal addresses."""
     urls = [(m.start(), m.end()) for m in _URL.finditer(text)]
-    spans: list[tuple[int, int]] = []
+    spans: list[tuple[int, int]] = [m.span() for m in _PLACE.finditer(text)]
     wanted = set(regions)
     on = [r for code, r in _REGIONS.items() if code in wanted]
     words = [_CONTEXT, *(r.words for r in on if r.words)]

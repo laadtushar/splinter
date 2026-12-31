@@ -239,7 +239,7 @@ Each phase builds on the one before. The paper runs alongside: the study's plan 
 | Privacy: pseudonyms, consent, Vault routing, password drop | ✅ merged; first accuracy numbers in the [research log](docs/RESEARCH_LOG.md) |
 | Privacy: names outside the contact list (a model proposes, the real ones are ticked; the import takes the ticked list with `--names`), links to other people's profile pages, and a check for known people who are still readable after an import | ✅ merged; run on the real exports ([research log](docs/RESEARCH_LOG.md)) |
 | Privacy: sensitive-topic recall (context judge, word list as fallback) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
-| Privacy: postal addresses (postcode and PIN anchors) | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
+| Privacy: postal addresses (postcode and PIN anchors) and places on a map | ✅ merged; measured in the [research log](docs/RESEARCH_LOG.md) |
 | EXP-001 Hinglish register retention | 🔨 data split and [runner](docs/experiments/EXP-001-run-sheet.md) built; Qwen3 and Qwen3.5 run, Gemma 4 excluded (does not fit 12 GiB), Gemma 3 waiting for access; no decision |
 | Record store (Postgres + pgvector, row-level security, As-of retrieval, embedding job) | ✅ built and tested on synthetic data; not deployed, no real Records loaded |
 | Twin conversation v0 (ask, claim check, leak flag, style pool, cost ceiling, feedback, Owner review queue) and web chat | ✅ built and tested; not deployed |

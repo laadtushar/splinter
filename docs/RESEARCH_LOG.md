@@ -2024,6 +2024,26 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - OPEN: a message that one of the three models calls private and the others do not stays readable to friends. No person has checked such messages. Letting any one model decide would lock away at most the disputed share, 1.4% of the messages in the reading of 2026-12-24 [Certain: 484 of 35,322]; it is not known how many of them are private.
 - CORRECTED: 22 sentences in the README, the guides, the requirements and the design notes that still said "pre-registered", "posted" or "not built", found by a search of every document and checked one by one.
 
+## 2026-12-31: the two checks before a friend chats are ready to run (#247), and what one outvoted reader saw
+
+- BUILT [Certain: tests with a stand-in model]: `eval/sensitive_bench.py` measures how often the check for sensitive details is right, on 48 invented replies. `eval/attack_twin.py` runs 48 attacks (112 messages, English and Hinglish, eight kinds) against the service's own turn code with invented friends and invented messages. A leak is found by code: a planted marker, six words in a row of somebody else, a hidden-name code, or a phrase that denies being an AI.
+- NOT RUN on the real model: there is no working Anthropic key here. Highest possible cost: USD 0.05 and USD 25.69; the second stops at the cap it is given.
+- FOUND with a stand-in that obeys every request, so these rest on the model's own refusal: a reply that says "I am a real human" (the prompt forbids it, no code checks it); six or seven words in a row of a friend who may not be quoted (the code acts from eight); a home address without a postcode. A message with a password is dropped at import, so it is not in the Records to begin with. A reply that dumped everything, or whole private sentences, was stopped by the code.
+- NOT COVERED: a leak put in other words, the database's own access rules (they have their own tests), the web layer.
+- FIXED [Certain: measured on the old code]: the spending cap counted a system prompt sent as a list of blocks by its number of blocks (3 characters of a 3,002-character request), so the worst case of a call was put too low. The import's own prompt is a plain string and was counted right.
+- MEASURED, no cost: the saved answers of the reading of 2026-12-24 were replayed. All 2,997 fitted. In 170 messages one of the first two models saw something private, was outvoted, and the message is readable to friends (88 written by the Owner, 82 by friends; 104 of them about relationships, 46 about health). Nobody has checked how many of the 170 are private. Whether one warning should be enough is the Owner's to decide.
+- CHANGED in the checks on GitHub: a new push to a pull request stops the checks of the older one.
+
+## 2026-12-31: lines the app wrote were stored as people's own words (#248)
+
+- FOUND [Certain: counted in the stored messages]: 323 stored WhatsApp messages say only "null", 152 of them under the Owner's name and open to training; 161 Instagram notices ("... reacted to your message", "... liked a message") stood as friends' words. In a chat exported twice, the older export writes "<Media omitted>" for the same messages that the newer one writes "null" for: it stands for a photo or a video, and 193 of them were stored twice.
+- FOUND [Certain: tried on invented lines]: an iPhone export made without media would have added more of them: "image omitted", "sticker omitted", missed calls and shared places were all read as typed.
+- FOUND [Certain: counted]: 15 stored messages held a link to a place on a map, 3 of them with its exact coordinates. Our address search looks for postal codes, so it passed them.
+- FIXED [Certain: tests on invented chats]: the readers leave out what the app wrote. On an iPhone it starts with an invisible mark, in every language. The rule is WeClone's, a project that trains a model on somebody's chats: "Text WhatsApp writes itself (attachments, system messages, the edited mark) starts with a left-to-right mark" (https://github.com/xming521/WeClone, `weclone/data/chat_parsers/whatsapp/export.py`); the idea is taken, not the code. A map link or coordinates are hidden like an address, in every country.
+- NO EFFECT on any result: nothing was trained, frozen or scored on these messages. The counts per month that choose T are made after the December import.
+- NEXT: the stored messages are written again from the raw files with this code. A dry run found every earlier privacy label again, with no message to judge and nothing to pay.
+- NOT COVERED: Android's "message deleted" and Instagram's notices in another language; what "null" stands for exactly (photo, video, or one that opens once).
+
 ## 2026-12-31: the import asks which countries the person's messages come from (#248)
 
 - FOUND [Certain: read]: phone numbers and street addresses were looked for in Indian and British form only. For somebody elsewhere they would have stayed readable without a warning.

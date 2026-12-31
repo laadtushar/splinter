@@ -28,11 +28,24 @@ from . import ParseError
 
 _MAX_BYTES = 50 * 1024 * 1024
 _ATTACH_MARKERS = ("<attached:", "(file attached)", "<Media omitted>")
-# Export furniture, not what anyone typed: removed from the body so the Voice model never
-# learns it. Media stays visible through `attachments`.
+_PLACEHOLDER = "placeholder"  # in `attachments`: WhatsApp wrote this message in place of what was sent
+# What WhatsApp writes itself is not what anyone typed: it is removed from the body, so the Voice model never learns it. A message
+# left with nothing stays, empty, as a photo does.
+#
+# The iPhone starts its own text with a left-to-right mark, whatever its language ("\u200eimagen omitida"; the rule is WeClone's, which reads
+# the same exports to train a model on somebody's chats). whatstk deletes those marks, so they reach it as this private character.
+_MARK = "\ue000"
+_HEADER_MARK = re.compile(r"^\u200e+(?=\[?\d)|(?<=\] )\u200e", re.MULTILINE)
+_MARKED = re.compile(rf"^ *{_MARK}.*$|^.+ • {_MARK}.*$|\s*{_MARK}(?:<[^<>\n]*>|[\w ]{{1,20}} omitted$)", re.MULTILINE)
 _FURNITURE = re.compile(r"<attached: [^>]*>|<Media omitted>|\s*<This message was edited>")
+# Android marks nothing. These are known by their form where it is the same in every language, else by the English words:
+# a file's name and "(file attached)", with a caption below it, or a whole message.
+_FILE = re.compile(r"^(?:[A-Z]{3}-\d{8}-WA\d+\.\w+ \([^()\n]+\)|[^\n]+ \(file attached\))$", re.MULTILINE)
+_WHOLE = re.compile(r"<[^<>\n]+>|null|live location shared|[^\s:：]{1,20}[:：] ?https://maps\.google\.com/\?q=\S+"
+                    r"|Waiting for this message(?:\. This may take a while\.)?|You received a view once \w+(?: \w+)?\. For added .*")
 # In 1:1 iOS chats these notices carry the other person's name, so whatstk's
-# message_type cannot label them system. English exports only, for now.
+# message_type cannot label them system. In another language an iPhone's become empty messages, and Android's
+# "message deleted" stays as if it had been typed.
 _NOTICE_PREFIXES = (
     "Messages and calls are end-to-end encrypted",
     "Messages to this chat and calls are now secured",
@@ -57,6 +70,12 @@ def _read_text(path: Path, limit: int | None = None) -> str:
         return ""
     # Android writes U+202F before "am"/"pm"; whatstk's 12-hour layouts expect a plain space.
     return (data if limit is None else data[:limit]).decode("utf-8-sig", "replace").replace("\u202f", " ")
+
+
+def _typed(body: str) -> str:
+    """The body without what WhatsApp wrote itself."""
+    text = _FILE.sub("", _FURNITURE.sub("", _MARKED.sub("", body))).replace(_MARK, "").strip()
+    return "" if _WHOLE.fullmatch(text) else text
 
 
 def _header(text: str) -> str | None:
@@ -85,7 +104,8 @@ class WhatsAppParser:
                 raise ValueError("no WhatsApp header layout found")
             with tempfile.TemporaryDirectory() as tmp:
                 chat = Path(tmp) / "chat.txt"
-                chat.write_text(text, encoding="utf-8", newline="\n")  # as it is: Windows would make CR CR LF of a CRLF, two line ends
+                marked = _HEADER_MARK.sub("", text).replace("\u200e", _MARK)
+                chat.write_text(marked, encoding="utf-8", newline="\n")  # as it is: Windows would make CR CR LF of a CRLF, two line ends
                 df = df_from_whatsapp(str(chat), hformat=hformat, message_type=True,  # noqa: experimental flag, pinned <0.11
                                       max_size=_MAX_BYTES)
         except Exception as exc:  # whatstk raises several types for unreadable chats
@@ -97,12 +117,12 @@ class WhatsAppParser:
         for row in df.itertuples(index=False):
             if row.message_type != "user":
                 continue  # "Messages are end-to-end encrypted", "X added Y"
-            body = str(row.message)
-            if body.lstrip("\u200e ").startswith(_NOTICE_PREFIXES):
+            body, author = str(row.message), str(row.username).replace(_MARK, "")
+            if body.lstrip(f"{_MARK} ").startswith(_NOTICE_PREFIXES):
                 continue
             when = row.date.to_pydatetime().replace(tzinfo=tz)
-            text = _FURNITURE.sub("", body).strip()
-            key = (str(row.username), when, normalise_body(text))
+            text = _typed(body)
+            key = (author, when, normalise_body(text))
             seen[key] += 1
             # Android prints minutes only: one millisecond more for each message keeps the export's own order, so the
             # answer to a message is never read as coming before it.
@@ -112,11 +132,11 @@ class WhatsAppParser:
                 source_kind=self.source_kind,
                 source_ref=str(path),
                 event_date=when,
-                author_role=author_role(str(row.username), owner_handles),
-                author_handle=str(row.username),
+                author_role=author_role(author, owner_handles),
+                author_handle=author,
                 thread_ref=thread,
                 body=text,
-                attachments=tuple(m for m in _ATTACH_MARKERS if m in body),
+                attachments=tuple(m for m in _ATTACH_MARKERS if m in body) or (() if text else (_PLACEHOLDER,)),
                 ordinal=seen[key] - 1,
                 dated=dated,
             )
