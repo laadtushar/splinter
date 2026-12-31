@@ -100,7 +100,7 @@ What a pack does not change:
 
 - **Search.** The database splits text at spaces, does not know word forms and tells accents apart: "médica" does not find "médicas", nor "depresion" "depresión". The search by letter groups finds those two all the same. For Chinese, Japanese or Thai, which put no spaces between words, both find next to nothing, and only the search by meaning is left (BAAI/bge-m3, made for many languages; not measured here on any but the shipped two). Devanagari and other scripts with vowel signs lose the word search, because the question is cut at each sign.
 - **The checks for repeated wording** (the Vault index, another friend's words) count words between spaces, so they find nothing in a script without spaces.
-- **The instructions to the judges and to the claim checker** stay English. They read any language, but were tried on English and romanised Hindi only.
+- **The instructions to the judges, the claim checker, the grader and the drafter of questions** stay English. They read any language, but were tried on English and romanised Hindi only.
 - **English that stays:** the web pages, the headings around the evidence in a prompt, "a" or "an" before the role that replaces a code name, and the study's registered prompts.
 - **The deployment.** `scripts/deploy_owner.sh` puts the configuration file on the service and not the folder, so a service with a pack refuses to start there. Getting the folder into the image or a mount is not built.
 
