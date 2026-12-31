@@ -1,6 +1,6 @@
 # Guess first: a method for learning one person's choices
 
-Written 2026-12-30. **Not part of the registered study.** It would run after the second round of the sealed decisions and the elicitation package, under a second registration posted before any of its answers exist. No real answer has been used. Tags: [V] the passage was read, [Certain] measured on invented people, [Likely], [Guessing].
+Written 2026-12-30. **Not part of the registered study.** It would run after the second round of the sealed decisions and the elicitation package, under a second public plan, written before any of its answers exist. No real answer has been used. Tags: [V] the passage was read, [Certain] measured on invented people, [Likely], [Guessing].
 
 ## The problem
 After the registered questions, the Owner can give a few more hours. Two facts shape what to do with them.
@@ -69,5 +69,5 @@ In medicine, relatives and chosen representatives predicted a patient's treatmen
 
 ## Before it runs
 1. The registered study's questions are finished: both rounds, the habit probe, the interview, the questionnaires, the 60 decisions with reasons.
-2. A second registration describes it, with these outputs attached, before the first of the 240 answers.
+2. A second public plan describes it, with these outputs attached, before the first of the 240 answers.
 3. The typical guess is measured on the 60 decisions with reasons: does the base model's guess for "most people" predict anything? If not, step 1 is dropped.

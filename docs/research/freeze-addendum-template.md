@@ -1,6 +1,6 @@
 # Freeze addendum (template)
 
-Fill-in template for the dated freeze addendum of `preregistration-draft.md` §7 step 3. Copy it into the registration's addendum (not into this repository with values: the values are written where the registration is posted). Write it **before any selection run**: no embedding model is chosen, and no tuning or scoring runs, until every field below that is not marked *later entry* is filled and the addendum is dated. A field marked *later entry* does not exist yet at that point: add it in a second dated entry under the first, at the step it names.
+Fill-in template for the dated freeze addendum of `preregistration-draft.md` §7 step 3. Copy it into the private data repository and fill it in there: the values do not go into this repository. Write it **before any selection run**: no embedding model is chosen, and no tuning or scoring runs, until every field below that is not marked *later entry* is filled and the addendum is dated. A field marked *later entry* does not exist yet at that point: add it in a second dated entry under the first, at the step it names.
 
 Only hashes, counts, seeds, ids and dates go here. No Record text, no question or topic text, no Record id, no name: the manifests, the question files, the topics file and the must-abstain authoring file stay private.
 
