@@ -35,7 +35,8 @@ context") turns before it in the same thread, in time order, ordered by (event_d
 The Owner's turns are `assistant`, anyone else's `user`. `loss_turns` lists the message indexes the loss is computed on: only
 the target, which is the last message and an Owner turn. An earlier Owner turn in the context is masked, because it is the
 target of its own example and would otherwise count twice. Empty and media-only Records are not turns.
-The text is the pseudonymised Record text as stored; the pseudonym key is never read.
+The text is the pseudonymised Record text as stored; the pseudonym key is never read. A text the Owner sent several times is the
+target of its first example only (`repeated_text`: Amendment 2n, `overlap.repeated`); the copies stay as context.
 
 **The test set's text** (preregistration Amendment 2i, item 5; the rule is `overlap.py`): each training target, both splits, is
 compared with the Owner's real reply of every frozen style item, rating top-ups included. A target equal to one and `MIN_WORDS` words
@@ -90,7 +91,7 @@ REVOKED = "revoked"
 SCOPE_REASONS = ("vault_facet", "facet_not_in_every_grant", "not_before_cutoff", "frozen_item", "frozen_neighbour")
 SPLITS = ("train", "validation")
 VALIDATION_WEEKS = (4, 8)  # training-protocol section 3: "the most recent 4-8 weeks before T"
-TARGET_REASONS = ("not_owner", "not_trainable", "empty_text", "duplicate", "same_text_as_test_item", "too_little_context")
+TARGET_REASONS = ("not_owner", "not_trainable", "empty_text", "duplicate", "same_text_as_test_item", "too_little_context", "repeated_text")
 REASONS = SCOPE_REASONS + TARGET_REASONS
 
 
@@ -291,11 +292,17 @@ def build_training_set(records: Sequence[TrainRecord], grants: Iterable[GrantSco
                              "messages": msgs, "loss_turns": [len(msgs) - 1], "_date": r.event_date,
                              "split": SPLITS[1] if any(window_start <= dates[m] < cutoff for m in (r.content_hash, *sessions.get(r.content_hash, ())))
                              else SPLITS[0]})
-            used.update([r.content_hash, *(c.content_hash for c in context)])
-            pseudonyms.update(c.author for c in context if c.author != OWNER)
-            tokens += sum(approx_tokens(m["content"]) for m in msgs)
     examples.sort(key=lambda e: (e["_date"], e["id"]))
+    # the texts that left for the test set come first, so that no other copy of them takes their place
+    again = overlap.repeated([*((r.content_hash, r.text) for r in records if r.content_hash in same_as_test),
+                              *((e["id"], e["messages"][-1]["content"]) for e in examples)])
+    excluded["repeated_text"] = sum(e["id"] in again for e in examples)
+    examples = [e for e in examples if e["id"] not in again]
+    authors = {r.content_hash: r.author for r in records}
     for e in examples:
+        used.update([e["id"], *e["context_ids"]])
+        pseudonyms.update({authors[c] for c in e["context_ids"]} - {OWNER})
+        tokens += sum(approx_tokens(m["content"]) for m in e["messages"])
         e["date"] = e.pop("_date").astimezone(timezone.utc).isoformat()
     return TrainingSet(examples, sorted(used), sorted(pseudonyms), excluded, len(used), tokens,
                        sum(bool(e["context_ids"]) for e in examples), scope, window_start)
