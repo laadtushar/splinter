@@ -1,25 +1,40 @@
-"""Postal addresses in chat text, found by their postcode or PIN code (FR-2.1).
+"""Postal addresses in chat text, found by their postcode, PIN code or ZIP code (FR-2.1).
 
 No open tool finds addresses inside free text: Presidio has no address recogniser
 (maintainer, microsoft/presidio#752: "NER models tend to perform poorly on addresses"),
 and libpostal lists "Extracting addresses from free text" as a non-goal. So an address is
-found by its anchor, a UK postcode or an Indian PIN code, and the span runs back from the
-anchor to the start of its line or clause.
+found by its anchor and the span runs back from the anchor to the start of its line or clause.
+Each country writes its own anchor, so they are a table by region (`_REGIONS`): a UK postcode,
+an Indian PIN code, a US state code and ZIP code, a Spanish postal code with its place name. A
+region outside the table has no pattern, and its addresses stay readable (the import says so).
 
 Bare anchors are noisy in chat: invite codes, OTPs, laptop model numbers, booking and job
 ids in URLs all have the shape. An anchor counts only outside a URL and with address
 context: a comma-separated run before it, or an address word nearby. An address with
 neither (a lone postcode, or "B-14 sector 62" with no PIN) is missed; measured on the
-Owner's sources in docs/RESEARCH_LOG.md (2026-12-06)."""
+Owner's sources in docs/RESEARCH_LOG.md (2026-12-06). The US and Spanish patterns have been
+tried on invented text only."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 
 # gov.uk Bulk Data Transfer validation, section 3.1, with the inward-code space optional.
 _UK = re.compile(r"(?<![A-Za-z0-9])(GIR ?0AA|[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][ABD-HJLNP-UW-Z]{2})(?![A-Za-z0-9])")
 # India Post PIN: six digits, first 1-9, sometimes written 3+3. Not part of a longer number.
 _PIN = re.compile(r"(?<![\w+/=.-])(?<!\d )([1-9][0-9]{2} ?[0-9]{3})(?![\w/=]| ?\d)")
+# The two-letter codes USPS delivers to (states, DC and territories), as written before a ZIP or ZIP+4. The code is part
+# of the anchor: five digits alone are any number.
+_STATES = ("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
+           "OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI").split()
+_US = re.compile(rf"(?<![A-Za-z0-9])((?:{'|'.join(_STATES)}) [0-9]{{5}}(?:-[0-9]{{4}})?)(?![\w/=]|-[0-9])")
+# Spanish postal code, 01000 to 52999, and the place name it is written before ("28013 Madrid", "28801 Alcalá de
+# Henares"). The name is part of the anchor, because it comes after the code and would otherwise stay readable.
+_CAPITAL = r"[A-ZÀ-ÖØ-Þ][\w'’·-]*"
+_ES = re.compile(rf"(?<![\w+/=.-])((?:0[1-9]|[1-4][0-9]|5[0-2])[0-9]{{3}},?[ \t]+{_CAPITAL}"
+                 rf"(?:[ \t]+(?:(?:de|del|la|las|los|y|i)[ \t]+){{0,2}}{_CAPITAL}){{0,4}})")
 _URL = re.compile(r"(https?://|www\.)\S+", re.IGNORECASE)
 _CONTEXT = re.compile(
     r"\b(address|addr|ghar|flat|house|floor|tower|block|sector|road|rd|marg|nagar|colony|society|"
@@ -28,9 +43,33 @@ _CONTEXT = re.compile(
     re.IGNORECASE,
 )
 _NOT_PIN_BEFORE = re.compile(r"\b(otp|code|id|no|number|amount|rs|inr|policy|order|booking|ref)\W{0,3}$", re.IGNORECASE)
+_NOT_ES_BEFORE = re.compile(r"\b(pedido|c[óo]digo|n[úu]mero|n[ºo°])\W{0,3}$", re.IGNORECASE)
 # a full stop ends a clause unless it closes a short abbreviation ("Rd.", "St.", "Dr.")
 _CLAUSE_START = re.compile(r"[\n!?:;]|(?<=[A-Za-z]{4})\.\s")
 _REACH = 120  # how far back from the anchor an address may start
+
+
+@dataclass(frozen=True)
+class _Region:
+    """How one country's addresses are recognised, and what else looks the same there."""
+
+    anchor: re.Pattern[str]
+    words: re.Pattern[str] | None = None  # street words of its language, address context while the region is on
+    not_before: tuple[re.Pattern[str], ...] = ()  # what comes before a number that is not a postal code
+    unspaced_needs_comma: bool = False
+
+
+_REGIONS = {
+    # an unspaced postcode ("NE99DQ") reads like a code; take it only in a comma run
+    "GB": _Region(_UK, unspaced_needs_comma=True),
+    "IN": _Region(_PIN, not_before=(_NOT_PIN_BEFORE,)),
+    "US": _Region(_US, words=re.compile(r"\b(ave|blvd|boulevard|dr|drive|hwy|suite)\b", re.IGNORECASE),
+                  not_before=(_NOT_PIN_BEFORE,)),
+    "ES": _Region(_ES, words=re.compile(r"\b(?:(?:calle|avenida|avda|plaza|paseo)\b|c/)", re.IGNORECASE),
+                  not_before=(_NOT_PIN_BEFORE, _NOT_ES_BEFORE)),
+}
+ADDRESS_REGIONS = tuple(_REGIONS)
+"""The regions (ISO 3166-1) that have an address pattern."""
 
 
 def _earlier_lines(text: str, start: int, anchor: int) -> int:
@@ -45,22 +84,26 @@ def _earlier_lines(text: str, start: int, anchor: int) -> int:
     return start
 
 
-def find_addresses(text: str) -> list[tuple[int, int]]:
-    """Start and end of each postal address in `text`, merged where they overlap."""
+def find_addresses(text: str, regions: Iterable[str] = ("IN", "GB")) -> list[tuple[int, int]]:
+    """Start and end of each postal address of `regions` in `text`, merged where they overlap. A region without a
+    pattern (`ADDRESS_REGIONS`) finds nothing."""
     urls = [(m.start(), m.end()) for m in _URL.finditer(text)]
     spans: list[tuple[int, int]] = []
-    for rx, is_pin in ((_UK, False), (_PIN, True)):
-        for m in rx.finditer(text):
+    wanted = set(regions)
+    on = [r for code, r in _REGIONS.items() if code in wanted]
+    words = [_CONTEXT, *(r.words for r in on if r.words)]
+    for region in on:
+        for m in region.anchor.finditer(text):
             a, b = m.start(1), m.end(1)
             if any(s <= a < e for s, e in urls):
                 continue
             before = text[max(0, a - _REACH):a]
-            if is_pin and _NOT_PIN_BEFORE.search(before):
+            if any(rx.search(before) for rx in region.not_before):
                 continue
             line = before.rsplit("\n", 1)[-1]
-            has_context = line.count(",") >= 2 or bool(_CONTEXT.search(text[max(0, a - 60):min(len(text), b + 20)]))
-            # an unspaced postcode ("NE99DQ") reads like a code; take it only in a comma run
-            if not is_pin and " " not in m.group(1) and "," not in line:
+            near = text[max(0, a - 60):min(len(text), b + 20)]
+            has_context = line.count(",") >= 2 or any(rx.search(near) for rx in words)
+            if region.unspaced_needs_comma and " " not in m.group(1) and "," not in line:
                 continue
             if not has_context:
                 continue

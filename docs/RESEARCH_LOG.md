@@ -2005,3 +2005,11 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - CONSIDERED, not used: the Owner's own words in chats with AI assistants. It would be a new source and needs an amendment first. Nothing was opened or counted.
 - CORRECTED: the second round of the sealed decisions was called due "by 4 January" in the issues and on the roadmap. The plan has no such date. The rule is a gap: at least 14 days after the last answer of the first round.
 - NOT CHECKED: conjoint analysis in marketing was hardly searched for prior work, so the paper says "we found no prior work" and never "the first".
+
+## 2026-12-31: the import asks which countries the person's messages come from (#248)
+
+- FOUND [Certain: read]: phone numbers and street addresses were looked for in Indian and British form only. For somebody elsewhere they would have stayed readable without a warning.
+- BUILT [Certain: tests on invented text]: `--region CC` on every import and on the export that makes W1's training text. Addresses are known for GB, IN, US and ES; any other country stops the import unless the person accepts that street addresses stay readable. Numbers shorter than ten digits are kept for a named country, because Spanish ones have nine.
+- BUILT: `--propose-names` writes the list of names for a person to tick, `--codes-out` writes which code each person was given. Both files are private, and only counts are printed.
+- UNCHANGED [Certain: the same result on the synthetic chats]: what is found with IN and GB, which is what this study's import uses.
+- NOT CHECKED: the US and Spanish forms on real messages; the name model itself, which is not installed here.
