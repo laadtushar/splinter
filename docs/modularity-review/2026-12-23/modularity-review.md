@@ -64,7 +64,7 @@ A person importing a chat has to know which program made the stored copy. Nothin
 Do this in two steps, because the freeze is close.
 
 1. **Before the next import: one route and a guard.** Say in issue #48 and the runbook that the private script is the only route for this Owner until the freeze. Make `splinter.store.load` refuse a file when most of a conversation's messages are already stored under another conversation name. It should look at whole conversations, because a short reply such as "ok" can honestly appear in two chats in the same minute. *Done on 2026-12-23* (`freeze_input.refuse_doubled`).
-2. **Before a second Owner: one program.** Move the missing rules (names from all sources, label reuse, the Owner's name answers, conversation naming) into the public package behind one entry point. The private repository then keeps only settings and lists. The conversation name must stay a setting, so stored ids do not change. Done when importing every stored source again adds 0 messages.
+2. **Before a second Owner: one program.** Move the missing rules (names from all sources, label reuse, the Owner's name answers, conversation naming) into the public package behind one entry point. The private repository then keeps only settings and lists. The conversation name must stay a setting, so stored ids do not change. Done when importing every stored source again adds 0 messages. *Label reuse done on 2026-12-31, by another way than the private script's: the public command saves every label (`--judge-labels`). The rest is open.*
 
 **Trade-off.** Two programs live side by side for longer. In return, no newly moved import code touches data the study can collect only once. Merging them now would be cleaner but riskier.
 
