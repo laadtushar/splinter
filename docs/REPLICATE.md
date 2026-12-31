@@ -38,7 +38,7 @@ The web pages: `cd web && pnpm install --frozen-lockfile && pnpm test` (`web/REA
 
 ## What the code assumes
 
-Check these before you use real messages. Where one does not hold, the code gives no warning.
+Check these before you use real messages. Unless the last column says that the import stops, nothing warns you when one does not hold.
 
 | Assumption | Where | If it does not hold |
 |---|---|---|
