@@ -44,7 +44,7 @@ prompt, one is drawn; style, H4 and opinion trials draw from disjoint prompts). 
 randomisation: the prompts are drawn proportionally from the relationship strata, and the arm labels are laid along the strata in
 an evenly spread (systematic) order, so each stratum holds each arm within about one trial of its proportional share. A trial
 whose assigned arm (either, for an H4 pair) has no usable reply (the grader's `select` rule: empty, paused or step-down) is lost,
-counted and not replaced, and so is one whose reply may not be shown (below); nothing else about a reply changes which trials a rater gets. A Twin dodge or refusal is the arm's
+counted and not replaced; one whose reply may not be shown (below) is not shown and counts as spotted (Amendment 2o item 1); nothing else about a reply changes which trials a rater gets. A Twin dodge or refusal is the arm's
 reply (intention to treat) and is flagged `dodge` in the key. The real reply is on the left in half of each rater x arm block of
 the trials built (exactly, or one apart when the count is odd). Strangers get no third-party text: Owner-written opinion prompts
 and the Owner's own public writing only. Every rater (Grantee and stranger) gets the ranking pool of the 60 opinion prompts: the real
@@ -53,10 +53,12 @@ answer and the A0, A2 and A3 replies, shuffled (A3o and A0o are not in it).
 **What a rater may be shown.** No text written to a trial file holds a hidden-name code (`Person-xxxxxxxx`) or a placeholder
 (`<phone>` and the like): `showable`. A style item whose prompt or real reply holds one is assigned to nobody and does not count
 towards a Grantee's 240 (it stays in the frozen sample); `topic-candidates` leaves such a piece out, and a listed one refuses the
-build, as does an opinion prompt or answer. The same rule holds for an arm's reply, so that a name or a number tells a rater
-nothing: it is lost (`<arm>:not_showable` in `lost`, a ranking pool that would show it `ranking:not_showable`, an own-writing item
-`topic_not_showable` in `left_out`). A reply that names the friend it was written for is one of these: the replay keeps their
-Pseudonym. Any other text that is not showable refuses the build. A reply of A2, A3 or A3o is shown only if `replay run` wrote it for who reads it (`reader`).
+build, as does an opinion prompt or answer. The same rule holds for an arm's reply. Such a reply **gives itself
+away** (no real reply shown holds a code or a placeholder), so in a trial of a reply against the real one, style or opinion and of any
+arm, it is shown to nobody and **counts as spotted** (Amendment 2o item 1): no trial is written, the key gets a `given_away` row, and
+the scorer adds it as a correct choice. Where there is no real reply to choose, or every arm loses the item alike, nothing changes: an H4
+pair is lost (`H4:not_showable` in `lost`), and so is a ranking pool (`ranking:not_showable`) and an own-writing item
+(`topic_not_showable` in `left_out`). A reply that names the friend it was written for is one of these: the replay keeps their Pseudonym. Any other text that is not showable refuses the build. A reply of A2, A3 or A3o is shown only if `replay run` wrote it for who reads it (`reader`).
 
 **Sittings** (Owner decision of 2026-12-21). A Grantee rates over four sittings and a stranger over two (`SITTINGS`). The rows,
 in the order the page shows them (every ranking pool, then the trials by position), are cut into consecutive runs whose lengths
@@ -440,15 +442,15 @@ def _arms_of(label: str) -> tuple[str, ...]:
 
 
 def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str],
-                opinion: Mapping[str, Mapping], topics: Mapping[str, Mapping], *, seed: int) -> tuple[list[dict], list[dict], dict[str, int], dict[str, int]]:
-    """(trials, pools, lost, missing) for one rater. `assigned`: their rows of the assignment; `opinion`: item_id -> {prompt, real,
+                opinion: Mapping[str, Mapping], topics: Mapping[str, Mapping], *, seed: int) -> tuple[list[dict], list[dict], dict[str, int], dict[str, int], list[dict]]:
+    """(trials, pools, lost, missing, given away) for one rater. `assigned`: their rows of the assignment; `opinion`: item_id -> {prompt, real,
     replies} of the usable opinion items; `topics`: the same of the usable public topic items. A trial whose arm gave no usable reply is lost (counted per arm, not replaced); one with no
-    reply row at all is counted as missing too. The trial dicts hold the blind fields plus a private `_key`."""
+    reply row at all is counted as missing too. Given away: the key fields of the trials whose reply may not be shown. The trial dicts hold the blind fields plus a private `_key`."""
     rid, rng = rater["rater_id"], _rng(seed, rater["rater_id"])
     trials: list[dict] = []
     lost: dict[str, int] = defaultdict(int)
     missing: dict[str, int] = defaultdict(int)
-    kept = []
+    kept, given_away = [], []
     for a in assigned:
         label, item = a["arm"], a["item_id"]
         rows = [arms.get(x, {}).get(item) for x in _arms_of(label)]
@@ -458,20 +460,22 @@ def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, 
         if any(row is None or not usable(row) for row in rows):
             lost[label] += 1
             continue
-        if any(not showable(row["reply_text"]) for row in rows):
-            lost[f"{label}:not_showable"] += 1
-            continue
         for x, row in zip(_arms_of(label), rows):
             check_reader(x, row, "friend")
         if any(row.get("kind") != STYLE_KIND or row.get("record_ids") != [a["record_id"]] or row["prompt_message"] != a["prompt"] for row in rows):
             raise RatingTrialError(f"item {item}: a reply is to another Record or prompt than the assignment's")
         if a["record_id"] not in texts:
             raise RatingTrialError(f"item {item}: its Record is not in the Records file")
-        kept.append((a, rows))
+        if all(showable(row["reply_text"]) for row in rows):
+            kept.append((a, rows))
+        elif label == "H4":
+            lost["H4:not_showable"] += 1
+        else:
+            given_away.append({"task": "style", "arm": label, "dodge": _dodged(rows[0]), "item_id": a["item_id"], "stratum": a["stratum"]})
     side_of = {label: sides(c, rng) for label, c in sorted(Counter(a["arm"] for a, _ in kept).items())}
     for a, rows in kept:
         label, side = a["arm"], side_of[a["arm"]].pop()
-        dodge = any(r.get("guard_outcome") in ("dodged", "refused") or bool(r.get("blocked")) for r in rows)
+        dodge = any(_dodged(r) for r in rows)
         if label == "H4":  # A3 against A2: the key's `a3_side` says where A3 is
             a3, a2 = rows[0]["reply_text"], rows[1]["reply_text"]
             left, right = (a3, a2) if side == "left" else (a2, a3)
@@ -495,7 +499,7 @@ def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, 
         k += c
     for arm, item in picked:
         if not showable(opinion[item]["replies"][arm][0]):
-            lost[f"opinion_{arm}:not_showable"] += 1
+            given_away.append({"task": "opinion", "arm": arm, "dodge": opinion[item]["replies"][arm][1], "item_id": item, "stratum": "opinion"})
     picked = [(a, i) for a, i in picked if showable(opinion[i]["replies"][a][0])]
     opinion_sides = {a: sides(c, orng) for a, c in sorted(Counter(a for a, _ in picked).items())}
     for arm, item in picked:
@@ -518,7 +522,7 @@ def build_rater(rater: Mapping, assigned: Sequence[Mapping], arms: Mapping[str, 
         pools.append({"prompt": v["prompt"], "options": [{"option_id": f"o{n}", "text": t} for n, (_, t) in enumerate(opts, start=1)],
                       "_key": {"item_id": item, "options": {f"o{n}": a for n, (a, _) in enumerate(opts, start=1)}}})
     prng.shuffle(pools)
-    return trials, pools, dict(lost), dict(missing)
+    return trials, pools, dict(lost), dict(missing), given_away
 
 
 def opinion_items(arms: Mapping[str, Mapping[str, Mapping]], answers: Mapping[str, str]) -> tuple[dict, dict[str, int]]:
@@ -561,7 +565,7 @@ def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], o
     left_out |= topic_left
     built = {r["rater_id"]: build_rater(r, [a for a in assigned if a["rater_id"] == r["rater_id"]], arms, texts, opinion, topics, seed=seed)
              for r in roster}
-    for rid, (trials, pools, _, m) in built.items():
+    for rid, (trials, pools, _, m, _) in built.items():
         missing.update(m)
         for t in [*trials, *pools]:  # the last check before anything is written: refused, never silently dropped
             texts_shown = [t["prompt"], *([t["left"], t["right"]] if "left" in t else [o["text"] for o in t["options"]])]
@@ -591,6 +595,7 @@ def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], o
             pid = f"{rid}-p{n:03d}"
             blind_p.append({"type": "pool", "pool_id": pid, "session": session(n - 1), "prompt": p["prompt"], "options": p["options"]})
             key_rows.append({"type": "pool", "rater_id": rid, "group": r["group"], "pool_id": pid} | p["_key"])
+        key_rows += [{"type": "given_away", "rater_id": rid, "group": r["group"]} | g for g in built[rid][4]]
         per_rater[rid] = (r, blind_t, blind_p)
     key = _dump(key_rows)
     key_sha = sha256_bytes(key)
@@ -599,6 +604,7 @@ def build(arms: Mapping[str, Mapping[str, Mapping]], texts: Mapping[str, str], o
         header = {"type": "header", "rater_id": rid, "group": r["group"], "key_sha256": key_sha, "trials": len(blind_t), "pools": len(blind_p)}
         files[rid] = _dump([header, *blind_p, *blind_t])
     counts = {"raters": len(roster), "opinion_items_usable": len(opinion), "left_out": left_out, "lost": lost,
+              "given_away": {rid: dict(Counter(f"{g['task']}/{g['arm']}" for g in b[4])) for rid, b in built.items() if b[4]},
               "trials_per_rater": {rid: len(per_rater[rid][1]) for rid in per_rater},
               "topic_items": {"public": len(public), "usable": len(topics)},
               "topic_trials_per_rater": {rid: sum(t["_key"]["task"].startswith("topic") for t in built[rid][0]) for rid in per_rater}}

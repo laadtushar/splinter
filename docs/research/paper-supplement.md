@@ -48,6 +48,7 @@ All forty were made before the freeze and before any arm's reply, label or ratin
 | 2l | 2026-12-31 | The December exports are opened although the plan is not filed; the study is not called pre-registered; no ethics approval exists | The Owner does not plan to file for now and wants the Twin to learn from the new messages |
 | 2m | 2026-12-31 | A reply that denies what the question takes for granted ("that never happened") is WRONG, not ABSTAIN; the memorisation audit's number describes the audit model | By the letter of Amendment 1h a denial would have passed H3a; canaries of different counts in one model raise each other's reading |
 | 2n | 2026-12-31 | Of a text of five words or more that the Owner sent several times, only the earliest copy is a training example, near copies included | A letter sent to many people was as many examples, and the memorisation audit assumes that a real message is in the training set once |
+| 2o | 2027-01-02 | A reply that gives itself away counts as spotted instead of being dropped; the Owner reads 50 scored replies for claims the extractor missed; optional end questions for friends; no ethics opinion is sought; a friend who leaves is asked once about their old messages | Owner decisions after a practice review: dropping such trials could make H1 pass with no true difference |
 
 ## S2 Hypotheses, tests and thresholds
 

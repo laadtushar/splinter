@@ -125,11 +125,12 @@ A restore from an older dump brings the name back: do point 2 again (`restore.md
 
 1. In the private note: date, Grant id, which route (button or Owner), the printed result row (Owner route), the dump decision, what step 5 found, and that sections 6 and 7 are done. Done when it exists.
 2. In `docs/incidents.md` only if something went wrong (a failed erasure, text found after withdrawal). Counts and categories only, no names. Done when `LEAK_DENYLIST="$(cat "$NAMES")" python3 scripts/leak_guard.py` (`NAMES`: the path of your private name list, one name per line, kept outside this repo) passes.
-3. Reply to the Grantee: withdrawn, what was erased, what was not (step 4), the date the last backup copy expires, and whether a version of the model is trained again without them (step 5). Done when sent and logged.
+3. Reply to the Grantee: withdrawn, what was erased, what was not (step 4), the date the last backup copy expires, and whether a version of the model is trained again without them (step 5). In the same message ask once, in these words or close to them: "Your old messages to me from before the study are still kept. Do you want me to delete those too? If you don't answer, they stay, and you can ask me at any time." (Amendment 2o item 6.) Done when sent and logged.
+4. If they say yes, do section 9 for them. If they say no or do not answer, write that down and do not ask again. Done when the answer, or "no answer" after 14 days, is in the private note.
 
 ## 9. Somebody from the old chats says no
 
-This person never used the Twin: the Owner told them that their old messages are kept, and they said no. There is no Grant, so sections 1 to 8 do not apply.
+Two kinds of people come here. One never used the Twin: the Owner told them that their old messages are kept, and they said no. There is no Grant, so sections 1 to 8 do not apply. The other left the Twin and said yes to the question in section 8, step 3; sections 1 to 8 are then already done.
 
 1. Add their line to `consent/withdrawn.txt` in the private data repository and run its import with `--keep-labels`. Their messages leave the Records. Done when the import's report counts none from them.
 2. Take them out of the live database: `python -m splinter.store.prune --records <every file that was loaded> --owner-id "$OWNER_ID" --before-freeze` prints how many Records the files no longer hold; the same with `--delete` takes them out. Loading again does not: it only adds. Then run the embedding job (`freeze-day.md`, step 14). Done when a second run prints `"not_in_the_files": 0`. Older dumps still hold them: section 4, "Daily backups".

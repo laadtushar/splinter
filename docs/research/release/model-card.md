@@ -104,7 +104,7 @@ Intersectional results:
 
 ## 8. Ethical considerations
 
-- **Approval.** No ethics committee has approved the study, and no independent opinion exists. <!-- docs/research/preregistration-draft.md Amendment 2l --> No application is planned at present. Amendment 2l of the plan still says that one is to be sought alongside the first friend chats; the Owner has not yet changed that line.
+- **Approval.** No ethics committee has approved the study, and no independent opinion exists. <!-- docs/research/preregistration-draft.md Amendment 2l --> None is sought. <!-- docs/research/preregistration-draft.md Amendment 2o -->
 - **Impact assessment.** A data protection impact assessment is drafted and not signed. <!-- docs/ethics/README.md -->
 - **Sensitive data.** The corpus holds private messages. Language models sorted sensitive ones out. No person has checked a label. <!-- docs/research/preregistration-draft.md Amendment 2j --> Some sensitive messages therefore stay among the ordinary Records, and may reach training. <!-- docs/research/preregistration-draft.md Amendment 2j -->
 - **Other people's words.** Counterparts' words are in the training context. <!-- docs/research/preregistration-draft.md Amendment 1l --> An adapter trained on replies to many people could reproduce their content. Weights cannot hide from one friend what another may see, so A3 trains only on Records that every Grant may see. <!-- docs/research/preregistration-draft.md Amendment 1l -->

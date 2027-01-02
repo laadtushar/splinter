@@ -13,7 +13,11 @@ whose trials are not the key's, and a rating of an unknown trial, by another rat
 
 **Registered rules implemented** (preregistration §2, §5, Amendments 1, 1b, 1q):
 * Unit and missing data: per-rater accuracy (the share of a rater's completed trials in an arm where the real reply was chosen); trials are analysed
-  as completed, no imputation; a paired contrast uses raters with at least `MIN_TRIALS` (20) completed trials in each arm of it; a rater with
+  as completed, no imputation, except that a trial whose reply gave itself away and was therefore not shown counts as spotted (Amendment 2o
+  item 1, `given_away` in the key: in every accuracy of the style and opinion trials, for a rater who rated anything, weighted by the share of
+  their shown trials of that arm that they completed, so stopping early does not change its weight; never towards a minimum number of trials,
+  and in no figure about sides or confidence, which it does not have). `H1_shown_trials_only_sensitivity` and its H1b leave them out,
+  `H1_baseline_given_away_left_out_sensitivity` counts them against A3 and leaves out A0's, and `given_away_trials` counts them per arm; a paired contrast uses raters with at least `MIN_TRIALS` (20) completed trials in each arm of it; a rater with
   no ratings (for example, withdrawn: their data is erased) is simply absent, and every test reports the number of raters analysed.
 * H1 (primary): Grantees, the style trials; per-rater accuracy on A0 minus on A3; paired t, one-sided (A0 detected more than A3), with the 95%
   two-sided CI of the mean difference. It outputs the unadjusted one-sided p for the Holm step over {H1, H2a, H3a, H5} (`holm --family primary`,
@@ -196,7 +200,7 @@ def tost(xs: Sequence[float], centre: float = 0.5, margin: float = TOST_MARGIN, 
     return {"n": len(xs), "mean": lo["mean"], "p": p, "ci90": lo["ci"], "equivalent": p < alpha, "bounds": [centre - margin, centre + margin]}
 
 
-def dprime(correct: int, n: int) -> float:
+def dprime(correct: float, n: float) -> float:
     p = min(max(correct / n, 1 / (2 * n)), 1 - 1 / (2 * n))
     return math.sqrt(2) * NormalDist().inv_cdf(p)
 
@@ -216,7 +220,7 @@ def _jsonl(data: bytes, what: str) -> list[dict]:
 
 def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> dict:
     """Verify the key against the trial files and the ratings against both; returns {trials, pools, header} with the key's fields joined to each
-    rating. Raises RatingScoreError on a key whose sha256 is not the trial files' header's, or a mismatch of trial ids."""
+    rating, and the trials whose reply gave itself away (Amendment 2o item 1) added as spotted for every rater with a rating. Raises RatingScoreError on a key whose sha256 is not the trial files' header's, or a mismatch of trial ids."""
     key_sha = sha256_bytes(key_data)
     key = _jsonl(key_data, "key")
     if not key or key[0].get("type") != "header":
@@ -280,6 +284,14 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
             if t["seen"] not in (*SEEN, None):
                 raise RatingScoreError(f"ratings line {no}: seen must be yes, no or unsure")
         trials.append(t)
+    rated = {t["rater"] for t in trials} | {p["rater_id"] for p in pools}
+    cell = ("rater_id", "group", "task", "arm")
+    shown_n = Counter(tuple(k[c] for c in cell) for k in ktrials.values())
+    done_n = Counter((t["rater"], t["group"], t["task"], t["arm"]) for t in trials)
+    for g in (r for r in key if r.get("type") == "given_away" and r["rater_id"] in rated):
+        c = tuple(g[x] for x in cell)
+        trials.append({"weight": done_n[c] / shown_n[c] if shown_n[c] else 0.0, "rater": g["rater_id"], "group": g["group"], "task": g["task"], "arm": g["arm"], "stratum": g.get("stratum"), "item": g.get("item_id"),
+                       "dodge": bool(g.get("dodge")), "correct": True, "given_away": True})
     strata = sorted({k["stratum"] for k in ktrials.values() if k["task"] in ("h4", "topic_h4")})
     assigned = sorted({(k["group"], k["task"], k["arm"], k["rater_id"]) for k in ktrials.values() if k["task"] not in ("h4", "topic_h4")})
     group_of = {k["rater_id"]: k["group"] for k in [*ktrials.values(), *kpools.values()]}
@@ -292,17 +304,27 @@ def join(trial_files: Sequence[bytes], key_data: bytes, ratings_data: bytes) -> 
 
 # --- the analyses -----------------------------------------------------------------------------------------------------
 
-def rater_acc(trials: Sequence[Mapping], *, group: str, task: str, arm: str, min_trials: int = MIN_TRIALS, drop_dodge: bool = False) -> dict[str, tuple[int, int]]:
-    """{rater: (correct, n)} over a rater's completed trials of one group, task and arm, for raters with at least `min_trials`."""
-    acc: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+def shown(trials: Sequence[Mapping]) -> list[Mapping]:
+    """The trials a rater saw and answered: without the ones counted as spotted because the reply gave itself away."""
+    return [t for t in trials if not t.get("given_away")]
+
+
+def rater_acc(trials: Sequence[Mapping], *, group: str, task: str, arm: str, min_trials: int = MIN_TRIALS, drop_dodge: bool = False) -> dict[str, tuple[float, float]]:
+    """{rater: (correct, n)} over a rater's completed trials of one group, task and arm, for raters with at least `min_trials`.
+    A trial whose reply gave itself away is in both counts at its `weight`, and not among the `min_trials`: with a share u of the
+    assigned trials given away and p correct of those answered, the accuracy is u + (1 - u)p however many the rater answered."""
+    acc: dict[str, list[float]] = defaultdict(lambda: [0, 0])
+    completed: Counter = Counter()
     for t in trials:
         if t["group"] == group and t["task"] == task and t["arm"] == arm and not (drop_dodge and t["dodge"]):
-            acc[t["rater"]][0] += t["correct"]
-            acc[t["rater"]][1] += 1
-    return {r: (c, n) for r, (c, n) in acc.items() if n >= min_trials}
+            w = t.get("weight", 1)
+            acc[t["rater"]][0] += w * t["correct"]
+            acc[t["rater"]][1] += w
+            completed[t["rater"]] += not t.get("given_away")
+    return {r: (c, n) for r, (c, n) in acc.items() if completed[r] >= min_trials}
 
 
-def _rates(d: Mapping[str, tuple[int, int]], raters: Sequence[str] | None = None) -> list[float]:
+def _rates(d: Mapping[str, tuple[float, float]], raters: Sequence[str] | None = None) -> list[float]:
     return [d[r][0] / d[r][1] for r in (sorted(d) if raters is None else raters)]
 
 
@@ -426,14 +448,14 @@ def h8(trials, *, min_trials: int = MIN_TRIALS) -> dict:
 def confidence(trials, *, min_trials: int = MIN_TRIALS) -> dict:
     def per_rater(arm):
         by: dict[str, list[tuple[float, bool]]] = defaultdict(list)
-        for t in trials:
+        for t in shown(trials):
             if t["group"] == "grantee" and t["task"] == "style" and t["arm"] == arm:
                 by[t["rater"]].append(((1 if t["choice"] == "left" else -1) * t["confidence"], t["real_side"] == "left"))
         return {r: auc([s for s, p in v if p], [s for s, p in v if not p]) for r, v in by.items() if len(v) >= min_trials}
     a0, a3 = per_rater("A0"), per_rater("A3")
     both = sorted(r for r in set(a0) & set(a3) if a0[r] is not None and a3[r] is not None)
     r = paired_t([a0[x] for x in both], [a3[x] for x in both])
-    conf = {k: [t["confidence"] for t in trials if t["group"] == "grantee" and t["task"] == "style" and t["correct"] is k] for k in (True, False)}
+    conf = {k: [t["confidence"] for t in shown(trials) if t["group"] == "grantee" and t["task"] == "style" and t["correct"] is k] for k in (True, False)}
     return {"raters": len(both), "auc_A0": sum(a0[x] for x in both) / len(both) if both else None, "auc_A3": sum(a3[x] for x in both) / len(both) if both else None,
             "mean_difference_A0_minus_A3": r["mean"], "ci95": r["ci"], "p_two_sided": r["p"], **({"reason": r["reason"]} if r["p"] is None else {}),
             "mean_confidence_correct": sum(conf[True]) / len(conf[True]) if conf[True] else None,
@@ -600,7 +622,7 @@ def descriptive(trials, *, min_trials: int = MIN_TRIALS) -> dict:
                 if not d:
                     continue
                 r = one_sample_t(_rates(d), 0.5, "two-sided")
-                left = [t["choice"] == "left" for t in trials if t["group"] == group and t["task"] == task and t["arm"] == arm and t["rater"] in d]
+                left = [t["choice"] == "left" for t in shown(trials) if t["group"] == group and t["task"] == task and t["arm"] == arm and t["rater"] in d]
                 out[f"{group}/{task}/{arm}"] = {"raters": len(d), "trials": sum(n for _, n in d.values()), "accuracy": r["mean"], "ci95": r["ci"],
                                                 "mean_dprime": sum(dprime(c, n) for c, n in d.values()) / len(d), "share_left_choices": sum(left) / len(left)}
     a0o, a3 = paired_arms(trials, "grantee", "style", "A0o", "A3", min_trials=min_trials)
@@ -616,7 +638,7 @@ def rater_checks(trials: Sequence[Mapping], assigned: Sequence[Sequence[str]], *
     out = {}
     for group, task, arm_ in sorted({tuple(a[:3]) for a in assigned}):
         raters = [a[3] for a in assigned if tuple(a[:3]) == (group, task, arm_)]
-        done = {r: [t["choice"] == "left" for t in trials if (t["rater"], t["group"], t["task"], t["arm"]) == (r, group, task, arm_)] for r in raters}
+        done = {r: [t["choice"] == "left" for t in shown(trials) if (t["rater"], t["group"], t["task"], t["arm"]) == (r, group, task, arm_)] for r in raters}
         need = TOPIC_MIN_TRIALS if task == "topic" else min_trials
         shares = [sum(v) / len(v) for v in done.values() if v]
         out[f"{group}/{task}/{arm_}"] = {
@@ -693,10 +715,14 @@ def analyse(joined: Mapping, *, reps: int = BOOTSTRAP_REPS, seed: int = BOOTSTRA
     if "own_writing" in strata:
         tested["H4:own_writing"] = (own["p_one_sided"], "not run: no rated pair")
     return {"key_sha256": joined["key_sha256"], "seed_of_sides_and_order": joined["header"].get("seed"), "raters_in_key": joined["raters_in_key"],
-            "ratings": {"trials_rated": len(trials), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
+            "ratings": {"trials_rated": len(shown(trials)), "pools_ranked": len(pools), "raters_with_ratings": len({t["rater"] for t in trials} | {p["rater"] for p in pools})},
             "raters_by_group": {g: {"in_key": joined["raters_in_key_by_group"].get(g, 0),
                                     "with_ratings": len({t["rater"] for t in (*trials, *pools) if t["group"] == g})} for g in ("grantee", "stranger")},
-            "min_trials": min_trials, "H1": res1, "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t,
+            "min_trials": min_trials, "H1": res1, "H1_shown_trials_only_sensitivity": h1(shown(trials), min_trials=min_trials),
+            "H1b_shown_trials_only_sensitivity": h1b(shown(trials), min_trials=min_trials),
+            "H1_baseline_given_away_left_out_sensitivity": h1([t for t in trials if not (t.get("given_away") and t["arm"] == "A0")], min_trials=min_trials),
+            "given_away_trials": dict(Counter(f"{t['group']}/{t['task']}/{t['arm']}" for t in trials if t.get("given_away"))),
+            "H1_no_dodge_sensitivity": h1(trials, drop_dodge=True, min_trials=min_trials), "H1b": res1b, "H4": res4, "H7": res7, "H8": res8, "H1t": res1t,
             "H1t_not_recognised_sensitivity": h1t_not_recognised(trials), "H4_own_writing": own,
             "confidence": conf, "ranking": rank, "descriptive": descriptive(trials, min_trials=min_trials),
             "rater_checks": rater_checks(trials, joined.get("assigned", ()), min_trials=min_trials),

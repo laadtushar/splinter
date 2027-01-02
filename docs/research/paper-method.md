@@ -1,12 +1,12 @@
 # Research paper plan: building and evaluating a personal digital twin
 
-Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2027-01-02 (true through Amendment 2n). The paper text is `paper-draft.md`, its tables and the amendment list `paper-supplement.md`, and the model card, datasheet and data statement are in `release/`. What changed and when is in `docs/RESEARCH_LOG.md` and in the amendments of `preregistration-draft.md`; this file states only what holds now.
+Status key: **[V]** checked against a source this session; **[U]** unverified, from memory or a secondary source. Dates are AoE unless noted. Last updated 2027-01-02 (true through Amendment 2o). The paper text is `paper-draft.md`, its tables and the amendment list `paper-supplement.md`, and the model card, datasheet and data statement are in `release/`. What changed and when is in `docs/RESEARCH_LOG.md` and in the amendments of `preregistration-draft.md`; this file states only what holds now.
 
 ## 1. Venues
 
 | Venue | Fit / what it values | 2026–27 deadline |
 |---|---|---|
-| **CHI 2027** (papers) | Systems plus lived experience; autoethnography accepted. | Papers deadline already passed, 10 Sep 2026 [V, third-party countdown]. Posters 21 Jan 2027 [U: the official page was unreadable on 2026-12-18; a third-party listing agrees]. Workshop papers ~11 Feb 2027 [U, not re-checked]. Feasible only as a protocol poster: no results exist yet. CHI 2028 papers ~Sep 2027 [U] |
+| **CHI 2027** (papers) | Systems plus lived experience; autoethnography accepted. | Papers deadline already passed, 10 Sep 2026 [V, third-party countdown]. Posters 21 Jan 2027 [U: the official page was unreadable on 2026-12-18; a third-party listing agrees]. Workshop papers ~11 Feb 2027 [U, not re-checked]. No poster is sent (Owner, 2027-01-02): no results exist yet. CHI 2028 papers ~Sep 2027 [U] |
 | **CSCW / PACM HCI** | Sharing and social effects (role-scoped grants, friends interacting with the twin). | Rolling: "no secret deadline". A paper accepted before the program is set is presented at CSCW 2027, 16–20 Oct, Philadelphia [V, cscw.acm.org/2027] |
 | **FAccT 2027** | Third-party consent, governance of grants; wants normative/empirical contribution, not a system. | Abstract 27 Oct, paper 3 Nov 2026, both passed. Conference 21–24 Jun 2027 [V, facctconference.org/2027/cfp.html]. FAccT 2028 ~Oct 2027 [U] |
 | **AIES 2027** | Ethics of digital twins of people, dual use, impersonation. | AIES 2026 deadline was 21 May 2026 [V]. Expect ~May 2027 [U] |
@@ -14,7 +14,7 @@ Status key: **[V]** checked against a source this session; **[U]** unverified, f
 | **NeurIPS 2027 Datasets & Benchmarks** | Only with a released protocol plus synthetic/consented data. | ~May 2027 [U] |
 | **ICWSM 2027** | Social-media-derived personal data. | Rounds in May 2026, Sep 2026 and Jan 2027. Final deadline 15 Jan 2027, also posters, demos and datasets; notification 15 Mar [V, icwsm.org/2027/submit, read 2026-12-18]. Not realistic: no results by then, and the data is a personal chat corpus |
 
-**Recommendation.** The ARR (4 Jan) and ICWSM (15 Jan) deadlines cannot be met with results, so skip them. v1: an arXiv preprint of the protocol and harness, plus a CHI 2027 protocol poster (21 Jan, date [U]) only if it can be written without results; otherwise a CHI 2027 workshop paper. Full paper: CSCW (rolling) or CHI 2028. Privacy/grant results: ARR (ACL/EMNLP) or a PrivateNLP-type workshop. Consent/governance argument: FAccT 2028.
+**Recommendation.** The ARR (4 Jan) and ICWSM (15 Jan) deadlines cannot be met with results, so skip them. v1: an arXiv preprint of the protocol and harness, and no CHI 2027 poster (Owner, 2 January 2027: wait and send the full paper to CSCW, which takes papers all year). Privacy/grant results: ARR (ACL/EMNLP) or a PrivateNLP-type workshop. Consent/governance argument: FAccT 2028.
 
 Closest prior art to cite and position against. The full grouped draft and a 70-row source table are in [`related-work.md`](related-work.md) (2026-12-30); this list keeps the papers that bear most on our claims.
 - **Closest, found 2026-12-18, [V]: acquaintance-judged imitation of one person from private messages.**
@@ -68,7 +68,7 @@ Personalisation and behaviour learning:
 
 **Friends who chat with the Twin (design change, 2026-12-18).** In v0 friends (Grantees) talk to the Twin. Their Transcripts and feedback are research data, so they are participants.
 - **The gate is Grantee consent.** Its scope names use of Transcripts and feedback in the study. The scope and its version are recorded on every Transcript and feedback event. A Grantee can revoke, and revocation is applied at export.
-- **Independent ethics opinion.** None exists and no application is planned at present (the Owner's choice on forms, 2026-12-31). The paper says so in its ethics section, and says that the two closest studies had ethics approval. Amendment 2l of the plan still says that an opinion is sought alongside the first friend chats; that line is the Owner's to change. Routes and costs, if this changes: `ethics-review-routes.md`.
+- **Independent ethics opinion.** None exists and no application is planned at present (the Owner's choice on forms, 2026-12-31). The paper says so in its ethics section, and says that the two closest studies had ethics approval. Amendment 2o item 4 withdraws the plan's earlier sentence that one is sought, and names no second person for complaints. Routes and costs, if this changes: `ethics-review-routes.md`.
 - **Withdrawal and reporting (adopted 2026-12-18).** A Grantee can withdraw with a button in the chat, which asks for a confirmation first. A version of the model trained on a preference example that holds their message is then taken out of use and trained again without it (Owner, 2026-12-25). Results are reported as groups, not as individual words. A Grantee's words to the Twin may be quoted as an example only after they saw the exact words and agreed (Owner, 2026-12-25); Counterparts' messages are never quoted. The Owner is mailed the Grant id and the date of each withdrawal, and deletes the person's name and sign-in email by hand within 7 days (built 2026-12-26).
 - **Retention.** The study ends on 31 Dec 2028. Transcripts are kept until the Grantee withdraws or the study ends. The Owner keeps the Records, the Vault, the raw exports and the trained versions after the study, for a private Twin (Owner, 2026-12-25); there is no end date, so a yearly check whether they are still needed is proposed. Only people aged 18 or over take part, confirmed at invitation and in both notices. On the last day every name, sign-in email, rater's background answer and link from a rater code to a person is deleted, and the choices are kept without them (`docs/runbooks/study-end.md`, 2026-12-26). The rating page takes no answer once the ratings are released.
 - **Risk the Owner accepted [Likely].** Ethics committees and some venues may be reluctant to approve data collected before review. The Owner chose not to add a separate consent kit before the first chat. State this in the limitations.
@@ -87,7 +87,7 @@ Personalisation and behaviour learning:
 - A university collaborator: co-author with an academic so the work goes through their REC and sponsorship. This is the most credible route and the best fit for v2; it stays open, with no contact named yet.
 
 **What reviewers will ask:**
-- Did the third parties consent, and can they withdraw? Was Grantee consent in place before data was collected? (Yes for Grantees; the independent opinion runs in parallel, not before.)
+- Did the third parties consent, and can they withdraw? Was Grantee consent in place before data was collected? (Yes for Grantees. For message authors the Owner states that everyone was asked before any AI read their messages. No independent opinion is sought.)
 - Were the raters paid or coerced? (Friends feel social pressure.)
 - What are the dual-use and impersonation risks? (Park et al. propose restricted API access [V].)
 - Death or revocation, commercial conflict of interest, deception.

@@ -2,7 +2,7 @@
 
 Follow this when you think personal data held by the Twin has been exposed, or a vendor tells you it was. Work top to bottom. Each step ends with a "done when" you can check. Do not wait to be sure before step 1.
 
-This is an operations checklist, not legal advice. Where it says what a law requires, it quotes the source in the Sources section. Check any decision to notify (or not) with the ethics reviewer.
+This is an operations checklist, not legal advice. Where it says what a law requires, it quotes the source in the Sources section. The Owner takes every decision here: the study has no ethics reviewer (Amendment 2o item 4). When a legal question decides the matter, ask the regulator's helpline or a lawyer first.
 
 Terms (Owner, Grantee, Grant, Record, Vault, Transcript) are in `CONTEXT.md`. Re-notice of Grantees before the Indian duties start is a separate task: `docs/ethics/re-notice-plan.md`.
 
@@ -45,7 +45,7 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 
 1. List which stores in section 0 are affected, and which Grantees' Transcripts, feedback or sign-in emails are in them. Use Grant ids and display names from the private data, never from this repo. Done when you have a private list of affected Grantees, possibly "unknown yet".
 2. Write down: what happened, when it began, when it ended (or "ongoing"), what kinds of data. Done when each of the four has an answer or the word "unknown".
-3. Decide the risk level with the ethics reviewer (see step 4 for the tests). Done when the decision and its reason are in the private note.
+3. Decide the risk level (see step 4 for the tests). Done when the decision and its reason are in the private note.
 
 ## 3. Incoming notices (a vendor tells you)
 
@@ -71,7 +71,7 @@ Keep the vendor's notice in the private data repo. Never paste it into this repo
 
 ## 4. Do we have to notify?
 
-Two sets of rules might apply. Neither applies automatically to a small personal research project. That is a legal question: not legal advice, check with the ethics reviewer, and decide on the facts of the incident.
+Two sets of rules might apply. Neither applies automatically to a small personal research project. That is a legal question: not legal advice: ask the regulator's helpline or a lawyer if it decides the matter, and decide on the facts of the incident.
 
 **UK (the Owner lives in London; some Grantees may be in the UK)**
 - UK GDPR Art 33(1): the controller must notify the ICO "without undue delay and, where feasible, not later than 72 hours after having become aware of it, unless the personal data breach is unlikely to result in a risk to the rights and freedoms of natural persons." A late notice needs "reasons for the delay" (S5).
@@ -84,9 +84,9 @@ Two sets of rules might apply. Neither applies automatically to a small personal
 - Act s.3(c)(i): the Act does not apply to "personal data processed by an individual for any personal or domestic purpose" (S4). Act s.17(2)(b) and Rule 16 exempt research that is "not to be used to take any decision specific to a Data Principal" and meets the Second Schedule standards (S4, S10). Whether either fits this project is a legal question. Project notes call the research exemption "doubtful for a per-friend Twin" (`docs/research/paper-method.md`).
 - Act s.3(b): the Act reaches processing outside India connected with offering goods or services to people in India (S4). Whether Grantees in India bring the project in is open.
 
-Proposed default, not yet approved by the ethics reviewer: **notify affected Grantees whenever their Transcripts, feedback, sign-in emails or Records about them were or may have been exposed, whatever the law says.** They agreed to chat on trust. Report to the ICO if the breach is likely to result in any risk to people; when unsure, report.
+Proposed default, open to the Owner: **notify affected Grantees whenever their Transcripts, feedback, sign-in emails or Records about them were or may have been exposed, whatever the law says.** They agreed to chat on trust. Report to the ICO if the breach is likely to result in any risk to people; when unsure, report.
 
-Done when: the decision "notify ICO: yes/no, notify Grantees: yes/no, notify Board: yes/no/not yet in force" and its reason are in the private note, with the ethics reviewer's name and the date.
+Done when: the decision "notify ICO: yes/no, notify Grantees: yes/no, notify Board: yes/no/not yet in force" and its reason are in the private note, with the date.
 
 ## 5. Outgoing notice to the ICO
 
@@ -143,7 +143,7 @@ Put the real details (who, what, when, vendor notice, ICO reference, send log) i
 
 Within 14 days of containment:
 
-1. Meet with the ethics reviewer. Cover: cause, what worked, what did not, whether Grantees need a new notice or a new consent version, whether the paper's limitations section must change. Done when the review date and who attended are in the private note.
+1. Review the incident in writing. Cover: cause, what worked, what did not, whether Grantees need a new notice or a new consent version, whether the paper's limitations section must change. Done when the review and its date are in the private note.
 2. Fix the cause and add a test or a checklist item where one is missing. Done when a PR or issue exists for each fix.
 3. Update this runbook if a step was wrong. Done when the PR is merged or there is nothing to change.
 4. If a Grantee withdrew because of the incident, apply the withdrawal rules (erase their Transcripts and feedback). Done when the erasure is logged.

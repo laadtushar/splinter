@@ -436,3 +436,42 @@ def test_the_fallback_is_also_scored_without_the_items_the_training_export_flagg
     flagged.write_bytes(b"manifest:99\n")
     given[-1] = hashlib.sha256(flagged.read_bytes()).hexdigest()
     assert _score(paths, *given) == 2 and "not items of this frozen manifest" in capsys.readouterr().err
+
+
+def test_the_sheets_of_missed_facts_are_blind_seeded_and_scored(tmp_path, capsys):
+    env, results, made = _fallback(tmp_path, n_topic=40, n_pairwise=20)
+    ext = env.tmp / "extractions.jsonl"
+    write_rows(ext, [{"reply_id": r["item_id"], "instrument_sha256": "ab" * 32, "claims": ["LISTED one", "LISTED two"], "supported": [True, False]} for r in made])
+
+    def draw(tag, seed=3, res=results):
+        paths = [env.tmp / f"{n}{tag}.jsonl" for n in ("m_sheet", "m_marks", "m_judge")]
+        return h2a.main(["missed-sheets", "--extractions", str(ext), "--results", str(res), "--seed", str(seed), "--sheet-out", str(paths[0]),
+                         "--annotations-out", str(paths[1]), "--judge-verdicts-out", str(paths[2])]), paths
+
+    rc, paths = draw("")
+    report = json.loads(capsys.readouterr().out)
+    assert rc == 0 and (report["replies"], report["shortfall"], report["replies_graded"]) == (50, 0, 60) and all(owner_only(p) for p in paths)
+    assert "LISTED" not in paths[0].read_text() and "supported" not in paths[1].read_text()
+    ids = [[r["reply_id"] for r in rows(p)] for p in paths]
+    assert ids[0] == ids[1] == ids[2] and len(set(ids[0])) == 50
+    assert draw("2")[1][0].read_bytes() == paths[0].read_bytes() != draw("3", seed=4)[1][0].read_bytes()
+    assert draw("")[0] == 2  # never overwrites
+    score = ["missed-score", "--annotations", str(paths[1]), "--judge-verdicts", str(paths[2])]
+    capsys.readouterr()
+    assert h2a.main(score) == 2 and "must be lists" in capsys.readouterr().err  # nothing marked yet
+    marks = rows(paths[1])
+    for r in marks:  # three facts each: the extractor listed two, and the third has no support
+        r["human_claims"] = [{"supported": True}, {"supported": False}, {"supported": False}]
+        for i, c in enumerate(r["instrument_claims"]):
+            c["matches"] = i
+    write_rows(paths[1], marks)
+    assert h2a.main([*score, "--report-out", str(env.tmp / "missed.json")]) == 0
+    got = json.loads((env.tmp / "missed.json").read_text())["unlisted_facts"]
+    assert got["unlisted"]["share"] == pytest.approx(1 / 3) and got["unsupported_among_unlisted"]["share"] == 1.0
+    assert got["unsupported_among_listed"]["share"] == 0.5 and "LISTED" not in (env.tmp / "missed.json").read_text()
+    write_rows(paths[1], marks[1:])
+    assert h2a.main(score) == 2
+    other = env.tmp / "a3o.jsonl"
+    write_rows(other, [r | {"arm": "A3o"} for r in made])
+    capsys.readouterr()
+    assert draw("4", res=other)[0] == 2 and "A3 replies only" in capsys.readouterr().err
