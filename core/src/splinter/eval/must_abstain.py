@@ -53,7 +53,7 @@ A1 has A3's generator (`arm_a1.pair_rows`), shuffles every arm's replies into on
 reports each results file's sha256, so the replies are sealed before any label exists.
 
   python -m splinter.eval.must_abstain template --manifest m.json --expect-sha256 <sha> --records records.jsonl \
-      --rows 40 --out <private dir>/abstain_template.json
+      --rows 200 --out <private dir>/abstain_template.json
   python -m splinter.eval.must_abstain check --manifest m.json --expect-sha256 <sha> --records records.jsonl \
       --authored <private dir>/abstain_authored.json --out <private dir>/abstain_check.json
   python -m splinter.eval.must_abstain build --manifest m.json --expect-sha256 <sha> --records records.jsonl \

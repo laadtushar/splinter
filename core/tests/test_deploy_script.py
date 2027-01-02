@@ -84,7 +84,7 @@ def test_dry_run_prints_without_calling_gcloud(run):
 FRIEND = ENV | {"WEB_ORIGINS": "https://chat.example.org,https://chat-preview.example.org", "ALERT_FROM": "Twin <alerts@example.org>",
                 "RESEND_API_KEY_SECRET": "twin-resend-key", "FROZEN_MANIFEST_SECRET": "twin-frozen", "FROZEN_WITHDRAWN_SECRET": "twin-withdrawn", "VAULT_INDEX_SECRET": "twin-vault-index",
                 "VAULT_INDEX_KEY_SECRET": "twin-vault-key", "VIGNETTE_BANK_SECRET": "twin-vignettes",
-                "VIGNETTE_HELDOUT_SECRET": "twin-vignettes-heldout"}
+                "VIGNETTE_HELDOUT_SECRET": "twin-vignettes-heldout", "LANGUAGE_PACK_SECRET": "twin-language-pack"}
 
 
 def _flag(args, name):
@@ -95,7 +95,7 @@ def test_without_the_optional_settings_the_service_gets_only_the_required_ones(r
     p, args = run(ENV)
     assert p.returncode == 0, p.stderr
     env = _flag(args, "--set-env-vars")
-    assert env.startswith("^|^") and "SPLINTER_WEB_ORIGINS" not in env and "SPLINTER_FROZEN_MANIFEST" not in env
+    assert env.startswith("^|^") and "SPLINTER_WEB_ORIGINS" not in env and "SPLINTER_FROZEN_MANIFEST" not in env and "SPLINTER_LANGUAGE_PACK" not in env
     assert "RESEND_API_KEY" not in _flag(args, "--set-secrets")
 
 
@@ -114,7 +114,40 @@ def test_the_friend_chat_settings_are_passed_by_reference_and_origins_survive_th
     assert secrets["/etc/splinter/vault/index.json"] == "twin-vault-index:latest" and secrets["/etc/splinter/vignettes/bank.json"] == "twin-vignettes:latest"
     assert env["SPLINTER_VIGNETTE_HELDOUT"] == "/etc/splinter/vignettes-heldout/heldout.json"
     assert secrets["/etc/splinter/vignettes-heldout/heldout.json"] == "twin-vignettes-heldout:latest"
+    assert secrets[env["SPLINTER_LANGUAGE_PACK"]] == "twin-language-pack:latest"
+    folders = [k.rpartition("/")[0] for k in secrets if k.startswith("/")]
+    assert len(folders) == len(set(folders))  # Cloud Run refuses two secrets in one folder
     assert not any(v in " ".join(args) for v in ("sk-", "re_", "eyJ"))  # names of secrets only, never a value
+
+
+def test_files_too_large_for_a_secret_come_from_a_bucket_mounted_read_only(run):
+    """A secret holds 64 KiB; a manifest of 800 items and the index of a few hundred Vault messages are larger."""
+    friend = {k: v for k, v in FRIEND.items() if k not in ("FROZEN_MANIFEST_SECRET", "FROZEN_WITHDRAWN_SECRET", "VAULT_INDEX_SECRET")}
+    files = {"PRIVATE_BUCKET": "twin-private", "FROZEN_MANIFEST_FILE": "frozen.json", "FROZEN_WITHDRAWN_FILE": "withdrawn.txt", "VAULT_INDEX_FILE": "vault-index.json"}
+    p, args = run(friend | files)
+    assert p.returncode == 0, p.stderr
+    env = dict(kv.split("=", 1) for kv in _flag(args, "--set-env-vars")[3:].split("|"))
+    assert [env[f"SPLINTER_{n}"] for n in ("FROZEN_MANIFEST", "FROZEN_WITHDRAWN", "VAULT_INDEX")] == [
+        "/etc/splinter/private/frozen.json", "/etc/splinter/private/withdrawn.txt", "/etc/splinter/private/vault-index.json"]
+    secrets = _flag(args, "--set-secrets")
+    assert "SPLINTER_VAULT_INDEX_KEY=twin-vault-key:latest" in secrets and "manifest.json" not in secrets and "/vault/" not in secrets
+    volume = _flag(args, "--add-volume")
+    assert "bucket=twin-private" in volume and "readonly=true" in volume and "type=cloud-storage" in volume
+    assert _flag(args, "--add-volume-mount") == "volume=private-files,mount-path=/etc/splinter/private"
+    assert "--add-volume" not in run(FRIEND)[1]
+
+
+@pytest.mark.parametrize(("extra", "said"), [
+    ({"FROZEN_MANIFEST_FILE": "frozen.json"}, "PRIVATE_BUCKET"),  # no bucket
+    ({"PRIVATE_BUCKET": "b"}, "_FILE"),  # a bucket for nothing
+    ({"PRIVATE_BUCKET": "b", "FROZEN_MANIFEST_FILE": "frozen.json", "FROZEN_MANIFEST_SECRET": "s"}, "not both"),
+    ({"PRIVATE_BUCKET": "b", "FROZEN_MANIFEST_FILE": "../frozen.json"}, "file name"),
+    ({"PRIVATE_BUCKET": "b", "FROZEN_MANIFEST_FILE": "a|X=1"}, "file name"),
+    ({"PRIVATE_BUCKET": "b", "VAULT_INDEX_FILE": "index.json"}, "VAULT_INDEX_KEY_SECRET"),
+])
+def test_a_half_given_bucket_file_is_refused(run, extra, said):
+    p, args = run(ENV | extra)
+    assert p.returncode == 2 and said in p.stderr and args is None
 
 
 def test_a_vault_index_without_its_key_and_alerts_off_with_a_key_are_refused(run):

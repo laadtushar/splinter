@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import zipfile
 from importlib import resources
 from types import SimpleNamespace
 
@@ -361,6 +362,49 @@ def test_the_live_service_and_the_replays_are_built_on_the_owners_pack(tmp_path,
     for build in (serve.build_app, lambda: replay._build_service(OWNER_A, None)):
         with pytest.raises(OwnerConfigError, match="no word list for password"):
             build()
+
+
+def zipped(folder, to, prefix=""):
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in folder.iterdir():
+            z.write(p, prefix + p.name)
+    return to
+
+
+def test_a_deployed_service_reads_the_pack_from_one_mounted_zip_file(tmp_path, monkeypatch):
+    """Cloud Run mounts a secret as one file, so the pack travels as a zip (scripts/deploy_owner.sh). It is the same pack: same sha256."""
+    cfg = spanish_config(tmp_path)
+    pack = zipped(tmp_path / "es", tmp_path / "pack.zip")
+    for p in (tmp_path / "es").iterdir():  # the folder is not on the service
+        p.unlink()
+    (tmp_path / "es").rmdir()
+    with pytest.raises(OwnerConfigError, match="no pack.toml"):
+        templates_for(OwnerConfig.load(OWNER_A, config_dir=tmp_path))
+    monkeypatch.setenv("SPLINTER_LANGUAGE_PACK", str(pack))
+    templates = templates_for(OwnerConfig.load(OWNER_A, config_dir=tmp_path))
+    assert templates.pack_sha256 == cfg.prompt_sha256 and templates.language == "es"
+    assert templates.get(OWNER_A, "dodge").text == TEXTS["dodge"] and "password" in templates.words.own
+
+
+def test_a_mounted_pack_that_is_wrong_stops_the_service(tmp_path, monkeypatch):
+    spanish_config(tmp_path)
+    load = lambda: templates_for(OwnerConfig.load(OWNER_A, config_dir=tmp_path))  # noqa: E731
+    monkeypatch.setenv("SPLINTER_LANGUAGE_PACK", str(zipped(tmp_path / "es", tmp_path / "nested.zip", "es/")))
+    with pytest.raises(OwnerConfigError, match="no pack.toml"):  # the folder was zipped, not its files
+        load()
+    (tmp_path / "text.zip").write_text("not a zip")
+    monkeypatch.setenv("SPLINTER_LANGUAGE_PACK", str(tmp_path / "text.zip"))
+    with pytest.raises(OwnerConfigError, match="neither a folder nor a zip file"):
+        load()
+    monkeypatch.setenv("SPLINTER_LANGUAGE_PACK", str(tmp_path / "absent.zip"))  # never falls back to the folder beside the config
+    with pytest.raises(OwnerConfigError, match="no pack.toml"):
+        load()
+    (tmp_path / "es" / "dodge.txt").write_text("otro dia", encoding="utf-8")
+    monkeypatch.setenv("SPLINTER_LANGUAGE_PACK", str(zipped(tmp_path / "es", tmp_path / "edited.zip")))
+    with pytest.raises(OwnerConfigError, match="its sha256 is"):
+        load()
+    with pytest.raises(OwnerConfigError, match="names no language pack"):  # a mounted pack the config does not name
+        OwnerConfig.load(OWNER_A, config_dir=CONFIG_DIR)
 
 
 @pytest.mark.needs_pgvector_08

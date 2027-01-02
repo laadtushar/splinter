@@ -97,13 +97,22 @@ uv run --no-sync python -c "from splinter.twin.prompts import LanguagePack as P;
 
 The live chat, the rating notice and the replays read the pack from the configuration file. Three commands read no configuration file, so give each of them `--language-pack /private/es`: `splinter.ingestion`, `splinter.voice.elicitation_export` and `splinter.feedback.export` (with `--exemplar-bank`). Without it they use the shipped words and texts, with no warning.
 
+**On the deployed service** the pack travels as one zip file in a secret, because Cloud Run mounts a secret as one file. Zip the files themselves, not the folder around them, and check the zip as you checked the folder: it must print the same sha256.
+
+```bash
+(cd /private/es && python3 -m zipfile -c ../pack.zip pack.toml *.txt)     # without *.txt when the pack has no texts
+uv run --no-sync python -c "from splinter.twin.prompts import LanguagePack as P; print(P('/private/pack.zip').pack_sha256)"
+gcloud secrets create twin-<short>-pack --data-file=/private/pack.zip      # a secret holds at most 64 KiB
+```
+
+Then deploy with `LANGUAGE_PACK_SECRET=twin-<short>-pack` (`deploy/README.md`, step 9). Without it, or with a pack that is not the one the configuration file states, the service refuses to start. After an edit, add a new version of both secrets (the pack and the configuration file, which holds its sha256) and deploy again. Not yet run on a real Cloud Run service.
+
 What a pack does not change:
 
 - **Search.** The database splits text at spaces, does not know word forms and tells accents apart: "médica" does not find "médicas", nor "depresion" "depresión". The search by letter groups finds those two all the same. For Chinese, Japanese or Thai, which put no spaces between words, both find next to nothing, and only the search by meaning is left (BAAI/bge-m3, made for many languages; not measured here on any but the shipped two). Devanagari and other scripts with vowel signs lose the word search, because the question is cut at each sign.
 - **The checks for repeated wording** (the Vault index, another friend's words) count words between spaces, so they find nothing in a script without spaces.
 - **The instructions to the judges, the claim checker, the grader and the drafter of questions** stay English. They read any language, but were tried on English and romanised Hindi only.
 - **English that stays:** the web pages, the headings around the evidence in a prompt, "a" or "an" before the role that replaces a code name, and the study's registered prompts.
-- **The deployment.** `scripts/deploy_owner.sh` puts the configuration file on the service and not the folder, so a service with a pack refuses to start there. Getting the folder into the image or a mount is not built.
 
 ## What you write yourself
 

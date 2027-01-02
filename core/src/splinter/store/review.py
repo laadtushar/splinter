@@ -13,15 +13,18 @@ thread, so a later rebuild keeps it. Numbers, ids and the Owner's own text only;
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from psycopg import errors
 from psycopg.types.json import Jsonb
 
 from ..ingestion.model import content_hash
 from ..twin.caller import Caller
+from ..twin.errors import TurnNotFound
 from ..twin.seams import GranteeLabel
 from .embedding import _literal
 from .postgres import unit_id
@@ -94,6 +97,17 @@ _TURN_COLS = ("t.id, t.conversation_id, t.grant_id, t.created_at, t.as_of, t.use
 def _turn(row, prompt=None) -> TurnRow:
     return TurnRow(str(row[0]), str(row[1]), str(row[2]) if row[2] else None, row[3], row[4], row[5], row[6], row[7],
                    tuple(bytes(i) for i in row[8]), tuple(str(i) for i in row[9]), float(row[10]), row[11], prompt)
+
+
+@contextmanager
+def _writing_about(conn: Connection, caller: Caller, turn_id: str) -> Iterator[None]:
+    """`as_caller` for a write about one turn. When its Grantee withdrew after the turn was read, the database refuses the write
+    (`access.refuse_after_withdrawal`) and the turn is not found, as an erased turn is everywhere else."""
+    try:
+        with as_caller(conn, caller):
+            yield
+    except errors.InsufficientPrivilege:
+        raise TurnNotFound(turn_id) from None
 
 
 class PostgresReviewStore:
@@ -177,7 +191,7 @@ class PostgresReviewStore:
         """Claim the right to generate this turn's alternative: the id of the pending row this call inserted, or None
         when another request holds a live claim or the alternative already exists. A claim older than
         `STALE_CLAIM_SECONDS` is taken over."""
-        with as_caller(self.conn, caller):
+        with _writing_about(self.conn, caller, turn_id):
             row = self.conn.execute(
                 "insert into twin.candidate as c (twin_turn_id, owner_id, source, status) values (%s, %s, 'alternative', 'pending') "
                 "on conflict (twin_turn_id, source) do update set created_at = now() "
@@ -194,7 +208,7 @@ class PostgresReviewStore:
         """Store the generated alternative. 'ready': also copy the reply that was shown as the other candidate and set
         the turn's `candidate_ids` (presentation order: the shown reply at `shown_position`) and
         `sampling_probability`, in one transaction. 'discarded': keep the row and its cost, no pair. Returns the ids."""
-        with as_caller(self.conn, caller):
+        with _writing_about(self.conn, caller, turn_id):
             self.conn.execute(
                 "update twin.candidate set status = %s, text = %s, model_id = %s, usage = %s, meta = %s, created_at = now() "
                 "where id = %s and owner_id = %s and status = 'pending'",
@@ -214,7 +228,7 @@ class PostgresReviewStore:
 
     def record_pick(self, caller: Caller, turn_id: str, position: int, *, scope_version: str, notice_version: str) -> str:
         """'recorded', 'no_pair' (the turn has no ready pair) or 'already' (a pick is on file)."""
-        with as_caller(self.conn, caller):
+        with _writing_about(self.conn, caller, turn_id):
             row = self.conn.execute("select candidate_ids from twin.twin_turn where id = %s and owner_id = %s and erased_at is null",
                                     [turn_id, self.owner_id]).fetchone()
             ids = list(row[0] or ()) if row else []
@@ -232,7 +246,7 @@ class PostgresReviewStore:
                        embed_targets: Sequence[str] = ("unit",), frozen=None) -> RewriteResult | None:
         """One rewrite event; for `fact`, also the Owner-correction Record, its unit and the unit's embedding, all in one
         transaction. None when the turn already has a rewrite (nothing is written)."""
-        with as_caller(self.conn, caller):
+        with _writing_about(self.conn, caller, turn_id):
             ev = self.conn.execute(
                 "insert into twin.feedback_event (twin_turn_id, owner_id, kind, rater_role, consent_scope_version, notice_version, "
                 "rewrite_text, rewrite_tag, edit_distance, edit_class) values (%s, %s, 'rewrite', 'owner', %s, %s, %s, %s, %s, %s) "

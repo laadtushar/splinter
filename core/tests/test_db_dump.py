@@ -3,6 +3,7 @@ Needs Postgres plus pg_dump / pg_restore (skips with that reason without them)."
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +23,7 @@ from twin_fixtures import OWNER_A, OWNER_B, FakeEmbedder, synthetic_records  # n
 
 SCRIPT = pg_harness.ROOT / "scripts" / "db_dump.sh"
 WORKFLOW = pg_harness.ROOT / ".github" / "workflows" / "db-dump.yml"
+RUNBOOK = pg_harness.ROOT / "docs" / "runbooks" / "restore.md"
 PASSWORD = "hunter2-not-a-real-password"  # leak-guard: allow
 
 
@@ -126,6 +128,70 @@ def test_dump_then_restore_into_a_fresh_database_reproduces_the_data(tmp_path, p
         pg_harness.as_session(c, pg_harness.claims(OWNER_A))
         assert c.execute("select count(*) from records.record where owner_id = %s", [OWNER_B]).fetchone()[0] == 0
         assert c.execute("select count(*) from records.record").fetchone()[0] == len(synthetic_records(1))
+
+
+def test_what_a_restored_database_lacks_is_what_the_runbook_puts_back(tmp_path, pg_server, pg_tools):
+    """docs/runbooks/restore.md, steps 3, 4 and 6: the runbook's own commands, and the three things a dump does not hold."""
+    runbook = " ".join(RUNBOOK.read_text(encoding="utf-8").split())
+    src = pg_server.new_database()
+    with psycopg.connect(src, autocommit=True) as c:
+        PostgresRecordStore(c, OWNER_A).write_records(synthetic_records(1))
+        grant = c.execute("insert into access.grant (owner_id, grantee_email_hash, grantee_pseudonym, grantee_display_name, facet_ids)"
+                          " values (%s, access.email_hash('friend@example.com'), 'Person-zzzzzzzz', 'Friend', array['general']) returning id",
+                          [OWNER_A]).fetchone()[0]
+    assert run_script(src, tmp_path / "dumps", pg_tools).returncode == 0
+    (archive,) = (tmp_path / "dumps").iterdir()
+    dst = restored(archive, src, pg_server, pg_tools, tmp_path)
+
+    def one(query):
+        with psycopg.connect(dst, autocommit=True) as c:  # a new session each time: database settings apply to new ones only
+            return c.execute(query).fetchone()[0]
+
+    # the same project, its data damaged: drop the three schemas and restore again, with the command as the runbook has it
+    drop, options = "drop schema records, access, twin cascade", "--no-owner --dbname \"$NEW_DB_URL\" --clean --if-exists"
+    assert drop in runbook and options in runbook
+    with psycopg.connect(dst, autocommit=True) as c:
+        c.execute(drop)
+    for cmd in ([pg_tools["pg_restore"], "--no-owner", "--dbname", dst, "--clean", "--if-exists", tmp_path / "db.dump"],
+                [pg_tools["psql"], "-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-d", dst, "-f", tmp_path / "records.sql"]):
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr[-500:]
+    assert one("select count(*) from records.record") == len(synthetic_records(1))
+    unguarded = "select count(*) from pg_tables where schemaname in ('records','access','twin') and not rowsecurity"
+    assert unguarded in runbook and one(unguarded) == 0
+
+    # 6.1 the database setting is not in the dump
+    setting = "alter database postgres set hnsw.iterative_scan = 'relaxed_order'"
+    with psycopg.connect(dst, autocommit=True) as c:
+        c.execute("select '[1,2]'::extensions.vector")  # loads the library that defines the setting
+        assert c.execute("show hnsw.iterative_scan").fetchone()[0] != "relaxed_order"
+        assert setting in runbook
+        c.execute(setting.replace("database postgres", f'database "{pg_harness.db_name(dst)}"'))
+    assert one("show hnsw.iterative_scan") == "relaxed_order"
+
+    # 6.2 the service's role: made again with the statement of deploy/README.md, it reads nothing until it becomes the caller
+    role = f"restore_probe_{pg_harness.db_name(dst)[-8:]}"
+    made = "create role twin_core login noinherit password '<generate one>'; grant authenticated to twin_core;"
+    assert made in (pg_harness.ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+    with psycopg.connect(dst, autocommit=True) as c:
+        c.execute(made.replace("twin_core", role).replace("<generate one>", PASSWORD))
+    try:
+        with psycopg.connect(dst, user=role, password=PASSWORD, autocommit=True) as c:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute("select count(*) from records.record")
+            pg_harness.as_session(c, pg_harness.claims(OWNER_A))
+            assert c.execute("select count(*) from records.record").fetchone()[0] == len(synthetic_records(1))
+    finally:
+        with psycopg.connect(dst, autocommit=True) as c:
+            c.execute(f"drop role {role}")
+
+    # 6.3 the hook function and its rights are in the dump; only its registration on the Auth page is not
+    event = {"user_id": "00000000-0000-4000-8000-0000000000f1", "authentication_method": "otp",
+             "claims": {"sub": "00000000-0000-4000-8000-0000000000f1", "role": "authenticated", "email": "friend@example.com", "app_metadata": {"grantee_of": OWNER_A}}}
+    with psycopg.connect(dst, autocommit=True) as c:
+        c.execute("set role supabase_auth_admin")
+        out = c.execute("select access.custom_access_token_hook(%s)", [json.dumps(event)]).fetchone()[0]
+    assert out["claims"]["app_metadata"]["grant_id"] == str(grant)
 
 
 def create_extensions_only(c):

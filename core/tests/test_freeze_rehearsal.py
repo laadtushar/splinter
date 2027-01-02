@@ -1434,6 +1434,15 @@ def test_the_runbook_exists_and_every_step_ends_with_a_done_when():
         assert re.search(r"\*\*Done when:\*\*", step), step.splitlines()[0]
 
 
+def test_no_block_asks_for_a_value_to_be_pasted_and_runs_a_command_too():
+    """A block is copied whole: a command under `export X=PASTE_...` would run with the placeholder. The value is set in a block of its own."""
+    blocks = re.findall(r"^```bash\n(.*?)^```", RUNBOOK.read_text(encoding="utf-8"), flags=re.S | re.M)
+    pasted = [b for b in blocks if re.search(r"^export \w+=PASTE", b, flags=re.M)]
+    assert len(pasted) > 10
+    for b in pasted:
+        assert not re.search(r"^(python|cp|sha256sum) ", b, flags=re.M), b.splitlines()[0]
+
+
 def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
     cmds = _commands(RUNBOOK.read_text(encoding="utf-8"))
     modules = {_module_and_args(c)[0] for c in cmds}

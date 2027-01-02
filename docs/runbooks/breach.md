@@ -15,7 +15,7 @@ The data stores in scope:
 | Store | What it holds | Where the notice comes from |
 |---|---|---|
 | Supabase Postgres (one project per Owner) | pseudonymised Records, Grants, consent records, Transcripts, feedback | Supabase email (step 3) |
-| Cloud Run service and its secrets | the database address with the `twin_core` password, the Anthropic key and the Owner config; if set, the JWT secret, the Resend key, the frozen manifest, the Vault index with its key, and the vignette files. The Supabase service-role key and the pseudonym key are never mounted | Google Cloud email (step 3) |
+| Cloud Run service and its secrets | the database address with the `twin_core` password, the Anthropic key and the Owner config; if set, the JWT secret, the Resend key, the frozen manifest, the Vault index with its key (these two files may be in a private Cloud Storage bucket of the same project instead), and the vignette files. The Supabase service-role key and the pseudonym key are never mounted | Google Cloud email (step 3) |
 | Private data repo | real Records, the Vault, labels, consent records, held-out vignettes, the pseudonym key. **The key sits beside the Records: if somebody else has read this repo, treat every hidden name as known** | GitHub (step 3), or you notice it |
 | The Owner's Drive | raw exports, with real names and other people's messages | Google account email, or you notice it |
 | The coding agent's cloud session | working copies of the raw exports, the private data repo and the key | the account at claude.ai, or you notice it |

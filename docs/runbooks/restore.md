@@ -4,13 +4,36 @@ Follow this when the Twin's database is lost, corrupted or must be rebuilt (a de
 
 Expect data loss up to one day: the dump runs daily in your private data repository. Anything written after the dump (Transcripts, Grants, consent records, withdrawals) is gone unless you have a private log. Say so to affected Grantees (see `breach.md`, step 6, if personal data was exposed).
 
+## The whole order
+
+Do the steps from top to bottom. Friends are locked out from step 1 until step 8.4, and that is on purpose: until step 6.6 is done, the restored database can hold text that somebody had erased.
+
+| Step | New Supabase project | Same project, damaged data |
+|---|---|---|
+| 1. Copy the newest withdrawals into your log, stop the service | yes | yes |
+| 2. Fetch and open the dump | yes | yes |
+| 3. Make the database | project, two extensions, the `twin_core` role | drop the three schemas |
+| 4. Restore the dump | yes | yes |
+| 5. Apply migrations newer than the dump | yes | yes |
+| 6.1 The `hnsw.iterative_scan` setting | yes | check it |
+| 6.2 The `twin_core` password, in the secret | yes | still there: check it |
+| 6.3 Auth settings and the access-token hook | yes | still there: check the hook |
+| 6.4 Withdrawals since the dump | yes | yes |
+| 6.5 Revocations since the dump | yes | yes |
+| 6.6 Records taken out since the dump | yes | yes |
+| 6.7 Auth users: the Owner, then each active Grantee | yes | still there |
+| 7. Compute the search vectors | yes | yes |
+| 8. Point the service, the web app and the daily dump at it, then open | all four points | 8.1 (a new revision) and 8.4 |
+| 9 and 10. Check as a user, write it down | yes | yes |
+
 ## 0. What is and is not in a dump
 
 | In the dump | Not in the dump: redo it |
 |---|---|
 | schemas `records`, `access`, `twin`: Records, Grants, consent records, tombstones, Transcripts, feedback, ratings, budget alerts | Supabase Auth users and the Auth settings (hook registration, sign-in rate limits, redirect URLs, email template) |
 | | the search vectors: computed again in step 7 |
-| | the database setting `hnsw.iterative_scan` and the `twin_core` role password |
+| the access-token hook's function and its rights | the hook's registration on the Auth page |
+| | the database setting `hnsw.iterative_scan`, and the `twin_core` role with its password |
 | | the Vault and the pseudonym key (they live in the private data repo, never in Postgres) |
 | | Cloud Run secrets and Vercel variables |
 
@@ -55,9 +78,12 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
 ## 6. Re-do what the dump does not hold
 
 1. **The database setting.** `psql "$DIRECT_DB_URL" -c "alter database postgres set hnsw.iterative_scan = 'relaxed_order'"`. Done when a new session's `show hnsw.iterative_scan` prints `relaxed_order`.
-2. **The `twin_core` role password** (deploy step 4) and the new `DATABASE_URL` secret. Done when `psql "<twin_core url>" -At -c "select 1"` prints `1`.
-3. **Auth settings and hook** (`docs/ops/supabase-setup.md`, the steps for the access-token hook, sign-in rate limits, redirect URLs and the email template; `deploy/README.md` step 6). Done when the Auth page shows the hook registered to `access.custom_access_token_hook` and the settings match the setup doc.
-4. **Auth users for the existing Grants.** Auth users are not in the dump (the Grant holds only a hash of the email, so you cannot rebuild them from the database). Do steps 5 and 6 first, so that nobody who withdrew or was revoked is let back in. Then ask each active Grantee for the address they use, or take it from your private invitation notes, and run, once per Grantee, with `SPLINTER_OWNER_ID`, `SPLINTER_ADMIN_DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set for the **new** project:
+2. **The `twin_core` role** (made in step 3 with `deploy/README.md` step 4, which a dump never holds): put its new connection string in the secret, `gcloud secrets versions add twin-<short>-db-url --data-file=<file>`, and delete the file. Done when `psql "<twin_core url>" -At -c "select 1"` prints `1`, and `psql "<twin_core url>" -c "select count(*) from records.record"` is refused with `permission denied`.
+3. **Auth settings and hook** (`docs/ops/supabase-setup.md`, steps 2, 4, 8 to 12 and 14: exposed schemas, signing keys, the hook, invite only, the six-digit code, Resend, the 600-second token, the web app's addresses). Done when the Auth page shows the hook registered to `access.custom_access_token_hook` and the settings match the setup doc.
+4. **Withdrawals made since the dump.** From your private withdrawal log, filled from the mails and the tombstone check (`withdrawal.md`, "How you learn of a withdrawal"), run `withdrawal.md` step 2 for each Grant withdrawn after the dump date, then point 2 of its section 7 (the dump brings their name back). Done when each prints `turns_still_holding_text = 0` and the name is blank. This step is not optional: a restore otherwise brings back text someone had erased.
+5. **Revocations made since the dump.** Re-run `SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
+6. **Records taken out since the dump** (somebody from the old chats said no, or messages moved to the Vault): `withdrawal.md`, section 9, step 2. The files in the private data repository are the truth, so no log is needed. Done when `store.prune` prints `"not_in_the_files": 0`.
+7. **Auth users for the existing Grants.** Auth users are not in the dump (the Grant holds only a hash of the email, so you cannot rebuild them from the database). Points 4 and 5 come first, so that nobody who withdrew or was revoked is let back in. Ask each active Grantee for the address they use, or take it from your private invitation notes, and run, once per Grantee, with `SPLINTER_OWNER_ID`, `SPLINTER_ADMIN_DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set for the **new** project:
 
    ```
    python -m splinter.twin.grants relink --email <EMAIL>
@@ -65,9 +91,6 @@ The dump holds the schema as of its date. List what the repo has beyond it: `ls 
 
    It finds the Grant by a hash of the email, makes the Auth user and prints the Grant's id; the Grant, its Facets and the agreement stay as they were. It refuses an address with no Grant and a revoked Grant. A rating-only Grant works the same way. Done when it has printed one id for every row that `python -m splinter.twin.grants list` shows as `active` or `invited`, and one of them can sign in and chat.
    **The Owner's own Auth user** is not in the dump either. Make it again by hand, with `app_metadata.owner_id` (`docs/ops/supabase-setup.md` step 4). Done when the Owner can sign in.
-5. **Withdrawals made since the dump.** From your private withdrawal log, filled from the mails and the tombstone check (`withdrawal.md`, "How you learn of a withdrawal"), run `withdrawal.md` step 2 for each Grant withdrawn after the dump date, then point 2 of its section 7 (the dump brings their name back). Done when each prints `turns_still_holding_text = 0` and the name is blank. This step is not optional: a restore otherwise brings back text someone had erased.
-6. **Revocations made since the dump.** Re-run `SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL="$DIRECT_DB_URL" python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` for each. Done when `select id, status from access.grant` matches your log.
-7. **Records taken out since the dump** (somebody from the old chats said no, or messages moved to the Vault): `withdrawal.md`, section 9, step 2. The files in the private data repository are the truth, so no log is needed. Done when `store.prune` prints `"not_in_the_files": 0`.
 
 ## 7. Embeddings
 
@@ -80,7 +103,7 @@ A dump holds no search vectors, so after a restore both numbers are the same.
 
 ## 8. Point everything at the new database
 
-1. Update the Cloud Run secrets `DATABASE_URL` and the service's `SUPABASE_URL` if the project changed, then `gcloud run services update <SERVICE_NAME> --region <REGION> --update-env-vars SUPABASE_URL=<NEW_URL>` or redeploy with `scripts/deploy_owner.sh`. Done when `curl -s $API/healthz` prints `{"status":"ok"}` on the new revision.
+1. The secret behind `DATABASE_URL` was changed in step 6.2. If the project changed, change the service's `SUPABASE_URL` too: `gcloud run services update <SERVICE_NAME> --region <REGION> --update-env-vars SUPABASE_URL=<NEW_URL>` or redeploy with `scripts/deploy_owner.sh`. Done when `curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token)" $API/healthz` prints `{"status":"ok"}` on the new revision (without that header it answers 403 until point 4).
 2. Update the Vercel variables `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and redeploy the web app. Done when the sign-in page loads from the new project.
 3. Update the secret `SUPABASE_DB_URL` of your private data repository so the daily dump reads the new database (and `DUMP_PASSPHRASE` if you rotated it). Done when a manual run of its "Twin backup" workflow succeeds.
 4. Re-allow traffic: `gcloud run services add-iam-policy-binding <SERVICE_NAME> --region <REGION> --member=allUsers --role=roles/run.invoker`. Done when `curl -s -o /dev/null -w "%{http_code}" -X POST $API/v1/ask -H "Content-Type: application/json" -d '{}'` prints `401` (the service answers, and refuses an unsigned request).
@@ -97,4 +120,4 @@ Add an entry to `docs/incidents.md` (date, what failed, the data-loss window in 
 
 ## Open items
 
-- This runbook has not been exercised against a live project. The restore of a dump into a throwaway cluster is tested (`core/tests/test_db_dump.py`); steps 1, 6.3 and 8 are not.
+- This runbook has not been exercised against a live project. The restore of a dump into a throwaway cluster is tested (`core/tests/test_db_dump.py`): steps 3 and 4 in a new database and again over a damaged one, and that points 1 and 2 of step 6 are missing afterwards and come back with the commands given here, and that the hook's function still answers. Steps 1, 8 and the Auth page (6.3) are not.

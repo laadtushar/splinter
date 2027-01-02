@@ -28,10 +28,13 @@ Nothing here logs or stores text. A flag carries a kind, Record ids and an outco
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import hmac
 import json
 import re
+import secrets
+import sys
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -39,7 +42,7 @@ from pathlib import Path
 
 from ..privacy.pseudonyms import PREFIX
 from ..privacy.sensitive import SHIPPED, WordLists, classify
-from ..private_files import write_private
+from ..private_files import PublicRepoError, read_rows, write_private
 from .config import OwnerConfig
 from .seams import GranteeLabel
 
@@ -293,3 +296,36 @@ def vault_from_env(env: Mapping[str, str], *, friend_chat: bool) -> VaultIndex |
                                "index path, or to 'none' to run without the Vault flag on purpose")
         return None
     return VaultIndex.load(path, bytes.fromhex(key))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Write the index the service reads from the ingestion's `--vault-out` files, and its key when there is none yet. Runs where the
+    Vault lives. Prints counts only."""
+    p = argparse.ArgumentParser(prog="python -m splinter.twin.leak", description="Build the keyed hash index of the Vault's wording.")
+    p.add_argument("--vault", type=Path, action="append", required=True, help="a file the ingestion wrote with --vault-out; repeat for each one")
+    p.add_argument("--out", type=Path, required=True, help="the index (SPLINTER_VAULT_INDEX); an older one is replaced")
+    p.add_argument("--key-file", type=Path, required=True, help="the key, hex (SPLINTER_VAULT_INDEX_KEY); made when the file is not there")
+    a = p.parse_args(argv)
+    try:
+        items = {}
+        for path in a.vault:
+            for no, r in read_rows(path, f"vault file {path.name}", ValueError):
+                try:
+                    items[bytes.fromhex(r["content_hash"])] = str(r["text"])
+                except (KeyError, TypeError, ValueError):
+                    raise ValueError(f"vault file {path.name} line {no}: not a Vault item (content_hash, text)") from None
+        if not items:
+            raise ValueError("the Vault files hold no item: an index of nothing would flag nothing")
+        if not a.key_file.exists():
+            write_private(a.key_file, secrets.token_hex(32).encode("ascii"))
+        index = VaultIndex.from_items(bytes.fromhex(a.key_file.read_text(encoding="ascii")), items.items())
+        index.save(a.out)
+    except (ValueError, PublicRepoError) as e:
+        print(e, file=sys.stderr)
+        return 2
+    print(json.dumps({"vault_items": len(items), "entries": len(index), "bytes": a.out.stat().st_size}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
