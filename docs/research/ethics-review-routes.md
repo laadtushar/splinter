@@ -115,7 +115,7 @@ Use for any of routes A to E. Write in the Owner's voice. Public copy has no per
    - Vulnerability: friendship coercion, language, any participant who is a Counterpart in the Owner's data.
 4. **Consent and withdrawal.**
    - Notice at the start of every conversation with an "I agree" step. It states the AI disclosure, purpose including the paper, what is stored, contact and complaint route, and how to withdraw. Each agreement is logged with notice version and language (ticket 54).
-   - A Grantee withdraws in the chat itself by typing "withdraw" (adopted 2026-12-18), or through the contact route. Withdrawal ends the Grant and erases that Grantee's Transcripts and feedback. Records of their messages rest on a separate consent, withdrawn on request and applied in the next pipeline run (ticket 54).
+   - A Grantee withdraws with the Withdraw button in the web app, or through the contact route. (Typing "withdraw" was adopted on 2026-12-18 and not built: a typed word goes to the Twin like any other message.) Withdrawal ends the Grant and erases that Grantee's Transcripts and feedback. Records of their messages rest on a separate consent, withdrawn on request and applied in the next pipeline run (ticket 54).
    - Accepted risk: no extra consent kit before the first chat (ticket 44). State this and why.
    - Results are reported as groups, not as individual words (adopted 2026-12-18): no Grantee's wording is quoted in the paper.
    - Attach: participant information, the notice text, the consent record fields.

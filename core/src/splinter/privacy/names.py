@@ -90,8 +90,9 @@ def readable_names(texts: Iterable[str], people: Iterable[str]) -> list[NameCand
 
 def write_review(candidates: list[NameCandidate], path: Path) -> None:
     """A tick list: change `[ ]` to `[x]` for each real person. To mark several spellings as
-    one person, tick one line and write them together, comma-separated (`joe, joseph`)."""
-    lines = ["# Tick [x] each real person's name. Comma-separate spellings of one person.", ""]
+    one person, tick one line and write them together, comma-separated (`asha, ashu`)."""
+    lines = ["# Tick [x] each real person's name. Comma-separate spellings of one person.",
+             "# An unticked name stays readable: untick only what is no person, or somebody the public knows.", ""]
     lines += [f"- [ ] {c.text}  ({c.flagged}/{c.occurrences}, {c.mean_score:.2f})" for c in candidates]
     write_private(path, ("\n".join(lines) + "\n").encode("utf-8"), replace=True)
 
