@@ -148,6 +148,8 @@ class PostgresRatingStore:
                           i["prompt"], i.get("left"), i.get("right"), Jsonb(i["options"]) if "options" in i else None] for i in items])
         except errors.UniqueViolation:
             raise RatingLoadError("a rater, a Grant or an item is already loaded; nothing was written (a load never overwrites)") from None
+        except errors.InsufficientPrivilege:
+            raise RatingLoadError("an assigned Grant was withdrawn; nothing was written") from None
         except errors.ForeignKeyViolation:
             raise RatingLoadError("an assigned Grant is not a Grant of this Owner, or its kind is not the file's rater group (a stranger's file needs a "
                                   "rating-only Grant, a Grantee's file a Grantee's Grant); nothing was written") from None
