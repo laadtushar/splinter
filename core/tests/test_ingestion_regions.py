@@ -62,6 +62,31 @@ def test_street_words_and_patterns_apply_only_to_their_region():
     assert find_addresses("avenida 28013 Villaficticia", ("ES",))
 
 
+@pytest.mark.parametrize("region,text,hidden", [
+    ("US", "742 Mockingbird Blvd, Sampleton, Colorado 80203", "742 Mockingbird Blvd, Sampleton, Colorado 80203"),
+    ("US", "742 Mockingbird Blvd, Sampleton CO, 80203", "742 Mockingbird Blvd, Sampleton CO, 80203"),
+    ("US", "742 Mockingbird Street is the blue house", "742 Mockingbird Street"),
+    ("US", "dinner at 350 W 42nd St, bring wine", "350 W 42nd St"),
+    ("US", "the keys are at 12 Invented Ave Apt 4B now", "12 Invented Ave Apt 4B"),
+    ("ES", "Avda. de la Invención, 7, 41013 Villaficticia", "Avda. de la Invención, 7, 41013 Villaficticia"),
+    ("ES", "Carrer de Prova 20, 08007 Villaficticia", "Carrer de Prova 20, 08007 Villaficticia"),
+    ("ES", "avenida Falsa 12, 28013 (Villaficticia)", "avenida Falsa 12, 28013 (Villaficticia)"),
+    ("ES", "estoy en la calle Inventada 12, 2º izq", "calle Inventada 12, 2º izq"),
+])
+def test_an_address_with_no_code_or_another_form_of_it_is_hidden_whole(region, text, hidden):
+    (a, b), = find_addresses(text, (region,))
+    assert text[a:b] == hidden
+    assert find_addresses(text) == []  # India and Britain, the default, find what they always found
+
+
+@pytest.mark.parametrize("text", [
+    "nos vemos en la calle a las 12", "la calle Mayor 12:30 en punto", "la plaza tiene 20000 personas", "son 12000 Euros, avenida llena",
+    "I ran 5 miles down the street", "we drove 300 Miles on the road", "$20 Main Street fee", "see https://example.com/12 Oak Street",
+])
+def test_talk_of_streets_and_numbers_is_not_an_address(text):
+    assert find_addresses(text, ("US", "ES")) == [], text
+
+
 @pytest.mark.parametrize("text", [
     "see https://example.com/calle/28013 Madrid and more, x, y",
     "order no. CA 94107, the flat one, shipped, today",
