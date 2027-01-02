@@ -44,15 +44,17 @@ Sort the list into the groups the Owner excludes and everything else. Show the O
 python gmail_sent.pyz --never gmail.txt
 ```
 
-It writes `splinter-gmail/sent-01.mbox.zip`, `sent-02.mbox.zip` and so on. Each message keeps the headers the import needs (people, date, conversation) and the Owner's own words. Subjects, attachments, quoted text and received mail are not in it.
+It writes `splinter-gmail/sent-01.mbox.zip`, `sent-02.mbox.zip` and so on, and `counts.json`. Each message keeps the headers the import needs (people, date, conversation) and the Owner's own words. Subjects, attachments, quoted text and received mail are not in it.
 
-**Done when:** the printed counts look right (`written` and `left out by the list`), and the zip files are where the import runs.
+**Done when:** the printed counts look right (`written` and `left out by the list`), and the zip files and `counts.json` are where the import runs.
 
 ## 6. Import
 
 Unzip the parts and import them like a whole mailbox, with the same `gmail.txt` and own addresses. Until the freeze, use only the import script in the Owner's private data repository (`freeze-day.md` step 3 says why). The public command (`python -m splinter.ingestion`) also needs `--region` for each country whose phone numbers and addresses to hide, and it replaces an existing `--out` file, so one run per part into the same path keeps only the last. The parts give the same Records as the whole mailbox would (`core/tests/test_ingestion_gmail_sent.py`). Use `recipients.csv` for the names to hide (`gmail_sent.read_recipients`): it also names people whose mail was left out, and a message to a friend may mention them.
 
-**Done when:** the import's count of Records plus its skipped duplicates equals `written`, and the check for readable names finds nobody.
+Write `left_out_by_the_list` from `counts.json` in `docs/RESEARCH_LOG.md`, with the date: Amendment 2i says that the number of messages the groups leave out is reported. The import cannot know it, because those messages are not in the parts, so its own coverage report says 0. Only an import of a whole mailbox counts them itself (`records_excluded`).
+
+**Done when:** the number left out is in the research log, the import's count of Records plus its skipped duplicates equals `written`, and the check for readable names finds nobody.
 
 ## What was checked, and what was not
 

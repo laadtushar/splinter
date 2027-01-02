@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import mailbox
 import subprocess
 import sys
@@ -87,6 +88,8 @@ def test_the_parts_import_to_the_same_records_as_the_whole_mailbox(tmp_path, cap
     assert [_key(r) for r in got] == [_key(r) for r in want] and len(want) == 10
     printed = capsys.readouterr().out
     assert "written 10" in printed and "left out by the list 2" in printed and "no words of their own 1" in printed
+    counts = (tmp_path / "splinter-gmail" / "counts.json").read_text(encoding="utf-8")
+    assert json.loads(counts) == {"written": 10, "left_out_by_the_list": 2, "no_words_of_their_own": 1}
 
 
 def test_nothing_that_is_not_the_owners_own_words_is_written(tmp_path):

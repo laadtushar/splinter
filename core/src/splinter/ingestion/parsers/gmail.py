@@ -431,6 +431,7 @@ class GmailMboxParser:
 
     def __init__(self, exclusions: frozenset[str] | None = None) -> None:
         self.exclusions = exclusions
+        self.left_out = 0  # messages of the last `parse` that only the exclusion list keeps out
 
     def detect(self, path: Path) -> bool:
         if not path.is_file():
@@ -449,6 +450,7 @@ class GmailMboxParser:
             return
         owners = frozenset(h.strip().lower() for h in owner_handles)
         seen: Counter[tuple] = Counter()
+        self.left_out = 0
         try:
             box = Mailbox(path)
         except (OSError, mailbox.Error) as exc:
@@ -457,7 +459,9 @@ class GmailMboxParser:
         with box:
             for key in box.keys:
                 try:
-                    people = wanted(box.head(key), owners, self.exclusions)
+                    head = box.head(key)
+                    people = wanted(head, owners, self.exclusions)
+                    self.left_out += people is None and wanted(head, owners, frozenset()) is not None
                     record = None if people is None else self._record(box.message(key), people, key, path, seen)
                 except Exception as exc:  # one malformed message must not stop the export
                     yield ParseError(f"{path.name} message {key}: {type(exc).__name__}: {exc}")

@@ -118,6 +118,17 @@ def test_chat_source_without_exclude_is_refused(tmp_path, source):
     assert exc.value.code == 2 and not (tmp_path / "o").exists()
 
 
+def test_mail_the_list_leaves_out_is_counted_and_other_skipped_mail_is_not(tmp_path):
+    mbox = _mbox(tmp_path, _msg(body="kept"), _msg(body="left out", to=f"{FRIEND}, boss@employer.example.org"),
+                 _msg(body="left out too", to="boss@employer.example.org"), _msg(frm="boss@employer.example.org", to=GMAIL_OWNER, body="received"),
+                 _msg(body="draft", to="boss@employer.example.org", headers={"X-Gmail-Labels": "Drafts"}))
+    cov = tmp_path / "coverage.json"
+    code, rows = _run(tmp_path, "--source", "gmail", "--input", str(mbox), "--owner-address", GMAIL_OWNER,
+                      "--exclude", _excl(tmp_path, "employer.example.org\n", "never.txt"), "--coverage", str(cov))
+    assert code == 0 and [r["text"] for r in rows] == ["kept"]
+    assert json.loads(cov.read_text())["records_excluded"] == 2
+
+
 def test_excluded_instagram_thread_is_never_opened_only_counted(tmp_path):
     keep = _ig_export(tmp_path)
     other = tmp_path / "secretperson_9"
