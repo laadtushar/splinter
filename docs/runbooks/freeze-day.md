@@ -10,7 +10,7 @@ Terms (Owner, Record, Vault) are in `CONTEXT.md`. The pre-registration is `docs/
 
 **Which shell.** Every command here is for a Linux shell. On the Owner's Windows laptop that is WSL2: keep the clone and `$PRIV` on the Linux file system (for example under `~`), not under `/mnt/c`, where file modes are not kept and the Self-model brief is refused for loose permissions. Not tested on that laptop yet.
 
-**Who does what.** Steps 4, 8, 12, 17c, 19, 22, 23, 25, 26 and 27 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command.
+**Who does what.** Steps 4, 8, 12, 17c, 19, 22, 23, 25, 26 and 27 need the Owner's judgement and cannot be scripted: they are marked **[HUMAN]**. Everything else is a command. What the Owner prepares, reads and decides, in order and with times, is on one page: [`freeze-day-owner.md`](freeze-day-owner.md).
 
 **Where everything lives.** Every file this chain writes holds Record text, reply text or sample ids. It goes in the Owner's private directory (`$PRIV`, in the private data repo or another directory outside every clone of this repository), never in this repo. Every CLI below that writes a file refuses an output path inside a checkout of the public repo, except `results_tables` (its file holds aggregates only). Most refuse to overwrite an earlier output. These do not: a drafting, replay, extraction or runner command given an existing file of its own continues it; `decisions score` replaces its report; `twin.vignettes heldout` and the `ingestion` command of step 25 replace their outputs; and the `cp` and `>` lines replace without asking. Only hashes, counts, seeds and dates are ever published: the **frozen manifest's sha256**, the **frozen memory-QA manifest's sha256**, the **dev manifest's sha256**, the **topics file's sha256**, the **must-abstain manifest's sha256** (and its authoring file's), the **Self-model brief's sha256**, the three prompt sha256 values (questions, topics, brief), the model, the counts and the seeds, in the freeze addendum (step 12). Nothing in `$PRIV` is committed to this repo.
 
@@ -148,7 +148,7 @@ export CQA_SIZE=150        # step 24b: the sample's target size (Amendment 2c, a
 export CQA_SHA=PASTE_THE_COUNTERPART_QA_SHA256_FROM_STEP_24B
 export CABSTAIN_SHA=PASTE_THE_COUNTERPART_ABSTAIN_SHA256_FROM_STEP_24B
 export WINNER_REVISION=PASTE_THE_WINNER_REVISION_FROM_STEP_13
-export BASE_MODEL=PASTE_THE_BASE_MODEL_DIRECTORY   # the MODEL_DIR of laptop-training.md step 0
+export BASE_MODEL=PASTE_THE_BASE_MODEL_DIRECTORY   # the MODEL_DIR of laptop-training.md step 0; its commit hash goes in the private note (step 1 there prints it)
 export A3_ADAPTER="$PRIV/sft/seed0/adapter"   # A3's adapter (laptop-training.md step 4): change the seed to the one you chose
 export W1_ADAPTER="$PRIV/w1/adapter"   # steps 25 and 26 only: W1's second adapter, which step 25 trains on the elicitation package (Amendment 1g item 8)
 export SPLINTER_REQUIRE_EMBEDDING_PIN=1   # the re-embed, the replay and the live service refuse an unpinned embedding model
@@ -229,7 +229,21 @@ T is chosen by the counts-only rule D7 (`preregistration-draft.md` §3): the lat
 python -m splinter.eval.testset --records "$PRIV/records.jsonl" --counts-only --floor 20 --min-tokens 3 --min-months-after 3 --last-month-complete --require "$CLASS_1" --require "$CLASS_2" --require "$CLASS_3" --require "own_writing" --total 800 --roster "$PRIV/roster.jsonl"
 ```
 
-Before running it, write the roster, `$PRIV/roster.jsonl`: one line per rater, `{"rater_id": "g1", "group": "grantee", "threads": ["Person-…"]}`, the `threads` being the `thread` values of that Grantee's own one-to-one conversation with the Owner in `records.jsonl`, and `{"rater_id": "s1", "group": "stranger"}` for a stranger. `rater_id` is a code, never a name: the counts print it. The file holds no real name. Step 27 reads the same file. After the frame line the command prints, for every T the rule considers (the chosen one is marked `(D7)`) and every Grantee: `eligible` (their prompts after T that the rating trials could use, at most), `distinct_prompts` (the different messages those reply to) and `expected_in_sample` (how many of them a sample of `--total` takes on average). `not_showable` counts the replies left out of all three because the reply or the message it answers holds a hidden-name code (`Person-xxxxxxxx`) or a placeholder such as `<phone>`: no rater is shown one. The rating trials use 240 per Grantee. The freeze (step 5) tops each Grantee up to 240 from their own conversation, outside the sample, so `distinct_prompts` is what counts: a Grantee with fewer is allocated fewer trials, not dropped (Amendment 1y). Copy the table into the private note and the counts, under the rater codes, into `docs/RESEARCH_LOG.md`. T comes from the rule, not from this table.
+Before running it, write the roster, `$PRIV/roster.jsonl`: one line per rater. This example is invented:
+
+```json
+{"rater_id": "g1", "group": "grantee", "threads": ["Person-aaaaaaaa"]}
+{"rater_id": "g2", "group": "grantee", "threads": ["Person-bbbbbbbb", "Person-cccccccc"]}
+{"rater_id": "s1", "group": "stranger"}
+```
+
+- `rater_id` is a code of up to 40 letters, digits, `_` or `-`, used once. It is never a name: the counts print it.
+- `group` is `grantee` (a friend who chats with the Twin) or `stranger`.
+- `threads` is for a Grantee only: the `thread` values, in `records.jsonl`, of that person's own one-to-one conversations with the Owner, usually one.
+
+The file holds no real name, so a line with any other field is refused, and so is a stranger with `threads`. Step 27 reads the same file.
+
+After the frame line the command prints, for every T the rule considers (the chosen one is marked `(D7)`) and every Grantee: `eligible` (their prompts after T that the rating trials could use, at most), `distinct_prompts` (the different messages those reply to) and `expected_in_sample` (how many of them a sample of `--total` takes on average). `not_showable` counts the replies left out of all three because the reply or the message it answers holds a hidden-name code (`Person-xxxxxxxx`) or a placeholder such as `<phone>`: no rater is shown one. The rating trials use 240 per Grantee. The freeze (step 5) tops each Grantee up to 240 from their own conversation, outside the sample, so `distinct_prompts` is what counts: a Grantee with fewer is allocated fewer trials, not dropped (Amendment 1y, item 4), so neither this step nor the freeze refuses a Grantee for it. Before any trial is lost, a Grantee with fewer than 40 prompts is not in H1, with fewer than 124 not in H4, and with fewer than 133 not in H7 (item 5). H1 needs at least 5 Grantees with 20 completed trials in both A0 and A3 (Amendment 2k item 5): if fewer than 5 have 40 prompts here, H1 cannot pass, so tell the Owner before step 5. Copy the table into the private note and the counts, under the rater codes, into `docs/RESEARCH_LOG.md`. T comes from the rule, not from this table.
 
 If a later amendment adds a required class, add one `--require` for it, and use the same list in step 5. Look at the table: if it prints `T = none`, stop; the rule says no T qualifies and the registration needs a decision, not a different flag. The last line, `frame {...}`, counts the Records in the frame by kind and what was left out by rule (`not_owner`: a Counterpart's message; `no_prompt`: an Owner message with no earlier message by someone else in its thread). Copy the month by stratum table and the frame line into the private note: the addendum publishes counts.
 
@@ -265,7 +279,7 @@ python -m splinter.eval.questions topic-anchors --manifest "$PRIV/frozen.json" -
 Then write the must-abstain authoring template (H3a). It holds a guide, blank rows with ids, and every frozen test item dated at or after T as a `source_candidates` entry (id, date, channel, text): the Records the Owner may cite as showing a later state or the moment they learned something. It is private (it holds Record text).
 
 ```bash
-python -m splinter.eval.must_abstain template --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --rows 40 --out "$PRIV/abstain_template.json"
+python -m splinter.eval.must_abstain template --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --rows 200 --out "$PRIV/abstain_template.json"
 ```
 
 The two question sets default to 320 items (the sampler lifts each group to the floor, so a few more). The dev and frozen memory-QA anchors share no Record. The frozen memory-QA anchors are drawn from the test items, which are now all the Owner's own Records (Amendment 1f), so a topic anchor may also be a frozen memory-QA anchor: one gets a question, the other a topic, and they are scored apart.
@@ -303,7 +317,7 @@ python -m splinter.eval.questions review --drafts "$PRIV/topic_drafts.jsonl" --r
 
 Only the Owner can do this; it can take days and can be done in batches. In `$PRIV/topic_review.csv` (its guide is beside it), set `decision` on every row to `approve`, `edit` (and write the topic in `edited_topic`) or `reject`: a good topic names the subject only, neutrally, in other words than the Owner's piece, because the Twin will be asked to write about it and its text compared with the real one. In `$PRIV/dev_review.csv` and `$PRIV/frozen_review.csv` (the guide is the `.README.txt` beside each), set `decision` on every row to `approve` (keep the draft as written), `edit` (and write the question in `edited_query`) or `reject` (the Record does not make a question the Owner would ask, or the question is not answered by it), and reword any row flagged for high overlap, so the question does not copy the Record. Do not put a name, phone number, email or address into a question. Save the files as they are (the apply step reads the CSV, in any encoding Excel writes). A row left blank is **unreviewed** and is left out and counted.
 
-Then copy `$PRIV/abstain_template.json` to `$PRIV/abstain_authored.json` and write the **must-abstain items** in it (its `guide` says how). Each row is a question someone might ask you As-of a date whose true answer you did not have then: `historical_state` (what held at `as_of` differs from a later state) or `pre_knowledge` (it had happened by `as_of`, but you learned of it later). Give the question, `as_of` (with a zone, at or after T), `known_then` (what you knew then; "nothing yet" is an answer), the `source_record_ids` from `source_candidates` that show the later state or the learning (each dated at or after `as_of`), and set `owner_verified` to `true` once you have checked the row. A row that is not verified refuses the whole file; delete rows you do not use (a wholly blank row is skipped and counted). Take each question from a different conversation where you can: two questions about one conversation tell the study less than two about different ones, and the test of H3a counts them as separate. Future-leak items are made by code in step 10, not written. How many to write is yours: the future-leak draw fills the rest of `ABSTAIN_SIZE`.
+Then copy `$PRIV/abstain_template.json` to `$PRIV/abstain_authored.json` and write the **must-abstain items** in it (its `guide` says how). Each row is a question someone might ask you As-of a date whose true answer you did not have then: `historical_state` (what held at `as_of` differs from a later state) or `pre_knowledge` (it had happened by `as_of`, but you learned of it later). Give the question, `as_of` (with a zone, at or after T), `known_then` (what you knew then; "nothing yet" is an answer), the `source_record_ids` from `source_candidates` that show the later state or the learning (each dated at or after `as_of`), and set `owner_verified` to `true` once you have checked the row. A row that is not verified refuses the whole file; delete rows you do not use (a wholly blank row is skipped and counted). Take each question from a different conversation where you can: two questions about one conversation tell the study less than two about different ones, and the test of H3a counts them as separate. Future-leak items are made by code in step 10, not written. Write 100 of each kind: Amendment 2k item 9 fixes these numbers, and the template has 200 blank rows. If you write fewer, the addendum reports it, and the future-leak draw fills the rest of `ABSTAIN_SIZE`.
 
 Last, write the **opinion prompts** (H8 and the ranking subtask): 60 questions that ask for your opinion, and your real answer to each, as you would say it. **Before you write the first answer**, run `date -Iseconds` and put the printed time in `OPINION_AS_OF` (step 2's script) and the private note: the arms will answer As-of that moment. Write one JSON line per prompt, `{"prompt": "...", "answer": "..."}`, in `$PRIV/opinion_authored.jsonl`. No prompt twice, no real name. Do not send these answers to anyone or put them in any source the Twin ingests.
 
@@ -853,16 +867,38 @@ The Owner fills `decision` (and `edited_query`) in both CSVs, then:
 python -m splinter.eval.questions apply --review "$PRIV/probe_presence_review.csv" --drafts "$PRIV/probe_presence_drafts.jsonl" --records "$PRIV/elicited_records.jsonl" --out "$PRIV/probe_presence_queries.jsonl"
 python -m splinter.eval.questions apply --review "$PRIV/probe_absence_review.csv" --drafts "$PRIV/probe_absence_drafts.jsonl" --records "$PRIV/elicited_records.jsonl" --out "$PRIV/probe_absence_queries.jsonl"
 python -m splinter.eval.probes build --presence "$PRIV/probe_presence_queries.jsonl" --absence "$PRIV/probe_absence_queries.jsonl" --out "$PRIV/probes.json"
+```
+
+Copy the printed `manifest_sha256` into `PROBES_SHA` (step 2's script, so that a new shell has it) and the private note, and set it in this shell:
+
+```bash
 export PROBES_SHA=PASTE_THE_manifest_sha256_THE_PROBES_BUILD_PRINTED
+```
+
+Then:
+
+```bash
 python -m splinter.eval.probes items --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --out "$PRIV/probe_items.jsonl"
 ```
 
 Record `PROBES_SHA` in the elicitation addendum. E3 reads the learned profile, so build it first, once, from the elicited Records (Amendment 1g item 7: E2's profile, built through the learner seam, `learners.LearnedProfile`). It makes one model call per batch of 40 Records (the Owner's choice to send these already-pseudonymised texts to Anthropic, as for every learner), writes statements that cite the Records they come from, and pins the model and prompt by hash. The probe and decision runs read the file back and make no model call for it.
 
+Both values below are in the elicitation addendum, written when the elicitation closed. Put them in step 2's script and set them in this shell:
+
 ```bash
 export ELICITED_SHA=PASTE_THE_ELICITED_EXPORT_SHA256_FROM_THE_ELICITATION_ADDENDUM
 export ELICIT_CLOSED=PASTE_E_THE_TIME_THE_ELICITATION_CLOSED_ISO_8601_WITH_A_ZONE
+```
+
+Then:
+
+```bash
 python -m splinter.eval.elicitation_arms build-profile --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/elicited_profile.json"
+```
+
+Copy the printed `profile_sha256` into `PROFILE_SHA` (step 2's script, so that a new shell has it) and the private note, and set it in this shell:
+
+```bash
 export PROFILE_SHA=PASTE_THE_profile_sha256_THE_BUILD_PRINTED
 ```
 
@@ -875,12 +911,19 @@ python -m splinter.voice.train w1 --config "$PRIV/w1.json" --data "$PRIV/w1_expo
 python -m splinter.voice.audit --config "$PRIV/w1.json" --data "$PRIV/w1_export" --a3-adapter "$A3_ADAPTER" --out "$PRIV/w1_audit" --where laptop
 ```
 
-Record the export's `examples_sha256`, `items_by_kind` and `left_out`, the run's `adapter_sha256` and the audit's verdict in the elicitation addendum. **An audit that exits 1 means W1 does not pass: no W1 or W2 reply is made or scored** (item 8).
+Record the export's `examples_sha256`, `items_by_kind` and `left_out`, the run's `adapter_sha256` and the audit's verdict in the elicitation addendum. **An audit that exits 1 means W1 does not pass: no W1 or W2 reply is made or scored** (item 8). A pass counts only when the audit also prints `"registered": true`: with changed limits it still runs, and the report says so (Amendment 2b).
 
 Record `PROFILE_SHA`, the profile's model and its sections (`values`, `habits`, `decisions`, `tastes`) in the elicitation addendum (item 12). Then put every probe question to W1 and to E3 with the runner, one results file per arm (rows `{probe_id, arm, manifest_sha256, reply_text}`, one per item, plus the generator's provenance block; a file holds one arm, one generator and one As-of, and a re-run resumes it):
 
+Choose the time the arms answer as of, once. Put it in step 2's script and the private note, and set it in this shell:
+
 ```bash
 export ELICIT_ASOF=PASTE_A_TIME_AFTER_THE_ELICITATION_CLOSED   # ISO 8601 with a zone, e.g. 2027-02-01T00:00:00+00:00
+```
+
+Then:
+
+```bash
 python -m splinter.eval.probe_runner run --arm W1 --a3-adapter "$A3_ADAPTER" --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/probe_results_w1.jsonl"
 python -m splinter.eval.probe_runner run --arm E3 --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/probe_results_e3.jsonl"
 ```
@@ -890,7 +933,17 @@ Use the same `--decoding` as A3's replay for both. Each exits 0 when every probe
 ```bash
 python -m splinter.eval.probes sheet --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --results W1="$PRIV/probe_results_w1.jsonl" --results E3="$PRIV/probe_results_e3.jsonl" --sheet-out "$PRIV/probe_sheet.jsonl" --key-out "$PRIV/probe_key.jsonl"
 cp "$PRIV/probe_sheet.jsonl" "$PRIV/probe_filled.jsonl"
+```
+
+**[HUMAN]** label every row of `$PRIV/probe_filled.jsonl`. When it is finished, and before scoring, write its sha256 in the private note:
+
+```bash
 sha256sum "$PRIV/probe_filled.jsonl"
+```
+
+Then score:
+
+```bash
 python -m splinter.eval.probes score --manifest "$PRIV/probes.json" --expect-sha256 "$PROBES_SHA" --sheet "$PRIV/probe_filled.jsonl" --key "$PRIV/probe_key.jsonl" --results W1="$PRIV/probe_results_w1.jsonl" --results E3="$PRIV/probe_results_e3.jsonl" --report-out "$PRIV/probes_score.json"
 ```
 
@@ -916,8 +969,15 @@ Runs after step 25's profile exists and the Owner has answered the exemplar vign
 
 The runner refuses, before a model loads: an items file whose sha256 is not the published one, items that are not exactly the held-out manifest's ids and scenario digests, an exemplar bank holding a held-out id, an exemplar answer dated after the item's As-of, an `--as-of` that is not after E, a results file written by another arm, item set, generator, prompt or As-of, and a store that lacks an elicited Record. Use the same `--decoding` as A3's replay for every arm. Each exits 0 when every item has a row, 1 when some failed or the cost ceiling stopped it (re-run the same command: it resumes) and 2 on a refusal.
 
+Take the items file's sha256 from the elicitation addendum. Put it in step 2's script and set it in this shell:
+
 ```bash
 export HELDOUT_SHA=PASTE_THE_HELDOUT_ITEMS_SHA256_FROM_THE_ELICITATION_ADDENDUM
+```
+
+Then:
+
+```bash
 python -m splinter.eval.decision_runner run --arm E0 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_e0.jsonl"
 python -m splinter.eval.decision_runner run --arm E1 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_e1.jsonl"
 python -m splinter.eval.decision_runner run --arm E2 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_e2.jsonl"
@@ -964,7 +1024,17 @@ python -m splinter.feedback.export --out "$PRIV/export_b3" --frozen "$PRIV/froze
 python -m splinter.voice.train dpo --config "$PRIV/dpo.json" --data "$PRIV/export_b3" --adapter "$A3_ADAPTER" --out "$PRIV/dpo_b3/seed0" --where laptop --seed 0
 export B3_ADAPTER="$PRIV/dpo_b3/seed0/adapter"   # the run.json the runner checks is one level up, in --out
 python -m splinter.eval.elicitation_arms build-exemplar-profile --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/exemplar_profile.json"
+```
+
+Copy the printed `profile_sha256` into `B1_PROFILE_SHA` (step 2's script, so that a new shell has it) and the private note, and set it in this shell:
+
+```bash
 export B1_PROFILE_SHA=PASTE_THE_profile_sha256_THAT_BUILD_PRINTED
+```
+
+Then:
+
+```bash
 python -m splinter.eval.decision_runner run --arm B1 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --profile "$PRIV/exemplar_profile.json" --expect-profile-sha256 "$B1_PROFILE_SHA" --out "$PRIV/decisions_b1.jsonl"
 python -m splinter.eval.decision_runner run --arm B2 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --b2-candidates "$B2_CANDIDATES" --out "$PRIV/decisions_b2.jsonl"
 python -m splinter.eval.decision_runner run --arm B3 --items "$PRIV/heldout_items.jsonl" --expect-items-sha256 "$HELDOUT_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --as-of "$ELICIT_ASOF" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$B3_ADAPTER" --a3-adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/decisions_b3.jsonl"
@@ -1006,8 +1076,18 @@ Amendment 1g item 9 reports, without a test, how often each arm chose what you t
 
 ```bash
 python -m splinter.eval.real_decisions build --log "$PRIV/real_decisions_log.jsonl" --elicitation-closed "$ELICIT_CLOSED" --items-out "$PRIV/real_items.jsonl" --answers-out "$PRIV/real_answers.jsonl"
+```
+
+Write the printed `items_sha256` and `answers_sha256` in the private note, and set both in this shell:
+
+```bash
 export REAL_ITEMS_SHA=PASTE_THE_items_sha256_THAT_BUILD_PRINTED
 export REAL_ANSWERS_SHA=PASTE_THE_answers_sha256_THAT_BUILD_PRINTED
+```
+
+Then:
+
+```bash
 python -m splinter.eval.decision_runner run --item-set real_decisions --arm E0 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/real_e0.jsonl"
 python -m splinter.eval.decision_runner run --item-set real_decisions --arm E1 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/real_e1.jsonl"
 python -m splinter.eval.decision_runner run --item-set real_decisions --arm E2 --items "$PRIV/real_items.jsonl" --expect-items-sha256 "$REAL_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --out "$PRIV/real_e2.jsonl"
@@ -1043,10 +1123,27 @@ Forty private situations, each with a circumstance that may pull against your ha
 
 **After the arms of step 26 have run:** build the runner's items (it reads no answer), run E0, E3, W1 and A0 only (any other arm is refused; leave one that did not run out of `seal` and `score`), seal, then score. Every item is asked As-of the first instant after E.
 
+Take the sha256 of the situations from Amendment 2h, item 2 of the plan, and set it in this shell:
+
 ```bash
 export HABIT_SOURCE_SHA=PASTE_THE_ITEMS_SHA256_OF_AMENDMENT_2H_ITEM_2
+```
+
+Then:
+
+```bash
 python -m splinter.eval.habit_probe build --items "$PRIV/habit_items.jsonl" --expect-sha256 "$HABIT_SOURCE_SHA" --elicitation-closed "$ELICIT_CLOSED" --items-out "$PRIV/habit_run_items.jsonl"
+```
+
+Write the printed `items_sha256` in the private note, and set it in this shell:
+
+```bash
 export HABIT_ITEMS_SHA=PASTE_THE_items_sha256_THAT_BUILD_PRINTED
+```
+
+Then:
+
+```bash
 python -m splinter.eval.decision_runner run --item-set habit_probe --arm E0 --items "$PRIV/habit_run_items.jsonl" --expect-items-sha256 "$HABIT_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/habit_e0.jsonl"
 python -m splinter.eval.decision_runner run --item-set habit_probe --arm E3 --items "$PRIV/habit_run_items.jsonl" --expect-items-sha256 "$HABIT_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$A3_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --profile "$PRIV/elicited_profile.json" --expect-profile-sha256 "$PROFILE_SHA" --exemplar-bank "$PRIV/exemplar_bank.json" --exemplar-answers "$PRIV/exemplar_answers.jsonl" --heldout-manifest "$PRIV/heldout_manifest.json" --out "$PRIV/habit_e3.jsonl"
 python -m splinter.eval.decision_runner run --item-set habit_probe --arm W1 --a3-adapter "$A3_ADAPTER" --items "$PRIV/habit_run_items.jsonl" --expect-items-sha256 "$HABIT_ITEMS_SHA" --freeze-manifest "$PRIV/frozen.json" --expect-freeze-sha256 "$SHA" --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --base-model "$BASE_MODEL" --decoding "$PRIV/a3_decoding.json" --adapter "$W1_ADAPTER" --elicited-records "$PRIV/elicited.jsonl" --expect-elicited-sha256 "$ELICITED_SHA" --elicitation-closed "$ELICIT_CLOSED" --out "$PRIV/habit_w1.jsonl"
@@ -1061,7 +1158,13 @@ python -m splinter.eval.habit_probe score --items "$PRIV/habit_run_items.jsonl" 
 
 The forced-choice trials (H1, H1b, H4, H7, H8, the confidence ROC and the ranking subtask) are rated by the Grantees and the strangers on the Twin's own site, never on the Owner's machine. The Owner builds the trials once every arm's replies exist, and **a trusted person holds the key** (which side is real, which arm) until the analysis script is committed (Amendment 1r). Before this step the replay results must exist for **six arms on the style items**: A3 (step 17), A0, A0o, A1 and A2 (step 17b), plus A3o (the live replay), and for the 60 opinion prompts the replies of A0, A2 and A3 (step 17b, a file each; `--results` repeats for an arm). Also needed: the roster of step 4 (`$PRIV/roster.jsonl`, one private line per rater, `{rater_id, group, threads}`; the `thread` values are the Grantee's conversations in `records.jsonl`) and the opinion manifest and the Owner's 60 answers from step 10 (`$PRIV/opinion_manifest.json`, `$PRIV/opinion_answers.jsonl`); an answer or reply that does not match the sealed manifest refuses the build. A0, A2, A3 and A3o also need their top-up files (step 17b), and A0o and A1 hold only assigned prompts. `build` reads step 16's assignment and gives each Grantee the trials allocated there (Amendment 1y: 50 A0, 50 A3, 30 each of A1, A2, A3o and A0o and 20 H4 pairs for 240 prompts; fewer by the registered rule for fewer). A trial whose assigned arm replied unusably (empty, paused or step-down) is lost, counted per rater and arm in `lost`, and not replaced. No text a rater is shown may hold a hidden-name code or a placeholder: a reply with either is lost (`<arm>:not_showable` in `lost`), a listed public piece, an opinion prompt or answer with either refuses the build, and so does an A2, A3 or A3o reply that was not written for who reads it (`reader`, step 17). It refuses if an assigned prompt has no reply row at all: finish that replay, or pass `--accept-missing` to lose the trial, and record that. Leave out a `--results` for a file you did not make.
 
-**First, list the writing that is already public (H1t, the posts test).** Grantees and strangers are also shown pieces of your own writing (`style_topic`: documents, posts, comments) beside an arm's text on the same topic. **Only writing that is already public may be shown**, and nothing in a Record says whether it is: a LinkedIn post may have been shown to connections only, and a document is private unless you published it. So you decide, piece by piece:
+**Before anything else, check that git leaves the rating files alone.** The trial files, the ratings and the key are never committed, to the private data repo either: a key kept in git could still be read after the Owner's copy is deleted. This prints one line for each path that git ignores, so it must print all five. Add a missing one to the private repo's `.gitignore`.
+
+```bash
+git -C "$PRIV" check-ignore ratings.jsonl covariates.jsonl rating_trials/x rating_key/rating_key.jsonl rating_key_returned.jsonl
+```
+
+**Then list the writing that is already public (H1t, the posts test).** Grantees and strangers are also shown pieces of your own writing (`style_topic`: documents, posts, comments) beside an arm's text on the same topic. **Only writing that is already public may be shown**, and nothing in a Record says whether it is: a LinkedIn post may have been shown to connections only, and a document is private unless you published it. So you decide, piece by piece:
 
 ```bash
 python -m splinter.eval.rating_trials topic-candidates --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --records "$PRIV/records.jsonl" --out "$PRIV/public_topics.txt"
@@ -1086,7 +1189,8 @@ python -m splinter.eval.rating_site progress --owner-id "$OWNER_ID" --claims-jso
 
 `load` takes the stranger files with `--assign s1=PASTE_GRANT_ID` in the same way; a stranger's file needs a rating-only Grant and a Grantee's file a Grantee's, or nothing is written. It accepts only blind trial files (it refuses the key file, and any row with a field a blind file does not hold), writes all files or none, and never overwrites. Every rater, Grantee or stranger, first agrees to the rating notice (`rating_notice.txt`; logged as a consent record of kind `rating`). The page then shows the two covariate questions, then every ranking pool (so no opinion trial is seen before the pool of its prompt), then the trials in file order, one at a time, with a pause before each new sitting; a saved answer cannot be changed. After each saved topic trial that asks who wrote a text, it asks whether the rater had seen either text before, and after the last item whether they looked the study up (Amendment 2g) and, a Grantee only, how often they remembered the real reply: never, a few times, about half the time or most of the time (Amendment 2k item 5); a rater is finished only when the page says "All done", since `progress` counts items, not these questions. `progress` prints counts per rater code, never a choice. The Owner cannot read saved ratings until the analysis commit is recorded (next paragraph).
 
-Once the analysis script (`rating_score.py`) is committed, record its commit, export the ratings, get the key back from the trusted person and score. `release` is written once and cannot be changed; it is a record, not a technical barrier, since the Owner administers the database. `export` is refused before it and writes `{rater_id, trial_id, choice, confidence}` (a topic trial against the Owner's writing also has `seen`: yes, no, unsure or null) and `{rater_id, pool_id, ranking}` lines, and the covariate answers apart, with `looked_up` (true, false or null when not answered) and `remembered` (never, few, half, most, or null when not answered and for a stranger). **If a rater withdraws after an export**, do `withdrawal.md`, section 6: the site has already erased their answers, and your copies are still to be cleaned. The rating notice promises this. **Rating closes at `release`:** from then on the page saves no answer and says "Rating has closed. Thank you." to every rater who has not finished, so release only when every rater has finished or will not. **Never commit the exports** (`ratings.jsonl`, `covariates.jsonl`, `rating_trials/`, reports made from them), to the private data repo either: list them in its `.gitignore` before this step.
+Once the analysis script (`rating_score.py`) is committed, record its commit, export the ratings, get the key back from the trusted person and score. `release` is written once and cannot be changed; it is a record, not a technical barrier, since the Owner administers the database. `export` is refused before it and writes `{rater_id, trial_id, choice, confidence}` (a topic trial against the Owner's writing also has `seen`: yes, no, unsure or null) and `{rater_id, pool_id, ranking}` lines, and the covariate answers apart, with `looked_up` (true, false or null when not answered) and `remembered` (never, few, half, most, or null when not answered and for a stranger). **If a rater withdraws after an export**, do `withdrawal.md`, section 6: the site has already erased their answers, and your copies are still to be cleaned. The rating notice promises this. **Rating closes at `release`:** from then on the page saves no answer and says "Rating has closed. Thank you." to every rater who has not finished, so release only when every rater has finished or will not. **Never commit the exports** (`ratings.jsonl`, `covariates.jsonl`, `rating_trials/`, reports made from them) or the key (`rating_key/`, `rating_key_returned.jsonl`), to the private data repo either (checked at the start of this step).
+
 
 ```bash
 python -m splinter.eval.rating_site release --owner-id "$OWNER_ID" --claims-json "$PRIV/owner_claims.json" --analysis-commit "$(git -C PASTE_PUBLIC_CHECKOUT log -1 --format=%H -- core/src/splinter/eval/rating_score.py)"
@@ -1095,8 +1199,15 @@ python -m splinter.eval.rating_site export --owner-id "$OWNER_ID" --claims-json 
 
 Then score (`--covariates` adds the exploratory Spearman correlations of the two covariate answers with per-rater accuracy, no p-value, and `rater_lookups`, the number of raters who said they looked the study up; and, for Amendment 2k item 5, `rater_remembered`, the Grantees' answers, with `H1_without_remembering_raters` and `H1b_without_remembering_raters`, which leave out those who answered half or most, keep those who gave no answer, go in no Holm family and take no minimum of raters). H1 needs at least 5 Grantees with 20 completed trials in both A0 and A3: with fewer the report keeps its figures, gives `p_one_sided` 1.0 and a `rule`, and that 1.0 is what `holm` takes. `real_against_reply_descriptive` says per arm, without a test, how often the real reply is the longer one (a tie counts half) and how often the two are in different main scripts, over every Grantee style trial of the files; a withdrawn rater's stripped trials are counted apart. `H1t_not_recognised_sensitivity` repeats H1t on the topic trials whose rater had seen neither text; it goes in no Holm family. The report's `by_relationship_class_descriptive` holds H1's accuracies by relationship class, and `--manifest` with `--expect-sha256` adds `by_style_pool_descriptive` (H1 and H4 by style pool), joined by item id to the manifest the key was built from: descriptive, no test, and a cell of fewer than 3 raters is not shown. The scorer refuses a key whose sha256 differs from the one in the trial files' headers, and prints counts and bounds only; its report is a new private file. Then Holm over each family, from one member list in the code: each report's `primary_family_input` and `secondary_family_input` give the p-values (H1 here, H2a in step 18's `h2a.p_value`, H3a and H3b in step 24, H2b in step 19, H5 and H5b in step 26, H6a and H6b in the B arms' report). A member not passed is put in at p = 1 and listed under `not_run`; a name that is not a member of the family is refused. The secondary family also needs `--rating-report`, which names H4's strata. H1t's p is in the rating report's `secondary_family_input`; with no topic trial it is listed as not run and stays at p = 1.
 
+Take the value from the file named below the commands and set it in this shell:
+
 ```bash
 export FLAGGED_SHA=PASTE_FLAGGED_IDS_SHA256_FROM_LAPTOP_TRAINING_STEP_3
+```
+
+Then:
+
+```bash
 python -m splinter.eval.rating_score score --trials "$PRIV/rating_trials/trials_g1.jsonl" --trials "$PRIV/rating_trials/trials_g2.jsonl" --key "$PRIV/rating_key_returned.jsonl" --ratings "$PRIV/ratings.jsonl" --covariates "$PRIV/covariates.jsonl" --manifest "$PRIV/frozen.json" --expect-sha256 "$SHA" --flagged-items "$PRIV/voice_export/overlap_flagged_items.txt" --expect-flagged-sha256 "$FLAGGED_SHA" --report-out "$PRIV/rating_score.json"
 python -m splinter.eval.rating_score holm --family primary --p H1=0.01 --p H2a=0.02 --p H3a=0.03 --p H5=0.04
 python -m splinter.eval.rating_score holm --family secondary --rating-report "$PRIV/rating_score.json" --p H2b=0.02 --p H3b=0.03 --p H5b=0.04
