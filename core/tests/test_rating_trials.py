@@ -7,7 +7,9 @@ import hashlib
 import json
 import math
 import random
+import re
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import pytest
 
@@ -103,6 +105,24 @@ def key_rows(key: bytes):
 
 
 # --- the builder -------------------------------------------------------------------------------------------------------
+
+def test_the_roster_takes_the_runbooks_example_and_refuses_a_line_the_study_could_not_use():
+    text = (Path(__file__).parents[2] / "docs" / "runbooks" / "freeze-day.md").read_text(encoding="utf-8")
+    example = re.search(r"^```json\n(\{\"rater_id\".*?)^```", text, flags=re.S | re.M).group(1)
+    assert [(r["rater_id"], r["group"], len(r["threads"])) for r in rt.load_roster(example.encode())] == [
+        ("g1", "grantee", 1), ("g2", "grantee", 2), ("s1", "stranger", 0)]
+    good = {"rater_id": "g1", "group": "grantee", "threads": ["Person-aaaaaaaa"]}
+    for bad, why in (({"rater_id": "Zara Quill"}, "rater_id"), ({"group": "friend"}, "group"), ({"threads": []}, "non-empty threads"),
+                     ({"threads": "Person-aaaaaaaa"}, "non-empty threads"), ({"group": "stranger"}, "a stranger has no threads"),
+                     ({"name": "Zara Quill"}, "besides rater_id, group and threads")):
+        with pytest.raises(rt.RatingTrialError, match=why) as e:
+            rt.load_roster(json.dumps(good | bad).encode())
+        assert "Zara" not in str(e.value)  # a name in the file is not printed
+    with pytest.raises(rt.RatingTrialError, match="line 2: rater_id missing, repeated"):
+        rt.load_roster((json.dumps(good) + "\n" + json.dumps(good)).encode())
+    with pytest.raises(rt.RatingTrialError, match="empty"):
+        rt.load_roster(b"\n")
+
 
 def test_registered_counts_distinct_prompts_and_own_conversation(built):
     rows = key_rows(built["key"])

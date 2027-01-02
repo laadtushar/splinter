@@ -153,6 +153,10 @@ def load_roster(data: bytes) -> list[dict]:
             raise RatingTrialError(f"roster line {no}: rater_id missing, repeated or not [A-Za-z0-9_-]")
         if group not in GROUPS:
             raise RatingTrialError(f"roster line {no}: group is not one of {', '.join(GROUPS)}")
+        if extra := sorted(set(r) - {"rater_id", "group", "threads"}):  # the file holds no real name, so no field that could
+            raise RatingTrialError(f"roster line {no}: {len(extra)} field(s) besides rater_id, group and threads")
+        if group == "stranger" and threads:
+            raise RatingTrialError(f"roster line {no}: a stranger has no threads")
         if group == "grantee" and not (isinstance(threads, list) and threads and all(isinstance(t, str) for t in threads)):
             raise RatingTrialError(f"roster line {no}: a grantee needs a non-empty threads list")
         seen.add(rid)
