@@ -70,7 +70,7 @@ Terms: the Owner is the person the data is about. A Counterpart is a person who 
   - The Owner's sensitive items went to the Vault. Counterparts' sensitive items were dropped, whatever their consent, when two of the three models called them sensitive or all three differed.
   - In December 2026, slices of most of the chats were sent to language models with the names still in them, to test the sorting.
 - **Is the raw data kept?** Yes. The Owner keeps the raw exports in their own online storage.
-- **Is the software available?** The code is public in the repository. <!-- README.md --> It has no licence yet. <!-- docs/RESEARCH_LOG.md 2026-12-26 -->
+- **Is the software available?** The code is public in the repository. <!-- README.md --> Its licence is GPL-3.0. <!-- LICENSE -->
 
 ## 5. Uses
 
@@ -84,7 +84,7 @@ Terms: the Owner is the person the data is about. A Counterpart is a person who 
 
 - **Will it be shared?** No. Only aggregate results, intervals and the hash of the sealed test set are to be published. <!-- docs/research/paper-method.md section 4 -->
 - **How can others check the work?** A trusted reviewer may audit it on request, under an agreement. <!-- docs/research/paper-method.md section 4 --> Others can run the code on the invented corpus. <!-- docs/research/paper-method.md section 4 -->
-- **When, and under what licence?** Not applicable to the data. [PLACEHOLDER: licence of the code and invented corpus; the Owner's decision]
+- **When, and under what licence?** Not applicable to the data. The code, with the generator of the invented corpus, is under GPL-3.0. <!-- LICENSE -->
 - **Third-party limits.** Counterparts wrote part of the text. [PLACEHOLDER: whether platform terms limit use of the exports; not recorded in the repository, the Owner's step]
 - **Law.** UK data protection law probably applies. This is not legal advice. <!-- docs/research/paper-method.md section 3 --> India's data protection duties start around 13 May 2027, and every friend is to be told again before then.
 

@@ -264,4 +264,8 @@ The tests and an import of invented chats run on your own computer, with no key 
 - 🧾 Decisions: [docs/adr/](docs/adr/)
 - 🔬 Research: [docs/research/SYNTHESIS.md](docs/research/SYNTHESIS.md) and the track files beside it
 
+## Licence
+
+[GPL-3.0](LICENSE) (version 3 only). You may use, study, change and share the code. If you pass on a changed version, you share its source under the same licence. The private data, and any model trained on it, are not part of this repository and are not licensed.
+
 > The code is public; the Twin is not deployed, and real data is kept in a separate private repository. The Twin will run only for a closed group of Testers who know they're talking to a Twin. It will not be released until it is shown to be safe.

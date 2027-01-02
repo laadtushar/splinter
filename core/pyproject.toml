@@ -3,6 +3,7 @@ name = "splinter-core"
 version = "0.0.1"
 description = "Splinter Twin core and pipeline (Python)"
 requires-python = ">=3.12"
+license = "GPL-3.0-only"
 dependencies = [
   "faker>=40,<41",  # MIT: synthetic Owner corpus
   "presidio-analyzer>=2.2.364,<2.3",  # MIT: PII detection; 2.2.364 added NoOpNlpEngine
