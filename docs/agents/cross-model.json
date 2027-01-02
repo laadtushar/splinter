@@ -1,5 +1,5 @@
 {
-  "mode": "auto",
+  "mode": "host-only",
   "claude": { "model": null, "effort": "high" },
   "codex": { "model": null, "effort": "high" },
   "cursor": { "model": null },

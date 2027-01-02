@@ -2181,3 +2181,8 @@ Fourteen pull requests, 280 to 293, and this one. All counts of stored messages 
 
 **Names**
 - CHECKED [Certain: 1,310 names and spellings from the private lists]: the public files, commit messages, issues and pull requests hold none of them, apart from cited authors who share a name with somebody. The check is built to run daily from the private repository, and waits there for the Owner's yes.
+
+## 2027-01-02: reviews stay inside Claude, and one deep security check before launch (Owner)
+
+- DECIDED (Owner): `supermatt`'s reviews ask no other company's model; `docs/agents/cross-model.json` is now `host-only`. Cost: no second view from a different model. [Certain: the file and the plugin's own text; no review was run to see it]
+- DECIDED (Owner): one deep security check of the code, just before the first friend uses the live Twin. Tracked in #272. NOT DONE: no scan has been run.
