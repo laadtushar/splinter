@@ -9,6 +9,7 @@
 - **v1:** arguably covered, but as a commercial prototype it may not be "purely" personal.
 - **v2:** Recital 18 says the GDPR "applies to controllers or processors which provide the means for processing personal data for such personal or household activities" ([GDPR](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679)).
   **The platform is never exempt.** A user is exempt only for private use, and likely loses it on exposing the twin to others, especially at work (*Lindqvist* C-101/01 and *Ryneš* C-212/13 read it narrowly) [cited from memory].
+- **Research use.** Processing for research "must be carried out subject to appropriate safeguards for the rights and freedoms of the data subject" ([Art 84B(2)](https://www.legislation.gov.uk/eur/2016/679/article/84B)). The safeguards are not met if the processing is "likely to cause substantial damage or substantial distress to a data subject" or is carried out "for the purposes of measures or decisions with respect to a particular data subject", and they include measures for data minimisation "such as, for example, pseudonymisation" ([Art 84C(2) to (4)](https://www.legislation.gov.uk/eur/2016/679/article/84C)). Both read 2026-12-18; the site did not answer on 2027-01-02, so they were not read again.
 
 ## 2. Third-party data in a user's exports (v2)
 
@@ -53,6 +54,12 @@
 - **Licence over uploads (risk).** Terms §9 grants "an unrestricted, unlimited, irrevocable, perpetual ... license to host, use, copy, reproduce, disclose, sell ... and distribute such Contributions". Users also warrant "written consent ... of each and every identifiable individual person in your Contributions" ([terms](https://adaptionlabs.ai/terms-of-service)).
   Whether datasets are "Contributions" is unclear; if they are, the licence is incompatible with a processor role, and the warranty cannot be met for non-consenting correspondents.
 - **Action:** upload no real data to Adaption.
+
+**What supabase.com says** (the database; [terms](https://supabase.com/terms) and [data processing addendum](https://supabase.com/legal/customer-resources/data-processing-addendum), both read 2027-01-02):
+- **Training use:** it will not use customer data "to train, fine-tune, or otherwise improve any artificial intelligence or machine learning model, without Customer's prior written consent".
+- **Place:** the project database and its backups stay in the chosen region; "project metadata, system logs, telemetry, support records" may be processed elsewhere (addendum, 6.1).
+- **Deletion:** covered data, backups included, is removed "within thirty (30) days" after the customer deletes it; system logs are kept up to 365 days (addendum, 11.2).
+- **Who may use it:** the services are "not primarily directed at personal, family, or household use", and the customer warrants use "for purposes relating to a trade, business, craft, or profession and not as a consumer" (section 3). Whether a one-person research study fits that sentence is not something the page says.
 
 ## 7. PII redaction tooling
 
