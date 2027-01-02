@@ -2147,8 +2147,17 @@ Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; 
 - CHANGED after that attack (drafter's, open to the Owner): a given-away trial is weighted by how much of the arm the friend completed, so stopping early does not raise its weight; H1 is also given with the baseline's given-away trials left out, because the rule would otherwise help the Twin when the baseline writes more codes; a pass of H2a is worded "of the claims listed".
 - NOT CHANGED after it: lost H4 pairs stay lost, and the 50 replies stay in the judge check's sample. Both are limits [Likely small].
 - CORRECTED: the breach and re-notice runbooks named an ethics reviewer who does not exist. The Owner takes those decisions.
-- OPEN: the friends' questions need the Owner's approval of the wording, then a line in the private notice.
+- OPEN (wording approved later the same day, next entry): the friends' questions need the Owner's approval of the wording, then a line in the private notice.
 - UNCHANGED: hypotheses, arms, tests, thresholds and sample sizes. No reply, label or rating exists.
+
+## 2027-01-02: the friends' end questions are approved (Amendment 2o item 3)
+
+- DECIDED (Owner): all four questions, as drafted. Asked after a friend's last rating; each can be skipped; answers are described and never tested. [Certain: decision]
+  1. When you could tell which reply was the AI, what gave it away?
+  2. What was it like to chat with an AI version of me?
+  3. Did it say or know anything you did not expect, or did not like?
+  4. Did taking part change anything between us?
+- OPEN: the private notice that names the questions is still a draft. No friend has been asked.
 
 ## 2027-01-02: a night of preparation (no change to the plan or to a stored message)
 
