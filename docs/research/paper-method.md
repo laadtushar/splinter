@@ -6,7 +6,7 @@ Status key: **[V]** checked against a source this session; **[U]** unverified, f
 
 | Venue | Fit / what it values | 2026–27 deadline |
 |---|---|---|
-| **CHI 2027** (papers) | Systems plus lived experience; autoethnography accepted. | Papers deadline already passed, 10 Sep 2026 [V, third-party countdown]. Posters 21 Jan 2027 [U: the official page was unreadable on 2026-12-18; a third-party listing agrees]. Workshop papers ~11 Feb 2027 [U, not re-checked]. No poster is sent (Owner, 2027-01-02): no results exist yet. CHI 2028 papers ~Sep 2027 [U] |
+| **CHI 2027** (papers) | Systems plus lived experience; autoethnography accepted. | Papers deadline already passed, 10 Sep 2026 [V, third-party countdown]. Posters 21 Jan 2027, anywhere on Earth [V, chi2027.acm.org/authors/posters, read 2027-01-02]. Workshop papers ~11 Feb 2027 [U, not re-checked]. No poster is sent (Owner, 2027-01-02): no results exist yet. CHI 2028 papers ~Sep 2027 [U] |
 | **CSCW / PACM HCI** | Sharing and social effects (role-scoped grants, friends interacting with the twin). | Rolling: "no secret deadline". A paper accepted before the program is set is presented at CSCW 2027, 16–20 Oct, Philadelphia [V, cscw.acm.org/2027] |
 | **FAccT 2027** | Third-party consent, governance of grants; wants normative/empirical contribution, not a system. | Abstract 27 Oct, paper 3 Nov 2026, both passed. Conference 21–24 Jun 2027 [V, facctconference.org/2027/cfp.html]. FAccT 2028 ~Oct 2027 [U] |
 | **AIES 2027** | Ethics of digital twins of people, dual use, impersonation. | AIES 2026 deadline was 21 May 2026 [V]. Expect ~May 2027 [U] |

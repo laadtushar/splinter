@@ -441,7 +441,7 @@ Each Owner has one configuration file. An invented second Owner differs from the
 
 ### B. Deviations from the plan
 
-The plan was never filed in a registry. Amendments 1 to 2n are dated changes to the public text, listed in the supplement. Later deviations go in a dated log before the affected analysis is unblinded. [PLACEHOLDER: dated deviations, each with reason and effect]
+The plan was never filed in a registry. Amendments 1 to 2o are dated changes to the public text, listed in the supplement. Departures from the plan, eleven so far, are in a dated list (`docs/deviations.md`); later ones are added before the affected analysis is unblinded. [PLACEHOLDER: dated deviations, each with reason and effect]
 
 ### C. Data and code availability
 
