@@ -2208,3 +2208,8 @@ Each was a question with options and a recommendation. Nothing was frozen, train
 - DECIDED (Owner): Supabase is used without asking the company whether a one-person study fits its terms (`legal-pii.md`, section 6). [Certain: decision]
 - DECIDED (Owner): the code gets the GPL-3.0 licence, in a pull request of its own.
 - RUNNING: the daily check of this repository for private names, from the private repository, since its merge today.
+
+## 2027-01-02: the last lines that still counted nine friends
+
+- CORRECTED after Amendment 2p: the paper's recruitment table, `related-work.md` (which also still said about 170 trials each; the plan has 220), `behaviour-preference-learning.md` and `ethics-review-routes.md`.
+- COMPUTED [Certain: run, added to `preregistration/power_amendment2p.py`]: with eight friends the 95% interval for the prompted large model minus the Twin is about ±12 points wide, not ±11. The earlier lines of that script's output did not change.

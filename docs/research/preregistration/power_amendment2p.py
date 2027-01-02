@@ -44,3 +44,17 @@ for k in (9, 8):
 
 print("H1b at the secondary family's first step (.05/17): " + "  ".join(
     f"k={k} {(setattr(power, 'RNG', np.random.default_rng(SEED)), power.power_tost(.50, k, N, alpha=.05 / 17, nsim=20000))[1]:.3f}" for k in (9, 8)))
+
+print("A0o (30 trials) minus A3 (50), mean half-width of the 95% paired-t interval, A3 .60 (rater-by-arm SD .35, 20,000 simulations; as S5 in paper_review_sims.py)")
+for k in (9, 8):
+    rng = np.random.default_rng(SEED)
+
+    def right(p, n):
+        z = power.beta0_for(p, (.35**2 + .50**2) ** .5) + rng.normal(0, .35, (20000, k, 1)) + rng.normal(0, .50, (20000, k, n))
+        return (rng.random((20000, k, n)) < 1 / (1 + np.exp(-z))).mean(2)
+
+    cells = []
+    for p in (.60, .70):
+        d = right(p, 30) - right(.60, 50)
+        cells.append(f"A0o {p:.2f}: {(stats.t.ppf(.975, k - 1) * d.std(1, ddof=1) / k**.5).mean():.3f}")
+    print(f"k={k}  " + "  ".join(cells))

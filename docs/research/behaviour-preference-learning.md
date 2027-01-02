@@ -36,7 +36,7 @@ No source I found shows DPO/KTO/RLHF on one person's choices beating persona pro
 **What the field does.** Since June 2026 that is a live line of work for simulated users, and it helps. Turing-RL rewards a model for replies a judge cannot tell from the real user's; people then took the simulated user for the real one in .57 of chat trials against .49 for supervised fine-tuning alone, and .50 against .41 on Reddit [V, 2606.19336]. So "we did not try it" needs a reason.
 
 **The reasons.**
-1. **The reward would be the thing under test.** The study asks whether nine friends can tell the Twin from the Owner. A model trained against a model that judges "is this the Owner?" learns what that judge misses. OdysSim: a model as judge "induces reward-hacking patterns" [V, 2606.14199]; Turing-RL's authors "indeed found this type of reward hacking" and capped the reward. Friends' ratings cannot be the reward either: they are the outcome.
+1. **The reward would be the thing under test.** The study asks whether eight friends can tell the Twin from the Owner. A model trained against a model that judges "is this the Owner?" learns what that judge misses. OdysSim: a model as judge "induces reward-hacking patterns" [V, 2606.14199]; Turing-RL's authors "indeed found this type of reward hacking" and capped the reward. Friends' ratings cannot be the reward either: they are the outcome.
 2. **One person.** Those systems pool about 1,280 people per dataset. No source found trains by reinforcement on one named person.
 3. **Cost.** Turing-RL reports "about 1680 GPU hours" on B200 and B300 machines; this study has one 12 GB laptop card and USD 30 of cloud GPU a month.
 
