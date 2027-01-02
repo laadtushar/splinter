@@ -44,8 +44,8 @@ _FILE = re.compile(r"^(?:[A-Z]{3}-\d{8}-WA\d+\.\w+ \([^()\n]+\)|[^\n]+ \(file at
 _WHOLE = re.compile(r"<[^<>\n]+>|null|live location shared|[^\s:：]{1,20}[:：] ?https://maps\.google\.com/\?q=\S+"
                     r"|Waiting for this message(?:\. This may take a while\.)?|You received a view once \w+(?: \w+)?\. For added .*")
 # In 1:1 iOS chats these notices carry the other person's name, so whatstk's
-# message_type cannot label them system. In another language an iPhone's become empty messages, and Android's
-# "message deleted" stays as if it had been typed.
+# message_type cannot label them system. In another language an iPhone's become empty messages, and Android's stay
+# as if they had been typed, except "message deleted" in the languages of `_DELETED`.
 _NOTICE_PREFIXES = (
     "Messages and calls are end-to-end encrypted",
     "Messages to this chat and calls are now secured",
@@ -56,6 +56,16 @@ _NOTICE_PREFIXES = (
     "Your security code with",
     "Disappearing messages",
 )
+# "This message was deleted" and "You deleted this message" in Hindi, Marathi and Spanish, older wordings included. Only a message that
+# is nothing else counts, with or without a full stop. The words are WhatsApp's own, from its string tables as collected in
+# https://github.com/starkdmi/whats_json (`lib/src/patterns.dart`, `deleted` and `youDeleted`; GPL-3.0, no code taken) and as shipped in its
+# KaiOS app (https://github.com/Manjit2003/whatsapp-kaios, `langs/`). Both read on 2027-01-02.
+_DELETED = frozenset({
+    "यह मैसेज डिलीट कर दिया गया है", "आपने यह मैसेज डिलीट किया", "यह मैसेज मिटा दिया गया", "यह मैसेज मिटाया गया", "आपने यह मैसेज मिटाया",
+    "यह संदेश मिटाया गया", "आपने यह संदेश मिटाया",
+    "हा मेसेज हटवण्यात आला", "हा मेसेज हटविण्यात आला", "तुम्ही हा मेसेज हटवला", "हा संदेश हटविण्यात आला होता", "आपण हा संदेश हटविलात",
+    "Se eliminó este mensaje", "Este mensaje fue eliminado", "Eliminaste este mensaje",
+})
 
 
 def _read_text(path: Path, limit: int | None = None) -> str:
@@ -118,7 +128,8 @@ class WhatsAppParser:
             if row.message_type != "user":
                 continue  # "Messages are end-to-end encrypted", "X added Y"
             body, author = str(row.message), str(row.username).replace(_MARK, "")
-            if body.lstrip(f"{_MARK} ").startswith(_NOTICE_PREFIXES):
+            unmarked = body.lstrip(f"{_MARK} ")
+            if unmarked.startswith(_NOTICE_PREFIXES) or normalise_body(unmarked).rstrip(".") in _DELETED:
                 continue
             when = row.date.to_pydatetime().replace(tzinfo=tz)
             text = _typed(body)

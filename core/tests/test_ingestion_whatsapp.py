@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -234,3 +235,22 @@ def test_the_iphones_mark_before_a_message_or_a_name_does_not_become_part_of_eit
     _, recs = _run(_write(tmp_path, "m.txt", chat))
     assert [(r.author_handle, r.body) for r in recs] == [("Friend B", "hello"), ("Friend B", ""), ("Friend B", "bye")]
     assert recs[1].attachments == ("<attached:",)
+
+
+@pytest.mark.parametrize("line", ["This message was deleted", "यह मैसेज डिलीट कर दिया गया है", "आपने यह मैसेज डिलीट किया", "हा मेसेज हटविण्यात आला.",
+                                  "तुम्ही हा मेसेज हटवला", "Se eliminó este mensaje.", "Eliminaste este mensaje"])
+def test_a_deleted_message_is_left_out_in_every_known_language_and_no_other_id_changes(tmp_path, line):
+    """Left out like the English one on both phones, accents written either way. The messages around it keep their ids."""
+    for make in (_android, _iphone):
+        for text in (line, unicodedata.normalize("NFD", line), f"\u200e{line}"):
+            _, recs = _run(_write(tmp_path, "d.txt", make(text, "ok then")))
+            assert [r.body for r in recs] == ["hello", "ok then"]
+            _, typed = _run(_write(tmp_path, "d.txt", make("something typed", "ok then")))
+            assert [r.content_hash for r in recs] == [typed[0].content_hash, typed[2].content_hash]
+
+
+@pytest.mark.parametrize("line", ["Eliminaste este mensaje?", "por qué dice Se eliminó este mensaje", "Se eliminó este mensaje, qué era", "आपने यह मैसेज डिलीट किया क्या",
+                                  "हा मेसेज हटवण्यात आला का"])
+def test_words_about_a_deleted_message_stay(tmp_path, line):
+    _, recs = _run(_write(tmp_path, "d.txt", _android(line)))
+    assert recs[1].body == line
