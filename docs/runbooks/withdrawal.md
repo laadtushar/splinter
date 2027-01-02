@@ -33,6 +33,8 @@ For each new line or mail, do steps 1 and 3 to 8. Step 2 is already done when th
 5. inserts one `access.erasure_tombstone` row holding counts only (conversations, turns, feedback), never text;
 6. deletes the rater's trials, ratings and covariate answers (`/rate`), and writes a second `withdrawn` record, of kind `rating`, if they had agreed to the rating notice.
 
+A request that was running at that moment leaves nothing behind: the database refuses to store it (`access.refuse_after_withdrawal`), the Grantee gets `403` instead of a reply, and only what the model calls cost is kept. The same rule stops you from saving a rewrite, a pick or a second candidate for one of their turns.
+
 `python -m splinter.twin.grants revoke --grant-id <GRANT_ID>` (or Revoke on the web `/grants` page) is **not** a withdrawal. It ends access and nothing else: the Transcript text stays. Use it to stop a Grantee quickly (see `re-notice.md`); use this runbook to erase.
 
 ## 1. Find the Grant
