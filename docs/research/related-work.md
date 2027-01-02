@@ -1,6 +1,6 @@
 # Related work for the Splinter paper
 
-Status key: **[V]** checked this session (2026-12-18): the arXiv id or DOI resolves and the quoted line was read in the abstract or full text returned by the Firecrawl research index or Lacuna; **[U]** carried from earlier notes and not re-read today. Rows 48 to 70 were read on 2026-12-30, rows 71 to 82 on 2026-12-31. Quotes are from abstracts unless the table says "full text". Only cited authors appear here. Companion notes: [`prior-art.md`](prior-art.md), [`behaviour-preference-learning.md`](behaviour-preference-learning.md), [`paper-method.md`](paper-method.md), [`preregistration-draft.md`](preregistration-draft.md).
+Status key: **[V]** checked this session (2026-12-18): the arXiv id or DOI resolves and the quoted line was read in the abstract or full text returned by the Firecrawl research index or Lacuna; **[U]** carried from earlier notes and not re-read today. Rows 48 to 70 were read on 2026-12-30, rows 71 to 86 on 2026-12-31, rows 87 to 105 on 2027-01-02. Quotes are from abstracts unless the table says "full text". Only cited authors appear here. Companion notes: [`prior-art.md`](prior-art.md), [`behaviour-preference-learning.md`](behaviour-preference-learning.md), [`paper-method.md`](paper-method.md), [`preregistration-draft.md`](preregistration-draft.md).
 
 ## Draft prose (adapt into the paper)
 
@@ -56,7 +56,7 @@ Jones & Bergen's pre-registered three-party tests show that a persona-prompted m
 | 6 | From Survey Histories to Interpretable Digital Twins | Deng et al. | 2026, arXiv | 2608.20344 | 0.573 to 0.623 with a learned persona | Surveys | V |
 | 7 | Synthetic Personalities (SOEP twins) | Kinzinger & Hartmann | 2026, arXiv | 2606.04592 | Raw history beats narrative summary; best accuracy 78.8% | Panel data | V |
 | 8 | Jev Digital Twin | Ye et al. | 2026, arXiv | 2612.03130 | 92% of human retest agreement | Choices, shared adapter | V |
-| 9 | IMPersona | Shi et al. | 2025, arXiv | 2504.04332 | 44.44% judged human vs 25.00% prompting | Blind, no consent layer or Grants | V |
+| 9 | IMPersona | Shi et al. | 2025, arXiv | 2504.04332 | 44.44% judged human vs 25.00% prompting | Blind. Counterpart consent was a filter on the training data (collection "proceeded only with explicit permission from all parties involved in the conversational data"), with review board approval; no Grants | V |
 | 10 | Individual Turing Test | Guo et al. | 2026, arXiv (5 pages) | 2603.01289 | "do not pass the Individual Turing Test" | One volunteer, 7 acquaintances | V (full text) |
 | 11 | Who are you? The Personal Imitation Game | Wellyanto et al. | 2026, arXiv | 2611.24888 | Chance-level at this sample size | Undisclosed, short chats | V |
 | 12 | PTT-Lab | Miao et al. | 2026, arXiv | 2612.06886 | Blinded source judgment platform | Academic writing | V |
@@ -134,3 +134,22 @@ Jones & Bergen's pre-registered three-party tests show that a persona-prompted m
 | 84 | Deduplicating Training Data Mitigates Privacy Risks in Language Models | Kandpal et al. | 2022, ICML | 2202.06539 | A sequence present 10 times "is on average generated ~1000x more often" than one present once | Models of 117M to 1.5B parameters trained on web text | V, in part |
 | 85 | Deduplicating Training Data Makes Language Models Better | Lee et al. | 2022, ACL | 2107.06499 | Looking for exact copies only: "this is insufficient"; near copies are those at 0.8 similarity | Web text | V, in part |
 | 86 | Internal Data Repetition Destroys Language Models | Chudnovsky et al. | 2026, workshop at ICML | 2606.24998 | With a tenth of the text repeated, the harm depends on how often: "eval loss is non-monotonic in the repeat count" | 34M to 344M parameters, trained from the start | V, in part |
+| 87 | How Well Can LLMs Echo Us? (ECHO) | Ng et al. | 2024, arXiv | 2404.13957 | Acquaintances judge role-played replies of 10 people | Each had at least 7 acquaintances; not private chat | V (full text) |
+| 88 | PRISM-X | Kirk et al. | 2026, arXiv | 2605.13307 | "adapting to individual preference data yields marginal gains over training on pooled preferences" | 530 people; assistant answers, not imitation | V (full text) |
+| 89 | Comparing Retrieval-Augmentation and Parameter-Efficient Fine-Tuning | Salemi & Zamani | 2024, arXiv | 2409.09510 | Retrieval +14.92%, adapters +1.07%, both +15.98% | Seven public datasets | V |
+| 90 | Can Your AI Twin Meet People for You? | Ye et al. | 2026, arXiv | 2611.28692 | Talking more like the owner "did not help in a pre-specified test" of judgement | 710 people | V |
+| 91 | What a One-Hour Interview Does Not Tell an LLM About You | Su et al. | 2026, arXiv | 2605.29458 | An interview did not predict 25 dilemmas reliably better than no information or the majority | 46 adults | V |
+| 92 | Not Your Diary, Just Your Topic | Romanova et al. | 2026, arXiv | 2611.09609 | Most of the gain over a wrong-user control is topic: labels alone reproduce 86% of it | We have no wrong-user control | V |
+| 93 | What Does Personalization Buy a Small RAG Writer? | Alselwi et al. | 2026, arXiv | 2612.41820 | Apparent gains "reflect output length or profile copying" | Small writers, as our A3 | V |
+| 94 | It Speaks Like Me, but Can It Speak for Me? | Wang et al. | 2026, arXiv | 2612.11555 | "making an agent sound like oneself is distinct from being willing to be represented by it" | Workplace | V |
+| 95 | Mimetic Alignment with ASPECT | Shang et al. | 2026, arXiv | 2603.26922 | Evidence links helped people "identify mischaracterizations" | Inferred profiles | V |
+| 96 | Persona-aware Generative Model for Code-mixed Language | Sengupta et al. | 2023, arXiv | 2309.02915 | Persona-aware Hinglish generation exists | Not one person's private chat | V |
+| 97 | Generative Ghosts | Morris & Brubaker | 2024, arXiv | 2402.01662 | Benefits and risks of AI afterlives | The dead, not the living | V |
+| 98 | Auditing the Synthetic Memoir | Renze | 2026, arXiv | 2608.23640 | Current models without the corpus: every day failed verification; with it, 83.3% | One person, autobiography | V |
+| 99 | Losing Track of Sources | Otsuka et al. | 2026, arXiv | 2612.28144 | One system "leaks a revoked claim through shared summaries" | Bears on the sealed brief | V |
+| 100 | When Single-User-Oriented LLM-based Assistants Involve Others | Chen et al. | 2026, arXiv | 2609.14062 | 58 studies; asks to "preserve person-specific boundaries" | Review | V |
+| 101 | From Role to Person | Andersson & Elmqvist | 2026, arXiv | 2605.19838 | Colleagues cannot tell why a twin agent is wrong | Argument, workplace | V |
+| 102 | The Ethics of 'Deathbots' | Lindemann | 2022, *Sci. Eng. Ethics* | doi 10.1007/s11948-022-00417-x | Twins of the dead and the bereaved | The dead, not the living | V |
+| 103 | Digital Doppelgängers, Human Relationships, and Practical Identity | Voinea et al. | 2025, *Bioethics* | doi 10.1111/bioe.70026 | Relational copies may shape the values of those who talk to them | Argument | V |
+| 104 | Speculating on Risks of AI Clones to Selfhood and Relationships | Lee et al. | 2023, CSCW | doi 10.1145/3579524 | Misrepresentation and over-attachment feared | 20 participants, 8 scenarios | V, earlier session |
+| 105 | Autobiographical design in HCI research: designing and learning through use-it-yourself | Neustaedter & Sengers | 2012, DIS | doi 10.1145/2317956.2318034 | The author as designer and user | Method | U (record only) |

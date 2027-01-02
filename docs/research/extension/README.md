@@ -65,7 +65,7 @@ So the **log score** of the sealed guesses is the measure, the second question i
 Computed from the same answers, at no cost to the Owner: the model without the typical guess, without the sureness, and fed the Owner's answers shuffled between questions, which must fall back to the typical guess.
 
 ## The human score to beat
-In medicine, relatives and chosen representatives predicted a patient's treatment choices with 68% accuracy: 16 studies, 2,595 pairs [V, [10.1001/archinte.166.5.493](https://doi.org/10.1001/archinte.166.5.493)]. Nobody has that number for this Owner. Three friends who answer 60 of the decisions "as they think the Owner would" would give it. It needs the ethics opinion and their own consent first.
+In medicine, relatives and chosen representatives predicted a patient's treatment choices with 68% accuracy: 16 studies, 2,595 pairs [V, [10.1001/archinte.166.5.493](https://doi.org/10.1001/archinte.166.5.493)]. Nobody has that number for this Owner. Three friends who answer 60 of the decisions "as they think the Owner would" would give it. It needs their own consent first, and it has had no ethics review.
 
 ## Before it runs
 1. The registered study's questions are finished: both rounds, the habit probe, the interview, the questionnaires, the 60 decisions with reasons.

@@ -1,0 +1,62 @@
+S1 H1 power [.05,.0125]: the study's simulator has independent rater effects per arm (= rater-by-arm SD .35, no shared intercept)
+  as coded: shared 0, by-arm .35 {(0.75, 0.6): [0.91605, 0.70895], (0.7, 0.6): [0.62245, 0.3338]}
+  as the text reads: shared .35, by-arm 0 {(0.75, 0.6): [0.9973, 0.9639], (0.7, 0.6): [0.8967, 0.67015]}
+  by-arm .50 {(0.75, 0.6): [0.80255, 0.5249], (0.7, 0.6): [0.4894, 0.23175]}
+  by-arm .70 {(0.75, 0.6): [0.63945, 0.35675], (0.7, 0.6): [0.3632, 0.15375]}
+ fewer raters, as coded, .75 vs .60: {5: [0.6539, 0.32045], 6: [0.75775, 0.42935], 7: [0.82605, 0.53615], 8: [0.87865, 0.63], 9: [0.91735, 0.7119]}
+ trials for .80 at .0125, k=9: {50: 0.71465, 60: 0.7445, 70: 0.7734, 80: 0.7961, 100: 0.82345, 120: 0.8438}
+S1b H1 type I, both .70: {(5, 0.35): [0.05145, 0.0127], (5, 0.7): [0.049, 0.01155], (9, 0.35): [0.04995, 0.01275], (9, 0.7): [0.04925, 0.01145]}
+S2 H1 false positives, truth equal, when a share d of A3 trials (ones a rater would always detect) is dropped after generation
+  d=0: A3 as analysed 0.700 vs all trials 0.7; pass .05 0.049 .0125 0.012; lost counted as detected .05 0.049
+  d=0.03: A3 as analysed 0.691 vs all trials 0.7; pass .05 0.074 .0125 0.019; lost counted as detected .05 0.051
+  d=0.05: A3 as analysed 0.684 vs all trials 0.7; pass .05 0.093 .0125 0.027; lost counted as detected .05 0.050
+  d=0.1: A3 as analysed 0.667 vs all trials 0.7; pass .05 0.166 .0125 0.054; lost counted as detected .05 0.051
+  d=0.15: A3 as analysed 0.647 vs all trials 0.7; pass .05 0.272 .0125 0.100; lost counted as detected .05 0.051
+S3 H5 ratio = q/1 + (1-r)/(2r), q=agreement on stable items
+  retest 0.75: coin 0.667; perfect 1.167; q at bar .75: 0.583; raw accuracy at bar 0.562; chance-corrected on stable 0.17
+  retest 0.8: coin 0.625; perfect 1.125; q at bar .75: 0.625; raw accuracy at bar 0.600; chance-corrected on stable 0.25
+  retest 0.85: coin 0.588; perfect 1.088; q at bar .75: 0.662; raw accuracy at bar 0.637; chance-corrected on stable 0.32
+  retest 0.9: coin 0.556; perfect 1.056; q at bar .75: 0.694; raw accuracy at bar 0.675; chance-corrected on stable 0.39
+S3b H5 pass share [.05,.0125] for: own test; + retest gate; + H5b (A0 and majority comparators), ratio .875
+  retest 0.85 q 0.787 A0 0.5 majority 0.5: [[0.946, 0.847], [0.946, 0.847], [0.946, 0.847]]
+  retest 0.85 q 0.787 A0 0.55 majority 0.55: [[0.955, 0.861], [0.955, 0.861], [0.954, 0.856]]
+  retest 0.85 q 0.787 A0 0.6 majority 0.55: [[0.96, 0.857], [0.96, 0.857], [0.946, 0.817]]
+  retest 0.85 q 0.787 A0 0.65 majority 0.6: [[0.958, 0.851], [0.958, 0.851], [0.826, 0.631]]
+  retest 0.8 q 0.750 A0 0.5 majority 0.5: [[0.908, 0.773], [0.879, 0.746], [0.877, 0.743]]
+  retest 0.8 q 0.750 A0 0.55 majority 0.55: [[0.919, 0.778], [0.882, 0.742], [0.868, 0.705]]
+  retest 0.8 q 0.750 A0 0.6 majority 0.55: [[0.911, 0.774], [0.88, 0.745], [0.796, 0.583]]
+  retest 0.8 q 0.750 A0 0.65 majority 0.6: [[0.921, 0.788], [0.889, 0.758], [0.516, 0.272]]
+  retest 0.78 q 0.734 A0 0.5 majority 0.5: [[0.899, 0.745], [0.765, 0.619], [0.762, 0.613]]
+  retest 0.78 q 0.734 A0 0.55 majority 0.55: [[0.895, 0.731], [0.757, 0.6], [0.717, 0.53]]
+  retest 0.78 q 0.734 A0 0.6 majority 0.55: [[0.891, 0.738], [0.758, 0.612], [0.62, 0.413]]
+  retest 0.78 q 0.734 A0 0.65 majority 0.6: [[0.904, 0.748], [0.769, 0.622], [0.347, 0.169]]
+  retest 0.75 q 0.708 A0 0.5 majority 0.5: [[0.87, 0.68], [0.425, 0.293], [0.423, 0.285]]
+  retest 0.75 q 0.708 A0 0.55 majority 0.55: [[0.868, 0.671], [0.435, 0.304], [0.384, 0.24]]
+  retest 0.75 q 0.708 A0 0.6 majority 0.55: [[0.874, 0.691], [0.427, 0.307], [0.293, 0.15]]
+  retest 0.75 q 0.708 A0 0.65 majority 0.6: [[0.87, 0.687], [0.444, 0.318], [0.126, 0.043]]
+S4 H2a: claims the extractor never lists. True rate over ALL claims, 20% missed, miss set has rate x; judge perfect, 700 listed claims, deff 1.3 -> 540
+  true 0.05, missed-claim rate 0.05: listed rate 0.0500, pass .05 0.041 .0125 0.008
+  true 0.05, missed-claim rate 0.10: listed rate 0.0375, pass .05 0.357 .0125 0.139
+  true 0.05, missed-claim rate 0.15: listed rate 0.0250, pass .05 0.911 .0125 0.720
+  true 0.06, missed-claim rate 0.06: listed rate 0.0600, pass .05 0.003 .0125 0.000
+  true 0.06, missed-claim rate 0.12: listed rate 0.0450, pass .05 0.111 .0125 0.028
+  true 0.06, missed-claim rate 0.18: listed rate 0.0300, pass .05 0.728 .0125 0.445
+  true 0.08, missed-claim rate 0.08: listed rate 0.0800, pass .05 0.000 .0125 0.000
+  true 0.08, missed-claim rate 0.16: listed rate 0.0600, pass .05 0.003 .0125 0.000
+  true 0.08, missed-claim rate 0.24: listed rate 0.0400, pass .05 0.254 .0125 0.085
+  P(gate recall>=.80 passes) by true recall, human claims 100/300 : {0.7: [0.016, 0.0], 0.75: [0.149, 0.025], 0.78: [0.366, 0.223], 0.8: [0.559, 0.534]}
+S5 A0o (30 trials) minus A3 (50): 95% paired-t interval, 9 raters
+  0.6 vs 0.6: mean half-width 0.117; lower limit above 0 in 0.027
+  0.7 vs 0.6: mean half-width 0.111; lower limit above 0 in 0.428
+  0.75 vs 0.6: mean half-width 0.107; lower limit above 0 in 0.780
+  0.8 vs 0.6: mean half-width 0.102; lower limit above 0 in 0.964
+S6 H1b TOST, 9x50, pass share at alpha .05 and at the secondary family's first step .05/17
+  0.5 [0.643, 0.06]
+  0.52 [0.588, 0.05]
+  0.55 [0.347, 0.027]
+S7 H3a McNemar one-sided, 320 items; power by gap and A1 success .5/.7, rho .3
+  A1 0.5 {0.05: [0.41, 0.21], 0.08: [0.75, 0.54], 0.1: [0.9, 0.76], 0.15: [1.0, 0.99]}
+  A1 0.7 {0.05: [0.48, 0.26], 0.08: [0.84, 0.66], 0.1: [0.96, 0.88], 0.15: [1.0, 1.0]}
+  type I, Owner-written items in clusters (size,icc): {(1, 0): [0.042, 0.009], (2, 0.3): [0.058, 0.016], (4, 0.3): [0.084, 0.032], (4, 0.6): [0.122, 0.06]}
+  labeller credits a share b of the Twin's failures as successes, no true difference: {0: [0.043, 0.009], 0.05: [0.108, 0.033], 0.1: [0.238, 0.095], 0.15: [0.439, 0.223], 0.2: [0.652, 0.412]}
+S8 H4 pooled, 20 pairs, 9 raters, one-sided t: 0.55 [0.266, 0.032]; 0.6 [0.651, 0.17]; 0.65 [0.927, 0.468]; 
