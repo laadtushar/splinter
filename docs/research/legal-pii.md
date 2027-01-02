@@ -59,7 +59,7 @@
 - **Training use:** it will not use customer data "to train, fine-tune, or otherwise improve any artificial intelligence or machine learning model, without Customer's prior written consent".
 - **Place:** the project database and its backups stay in the chosen region; "project metadata, system logs, telemetry, support records" may be processed elsewhere (addendum, 6.1).
 - **Deletion:** covered data, backups included, is removed "within thirty (30) days" after the customer deletes it; system logs are kept up to 365 days (addendum, 11.2).
-- **Who may use it:** the services are "not primarily directed at personal, family, or household use", and the customer warrants use "for purposes relating to a trade, business, craft, or profession and not as a consumer" (section 3). Whether a one-person research study fits that sentence is not something the page says.
+- **Who may use it:** the services are "not primarily directed at personal, family, or household use", and the customer warrants use "for purposes relating to a trade, business, craft, or profession and not as a consumer" (section 3). Whether a one-person research study fits that sentence is not something the page says. The Owner was told of this doubt on 2027-01-02 and chose to use the service without asking the company. [Certain: decision]
 
 ## 7. PII redaction tooling
 

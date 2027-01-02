@@ -25,7 +25,7 @@ Every departure from the study's plan is written here before the results it coul
 - **Why:** the record gives no reason for the reading. The first text of Amendment 2i said that only file names, sizes and dates had been seen. That was wrong, because it was written from the state of the files and not from the history of what had been read.
 - **What it changes:** none of it was imported, labelled, or used for the cutoff, a sample size or any other choice. The agent's copies were deleted on 2026-12-24.
 - **Recorded in:** Amendment 2i, item 1; research log, 2026-12-24, the entries on Amendments 2i and 2j.
-- **Still open:** the Owner has not yet confirmed this record (issue #270).
+- **Confirmed:** the Owner read this record and confirmed it on 2027-01-02.
 
 ### 3. One model, not three, had decided which messages are private (2026-12-06 to 2026-12-22, corrected on 2026-12-24)
 
@@ -120,6 +120,7 @@ The plan was changed openly, by dated amendments, before any test set existed. T
 | 2026-12-23 | Every reply is written with the Owner's full access | A reply that a rater will read is written under a friend's rules | 2i, item 3 |
 | 2026-12-26 | H3a, H3b and H5 each pass on one condition | Each needs a further condition, which makes a claim harder to reach | 2k, items 1 to 3 |
 | 2027-01-02 | A trial whose generated reply gives itself away is dropped and counted | It counts as one in which the friend spotted the reply, in every arm | 2o, item 1 |
+| 2027-01-02 | Nine friends rate | Eight friends rate: one of the nine accounts was a second account of the Owner's own | 2p, item 1 |
 
 ## C. What is not in this file
 

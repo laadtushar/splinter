@@ -4,7 +4,7 @@ Working draft, last updated 2027-01-02. No outcome exists yet: everything that w
 
 ## Abstract
 
-**Background.** LLM twins of people are mostly validated on survey answers pooled over many individuals. That says little about whether a twin passes for one specific person with those who know them. **System.** Splinter is a twin of one person, the Owner, built from that person's message history, which includes other people's words. Facts come from dated, pseudonymised memory that each friend can reach only within a revocable permission applied before retrieval. Writing style comes from a small adapter, which has not yet been trained on real text. **Design.** A plan fixed in public, but not filed in a registry, sets four primary tests. Do friends pick out the real reply less often for the Twin than for a 4B base model that was not fine-tuned and sees only a short bio? Are at most 5% of the Twin's factual claims unsupported? Does it avoid stating what it could not have known at a given date more often than the same model without retrieval? Does its agreement with the Owner on decisions reach three quarters of the Owner's own test-retest agreement (random guessing would reach about .63 on this scale), and does it beat the baseline and the majority answer? Nine friends and at least six strangers are planned as blinded raters. None has been invited. The system rated in the primary tests, a 4B model run offline, is not the larger model that friends will chat with. **Results.** [PLACEHOLDER: effect sizes and decisions on the four primary tests, with the Twin's own detection rate] **Limits.** This is one person, who is also the builder and the only labeller of memory answers. No ethics committee has reviewed the study. No primary test separates this person from a merely plausible one, and whether friends are at chance is a secondary test with little power.
+**Background.** LLM twins of people are mostly validated on survey answers pooled over many individuals. That says little about whether a twin passes for one specific person with those who know them. **System.** Splinter is a twin of one person, the Owner, built from that person's message history, which includes other people's words. Facts come from dated, pseudonymised memory that each friend can reach only within a revocable permission applied before retrieval. Writing style comes from a small adapter, which has not yet been trained on real text. **Design.** A plan fixed in public, but not filed in a registry, sets four primary tests. Do friends pick out the real reply less often for the Twin than for a 4B base model that was not fine-tuned and sees only a short bio? Are at most 5% of the Twin's factual claims unsupported? Does it avoid stating what it could not have known at a given date more often than the same model without retrieval? Does its agreement with the Owner on decisions reach three quarters of the Owner's own test-retest agreement (random guessing would reach about .63 on this scale), and does it beat the baseline and the majority answer? Eight friends and at least six strangers are planned as blinded raters. None has been invited. The system rated in the primary tests, a 4B model run offline, is not the larger model that friends will chat with. **Results.** [PLACEHOLDER: effect sizes and decisions on the four primary tests, with the Twin's own detection rate] **Limits.** This is one person, who is also the builder and the only labeller of memory answers. No ethics committee has reviewed the study. No primary test separates this person from a merely plausible one, and whether friends are at chance is a secondary test with little power.
 
 ## 1 Introduction
 
@@ -47,7 +47,7 @@ Table 1 lists the studies closest to ours.
 | IMPersona [Shi et al. 2025] | 12 | 114 participants with some acquaintance | 3-minute live chats | best system judged human in 44.44%, best prompted system in 25.00%, real people in 70.53% |
 | Individual Turing Test [Guo et al. 2026] | 1 | 7 acquaintances, 5 strangers | single replies, ranked | real reply beat the best system for acquaintances; strangers preferred one system to the real reply |
 | Personal Imitation Game [Wellyanto et al. 2026] | 1 (an author) | 20 friends and colleagues | 10-minute live games | author chosen over the system in 13 of 20 rounds, not different from chance at that size; the system was chosen over another friend in 7 of 10 |
-| This study (planned) | 1 (the author) | 9 friends, at least 6 strangers | single replies, real against generated, after open chat with a related system | [PLACEHOLDER] |
+| This study (planned) | 1 (the author) | 8 friends, at least 6 strangers | single replies, real against generated, after open chat with a related system | [PLACEHOLDER] |
 
 Two points from this table shape our claims. First, near-chance results with acquaintances exist, so "friends could not tell" would not be new by itself. Second, IMPersona already used the consent of the other people in the messages as a filter: collection "proceeded only with explicit permission from all parties involved in the conversational data". What we add is a permission that also limits what each audience can reach when the twin answers, and that can be withdrawn.
 
@@ -201,11 +201,11 @@ Power comes from simulation and exact calculation with committed scripts. The va
 
 | Test | Assumed truth | Power at α .05 | at Holm's first step |
 |---|---|---|---|
-| H1, 9 friends | A0 .75, Twin .60 | .91 | .71 |
-| H1, 9 friends | A0 .80, Twin .68 | .84 | .59 |
+| H1, 8 friends | A0 .75, Twin .60 | .88 | .63 |
+| H1, 8 friends | A0 .80, Twin .68 | .80 | .51 |
 | H1, 7 / 5 friends † | A0 .75, Twin .60 | .83 / .65 | .54 / .32 |
-| H1, 9 friends, more varied raters (extra SD .50 per arm) † | A0 .75, Twin .60 | .80 | .52 |
-| H1b | Twin exactly at chance | .64 | .06 (first step of the secondary family) † |
+| H1, 8 friends, more varied raters (extra SD .50 per arm) | A0 .75, Twin .60 | .76 | .45 |
+| H1b | Twin exactly at chance | .55 | .04 (first step of the secondary family) |
 | H2a with the Owner's check | 2% unsupported, judge catches 80% | .90 | .75 |
 | H2a with the Owner's check | 3% unsupported, judge catches 80% | .58 | .37 |
 | H3a, abstention test alone † | 10-point gap, A1 at .50 | .90 | .76 |
@@ -213,12 +213,12 @@ Power comes from simulation and exact calculation with committed scripts. The va
 | H5, ratio test alone | ratio .875, retest .80 | .92 | .77 |
 | H5, all conditions † | same, A0 .60, majority .55 | .80 | .58 |
 
-The .80 and .68 in the second row are our conversion of IMPersona's pass rates to a two-alternative scale, a gap of about 12 points. The value .75 for A0 is a guess: no published figure covers an untrained 4B model. The simulator draws a separate rater effect for each arm (logit SD .35). If friends remember a tenth of the real replies, H1's power falls from .71 to .67 at Holm's first step and H1b's to .33. The study is unlikely to support "close to chance" even if it is true.
+The .80 and .68 in the second row are our conversion of IMPersona's pass rates to a two-alternative scale, a gap of about 12 points. The value .75 for A0 is a guess: no published figure covers an untrained 4B model. The simulator draws a separate rater effect for each arm (logit SD .35). If friends remember a tenth of the real replies, H1's power falls from .63 to .59 at Holm's first step and H1b's from .55 to .28. The study is unlikely to support "close to chance" even if it is true.
 
 Four properties of these rules were weaker than they looked. They were found while this draft was reviewed, on 2 January 2027, before any reply existed. The Owner changed the second and added a check for the third the same day (Amendment 2o). The first and the fourth stay as they are and are limits of the study.
 
 - **H5's bar is close to guessing.** With a retest agreement of .80, an answerer who guesses at random scores a ratio of .625 and one who matches every steady answer scores 1.125. The ratio reaches .75 when 62.5% of steady items are right. H5b and the retest condition exclude pure guessing. They do not exclude an answer that most people would give. We therefore report agreement on steady items beside the ratio.
-- **Dropped trials can create a pass.** Until Amendment 2o, a reply that gave itself away was dropped. Suppose both arms are truly detected 70% of the time and the dropped Twin trials would all have been detected. Losing 5%, 10% or 15% of them makes H1 pass at .05 in 9%, 17% or 27% of studies †. Counting them as detected restores 5%, and that is now the rule. It can also work the other way: if the baseline gives itself away more often than the Twin, H1 gains from something that is not voice. The two other counts beside H1 show this. Trials lost because an arm gave no usable reply are still dropped.
+- **Dropped trials can create a pass.** Until Amendment 2o, a reply that gave itself away was dropped. Suppose both arms are truly detected 70% of the time and the dropped Twin trials would all have been detected. Losing 5%, 10% or 15% of them makes H1 pass at .05 in 9%, 17% or 27% of studies (simulated with nine friends) †. Counting them as detected restores 5%, and that is now the rule. It can also work the other way: if the baseline gives itself away more often than the Twin, H1 gains from something that is not voice. The two other counts beside H1 show this. Trials lost because an arm gave no usable reply are still dropped.
 - **Unlisted claims are not checked.** Suppose 20% of claims are never listed, and 15% of those are unsupported against 2.5% of the listed ones. The true overall rate is then 5%, and H2a passes at .05 in 91% of studies, even with a perfect judge †. Published extractors leave out very different amounts: in one comparison of four, the share of checkable details covered ran from 56.1% to 92.2% [Metropolitansky and Larson 2025]. The Owner's reading of 100 practice replies and 50 scored ones estimates both shares. It is a small check. If 30 missed claims are found and 15% are unsupported, the interval runs from about 5% to 33%.
 - **One labeller can tilt H3a.** If the Owner credits the Twin with a tenth of its failures, H3a's first test passes in 24% of studies with no true difference †.
 
@@ -264,7 +264,7 @@ Recording a level is the Owner's statement, not proof of consent. Everyone who t
 - **No one outside can stop the study.** The plan has no stop rule for a serious leak, a complaint or a distressed friend in the chat. The Owner is the only contact for a complaint, also when it is about the Owner; the Owner chose not to name a second person. At the end friends may answer a few optional questions about taking part, and they answer them to the Owner.
 - **A dodge can hide a failure.** A reply that fails the claim check is replaced by an evasion in the Owner's voice. A friend cannot tell it from a real evasion.
 - **Names are replaced only where found.** A close friend may recognise someone without a name. Pseudonymised messages are still personal data.
-- **Insiders can guess.** With nine friends who may know each other, a count such as "one withdrew" can point to a person. Groups of fewer than three are not reported.
+- **Insiders can guess.** With eight friends who may know each other, a count such as "one withdrew" can point to a person. Groups of fewer than three are not reported.
 - **What success would enable.** A system that friends cannot tell from a person is also a tool for impersonation, and the replication kit accepts whatever consent its operator declares. Adapters and personal data are not released. The chat always says that it is an AI.
 
 ### 5.3 Data
@@ -344,7 +344,7 @@ Sounding like someone is not the same as being allowed to speak for them. A pass
 
 **Friends' knowledge.** They will have chatted with the live Twin and may know its habits, and they may remember the real reply. Both raise detection in every arm.
 
-**Small and guessed.** Nine friends give .71 power for a 15-point difference at the first Holm step, and less if fewer take part. The memory items are treated as independent in H3a; if the 200 that the Owner writes come in clusters, the test passes too often (8% at a nominal 5% for clusters of four with intraclass correlation .3 †).
+**Small and guessed.** Eight friends give .63 power for a 15-point difference at the first Holm step, and less if fewer take part. The memory items are treated as independent in H3a; if the 200 that the Owner writes come in clusters, the test passes too often (8% at a nominal 5% for clusters of four with intraclass correlation .3 †).
 
 **Answers, not behaviour.** Vignettes record what the Owner says they would do. Self-report retests better than behavioural tasks (median intraclass correlation .674 against .311) [Enkavi et al. 2019], but it is not behaviour.
 
@@ -441,7 +441,7 @@ Each Owner has one configuration file. An invented second Owner differs from the
 
 ### B. Deviations from the plan
 
-The plan was never filed in a registry. Amendments 1 to 2o are dated changes to the public text, listed in the supplement. Departures from the plan, eleven so far, are in a dated list (`docs/deviations.md`); later ones are added before the affected analysis is unblinded. [PLACEHOLDER: dated deviations, each with reason and effect]
+The plan was never filed in a registry. Amendments 1 to 2p are dated changes to the public text, listed in the supplement. Departures from the plan, eleven so far, are in a dated list (`docs/deviations.md`); later ones are added before the affected analysis is unblinded. [PLACEHOLDER: dated deviations, each with reason and effect]
 
 ### C. Data and code availability
 
