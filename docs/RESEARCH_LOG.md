@@ -2149,3 +2149,35 @@ Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; 
 - CORRECTED: the breach and re-notice runbooks named an ethics reviewer who does not exist. The Owner takes those decisions.
 - OPEN: the friends' questions need the Owner's approval of the wording, then a line in the private notice.
 - UNCHANGED: hypotheses, arms, tests, thresholds and sample sizes. No reply, label or rating exists.
+
+## 2027-01-02: a night of preparation (no change to the plan or to a stored message)
+
+Fourteen pull requests, 280 to 293, and this one. All counts of stored messages are totals; the tests use invented data.
+
+**For freeze day**
+- WRITTEN: `docs/deviations.md`, the file the plan promises: ten departures from the plan so far (#280). The Owner has not yet confirmed the one about the files read on 6 and 18 December.
+- WRITTEN: `docs/runbooks/freeze-day-owner.md`, what the Owner prepares, reads and decides that day, in order (#292). The runbook no longer runs a command on a placeholder [Certain: test], and asks for 100 + 100 must-abstain questions, as Amendment 2k fixes; it had said 40.
+
+**Imports**
+- FIXED [Certain: tests]: Android's "message deleted" in Hindi, Marathi and Spanish is no longer read as typed words (#284). NEEDED before freeze day: run the stored WhatsApp sources once more with `--keep-labels --renamed`. Expected change: none, because the notice appears only on a phone set to one of those languages [Likely].
+- FIXED [Certain: tests on invented text]: more US and Spanish addresses are hidden, at the price of more wrong hits in the US set (0 to 3 of 10) (#285). India and the UK are unchanged.
+- DECIDED (drafter's; open to the Owner): no new rule for Indian and British addresses without a PIN or postcode. COUNTED [Certain, by pattern only; nobody read the messages]: of 33,364 readable messages, none holds "flat", "house" or "plot" with a number, or a numbered street; 10 name a "nagar" or "colony". Addresses written another way are not counted.
+- FIXED [Certain: tests]: the public import refuses an `--owner-handle` that wrote none of the messages. Before, every message was stored as the other person's and the import looked fine.
+- BUILT: the number of emails the Owner's list leaves out is kept, because the plan says to report it (#286).
+- REHEARSED [Certain, on invented exports]: a full Instagram export of 41,092 messages over stored chats sends only the 2,729 new ones to the judges. A damaged part file was nearly silent in the private script; the fix waits in the private repository.
+
+**The live service** (nothing is deployed)
+- FIXED [Certain: two overlapping connections]: a request that was running while a friend withdrew could store its text after the erasure. Now nothing is written for a withdrawn Grant (#289).
+- BUILT: the web app sends a Content-Security-Policy and other security headers; five kinds of attack were blocked in headless Chromium (#281). The price: no page is cached. Not checked: Vercel itself, Safari, Firefox, a phone.
+- FIXED: text boxes have a visible edge (WCAG 1.4.11), tick boxes sit beside their labels (#283). Every refusal reason in the code has an example that the web tests read (#288).
+- BUILT: the deploy script carries a language pack (#290), and files over 64 KiB from a private bucket if the Owner makes one (#291). Without the bucket nothing changes. Hashes only, no message text.
+- MEASURED [Certain, with a stand-in model on one machine]: 1 to 50 turns at the same time, no error; at 8 at once the slowest 5% took 2.62 s. A daily limit of 10 let 17 through when 8 came at once, inside the bound the design states. Cloud Run itself is not measured.
+- REWRITTEN: the restore runbook in one order, with tests of what a dump does not hold (#293).
+
+**Facts and documents**
+- CHECKED on the pages themselves: how each company sends a breach notice, 13 May 2027 as the Indian Act's date, questionnaire licences, the CHI poster date (#282). No way to report a breach to the Indian Board was found.
+- SAVED: what the old research branches still had (#287). Supabase's terms ask for use "relating to a trade, business, craft, or profession"; whether a one-person study fits is open.
+- CORRECTED: `ethics-review-routes.md` said that typing "withdraw" ends a friend's access. Only the button does.
+
+**Names**
+- CHECKED [Certain: 1,310 names and spellings from the private lists]: the public files, commit messages, issues and pull requests hold none of them, apart from cited authors who share a name with somebody. The check is built to run daily from the private repository, and waits there for the Owner's yes.

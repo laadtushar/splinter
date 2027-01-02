@@ -65,6 +65,20 @@ def test_whatsapp_through_cli(tmp_path):
     assert "Friend B" not in blob and "chat_with_friend" not in blob
 
 
+@pytest.mark.parametrize("source, text", [("whatsapp", IOS), ("instagram", None)])
+def test_an_owner_name_that_wrote_nothing_is_refused(tmp_path, capsys, source, text):
+    """A misspelt name would store every message as the other person's, and the import would look fine."""
+    export = tmp_path / "chats"
+    if text:
+        export.mkdir()
+        (export / "chat.txt").write_text(text, encoding="utf-8")
+    else:
+        export = _ig_export(tmp_path)
+    code, rows = _run(tmp_path, "--source", source, "--input", str(export), "--owner-handle", "Ownr A", "--tz", TZ,
+                      "--exclude", _excl(tmp_path, ""))
+    assert code == 2 and rows == [] and "is by --owner-handle Ownr A" in capsys.readouterr().err
+
+
 def test_instagram_through_cli_single_thread_and_inbox(tmp_path):
     thread = _ig_export(tmp_path)
     for target in (thread, thread.parent):

@@ -505,6 +505,11 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
               "(a misspelt name would import the chat it was meant to leave out)", file=sys.stderr)
         return 2
 
+    if chat and raw and not any(r.author_role == "owner" for r in raw):
+        print(f"error: none of the {len(raw)} messages is by --owner-handle {', '.join(args.handles)}, so every one would be stored "
+              "as somebody else's; nothing written. Write the name as the export does", file=sys.stderr)
+        return 2
+
     if args.propose_names:
         if args.counterpart_consent == "none":  # the import drops their messages, so their words are not read here either
             raw = [r for r in raw if r.author_role == "owner"]
