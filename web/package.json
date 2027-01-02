@@ -2,6 +2,7 @@
   "name": "splinter-twin-web",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-only",
   "description": "Web chat for the Splinter Twin: invite-only sign-in, notice and agreement, chat, withdrawal.",
   "packageManager": "pnpm@10.28.0",
   "engines": { "node": ">=20.9" },
