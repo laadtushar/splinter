@@ -37,7 +37,8 @@ Twin-2K-500 (71.72% prompt vs 69.61% SFT, ceiling 81.72%). [Certain]
 5. **Platform is never household-exempt** in v2 (Recital 18); pseudonymised third-
    party text is still personal data for us. [Likely] (legal-pii §1–2)
 6. **Clinical instruments stay out** (YSQ, DSQ, DERS); no biological claims.
-   BFI-2/HEXACO need a commercial licence for v2. (psychology)
+   For v2, BFI-2/HEXACO need a commercial licence; the public-domain IPIP
+   scales do not. (psychology, row 1c)
 
 ## Open technical risks to measure first
 
@@ -60,6 +61,7 @@ exposure. Grants: red-team leakage rate vs false-refusal rate.
 ## Time-sensitive
 
 - Decision logging must start now (post-T decisions cannot be collected later).
-- CHI 2027 poster 21 Jan 2027; CHI workshops ~11 Feb 2027; CSCW rolling.
+- CHI 2027 poster 21 Jan 2027, anywhere on Earth
+  (https://chi2027.acm.org/authors/posters/, read 2027-01-02); CHI workshops ~11 Feb 2027; CSCW rolling.
 - Ethics route before any friend acts as a rater: academic co-author's REC or
   independent review (UKRIO). (paper-method §3)

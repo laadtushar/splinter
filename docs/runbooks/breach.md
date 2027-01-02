@@ -21,11 +21,11 @@ The data stores in scope:
 | The coding agent's cloud session | working copies of the raw exports, the private data repo and the key | the account at claude.ai, or you notice it |
 | Private pages on claude.ai | vignette and habit questions with the Owner's answers, the paper draft | the account at claude.ai, or you notice it |
 | The Owner's laptop | the Gmail mailbox; after training, adapters, replies and results | you notice it: loss, theft, malware |
-| Modal, from the first real training run | pseudonymised training examples and test prompts, for the length of a run (Amendments 1l, 1m, 2e) | not checked; account email |
+| Modal, from the first real training run | pseudonymised training examples and test prompts, for the length of a run (Amendments 1l, 1m, 2e) | Modal email (step 3) |
 | Artifact `splinter-db-dump` of the private data repo | encrypted daily dump, 30 days, of the `records`, `access` and `twin` schemas (`docs/ops/db-restore.md`) | GitHub, or you notice it |
 | Anthropic API | prompts and replies in transit and in the vendor's retention | Anthropic email (step 3) |
 | Resend (sign-in email) | Grantee email addresses, sign-in messages | Resend email (step 3) |
-| Vercel (the web pages) | the pages and visitors' connection data; no message and no sign-in token: the session stays in the browser's localStorage, and the browser talks to the service and to Supabase directly | Vercel email (not checked) |
+| Vercel (the web pages) | the pages and visitors' connection data; no message and no sign-in token: the session stays in the browser's localStorage, and the browser talks to the service and to Supabase directly | Vercel email or a notice on its site (step 3) |
 
 Also a breach: a reply that quotes another person's words or a Vault detail to a Grantee. Log it as in `docs/incidents.md` and handle it with step 6; it only becomes a notifiable breach if you decide so in step 4.
 
@@ -52,11 +52,13 @@ Write down the time you became aware (UTC) before anything else. The clocks in s
 | Vendor | What it commits to | How it arrives |
 |---|---|---|
 | Supabase | Written notice "without undue delay, and where feasible, within forty-eight (48) hours" after it becomes aware of a Security Incident (source S1) | Written, "to the contact details for Customer associated with its Supabase account". The terms do not name the address: check which email the Supabase account uses and that you read it. |
-| Anthropic | Written notice "without undue delay, but in any event within 48 hours" (source S7) | To the account's contact. |
-| Google Cloud (Cloud Run) | Notice "promptly and without undue delay" of a Data Incident, no fixed hours (source S2) | To the "Notification Email Address" set in the Google Cloud Admin Console. |
-| Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | The terms do not say how. Check the account email. |
-| GitHub | "If GitHub becomes aware of a Security Incident, GitHub will without undue delay" notify, investigate and limit the damage (source S11). No fixed hours. | "in accordance with the notice provisions" of the same terms. Check the account email. |
-| Google Drive, Modal, Vercel | Not checked. | Account email. |
+| Anthropic | Written notice "without undue delay, but in any event within 48 hours" (source S7) | "to the address provided to Anthropic", or through its console or website (source S13). Check the account email. |
+| Google Cloud (Cloud Run) | Notice "promptly and without undue delay" of a Data Incident, no fixed hours (source S2) | To the "Notification Email Address", which the customer must keep "current and valid" (source S2). Google's page on Essential Contacts puts "Data breach incidents and privacy notifications" in the category Security and sends them to the Organization Administrator when nobody is named (source S14). A project made with a personal account has no organisation [Likely], so name a Security contact on the project. |
+| Resend | Inform "without undue delay" of a Personal Data Breach (source S3) | Neither the data terms nor the terms of service say how (sources S3, S17). Check the account email. |
+| GitHub | "If GitHub becomes aware of a Security Incident, GitHub will without undue delay" notify, investigate and limit the damage (source S11). No fixed hours. | By "Any means of notifying Your administrator(s), including email, that GitHub selects" (source S11, section 14.B). Those terms are for a legal entity with a signed agreement, so they may not cover a personal account [Likely]; the ordinary terms of service promise messages by the account email or on the site, and no breach notice (source S15). |
+| Modal | "without undue delay and in any event within 48 hours after becoming aware of a Personal Data Breach affecting Customer Personal Data" (source S16) | The data terms do not name an address. The agreement allows notices by electronic mail. Check the account email. |
+| Vercel | "without undue delay", but the data terms apply to the Enterprise and Pro plans only (source S18). The study uses the free Hobby plan (`web/README.md`), so no breach notice is promised | Under the terms of service, the account email or a notice posted on the site. |
+| Google Drive, a personal account | Nothing found: no page that promises to tell the holder of a personal account about a breach | Account email, if at all. Look at the account's security page yourself. |
 
 When a notice arrives:
 
@@ -78,7 +80,7 @@ Two sets of rules might apply. Neither applies automatically to a small personal
 - ICO guidance: report within 72 hours "even if we do not have all the details yet" (S8).
 
 **India (Digital Personal Data Protection Act 2023 and Rules 2025)**
-- The breach duty (Act s.8(6) and Rule 7) is not in force yet. It starts 18 months after 13 Nov 2025, which is 13 May 2027 (S9, S10). Before that date, step 6 is not required by this law; step 5 may still be.
+- The breach duty (Act s.8(6) and Rule 7) is not in force yet. It starts 18 months after 13 Nov 2025, which is 13 May 2027 (S9, S10). The Indian government gave the same date on 14 Nov 2026 (S12). Before that date, step 6 is not required by this law; step 5 may still be.
 - Act s.3(c)(i): the Act does not apply to "personal data processed by an individual for any personal or domestic purpose" (S4). Act s.17(2)(b) and Rule 16 exempt research that is "not to be used to take any decision specific to a Data Principal" and meets the Second Schedule standards (S4, S10). Whether either fits this project is a legal question. Project notes call the research exemption "doubtful for a per-friend Twin" (`docs/research/paper-method.md`).
 - Act s.3(b): the Act reaches processing outside India connected with offering goods or services to people in India (S4). Whether Grantees in India bring the project in is open.
 
@@ -90,7 +92,7 @@ Done when: the decision "notify ICO: yes/no, notify Grantees: yes/no, notify Boa
 
 Deadline: 72 hours after you became aware, where feasible (S5).
 
-1. Open the ICO's report-a-breach service from the page in S8. Done when you have the form open.
+1. Open the ICO's [online form](https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/report-a-data-breach-online-form) (S19). It takes about 30 minutes, "you can't save the form and return at a later date", and it must not hold the personal data itself, "such as the names of data subjects affected". Write the answers in the private note first. To speak to somebody, call the ICO's helpline, 0303 123 1113, Monday to Friday, 9am to 5pm. Done when you have the form open.
 2. Give what Art 33(3) asks for: what happened, with the kinds and approximate number of people and records; the contact point; the likely consequences; what you have done and will do (S5). You may send it in phases (Art 33(4)). Done when the ICO shows a reference number. Write the reference in the private note.
 3. If you are past 72 hours, say why (S5). Done when the reason is in the report.
 4. Document the breach whether or not you report it: facts, effects, remedial action (Art 33(5), S5). Done when step 8 is complete.
@@ -127,7 +129,7 @@ Applies only on or after 13 May 2027, and only if step 4 says the Indian rules r
 
 1. **Without delay** after you become aware: tell the Board "a description of the breach, including its nature, extent, timing and location of occurrence and the likely impact" (Rule 7(2)(a), S10).
 2. **Within 72 hours** of becoming aware, or a longer period the Board allows on a written request: updated and detailed information; the broad facts and reasons; measures taken or proposed; any findings about the person who caused it; steps to stop it happening again; and "a report regarding the intimations given to affected Data Principals" (Rule 7(2)(b), S10). Keep the step 6 send log; it is that report.
-3. How to send it: not found. The Rules do not name a channel in the text read. Look up the Board's current channel before May 2027 and add it here. Done when this line names the channel and the date it was checked.
+3. How to send it: no channel was found (looked up 2027-01-02). The Rules do not name one in the text read. The Board's portal, https://dpbi.gov.in, opened in November 2026 for companies that want to be Consent Managers; the government's notice of it gives an address for queries, secretary[at]dpbi[dot]gov[dot]in, and no way to report a breach (S12). The portal itself could not be opened by the reading tool, so look there first. Look again in April 2027. Done when this line names the channel and the date it was checked.
 
 Done when the Board has both parts and you have the acknowledgement in the private note, or step 4 recorded that the duty does not apply.
 
@@ -148,17 +150,16 @@ Within 14 days of containment:
 
 ## Open items
 
-- The address Supabase, Google, Anthropic, GitHub, Modal and Resend send breach notices to is the account email. Check each account's email today and that someone reads it. Done when the list is in the private note.
-- The Board's channel is not yet known (step 7.3).
-- The ICO reporting phone line and form were not read this session; use the page in S8.
-- What Google (Drive, a personal account), Modal and Vercel publish about telling a customer of a breach was not read.
+- Breach notices from Supabase, Anthropic, GitHub, Modal, Resend and Vercel go to the account's email (step 3). Check each account's email today and that someone reads it. On the Google Cloud project, add a Security contact (Essential Contacts). Done when the list is in the private note.
+- No channel for breach reports to the Board was found (step 7.3). Look again in April 2027.
+- Only the start and the first of the six parts of the ICO's form were read; nothing was sent.
 
 ## Sources
 
-Read on 2026-12-19. [Certain] = the primary text was read this session.
+Read on 2026-12-19, except where a line gives another date. [Certain] = the primary text was read that day.
 
-- **S1** Supabase published breach-notice terms, https://supabase.com/legal/dpa. Section 10.1: "Supabase shall notify Customer in writing without undue delay, and where feasible, within forty-eight (48) hours, after becoming aware of any Security Incident to the contact details for Customer associated with its Supabase account." Section 10.2 on suspected events. [Certain]
-- **S2** Google Cloud published terms, https://cloud.google.com/terms/data-processing-addendum. 7.2.1: "Google will notify Customer promptly and without undue delay after becoming aware of a Data Incident". Section 13: "Notices under this Addendum (including notifications of any Data Incidents) will be delivered to the Notification Email Address." [Certain]
+- **S1** Supabase published breach-notice terms, https://supabase.com/legal/dpa. Section 10.1: "Supabase shall notify Customer in writing without undue delay, and where feasible, within forty-eight (48) hours, after becoming aware of any Security Incident to the contact details for Customer associated with its Supabase account." Section 10.2 on suspected events. Read again on 2027-01-02, unchanged, now at https://supabase.com/legal/customer-resources/data-processing-addendum. [Certain]
+- **S2** Google Cloud published terms, https://cloud.google.com/terms/data-processing-addendum. 7.2.1: "Google will notify Customer promptly and without undue delay after becoming aware of a Data Incident". Section 13: "Notices under this Addendum (including notifications of any Data Incidents) will be delivered to the Notification Email Address." Read again on 2027-01-02 (last modified 15 Dec 2026): "Customer is responsible for using the Admin Console, or otherwise notifying Google, to ensure that its Notification Email Address remains current and valid". [Certain]
 - **S3** Resend published terms, https://resend.com/legal/dpa. 8.6: "In the event of a Personal Data Breach, Company shall, without undue delay, inform Customer of the Personal Data Breach". No channel named. [Certain]
 - **S4** Digital Personal Data Protection Act 2023, MeitY copy, https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf. s.2(u) breach definition; s.3(c)(i) "personal data processed by an individual for any personal or domestic purpose"; s.8(6) "the Data Fiduciary shall give the Board and each affected Data Principal, intimation of such breach in such form and manner as may be prescribed"; s.17(2)(b) research exemption. [Certain]
 - **S5** UK GDPR Arts 33 and 34, https://www.legislation.gov.uk/eur/2016/679/article/33 and https://www.legislation.gov.uk/eur/2016/679/article/34. Quotes as in section 4. [Certain]
@@ -167,4 +168,15 @@ Read on 2026-12-19. [Certain] = the primary text was read this session.
 - **S8** ICO, Personal data breaches: a guide, https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/personal-data-breaches-a-guide. "You must do this within 72 hours of becoming aware of the breach, where feasible." [Certain]
 - **S9** G.S.R. 843(E), 13 Nov 2025, https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf. "eighteen months from the date of publication of this gazette, on which the provision of sections 3 to 5, sub-sections (1) to (8) and (10) of section 6, sections 7 to 10 ... shall come into force". 13 Nov 2025 plus 18 months is 13 May 2027. [Certain]
 - **S10** Digital Personal Data Protection Rules 2025 (G.S.R. 846(E)), https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf. Rule 1(4): rules 3, 5 to 16, 22 and 23 "eighteen months after the date of publication". Rule 7(1) and 7(2) as quoted above. Rule 16 and the Second Schedule for research. [Certain]
-- **S11** GitHub published terms, https://github.com/customer-terms/github-data-protection-agreement, section 6.A, as quoted in step 3. Read on 2026-12-24. [Certain]
+- **S11** GitHub published terms, https://github.com/customer-terms/github-data-protection-agreement, section 6.A, as quoted in step 3. Read on 2026-12-24; section 14.B, and "It is Your obligation to maintain accurate contact information", read on 2027-01-02. [Certain]
+
+Read on 2027-01-02:
+
+- **S12** Press Information Bureau, Government of India, 14 Nov 2026, https://www.pib.gov.in/PressReleasePage.aspx?PRID=2336151. "Other key provisions concerning the rights of Data Principals, the obligations of Data Fiduciaries, and the Board's inquiry and penalty processes are scheduled to come into effect on 13 May 2027." [Certain]
+- **S13** Anthropic Commercial Terms, section M.1, https://www.anthropic.com/legal/commercial-terms: notices "may be delivered electronically to the address provided to Anthropic if to Customer". [Certain]
+- **S14** Google Cloud, Essential Contacts, fallback contacts, https://docs.cloud.google.com/resource-manager/docs/essential-contacts-fallback-contacts. [Certain]
+- **S15** GitHub Terms of Service, section N.1, https://docs.github.com/en/site-policy/github-terms/github-terms-of-service: "via the email address you have submitted or via the Service". [Certain]
+- **S16** Modal data processing terms, section 7.1, https://modal.com/legal/dpa, and agreement, section 8.4, https://modal.com/legal/terms. [Certain]
+- **S17** Resend Terms of Service, https://resend.com/legal/terms-of-service. No channel for breach notices named. [Certain]
+- **S18** Vercel data processing terms, section 8.3, https://vercel.com/legal/dpa: they apply "for Customers who are on Enterprise and Pro plans". Notices: section 22 of the terms of service, https://vercel.com/legal/terms. [Certain]
+- **S19** ICO, the start page of the form (linked in section 5), its first part, and opening hours, https://ico.org.uk/global/contact-us/. [Certain]
