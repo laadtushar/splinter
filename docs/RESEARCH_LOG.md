@@ -2181,3 +2181,16 @@ Fourteen pull requests, 280 to 293, and this one. All counts of stored messages 
 
 **Names**
 - CHECKED [Certain: 1,310 names and spellings from the private lists]: the public files, commit messages, issues and pull requests hold none of them, apart from cited authors who share a name with somebody. The check is built to run daily from the private repository, and waits there for the Owner's yes.
+
+## 2027-01-02: the Owner answers the open questions (Amendment 2p)
+
+Each was a question with options and a recommendation. Nothing was frozen, trained on real text, replied, labelled or rated before these answers.
+
+- DECIDED (Owner): the laptop's measured speed sets the number of training runs, 25, 11 or 6 (Amendment 2p item 2; `training-protocol.md` section 4). The evidence row is new; the three sources were read as abstracts only, and no fresh reader attacked the options, because the rule had been on issue #139 since 22 December. [Certain: decision]
+- FOUND and DECIDED: one of the nine accounts listed as friends is a second account of the Owner's own. The Owner first called it another person, when shown only a folder name, and then their own account, when shown the account's display name. That fits the import settings, which already stored every message of that chat as the Owner's. So eight friends rate, and no stored message changes (Amendment 2p item 1). [Certain on the settings and the answers; the chat itself was not read]
+- COMPUTED [Certain: simulated]: H1's power for a 15-point gap falls from .91 to .88 at .05 and from .70 to .63 at .0125 (`preregistration/power_amendment2p.py`).
+- DECIDED (Owner): the kept data gets no yearly check whether it is still needed, and old messages of people who cannot be reached are kept like all others. The agent had recommended the opposite on both. The UK regulator asks for a regular review of data with no end date, so both are written as limits in `paper-method.md` section 3. [Certain: decision]
+- CONFIRMED (Owner): the record of the early reading of exports and email (`docs/deviations.md`, entry 2).
+- DECIDED (Owner): Supabase is used without asking the company whether a one-person study fits its terms (`legal-pii.md`, section 6). [Certain: decision]
+- DECIDED (Owner): the code gets the GPL-3.0 licence, in a pull request of its own.
+- RUNNING: the daily check of this repository for private names, from the private repository, since its merge today.

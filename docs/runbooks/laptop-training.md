@@ -148,6 +148,8 @@ Write the manifest's `n_examples`, `n_tokens_estimate` and the two split counts 
 
 The trainer's defaults are the registered recipe (`SftConfig` in `core/src/splinter/voice/train.py`, `training-protocol.md` section 2): QLoRA (NF4, double quantisation, bf16 compute), LoRA rank 16 with alpha 32 on all linear layers, dropout 0.05, learning rate 2e-4, `max_seq_len` 512, 16 examples per optimiser step in micro-batches of at most 2,048 padded tokens (`batch_size` 16, `grad_accum` 1, `max_batch_tokens` 2048: Amendment 1o), epochs 3, early-stopping patience 3 on the validation loss (evaluated once per epoch, the best adapter kept), gradient checkpointing with `use_reentrant=False`. So the config names only the base model; every other field is the default. (Rank 64 is a sweep arm, `training-protocol.md` section 2; it is not the default.)
 
+How many runs: your speed from step 2 decides, by the rule in `training-protocol.md` section 4 (Amendment 2p).
+
 Seeds (`training-protocol.md` section 3): at least 5 seeds for the final configuration, three is the floor; the seed sets the LoRA initialisation, dropout and data order, and the validation split does not depend on it, so seeds are compared on one validation set. A3's adapter is the seed with the best pre-T validation score (Amendment 1b item 5), never chosen on post-T data. Fix the list before training (for example 0, 1, 2, 3, 4) and write it in the private note.
 
 Write the config once (`base_revision` stays unset, so the trainer takes it from the directory's metadata), check it, then train. `--out` must not exist; it is made for you.

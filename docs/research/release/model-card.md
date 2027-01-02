@@ -119,7 +119,7 @@ Intersectional results:
 - This is one person, so the results say nothing about people in general.
 - A pass of the memorisation audit does not show that no training text can be extracted. <!-- docs/research/preregistration-draft.md Amendment 1s --> The audit measures a second model, not A3 itself. <!-- docs/research/preregistration-draft.md Amendment 1s -->
 - The rating friends will have chatted with the live Twin and may know its habits. They may also remember the real reply.
-- With nine friends, H1 has power .91 (.71 at Holm's first step) for a 15-point gap and .84 (.59) for 12 points. A 10-point gap was not computed.
+- With eight friends, H1 has power .88 (.63 at Holm's first step) for a 15-point gap and .80 (.51) for 12 points. <!-- docs/research/preregistration-draft.md Amendment 2p --> A 10-point gap was not computed.
 - A 4B model may do worse than a larger one on facts and decisions.
 - Two outputs from the same settings can differ with the batch size and the generation path. Both are to be fixed before the first reply.
 - Do not use this model outside the study until the audit has passed and the results above are filled in. This is a recommendation of this card.

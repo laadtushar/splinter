@@ -1,0 +1,19 @@
+seed=20261219, nsim=5000, 50 trials per rater per arm; power at one-sided alpha .05 and .0125 (Holm's first step)
+k=9  H1  A0 .75 vs Twin .60: 0.912  0.704
+k=9  H1  A0 .80 vs Twin .68: 0.838  0.584
+k=9  H1b true .50, margin .10, alpha .05: 0.639
+k=8  H1  A0 .75 vs Twin .60: 0.883  0.630
+k=8  H1  A0 .80 vs Twin .68: 0.801  0.505
+k=8  H1b true .50, margin .10, alpha .05: 0.548
+k=7  H1  A0 .75 vs Twin .60: 0.826  0.540
+k=7  H1  A0 .80 vs Twin .68: 0.735  0.419
+k=7  H1b true .50, margin .10, alpha .05: 0.437
+When a friend remembers a share m of their own real replies (power_amendment2k.h1, 20,000 simulations): H1 .05, H1 .0125, H1b
+k=9  m=0.00: 0.917  0.710  0.643
+k=9  m=0.10: 0.897  0.669  0.327
+k=8  m=0.00: 0.880  0.635  0.546
+k=8  m=0.10: 0.858  0.593  0.282
+More varied raters (shared SD .35, rater-by-arm SD .50, 20,000 simulations; as in paper_review_sims.py), .75 vs .60: .05, .0125
+k=9: 0.810  0.531
+k=8: 0.755  0.453
+H1b at the secondary family's first step (.05/17): k=9 0.056  k=8 0.039
