@@ -46,9 +46,21 @@
   },
   "status": 200
  },
+ "error_already_answered": {
+  "body": {
+   "error": "already_answered"
+  },
+  "status": 409
+ },
  "error_already_rated": {
   "body": {
    "error": "already_rated"
+  },
+  "status": 409
+ },
+ "error_already_reviewed": {
+  "body": {
+   "error": "already_reviewed"
   },
   "status": 409
  },
@@ -70,6 +82,30 @@
   },
   "status": 409
  },
+ "error_contains_name": {
+  "body": {
+   "error": "contains_name"
+  },
+  "status": 422
+ },
+ "error_conversation_not_found": {
+  "body": {
+   "error": "conversation_not_found"
+  },
+  "status": 404
+ },
+ "error_covariates_first": {
+  "body": {
+   "error": "covariates_first"
+  },
+  "status": 409
+ },
+ "error_empty_facets": {
+  "body": {
+   "error": "empty_facets"
+  },
+  "status": 422
+ },
  "error_forbidden": {
   "body": {
    "error": "forbidden"
@@ -88,11 +124,89 @@
   },
   "status": 403
  },
+ "error_grant_not_found": {
+  "body": {
+   "error": "grant_not_found"
+  },
+  "status": 404
+ },
+ "error_grant_revoked": {
+  "body": {
+   "error": "grant_revoked"
+  },
+  "status": 409
+ },
+ "error_invalid": {
+  "body": {
+   "error": "invalid"
+  },
+  "status": 422
+ },
  "error_invalid_request": {
   "body": {
    "error": "invalid_request"
   },
   "status": 422
+ },
+ "error_no_change": {
+  "body": {
+   "error": "no_change"
+  },
+  "status": 422
+ },
+ "error_not_assigned": {
+  "body": {
+   "error": "not_assigned"
+  },
+  "status": 404
+ },
+ "error_not_found": {
+  "body": {
+   "error": "not_found"
+  },
+  "status": 404
+ },
+ "error_not_sampled": {
+  "body": {
+   "error": "not_sampled"
+  },
+  "status": 422
+ },
+ "error_notice_first": {
+  "body": {
+   "error": "notice_first"
+  },
+  "status": 409
+ },
+ "error_out_of_order": {
+  "body": {
+   "error": "out_of_order"
+  },
+  "status": 409
+ },
+ "error_pair_not_ready": {
+  "body": {
+   "error": "pair_not_ready"
+  },
+  "status": 409
+ },
+ "error_pair_pending": {
+  "body": {
+   "error": "pair_pending"
+  },
+  "status": 409
+ },
+ "error_pair_unavailable": {
+  "body": {
+   "error": "pair_unavailable"
+  },
+  "status": 409
+ },
+ "error_payload_too_large": {
+  "body": {
+   "error": "payload_too_large"
+  },
+  "status": 413
  },
  "error_rate_limited": {
   "body": {
@@ -106,11 +220,23 @@
   },
   "status": 409
  },
+ "error_rating_only": {
+  "body": {
+   "error": "rating_only"
+  },
+  "status": 422
+ },
  "error_review_closed": {
   "body": {
    "error": "review_closed"
   },
   "status": 403
+ },
+ "error_seen_first": {
+  "body": {
+   "error": "seen_first"
+  },
+  "status": 409
  },
  "error_turn_not_found": {
   "body": {
@@ -118,11 +244,29 @@
   },
   "status": 404
  },
+ "error_turn_not_ratable": {
+  "body": {
+   "error": "turn_not_ratable"
+  },
+  "status": 422
+ },
  "error_unauthenticated": {
   "body": {
    "error": "unauthenticated"
   },
   "status": 401
+ },
+ "error_unknown_facet": {
+  "body": {
+   "error": "unknown_facet"
+  },
+  "status": 422
+ },
+ "error_unknown_vignette": {
+  "body": {
+   "error": "unknown_vignette"
+  },
+  "status": 422
  },
  "error_upstream_unavailable": {
   "body": {

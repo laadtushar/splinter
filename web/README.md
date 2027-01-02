@@ -34,7 +34,7 @@ For sign-in against a local Supabase stack, add `http://localhost:3000` to the s
 
 ## Tests
 
-The web tests answer `fetch` with the service's own replies, from `__tests__/service-replies.json`: one example of each shape, taken from the real app by `core/tests/test_web_replies.py`. Never edit the file by hand. When that test fails, renew it from `core/` with `UPDATE_WEB_REPLIES=1` set on the pytest run (database needed), then run `pnpm typecheck && pnpm test` here.
+The web tests answer `fetch` with the service's own replies, from `__tests__/service-replies.json`: one example of each shape and of every reason the service gives for a refusal, taken from the real app by `core/tests/test_web_replies.py`. A new reason without an example fails that test. Never edit the file by hand. When that test fails, renew it from `core/` with `UPDATE_WEB_REPLIES=1` set on the pytest run (database needed), then run `pnpm typecheck && pnpm test` here.
 
 ## Deploy to Vercel Hobby
 
