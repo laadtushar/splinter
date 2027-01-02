@@ -31,7 +31,7 @@ KTO "matches or exceeds the performance of preference-based methods at scales fr
 Hinglish work is about tasks and corpora, not about individual style. COMI-LINGUA gives 125K+ annotated instances [V, 2503.21670]; a sample-efficient chatbot study finds small fine-tuned models competitive [V, 2504.19070]; a survey of code-mixed LLMs records "systematic degradation in grammaticality, factuality, and safety behavior" [V, 2602.11181]; models "hallucinate substantially more on Hindi and Hinglish than on English for matched facts" [V, 2609.22138]. We found no paper on imitating one person's Hinglish style. This is a gap we can claim only as "to our search".
 
 ### 7. Evaluation by acquaintances
-Jones & Bergen's pre-registered three-party tests show that a persona-prompted model was judged human 73% of the time [V, 2503.23674; PNAS 2026]. Individual-level versions (section 2) are small: seven acquaintances in one case study, one author's friends in another. We register a rater-level analysis over nine Grantees (about 170 trials each) plus six strangers.
+Jones & Bergen's pre-registered three-party tests show that a persona-prompted model was judged human 73% of the time [V, 2503.23674; PNAS 2026]. Individual-level versions (section 2) are small: seven acquaintances in one case study, one author's friends in another. We register a rater-level analysis over eight Grantees (220 trials each) plus six strangers.
 
 ## Where Splinter differs
 1. Consent infrastructure: Grantees consent to research use, Counterparts' messages rest on a separate revocable consent, and a Grant scopes what each friend can reach. The closest systems (2609.36373, 2609.35233) are designs tested on constructed data.

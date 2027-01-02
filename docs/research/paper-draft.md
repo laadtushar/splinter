@@ -236,7 +236,7 @@ This table applies the plan's rules for wording. It adds no test.
 |---|---|
 | H1 passes, H1b does not | Friends detect the Twin less often than a 4B base model with a bio, and the Twin's own detection rate is given. We do not write that friends were convinced |
 | H1 passes, and the interval of A0o minus A3 excludes zero | Also: harder to tell apart than a prompted large model |
-| H1 passes, and that interval includes zero | Also: no evidence that it beats a prompted large model. The interval is expected to be about ±11 points wide † |
+| H1 passes, and that interval includes zero | Also: no evidence that it beats a prompted large model. The interval is expected to be about ±12 points wide with eight friends |
 | H1b also passes | Close to chance for these friends, as a secondary result |
 | H1 fails | A 4B model with this pipeline is not shown to be harder to detect than the baseline |
 | H2a or H3a passes with low accuracy on answerable questions or few claims | The Twin is cautious. Not evidence of good memory |
@@ -283,7 +283,7 @@ Only code, configuration, invented data and aggregates are public. A rater's wor
 |---|---|---|
 | Cutoff T; test items by class | counts-only rule | [PLACEHOLDER] |
 | Records by source; sent to the Vault; dropped for consent or by rule | | [PLACEHOLDER] |
-| Friends; strangers; withdrawals | 9; 6 to 12 | [PLACEHOLDER] |
+| Friends; strangers; withdrawals | 8; 6 to 12 | [PLACEHOLDER] |
 | Trials by arm; replies that gave themselves away and trials lost, by arm | 220 per friend | [PLACEHOLDER] |
 | Claims for H2a; claims per reply, Twin and Owner | at least 700 | [PLACEHOLDER] |
 | Vignettes answered twice; steady items; the Owner's retest agreement | 200 | [PLACEHOLDER] |

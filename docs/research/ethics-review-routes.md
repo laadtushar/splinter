@@ -93,7 +93,7 @@ Source: https://the-sra.org.uk/SRA/Ethics/Ethics-appraisal-service.aspx, read 20
 
 **Other Indian routes not checked.** A university or social-science institute collaborator in India, which would also help the DPDP re-notice [U]. Indian social-science councils' rules not read [U].
 
-**Practical reading [Likely].** For nine Grantees in India, the UK opinion (A or B) should cover participants abroad, with the pack showing how Indian participants are protected: Indian-law data protection, English-only notice risk and withdrawal. An Indian committee is a bonus, not a requirement.
+**Practical reading [Likely].** For eight Grantees in India, the UK opinion (A or B) should cover participants abroad, with the pack showing how Indian participants are protected: Indian-law data protection, English-only notice risk and withdrawal. An Indian committee is a bonus, not a requirement.
 
 ## 5. Partnering with an academic
 
@@ -143,7 +143,7 @@ Use for any of routes A to E. Write in the Owner's voice. Public copy has no per
 
 **Decided (2026-12-18):** opinion in parallel with the first chats; SRA ruled out; Unlock first among paid routes; academic route open; in-chat withdraw command and group reporting adopted.
 
-**Scope enquiry to send to Unlock (B):** UK-based, recruiting about nine friends in India, not health research, AI and data-protection topics, a study whose first chats may precede the opinion, expected turnaround, and the scope of the amendment round.
+**Scope enquiry to send to Unlock (B):** UK-based, recruiting eight friends in India, not health research, AI and data-protection topics, a study whose first chats may precede the opinion, expected turnaround, and the scope of the amendment round.
 
 **Still open:**
 1. **An academic co-investigator.** No contact is named. Is there an academic the Owner knows, or a university REC that takes external applicants?

@@ -17,3 +17,6 @@ More varied raters (shared SD .35, rater-by-arm SD .50, 20,000 simulations; as i
 k=9: 0.810  0.531
 k=8: 0.755  0.453
 H1b at the secondary family's first step (.05/17): k=9 0.056  k=8 0.039
+A0o (30 trials) minus A3 (50), mean half-width of the 95% paired-t interval, A3 .60 (rater-by-arm SD .35, 20,000 simulations; as S5 in paper_review_sims.py)
+k=9  A0o 0.60: 0.117  A0o 0.70: 0.111
+k=8  A0o 0.60: 0.126  A0o 0.70: 0.120
