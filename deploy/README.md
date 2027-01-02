@@ -168,7 +168,7 @@ scripts/alert_on_errors.sh
 
 ## Step 10. Deploy the web app
 
-On Vercel import this repository with **Root Directory** `web`, set the three public variables from `web/README.md` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TWIN_API_URL` = the `$API` above), deploy. Never set a service-role or secret key there (`pnpm scan` in CI fails the build if one reaches the bundle). Vercel Hobby fits the closed study only; see `web/README.md`.
+On Vercel import this repository with **Root Directory** `web`, set the three public variables from `web/README.md` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TWIN_API_URL` = the `$API` above), deploy. Never set a service-role or secret key there (`pnpm scan` in CI fails the build if one reaches the bundle). The build stops if an address is malformed, and the browser may call only these two addresses (`web/README.md`, "Security headers"), so a changed address needs a new build. Vercel Hobby fits the closed study only; see `web/README.md`.
 
 **Done when:** the production URL loads the sign-in page. (The chat cannot call the API yet; that is step 11. The sign-in page already sends one `GET /healthz` to wake the service.)
 

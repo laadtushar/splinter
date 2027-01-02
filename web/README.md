@@ -2,7 +2,7 @@
 
 The browser side of the Twin for invited friends (Grantees): email sign-in with a 6-digit code, the notice and "I agree" step, the chat with a thumb up/down (and three optional reasons) under each Twin reply, sign out, and one-click withdrawal. The same app holds the rating page (below). The chat talks to the Twin API (`POST /v1/ask`, `POST /v1/feedback`, `POST /v1/withdraw`, contract in the docstring of `core/src/splinter/twin/app.py`) with the user's Supabase access token as the bearer.
 
-Next.js (App Router), TypeScript, pnpm. The app is client-rendered: there is no server code, no API route and no secret. It holds only the Supabase **publishable** key. No analytics, no third-party scripts, no telemetry (`NEXT_TELEMETRY_DISABLED=1` is set in every script and in CI).
+Next.js (App Router), TypeScript, pnpm. The pages do their work in the browser: there is no API route and no secret, and the only server code sets the security headers (below). It holds only the Supabase **publishable** key. No analytics, no third-party scripts, no telemetry (`NEXT_TELEMETRY_DISABLED=1` is set in every script and in CI).
 
 ## Environment variables
 
@@ -25,12 +25,20 @@ cd web
 pnpm install
 cp .env.example .env.local   # fill in the three values
 pnpm dev                     # http://localhost:3000
-pnpm typecheck && pnpm test && pnpm build && pnpm scan
+pnpm typecheck && pnpm test && pnpm scan && pnpm headers   # scan builds the app, headers starts that build
 ```
 
 `pnpm scan` builds the app (with placeholder public values if none are set) and fails if `.next` contains `service_role`, `SUPABASE_SERVICE_ROLE`, an `sb_secret_…` key, or a JWT whose payload has `"role":"service_role"`. `pnpm scan --no-build` scans an existing build. Server-side source maps are skipped because the libraries' doc comments name `service_role` (to warn against it); they are never served.
 
 For sign-in against a local Supabase stack, add `http://localhost:3000` to the stack's `site_url` / `additional_redirect_urls` and read codes from its Inbucket mail viewer. The Twin API must also answer the browser's cross-origin requests from the site's origin (see "Cross-origin calls" below).
+
+## Security headers
+
+Every page carries a Content-Security-Policy that runs only the app's own scripts and styles and lets the browser call only the two configured addresses (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_TWIN_API_URL`). Scripts are allowed by a nonce, a random value made for each visit in `proxy.ts`. The price is that every page is rendered on request and is never cached, because a page made at build time cannot carry a nonce (`connection()` in `app/layout.tsx`). The alternative, fixed headers, would have to allow every inline script, because Next.js writes its own into each page. The other headers (`nosniff`, no framing, no referrer, no camera, microphone or location, HTTPS only) are in `next.config.ts` and go on every file too. All of them are built in `lib/security-headers.ts`.
+
+- A missing address adds nothing to the policy, and the page says "This site is not configured yet". A malformed one (not `https://`, or with a `*`) stops the build with the variable's name.
+- A new outside address, an image from elsewhere, an inline `style` or a third-party script is refused until `lib/security-headers.ts` allows it. The Vercel toolbar on preview deployments is refused too.
+- `pnpm headers` starts the built app and checks the headers and nonces of every page (also in CI).
 
 ## Tests
 
