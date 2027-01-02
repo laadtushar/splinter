@@ -43,4 +43,4 @@ Single-context: `CONTEXT.md` at the root is the glossary; ADRs in `docs/adr/`. S
 
 ### External peers
 
-`auto`: the Claude or Codex adapter chosen from the host. See `docs/agents/cross-model.json`.
+`host-only`: reviews stay inside Claude, with no second opinion from another company's model (Owner, 2027-01-02). See `docs/agents/cross-model.json`.
