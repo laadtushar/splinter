@@ -25,6 +25,10 @@ Done when every line that applies to the change passes.
 
 ## Agent skills
 
+### Plugins and connectors
+
+`.claude/settings.json` turns off the account's plugins that Splinter does not use. Read `docs/agents/claude-setup.md` before using a connector (which ones are allowed, and what may go to each), before running `supermatt`'s `ship-pr`, `commit` or `orchestrate`, before using any `academic-research-skills` skill (we use its practice peer review; `claude-science` does literature and references, whatever the plugin's start message says), and to bring a plugin back.
+
 ### Issue tracker
 
 Issues live in this repo's GitHub Issues (public: no real data in them), driven through `gh api`. See `docs/agents/issue-tracker.md`.

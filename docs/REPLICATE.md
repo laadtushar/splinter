@@ -44,7 +44,7 @@ Check these before you use real messages. Unless the last column says that the i
 |---|---|---|
 | The person writes English or romanised Hindi | `twin/templates/*.txt` (the prompts, the search words, the lines a friend reads), the word lists in `twin/leak.py` and `privacy/sensitive.py` | Write a language pack and name it in the person's configuration file: "Another language" below. No code changes |
 | Local phone numbers belong to the countries you name with `--region` (numbers written with a country code are found anyway) | `privacy/detect.py`, `phone_regions` | A local number of an unnamed country can stay readable. Name every country that occurs |
-| The app that wrote the export was set to English | `ingestion/parsers/whatsapp.py`, `instagram.py`, `linkedin.py` | What WhatsApp writes itself is left out in any language on an iPhone, and for photos, files and places on Android. Android's "message deleted", Instagram's notices ("reacted to your message") and LinkedIn's ("sent you a recommendation") are known in English only: in another language they stay, as if somebody had typed them. Look at the most repeated lines after the import |
+| The app that wrote the export was set to English | `ingestion/parsers/whatsapp.py`, `instagram.py`, `linkedin.py` | What WhatsApp writes itself is left out in any language on an iPhone, and for photos, files and places on Android. Android's "message deleted" is known in English, Hindi, Marathi and Spanish. Its other notices ("missed voice call"), Instagram's ("reacted to your message") and LinkedIn's ("sent you a recommendation") are known in English only: in another language they stay, as if somebody had typed them. Look at the most repeated lines after the import |
 | Addresses hold a British postcode, an Indian PIN code, a US state and ZIP, or a Spanish postal code and place name, of a country you name with `--region`. In the US and Spain a street with its number is enough | `privacy/address.py` | Other addresses stay readable. The import stops for a `--region` without a pattern unless you pass `--addresses-stay-readable`. The US and Spanish patterns have been tried on invented text only |
 | Sensitive messages are found by `--judge claude` or `panel` | `ingestion/cli.py` | `--judge none` uses the word list, which reads English and Hinglish only, or the language pack's with `--language-pack` |
 | Exports have the English names that Instagram and LinkedIn give their files and columns | `ingestion/parsers/` | The import stops, or counts the lines it could not read |
@@ -97,17 +97,26 @@ uv run --no-sync python -c "from splinter.twin.prompts import LanguagePack as P;
 
 The live chat, the rating notice and the replays read the pack from the configuration file. Three commands read no configuration file, so give each of them `--language-pack /private/es`: `splinter.ingestion`, `splinter.voice.elicitation_export` and `splinter.feedback.export` (with `--exemplar-bank`). Without it they use the shipped words and texts, with no warning.
 
+**On the deployed service** the pack travels as one zip file in a secret, because Cloud Run mounts a secret as one file. Zip the files themselves, not the folder around them, and check the zip as you checked the folder: it must print the same sha256.
+
+```bash
+(cd /private/es && python3 -m zipfile -c ../pack.zip pack.toml *.txt)     # without *.txt when the pack has no texts
+uv run --no-sync python -c "from splinter.twin.prompts import LanguagePack as P; print(P('/private/pack.zip').pack_sha256)"
+gcloud secrets create twin-<short>-pack --data-file=/private/pack.zip      # a secret holds at most 64 KiB
+```
+
+Then deploy with `LANGUAGE_PACK_SECRET=twin-<short>-pack` (`deploy/README.md`, step 9). Without it, or with a pack that is not the one the configuration file states, the service refuses to start. After an edit, add a new version of both secrets (the pack and the configuration file, which holds its sha256) and deploy again. Not yet run on a real Cloud Run service.
+
 What a pack does not change:
 
 - **Search.** The database splits text at spaces, does not know word forms and tells accents apart: "médica" does not find "médicas", nor "depresion" "depresión". The search by letter groups finds those two all the same. For Chinese, Japanese or Thai, which put no spaces between words, both find next to nothing, and only the search by meaning is left (BAAI/bge-m3, made for many languages; not measured here on any but the shipped two). Devanagari and other scripts with vowel signs lose the word search, because the question is cut at each sign.
 - **The checks for repeated wording** (the Vault index, another friend's words) count words between spaces, so they find nothing in a script without spaces.
 - **The instructions to the judges, the claim checker, the grader and the drafter of questions** stay English. They read any language, but were tried on English and romanised Hindi only.
 - **English that stays:** the web pages, the headings around the evidence in a prompt, "a" or "an" before the role that replaces a code name, and the study's registered prompts.
-- **The deployment.** `scripts/deploy_owner.sh` puts the configuration file on the service and not the folder, so a service with a pack refuses to start there. Getting the folder into the image or a mount is not built.
 
 ## What you write yourself
 
-- **Consent and ethics.** An agreement with every person whose messages you use, an ethics opinion, a data protection assessment, the notices. `docs/research/legal-pii.md`, `docs/research/ethics-review-routes.md`, `docs/ethics/README.md`.
+- **Consent and ethics.** An agreement with every person whose messages you use, an independent ethics opinion (this study has none; two comparable studies report ethics approval), a data protection assessment, the notices. `docs/research/legal-pii.md`, `docs/research/ethics-review-routes.md`, `docs/ethics/README.md`.
 - **A private place for the data**, with the exclusion file (`ingestion/chat_exclusions.py`) and a record of who agreed to what.
 - **The questions.** Decision questions (200 kept for the test, 60 with reasons for training), 60 opinion prompts, the interviewer's brief, the attitude items, and the questions about the past. Ours are about one person's life, so they are not published. Their number and kinds are in `docs/research/preregistration-draft.md`; the questionnaires we did not write are named there with their sources.
 - **The list of names** that the privacy step cannot know. Run the import command with `--propose-names names.md` in place of `--out` and `--vault-out`, tick each real person in the file, and import with `--names names.md`. It needs a name model: `uv pip install -e '.[names]'` in `core/`, downloaded once. To see which code each person was given, run it with `--codes-out codes.jsonl` in the same way. Both files hold real names: keep them in your private place.
@@ -118,7 +127,7 @@ Estimates, not measurements, unless a source is named. Money: the training runs 
 
 ## The order
 
-1. Write your plan and make it public, best in a registry, before you look at the test period. Ours is public in this repository and not in a registry: `docs/research/preregistration-draft.md`; its amendments record what was found to be missing, and when.
+1. Write your plan and make it public, best in a registry, before you look at the test period. Ours is public in this repository and not in a registry: `docs/research/preregistration-draft.md`; its amendments record what was found to be missing, and when. Write every departure from it in a file like `docs/deviations.md` before you open the results it could affect.
 2. Import and check the messages (`python -m splinter.ingestion --help`; `docs/runbooks/gmail-import.md` for mail). With `--judge claude` or `panel`, give `--judge-labels labels.jsonl` from the first import on: a newer export of the same chats is then judged, and paid for, only for its new messages. Keep that file with the Records.
 3. Seal the test set and make the replies: `docs/runbooks/freeze-day.md`. Train the style adapter: `docs/runbooks/laptop-training.md`.
 4. Let friends in, collect the ratings, score them: `deploy/README.md`, then steps 21 to 27 of the freeze-day runbook.

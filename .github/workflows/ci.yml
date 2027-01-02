@@ -179,6 +179,8 @@ jobs:
           NEXT_PUBLIC_TWIN_API_URL: https://twin.example.test
       - if: steps.changes.outputs.web == 'true'
         run: pnpm scan --no-build
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm headers
   leak-guard:
     runs-on: ubuntu-latest
     steps:

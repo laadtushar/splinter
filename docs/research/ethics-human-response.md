@@ -236,7 +236,7 @@ The PIG paper, ITT and IMPersona are the nearest competitors and must be cited a
    - Lucero's (2018) criteria for reporting autoethnography.
 6. **Measure interactant harms.** Brief per-session measures: comfort, "felt like talking to *them*", uncanny or unsettling (single item), and blame attribution after Twin errors (Hohenstein & Jung).
 7. **Ethics review.**
-   - Seek an independent ethics opinion in parallel with the first Grantee chats (ticket 44; routes in `ethics-review-routes.md`); Grantee consent is the gate before any chat. State the limitation that the study had begun (`paper-method.md` §3).
+   - No independent ethics opinion is planned at present (the Owner's choice, 2026-12-31; routes stay in `ethics-review-routes.md`); Grantee consent is the gate before any chat. The paper states that none exists (`paper-method.md` §3).
    - Process consent at each phase, and new consent before Grants.
    - Name an independent monitor with authority to pause.
    - Never quote Counterpart text, and publish nothing a mentioned person would not be shown (Tolich 5 and 10).

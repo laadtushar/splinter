@@ -9,6 +9,7 @@
 - **v1:** arguably covered, but as a commercial prototype it may not be "purely" personal.
 - **v2:** Recital 18 says the GDPR "applies to controllers or processors which provide the means for processing personal data for such personal or household activities" ([GDPR](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679)).
   **The platform is never exempt.** A user is exempt only for private use, and likely loses it on exposing the twin to others, especially at work (*Lindqvist* C-101/01 and *Ryneš* C-212/13 read it narrowly) [cited from memory].
+- **Research use.** Processing for research "must be carried out subject to appropriate safeguards for the rights and freedoms of the data subject" ([Art 84B(2)](https://www.legislation.gov.uk/eur/2016/679/article/84B)). The safeguards are not met if the processing is "likely to cause substantial damage or substantial distress to a data subject" or is carried out "for the purposes of measures or decisions with respect to a particular data subject", and they include measures for data minimisation "such as, for example, pseudonymisation" ([Art 84C(2) to (4)](https://www.legislation.gov.uk/eur/2016/679/article/84C)). Both read 2026-12-18; the site did not answer on 2027-01-02, so they were not read again.
 
 ## 2. Third-party data in a user's exports (v2)
 
@@ -29,7 +30,7 @@
 
 - **Art 50(1):** "Providers shall ensure that AI systems intended to interact directly with natural persons are designed and developed in such a way that the natural persons concerned are informed that they are interacting with an AI system, unless this is obvious from the point of view of a natural person who is reasonably well-informed, observant and circumspect..." ([Reg 2024/1689](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R1689)).
 - **Also:** 50(2) machine-readable marking of output; 50(4) deepfake disclosure (image, audio, video: a cloned voice is caught, text is not); 50(5) disclosure "at the latest at the time of the first interaction".
-- **Date.** Art 50 has applied since **2 Aug 2026** (Art 113). The Digital Omnibus delayed only the high-risk rules. Systems already on the market got a grace period, to 2 Dec 2026, for the 50(2) marking duty only ([Jones Walker](https://www.joneswalker.com/en/insights/blogs/ai-law-blog/yes-august-2-still-matters-the-eu-approved-a-high-risk-ai-delay-but-most-trans.html), [EC](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-transparency-obligations)). [Unverified: Omnibus publication in the Official Journal.]
+- **Date.** Art 50 has applied since **2 Aug 2026** (Art 113). The Digital Omnibus delayed only the high-risk rules. Systems already on the market got a grace period, to 2 Dec 2026, for the 50(2) marking duty only ([Jones Walker](https://www.joneswalker.com/en/insights/blogs/ai-law-blog/yes-august-2-still-matters-the-eu-approved-a-high-risk-ai-delay-but-most-trans.html), [EC](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-transparency-obligations)). The Omnibus is [Regulation (EU) 2026/1744](https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng) of 8 July 2026, in the Official Journal (read 2027-01-02).
 - **Reach.** A UK provider is caught when "the output produced by the AI system is used in the Union" (Art 2(1)(c)). Art 2(10) exempts deployers acting in a purely personal, non-professional activity, but not the provider.
 - **UK.** No AI Act or chatbot disclosure statute. Transparency comes from UK GDPR Arts 5(1)(a), 13 and 14 and the ICO's [AI guidance](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/artificial-intelligence/guidance-on-ai-and-data-protection/). No DSIT rule found; consumer law on misleading practices may apply [unverified]. Always label the twin as an AI.
 
@@ -37,8 +38,8 @@
 
 - **Exemption.** s.3(c)(i): the Act does not apply to "personal data processed by an individual for any personal or domestic purpose" ([India Code](https://www.indiacode.nic.in/bitstream/123456789/22037/1/a2023-22.pdf)). That covers v1.
 - **Reach outside India.** s.3(b) covers processing abroad connected with offering goods or services to Data Principals in India [paraphrased]. v2 is in scope if offered to Indian users. Whether Indian correspondents alone trigger it is open.
-- **Commencement.** G.S.R. 843(E), 13 Nov 2025 ([Gazette](https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf)): Board and definitions immediately; consent managers after 1 year; ss.3–17 and penalties after 18 months (about 13 May 2027). **As of Dec 2026 the substantive duties, s.3 included, are not in force.**
-- **Changes.** A proposed 12-month cut appears ungazetted [secondary sources]; a 5 Oct 2026 Removal of Difficulties Order reworded ss.9–10 ([Legal500](https://www.legal500.com/intelligence/india/privacy/dpdp-(removal-of-difficulties)-order-2026-what-changes-in-sections-9-and-10-of-the-dpdp-act)) [unverified in Gazette].
+- **Commencement.** G.S.R. 843(E), 13 Nov 2025 ([Gazette](https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf)): Board and definitions immediately; consent managers after 1 year; ss.3–17 and penalties after 18 months, 13 May 2027; the government gave that date again on 14 Nov 2026 ([PIB](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2336151)). **As of Jan 2027 the substantive duties, s.3 included, are not in force.**
+- **Changes.** None to the dates (checked 2027-01-02). A proposed 12-month cut appears ungazetted [secondary sources]. A 5 Oct 2026 Removal of Difficulties Order, S.O. 5458(E), reworded ss.9–10; "The existing commencement schedule remains unchanged" ([King Stubb & Kasiva](https://ksandk.com/usa-desk/dpdp-act-december-2026-update-us-businesses/), [Legal500](https://www.legal500.com/intelligence/india/privacy/dpdp-(removal-of-difficulties)-order-2026-what-changes-in-sections-9-and-10-of-the-dpdp-act)) [the order itself was not read in the Gazette].
 
 ## 6. The fine-tuning vendor
 
@@ -53,6 +54,12 @@
 - **Licence over uploads (risk).** Terms §9 grants "an unrestricted, unlimited, irrevocable, perpetual ... license to host, use, copy, reproduce, disclose, sell ... and distribute such Contributions". Users also warrant "written consent ... of each and every identifiable individual person in your Contributions" ([terms](https://adaptionlabs.ai/terms-of-service)).
   Whether datasets are "Contributions" is unclear; if they are, the licence is incompatible with a processor role, and the warranty cannot be met for non-consenting correspondents.
 - **Action:** upload no real data to Adaption.
+
+**What supabase.com says** (the database; [terms](https://supabase.com/terms) and [data processing addendum](https://supabase.com/legal/customer-resources/data-processing-addendum), both read 2027-01-02):
+- **Training use:** it will not use customer data "to train, fine-tune, or otherwise improve any artificial intelligence or machine learning model, without Customer's prior written consent".
+- **Place:** the project database and its backups stay in the chosen region; "project metadata, system logs, telemetry, support records" may be processed elsewhere (addendum, 6.1).
+- **Deletion:** covered data, backups included, is removed "within thirty (30) days" after the customer deletes it; system logs are kept up to 365 days (addendum, 11.2).
+- **Who may use it:** the services are "not primarily directed at personal, family, or household use", and the customer warrants use "for purposes relating to a trade, business, craft, or profession and not as a consumer" (section 3). Whether a one-person research study fits that sentence is not something the page says.
 
 ## 7. PII redaction tooling
 

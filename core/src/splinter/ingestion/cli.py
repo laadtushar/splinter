@@ -495,6 +495,8 @@ def main(argv: list[str] | None = None, *, client: Any = None, finder: Finder | 
                     setattr(report, f, getattr(report, f) + getattr(part, f))
         else:
             report = ingest(args.input, owner_handles=owners, tz=tz, seen_hashes=seen, write=raw.append, parsers=[parser])
+            if gmail:  # 0 for the parts `gmail_sent` wrote: it left those messages out itself, and its counts file says how many
+                cov.records_excluded = parser.left_out
     except UnknownFormat as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

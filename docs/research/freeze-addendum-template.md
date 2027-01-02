@@ -124,6 +124,10 @@ Mean lexical overlap of the final topics: `____`. A `style_topic` item whose top
 - A3 training recipe and data rule (Amendment 1): `____`
 - *Later entry (second dated entry, after `laptop-training.md` step 3 and before the A3 addendum).* A3 training text against the test set (Amendment 2i item 5; `voice_export/overlap.json`): its sha256 (the manifest's `overlap_sha256`) `____`; counts, targets compared `____`, test items compared `____`, removed `____`, short exact matches kept `____`, near pairs `____`, flagged items `____` (by relationship class `____`); `flagged_ids_sha256` `____`
 
+- *Later entry (the A3 addendum, `laptop-training.md` steps 4 to 6, before the first A3 reply).* Adapter sha256 `____`; base model and its commit hash `____`; seed `____`; decoding settings `____`; how the replies are made, adapter merged or not `____`, and the batch size `____` (the same for A2); per run: laptop or Modal, GPU, library versions, GPU-hours `____`
+- *Later entry (before the first rating invitation; Amendment 2k item 5).* The date on which rating ends, at most 12 weeks after the first rating: `____`
+- The Owner read the Self-model brief on `____`; was the second round of the sealed decision questions complete by then: `____` (if not, the paper gives this date beside H5: Amendment 2k item 14)
+
 ## 8. Statement
 
 The frozen manifest, the frozen memory-QA manifest, the dev manifest, the topics file, the must-abstain manifest, the opinion manifest, the Self-model brief and the bio named above were built in the order of the list at the top, and no embedding model, retrieval setting or other tuning choice had been run on any of them when this addendum was dated: `____` (initials and date).

@@ -199,7 +199,7 @@ python -m splinter.voice.audit --config "$PRIV/sft.json" --data "$PRIV/voice_exp
 
 Start the clock logger of step 8 before the second command. It exits 0 when the audit passes, 1 when it ran and failed, 2 when it refused to run. A run that crashes writes `report.json` with `status: "failed"` and the error's class name.
 
-**Done when:** the second command exits 0 and prints `"passed": true` with `"failed_rules": []`, and this prints `completed True []`, a `source_manifest_sha256` equal to the value the second command below prints for `voice_export/manifest.json`, the `adapter_sha256` of the audit model and 30 canaries (the report names them only as `canary-000` to `canary-029`):
+**Done when:** the second command exits 0 and prints `"passed": true` and `"registered": true` with `"failed_rules": []` (with changed limits the audit still runs, and its pass does not count: Amendment 2b), and this prints `completed True []`, a `source_manifest_sha256` equal to the value the second command below prints for `voice_export/manifest.json`, the `adapter_sha256` of the audit model and 30 canaries (the report names them only as `canary-000` to `canary-029`):
 
 ```bash
 python -c "import json, sys; r = json.load(open(sys.argv[1] + '/report.json')); print(r['status'], r['passed'], r['failed_rules'], r['source_manifest_sha256'], r['adapter_sha256'], len(r['canaries']))" "$PRIV/audit/seed0"

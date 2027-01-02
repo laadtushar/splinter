@@ -11,7 +11,8 @@
     "start": "NEXT_TELEMETRY_DISABLED=1 next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "scan": "NEXT_TELEMETRY_DISABLED=1 node scripts/bundle-scan.mjs"
+    "scan": "NEXT_TELEMETRY_DISABLED=1 node scripts/bundle-scan.mjs",
+    "headers": "NEXT_TELEMETRY_DISABLED=1 node scripts/headers-check.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",

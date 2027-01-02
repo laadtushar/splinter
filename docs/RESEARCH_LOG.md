@@ -2094,6 +2094,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - REFUSED before anything is sent: an export in which messages of the last import are missing or changed, because the Records are written whole from it. `--max-changed N` accepts N of them.
 - NOT DONE: finding a label after the names list changed (the private script's `--renamed`): those messages count as changed. This Owner's stored messages were labelled by the private script and have no such file, so that script stays their route until the freeze.
 
+## 2026-12-31: which Claude plugins and connectors this project uses
+
+- DECIDED (drafter's; open to the Owner): of the 37 plugins on the account, `supermatt`, `modularity` and `claude-science` stay on here and 34 are turned off for this repository. The connectors a session may use, and what may go to each, are listed in `docs/agents/claude-setup.md`. Nothing is removed from the account.
+- MEASURED [Certain: run on Claude Code 2.1.358]: the repository's file alone changes nothing in a project's cloud thread (37 plugins, 276 skills). Copied to the user's settings by a setup script, it leaves 3 plugins and 81 skills.
+- LIMIT [Certain: read in Claude's documentation]: a connector cannot be switched off for one project, so that list is a rule and not a lock.
+- DONE: the Owner approved a cloud environment with that setup script. NOT DONE: selecting it for the project, and a check in a new thread.
+
 ## 2026-12-31: second modularity review of the built code
 
 Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; the counts of stored messages are marked.
@@ -2112,3 +2119,21 @@ Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; 
 - RULE, in the runbook: after the freeze, messages are imported only with the code of freeze day, whose two commits go in the private note.
 - LIMITS [Certain: read]: a first load into an empty store cannot tell that an item is missing, so there the embedding job and the service catch it. The voice export from two files (not the database) checks the style items only, as before. The service reads the ids as the Owner, once, before anybody has signed in; it reads no text.
 - UNCHANGED: the study plan, how ids are made and every stored message.
+
+## 2027-01-02: the academic-research-skills plugin, for a practice peer review
+
+- DECIDED (Owner): install the whole plugin and use the part that fits. Drafter's reading, open to the Owner: that part is `academic-paper-reviewer`, on a finished draft; `claude-science` keeps literature and reference checks, and the study plan wins over the plugin's pipeline. A practice review by a model is a check on the draft, not evidence for the paper.
+- BUILT [Certain: run in a project cloud thread]: `scripts/claude_setup.sh` installs it at a fixed commit (v3.24.7) and turns off the plugins the repository marks false: 39 plugins and 304 skills became 6 and 128.
+- READ [Certain]: its two automatic scripts. Neither sends data out with the version check turned off, and ordinary edits and commands pass. After a review it looks up the suggested papers' titles at four public indexes.
+- LIMIT: its licence is non-commercial, so it stays out of this repository and out of any hosted service.
+- NOT DONE: no review has been run, and the cloud environment still has to be selected for the project.
+
+## 2027-01-02: the paper rewritten after a practice peer review
+- DONE: `paper-draft.md` is rewritten shorter (17,000 words to about 10,000 with references). It has a reference list of 55 works with how far each was read, a table of what each result pattern would be called, and no result. The amendment list, full test statements and training measurements moved to `paper-supplement.md`. A model card, a datasheet and a data statement are in `release/`, with the gaps marked. Figure 1 is redrawn with its source: the old one showed real names going to the Vault, which is wrong.
+- REVIEW [Certain: run]: the five reviewer seats of `academic-research-skills` read the old draft, one pass each. The Owner had not confirmed the reviewer cards. All seats are one model family and their scores are not calibrated, so they are leads, not verdicts.
+- CHECKED [Certain: read]: all 43 works cited before were checked against their records or text. No author was wrong. One claim had the wrong source (the habit probe) and about ten said more than their source does; the new text corrects or drops them.
+- CHECKED [Certain: read]: the old draft against the plan and the code gave 23 mismatches, corrected in the new text or the supplement.
+- COMPUTED [Certain: run twice, same output]: `preregistration/paper_review_sims.py`. At a retest agreement of .80 a random guesser scores .625 on H5's ratio, and 62.5% of steady items right reaches the .75 bar. Dropping 5%, 10% or 15% of the Twin's trials, all detectable, passes H1 at .05 in 9%, 17% or 27% of studies with no true difference. If a fifth of claims are never listed and 15% of those are unsupported (2.5% of the listed), H2a passes in 91% of studies at a true rate of 5%. If the Owner credits a tenth of the Twin's failures, H3a's first test passes in 24% with no true difference. All depend on the assumed variances.
+- SECOND REVIEW [Certain: run]: four fresh readers checked the new text, one against the plan and code, one against the cited sources, one as a referee, one on the three release documents. About 50 corrections followed. The largest: the brief and style examples do not pass through a friend's Grant; questions, must-abstain items and vignettes run with the Owner's full access; about a third of H3a's items can also be won by a right older value; three amendments, not one, followed a look at counts or stored data. Same model family again, and the corrections themselves were not reviewed a third time.
+- UNCHANGED: the study plan. These weaknesses are in the paper as limitations and go to the Owner as questions.
+- ETHICS WORDING: paper, paper plan and ethics pages now say that no ethics review exists and none is planned at present. Amendment 2l still says an opinion is sought beside the first chats; only the Owner changes that.

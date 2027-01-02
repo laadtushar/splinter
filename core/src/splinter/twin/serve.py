@@ -4,6 +4,8 @@
 
 Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
       SPLINTER_OWNER_CONFIG_DIR    directory holding <owner_id>.toml (the private config, mounted)
+      SPLINTER_LANGUAGE_PACK       path to the Owner's language pack as one zip file, read instead of the folder that `[prompts] pack`
+                                   names (a mounted secret is one file). Set while the config names no pack, the service does not start
       DATABASE_URL                 secret: Supabase Postgres connection string
       SUPABASE_URL                 the project URL (https://<ref>.supabase.co): tokens signed with the
                                    project's signing keys are checked against its JWKS, and `iss` against it

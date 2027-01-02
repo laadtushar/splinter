@@ -14,6 +14,37 @@ Each step ends with **Done when:**, a check you can run. Do not start the next s
 - Make an Owner id: `python3 -c "import uuid; print(uuid.uuid4())"`. It names the Owner everywhere below as `OWNER_ID`.
 - Keep real values out of this repository: the Owner's config, keys and connection strings live in Secret Manager, Vercel and the Owner's private notes.
 
+### What only the Owner can set, in this order
+
+No program and no agent can do these for you. Tick each one; where a step below holds the details, the line only points to it. The places in the Claude, Modal and Google consoles were read in their documentation on 2 January 2027, not clicked.
+
+**Before step 1: what it may cost**
+
+1. **The Claude workspace.** Make a workspace for this Owner and create the API key in it, not in the default workspace. Then Claude Console, [Spend limits](https://platform.claude.com/spending/spend-limits), "Workspace limits", choose the workspace, "Set limit" next to "Monthly spend limit". Set it above `monthly_ceiling_usd`, so that the Twin's own ceiling acts first. *Check:* the page shows the amount for that workspace.
+2. **Modal**, only if you train or serve a model there. Settings, "Usage & Billing": set the [workspace budget](https://modal.com/docs/guide/budgets), a monthly cap on use. *Check:* the page shows the amount as the usage limit.
+3. **Google Cloud.** Console, Billing, [Budgets & alerts](https://docs.cloud.google.com/billing/docs/how-to/budgets), "Create budget", for this project, "Alerts only". It sends mail and **stops nothing**; `--max-instances` in the deploy script is what bounds the service. *Check:* the budget is in the list with your project.
+
+**In step 1: the private configuration file**
+
+4. **The study's last day**, `[notice] study_ends`. *Check:* it is the date in your ethics papers and in the notice.
+5. **Two addresses.** `[identity] contact_email` is the one friends read in the notice. `[budget] alert_email` gets the spending and withdrawal mails, and is the contact address when you leave it out, so set it if somebody else reads that one. *Check:* `python -c "from splinter.twin.config import OwnerConfig as C; b = C.load('<OWNER_ID>'); print(b.contact_email, b.budget.alert_email)"` prints the two you mean.
+6. **The monthly ceiling**, `[budget] monthly_ceiling_usd`. The replays of freeze day count toward it: about USD 30 to 60 when the estimates in `docs/runbooks/freeze-day.md` are added up, in the month you run them, beside the chats of that month. *Check:* the ceiling is above both together, or you have planned to raise it for that month (`docs/runbooks/cost-pause.md`, step 3a).
+7. **`[relationship_classes]`**: a line for everybody from the old chats you will ask the Twin about. For a person without one there is no word to put in place of their code name, so many Owner chats about them end in the refusal line.
+
+**In steps 4 to 9: the secrets**
+
+8. The `twin_core` password (step 4), the two Resend keys (step 5), the secrets of step 7, and the address for server errors (`ALERT_EMAIL`, step 9b).
+
+**In step 13, before anybody but you uses it: the backup**
+
+9. **The backup passphrase**, `DUMP_PASSPHRASE`, in the private data repository and in a second place of yours that is not GitHub. Nobody can open a backup without it. *Check:* your own copy opens the first dump.
+10. **A weekly reminder** in your calendar to run the withdrawal check of `docs/runbooks/withdrawal.md` ("How you learn of a withdrawal") and copy new lines into your private withdrawal log. A restore needs that log. *Check:* the log exists, even if it is empty.
+
+**In step 14, before the first friend**
+
+11. **The sender of the mails**, `ALERT_FROM`, on the domain you verified in step 5. *Check:* Resend lists the domain as verified.
+12. **The held-out questions**, `VIGNETTE_HELDOUT_SECRET`, whenever you give `VIGNETTE_BANK_SECRET`. *Check:* the deploy script refuses the bank without it.
+
 ### Variables the service reads
 
 Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.sh` takes the *name* of each secret, never a value). A path variable names a file mounted from a secret; the file is the secret.
@@ -23,6 +54,7 @@ Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.s
 | `SPLINTER_OWNER_ID` | always | not a secret | The Owner's UUID. One service serves one Owner. |
 | `SPLINTER_REQUIRE_EMBEDDING_PIN` | always (`scripts/deploy_owner.sh` sets it to `1`) | not a secret | With `1` the service **refuses to start** unless the Owner's config sets `[embedding] revision`, the Hub commit the model selection pinned: an unpinned model would break the research claim that the model selected is the model that serves. Unset in dev and tests. |
 | `SPLINTER_OWNER_CONFIG_DIR` | always | not a secret | Directory holding `<OWNER_ID>.toml`, the private config (default in the image: `/etc/splinter/owners`). The file itself is mounted from a secret. |
+| `SPLINTER_LANGUAGE_PACK` | when the config names a language pack | not a secret (a path; the file is private) | Path of the pack as one zip file, read instead of the folder that `[prompts] pack` names. Set while the config names no pack, the service stops. |
 | `DATABASE_URL` | always | secret | Connection string of the `twin_core` login role (step 4), never the `postgres` role or a service-role key. |
 | `SUPABASE_URL` | always | not a secret (public) | `https://<ref>.supabase.co`. Tokens are checked against its signing keys and issuer. |
 | `SUPABASE_JWT_SECRET` | only while the project still signs with the legacy secret | secret | The legacy HS256 secret. Leave unset on a project that uses signing keys. |
@@ -44,7 +76,7 @@ With friend chat on (`SPLINTER_FROZEN_MANIFEST` set) the service **refuses to st
 
 ## Step 1. Write the Owner's private config
 
-Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the study's last day (`[notice] study_ends = "2028-12-31"`, a quoted ISO date; the rating notice states it), the notice version and template (it must contain `{contact}` and say that people must be 18 or over, that this is an AI, the study purpose, what is stored, that the Owner can read it, which companies store or process it, how to complain and withdraw; the synthetic examples show one way), the prompt version and its sha256 (checked only when `[prompts] pack` names a language pack, `docs/REPLICATE.md` "Another language"; this step's script does not carry the pack's folder to the service yet), and the embedding model **and its revision** (`[embedding] model = "..."` and `revision = "<40-hex Hub commit>"`, both from the S9 selection report; the deployed service refuses to start without the revision, and `python -m splinter.store.embedding --owner-id <OWNER_ID> --check-pin --selection-report <retrieval_selection.json>` checks the pair against the report). Do not commit it.
+Copy one of the synthetic examples in `core/config/owners/` to a private place and rename it `<OWNER_ID>.toml`. Change every value: `owner_id` (must equal the file name), the identity (display name, notice contact, the name list the review queue checks), the relationship classes (Pseudonym to role), the budget (monthly ceiling, alert levels, step-down model), the daily limits, the study's last day (`[notice] study_ends = "2028-12-31"`, a quoted ISO date; the rating notice states it), the notice version and template (it must contain `{contact}` and say that people must be 18 or over, that this is an AI, the study purpose, what is stored, that the Owner can read it, which companies store or process it, how to complain and withdraw; the synthetic examples show one way), the prompt version and its sha256 (checked only when `[prompts] pack` names a language pack, `docs/REPLICATE.md` "Another language", which also says how the pack gets to the service), and the embedding model **and its revision** (`[embedding] model = "..."` and `revision = "<40-hex Hub commit>"`, both from the S9 selection report; the deployed service refuses to start without the revision, and `python -m splinter.store.embedding --owner-id <OWNER_ID> --check-pin --selection-report <retrieval_selection.json>` checks the pair against the report). Do not commit it.
 
 **Done when:** `SPLINTER_OWNER_CONFIG_DIR=<private dir> python -c "from splinter.twin.config import OwnerConfig as C; c = C.load('<OWNER_ID>'); print(c.owner_id, c.notice_version, c.monthly_ceiling_usd)"` (run from `core/` with `pip install -e .`) prints the id, the notice version and the ceiling, and no `OwnerConfigError`.
 
@@ -109,6 +141,7 @@ gcloud secrets create twin-<short>-db-url --data-file=db-url.txt            # th
 gcloud secrets create twin-<short>-anthropic --data-file=anthropic-key.txt
 gcloud secrets create twin-<short>-owner-config --data-file=<OWNER_ID>.toml
 gcloud secrets create twin-<short>-resend --data-file=resend-key.txt       # when friend chat is on
+gcloud secrets create twin-<short>-pack --data-file=pack.zip               # only with a language pack (docs/REPLICATE.md)
 ```
 
 Create a runtime service account (`gcloud iam service-accounts create twin-core-<short>`) and give it `roles/secretmanager.secretAccessor` on those secrets only. Delete the local files.
@@ -145,6 +178,7 @@ and `gcloud artifacts docker images list $GCP_REGION-docker.pkg.dev/$GCP_PROJECT
 export GCP_PROJECT GCP_REGION IMAGE OWNER_ID SUPABASE_URL SERVICE_NAME=twin-core-<short> \
        SERVICE_ACCOUNT=twin-core-<short>@$GCP_PROJECT.iam.gserviceaccount.com \
        DATABASE_URL_SECRET=twin-<short>-db-url ANTHROPIC_API_KEY_SECRET=twin-<short>-anthropic OWNER_CONFIG_SECRET=twin-<short>-owner-config
+# with a language pack, also: export LANGUAGE_PACK_SECRET=twin-<short>-pack
 DRY_RUN=1 scripts/deploy_owner.sh     # prints the command; read it
 scripts/deploy_owner.sh
 ```
@@ -168,7 +202,7 @@ scripts/alert_on_errors.sh
 
 ## Step 10. Deploy the web app
 
-On Vercel import this repository with **Root Directory** `web`, set the three public variables from `web/README.md` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TWIN_API_URL` = the `$API` above), deploy. Never set a service-role or secret key there (`pnpm scan` in CI fails the build if one reaches the bundle). Vercel Hobby fits the closed study only; see `web/README.md`.
+On Vercel import this repository with **Root Directory** `web`, set the three public variables from `web/README.md` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TWIN_API_URL` = the `$API` above), deploy. Never set a service-role or secret key there (`pnpm scan` in CI fails the build if one reaches the bundle). The build stops if an address is malformed, and the browser may call only these two addresses (`web/README.md`, "Security headers"), so a changed address needs a new build. Vercel Hobby fits the closed study only; see `web/README.md`.
 
 **Done when:** the production URL loads the sign-in page. (The chat cannot call the API yet; that is step 11. The sign-in page already sends one `GET /healthz` to wake the service.)
 
