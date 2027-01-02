@@ -32,6 +32,7 @@ On freeze day the cutoff date is fixed and the test messages are sealed. The com
 |---|---|---|---|---|---|
 | 13 | Write down how the trained model's replies will be made (the path and the batch size) | before its first reply | 5 min* | the A3 entry in section 7 of the template; [`laptop-training.md`](laptop-training.md), step 6 | Both are in the committed sheet |
 | 14 | Mark every factual claim in 100 replies. Mark 20 of them again | step 17c; the 20 at least 14 days later | several hours (runbook, a guess) | `h2a_sheet.jsonl`, then `h2a_validation_recheck.jsonl`. Never open `h2a_judge_verdicts.jsonl` | Step 17c's check runs and prints pass or fail |
+| 14a | Mark every factual claim in 50 of the real test replies, without seeing the list a program made. Only if step 17c's check passed | step 18, before line 15 | about half of line 14 (a guess) | `h2a_missed_sheet.jsonl`, then `h2a_missed_annotations.jsonl`. Never open `h2a_missed_judge.jsonl` | `missed-score` runs without an error |
 | 15 | Mark up to 300 claims, to check the automatic judge | step 18 | 2 h (runbook, a guess) | `h2a_check_sheet.jsonl` | No row is empty |
 | 16 | Label about 1,600 answers. Label a sample again | steps 19 and 22; the sample at least 7 days later | 13 h (runbook, 30 s each*) | the sheets of steps 19 and 22 | The scoring in step 24 accepts the files |
 | 17 | Write 150 questions on what friends told you, then label about 300 answers | step 24b | 5 h (runbook, a guess) | `cqa_review.csv`, then its sheets | Step 24b's score runs |

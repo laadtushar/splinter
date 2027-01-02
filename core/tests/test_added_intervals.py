@@ -69,7 +69,9 @@ ADDED = {
     + [("h5b_test", k, "difference_ci95") for k in ("vs_A0", "vs_majority")],
     "probes": [("h10a", "difference_ci95")],
     "rating": [("H4", "strata", s, "ci95_two_sided") for s in ("friend_group", "friend_one_to_one", "professional")]
-    + [("H4_own_writing", "ci95_two_sided"), ("rater_checks",), ("H1t_not_recognised_sensitivity",), ("raters_by_group",), ("by_relationship_class_descriptive",), ("real_against_reply_descriptive",)],
+    + [("H4_own_writing", "ci95_two_sided"), ("rater_checks",), ("H1t_not_recognised_sensitivity",), ("raters_by_group",), ("by_relationship_class_descriptive",), ("real_against_reply_descriptive",),
+       ("H1_shown_trials_only_sensitivity",), ("H1b_shown_trials_only_sensitivity",), ("H1_baseline_given_away_left_out_sensitivity",),
+       ("given_away_trials",)],  # Amendment 2o item 1: with no reply that gives itself away, nothing else moves
 }
 REPORTS = {"decisions": decisions_report, "probes": probe_report, "rating": rating_report}
 

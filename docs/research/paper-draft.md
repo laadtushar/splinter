@@ -140,7 +140,7 @@ Records dated before a cutoff T may be used for retrieval, tuning and training. 
 
 On freeze day the test set is sealed and its sha256 published. Then the Owner writes 200 of the must-abstain questions, the other memory questions are drafted by a language model and approved, edited or rejected by the Owner, the brief is built and accepted or rejected (never edited), and an addendum records every hash, model id, seed and count. The adapter is trained and its hash recorded before any reply to a test prompt is generated. A guard keeps test items and their neighbouring messages out of retrieval, style examples and training.
 
-Forty dated amendments were made between 19 and 31 December 2026, before the freeze and before any arm's reply, label or rating existed. At least nine changed a primary test, its comparator or its rule. Table S1 of the supplement lists all of them with reasons. At least three followed a look at counts or stored data: the change to T (2f), a second sorting of sensitive messages (2j) and the removal of repeated training texts (2n). None followed a look at an arm's reply, a label or a rating. One held-out vignette had been answered, on 18 December. The December exports are to be opened although the plan is not in a registry. Since the owner of a repository can rewrite its history, a public repository is weaker evidence of timing than a registry.
+Forty-one dated amendments were made between 19 December 2026 and 2 January 2027, before the freeze and before any arm's reply, label or rating existed. At least ten changed a primary test, its comparator or its rule. Table S1 of the supplement lists all of them with reasons. At least three followed a look at counts or stored data: the change to T (2f), a second sorting of sensitive messages (2j) and the removal of repeated training texts (2n). None followed a look at an arm's reply, a label or a rating. One held-out vignette had been answered, on 18 December. The December exports are to be opened although the plan is not in a registry. Since the owner of a repository can rewrite its history, a public repository is weaker evidence of timing than a registry.
 
 ### 4.2 Arms
 
@@ -185,9 +185,9 @@ Assignment to arms is random within rater and fixed before any reply is generate
 
 A friend could look up the real reply in their own chat. They are asked not to, and we cannot check.
 
-A trial is dropped and counted if the generated reply names the friend it was written for or contains a hidden name, number, email or address, because that would reveal it. It is also lost, without replacement, if the arm gives no usable reply. This is exclusion after assignment that depends on what one arm wrote, and it can favour the Twin (Section 4.5).
+A generated reply sometimes gives itself away: it names the friend it was written for, or contains the code of a hidden name, number, email or address, which no real reply shown to a friend does. Nobody is shown such a reply. The trial counts as one in which the friend spotted it, in every arm by the same rule (Amendment 2o). Three figures stand beside H1: how many there were in each arm, H1 on shown trials only, and H1 with the Twin's counted and the baseline's left out. A trial is lost, without replacement, if the arm gives no usable reply. That exclusion depends on what one arm wrote, and it can favour the Twin; the numbers by arm are reported.
 
-**Grounding.** A blinded language-model extractor lists claims in the Twin's replies and a second call judges each against the evidence. Both are first checked against the Owner's marking of 100 generated replies (50 from the study Twin, 50 from the live Twin) to messages from before T: recall of at least .80 and Krippendorff's α of at least .667, or the Owner marks everything. After scoring, the Owner also marks 200 claims that the judge called supported and up to 100 that it called unsupported, without seeing its verdict.
+**Grounding.** A blinded language-model extractor lists claims in the Twin's replies and a second call judges each against the evidence. Both are first checked against the Owner's marking of 100 generated replies (50 from the study Twin, 50 from the live Twin) to messages from before T: recall of at least .80 and Krippendorff's α of at least .667, or the Owner marks everything. The Owner also reads 50 of the scored replies for claims the extractor did not list, before seeing its list. What that shows is described beside H2a and changes no verdict. After scoring, the Owner marks 200 claims that the judge called supported and up to 100 that it called unsupported, without seeing its verdict.
 
 **Memory.** 320 answerable questions come from the Owner's own test Records, and 320 must-abstain questions ask about what was not yet so or not yet known at the stated date. The Owner labels every reply, blind to arm, as abstained, correct or wrong. A flat denial that the reference does not support ("that never happened") is wrong, because it states something the Twin has no Record for; some recent model families often answer this way without retrieval [Thakur et al. 2026]. "Not yet" and "not that I know of" count as abstaining. A second sample of 150 questions about what message authors said is described separately.
 
@@ -215,11 +215,11 @@ Power comes from simulation and exact calculation with committed scripts. The va
 
 The .80 and .68 in the second row are our conversion of IMPersona's pass rates to a two-alternative scale, a gap of about 12 points. The value .75 for A0 is a guess: no published figure covers an untrained 4B model. The simulator draws a separate rater effect for each arm (logit SD .35). If friends remember a tenth of the real replies, H1's power falls from .71 to .67 at Holm's first step and H1b's to .33. The study is unlikely to support "close to chance" even if it is true.
 
-Four properties of these rules are weaker than they look. They were found while this draft was reviewed, on 2 January 2027. The plan can still change before the freeze, and the Owner has not yet decided. [PLACEHOLDER: the decision on each, with its amendment] If a rule stays as it is, the repaired analysis is printed beside it.
+Four properties of these rules were weaker than they looked. They were found while this draft was reviewed, on 2 January 2027, before any reply existed. The Owner changed the second and added a check for the third the same day (Amendment 2o). The first and the fourth stay as they are and are limits of the study.
 
 - **H5's bar is close to guessing.** With a retest agreement of .80, an answerer who guesses at random scores a ratio of .625 and one who matches every steady answer scores 1.125. The ratio reaches .75 when 62.5% of steady items are right. H5b and the retest condition exclude pure guessing. They do not exclude an answer that most people would give. We therefore report agreement on steady items beside the ratio.
-- **Dropped trials can create a pass.** Suppose both arms are truly detected 70% of the time and the dropped Twin trials would all have been detected. Losing 5%, 10% or 15% of them makes H1 pass at .05 in 9%, 17% or 27% of studies †. Counting dropped trials as detected restores 5%.
-- **Unlisted claims are not checked.** Suppose 20% of claims are never listed, and 15% of those are unsupported against 2.5% of the listed ones. The true overall rate is then 5%, and H2a passes at .05 in 91% of studies, even with a perfect judge †.
+- **Dropped trials can create a pass.** Until Amendment 2o, a reply that gave itself away was dropped. Suppose both arms are truly detected 70% of the time and the dropped Twin trials would all have been detected. Losing 5%, 10% or 15% of them makes H1 pass at .05 in 9%, 17% or 27% of studies †. Counting them as detected restores 5%, and that is now the rule. It can also work the other way: if the baseline gives itself away more often than the Twin, H1 gains from something that is not voice. The two other counts beside H1 show this. Trials lost because an arm gave no usable reply are still dropped.
+- **Unlisted claims are not checked.** Suppose 20% of claims are never listed, and 15% of those are unsupported against 2.5% of the listed ones. The true overall rate is then 5%, and H2a passes at .05 in 91% of studies, even with a perfect judge †. Published extractors leave out very different amounts: in one comparison of four, the share of checkable details covered ran from 56.1% to 92.2% [Metropolitansky and Larson 2025]. The Owner's reading of 100 practice replies and 50 scored ones estimates both shares. It is a small check. If 30 missed claims are found and 15% are unsupported, the interval runs from about 5% to 33%.
 - **One labeller can tilt H3a.** If the Owner credits the Twin with a tenth of its failures, H3a's first test passes in 24% of studies with no true difference †.
 
 ### 4.6 Analysis
@@ -245,14 +245,14 @@ This table applies the plan's rules for wording. It adds no test.
 
 ## 5 Ethics
 
-**No ethics committee has reviewed or approved this study, no independent opinion has been obtained, and no application is planned at present.** The plan (Amendment 2l) still says that an opinion will be sought alongside the first friend chats; this departs from it. [PLACEHOLDER: the Owner's amendment] The author has no university affiliation and the study has no sponsor, so the author carries personal responsibility for its conduct. The safeguards below were chosen by the author, who is also the subject, the builder, the labeller and the main beneficiary, and who may later offer the system as a service. Nobody independent has judged them sufficient. IMPersona and the Individual Turing Test both report ethics approval for comparable work.
+**No ethics committee has reviewed or approved this study, no independent opinion has been obtained, and none is sought.** An earlier version of the plan said that an opinion would be sought; the Owner withdrew that on 2 January 2027 (Amendment 2o). The author has no university affiliation and the study has no sponsor, so the author carries personal responsibility for its conduct. The safeguards below were chosen by the author, who is also the subject, the builder, the labeller and the main beneficiary, and who may later offer the system as a service. Nobody independent has judged them sufficient. IMPersona and the Individual Turing Test both report ethics approval for comparable work.
 
 ### 5.1 Who is affected, and what they agree to
 
 | People | What they are asked | What they can undo | What cannot be undone |
 |---|---|---|---|
-| Message authors | The Owner records a level for each: none, context only, or full. [PLACEHOLDER: what was asked, when and in what words, and whether before or after language models first read the messages; counts by level, refusals and no reply] | Ask for removal at any time. Their messages leave the Records, test items built from their conversation leave every arm, and an adapter trained on their words is trained again without them | Replies already read, published aggregates, and copies that a provider keeps for a limited time |
-| Friends who chat | A notice before the first reply: that it is an AI, the study, what is stored, who can read it including the Owner, which kinds of company process it, how to withdraw | The button in the chat empties their turns and deletes their feedback and ratings. Their name and email are deleted by hand within 7 days | The same. Their **earlier messages to the Owner stay** unless they ask separately, as a message author |
+| Message authors | The Owner records a level for each: none, context only, or full. The Owner states that everyone was asked before any AI read their messages, and was told that an AI would read and learn from them. No copy of the wording is kept. [PLACEHOLDER: counts by level, refusals and no reply] | Ask for removal at any time. Their messages leave the Records, test items built from their conversation leave every arm, and an adapter trained on their words is trained again without them | Replies already read, published aggregates, and copies that a provider keeps for a limited time |
+| Friends who chat | A notice before the first reply: that it is an AI, the study, what is stored, who can read it including the Owner, which kinds of company process it, how to withdraw | The button in the chat empties their turns and deletes their feedback and ratings. Their name and email are deleted by hand within 7 days | The same. Their **earlier messages to the Owner stay** unless they want those removed too. They are asked that once, when they leave |
 | Friends and strangers who rate | A separate rating notice before the first item | Withdraw on the rating page | Published aggregates |
 
 Recording a level is the Owner's statement, not proof of consent. Everyone who takes part is 18 or over. Strangers are invited by the Owner, so they may be friends of friends. The plan sets a maximum of 12. The notice is in English only, although the chats are largely Hinglish. It will be revised, with the language question, before the main duties of India's data protection law start on 13 May 2027. This paper does not settle which laws apply, and nothing in it is legal advice.
@@ -261,7 +261,7 @@ Recording a level is the Owner's statement, not proof of consent. Everyone who t
 
 - **Friends' words can reach other friends, and strangers who rate.** The design allows it and logs it. The Owner accepted this risk; the friends whose words may travel bear it. The flag finds repeated wording. It cannot see a paraphrase, or "a classmate said", which a mutual friend may recognise.
 - **The friends' position.** They are asked by a friend, for hours of unpaid work. The Owner can see who declines, can read their chats and holds the list that links rater codes to people. We try to lower the pressure with coded ratings, no feedback and a stranger group. We cannot remove it, and the study does not measure what taking part does to the friendship.
-- **No one outside can stop the study.** The plan has no stop rule for a serious leak, a complaint or a distressed friend in the chat. The Owner is the only contact, and no debrief is planned.
+- **No one outside can stop the study.** The plan has no stop rule for a serious leak, a complaint or a distressed friend in the chat. The Owner is the only contact for a complaint, also when it is about the Owner; the Owner chose not to name a second person. At the end friends may answer a few optional questions about taking part, and they answer them to the Owner.
 - **A dodge can hide a failure.** A reply that fails the claim check is replaced by an evasion in the Owner's voice. A friend cannot tell it from a real evasion.
 - **Names are replaced only where found.** A close friend may recognise someone without a name. Pseudonymised messages are still personal data.
 - **Insiders can guess.** With nine friends who may know each other, a count such as "one withdrew" can point to a person. Groups of fewer than three are not reported.
@@ -284,7 +284,7 @@ Only code, configuration, invented data and aggregates are public. A rater's wor
 | Cutoff T; test items by class | counts-only rule | [PLACEHOLDER] |
 | Records by source; sent to the Vault; dropped for consent or by rule | | [PLACEHOLDER] |
 | Friends; strangers; withdrawals | 9; 6 to 12 | [PLACEHOLDER] |
-| Trials by arm; trials dropped after generation, by arm | 220 per friend | [PLACEHOLDER] |
+| Trials by arm; replies that gave themselves away and trials lost, by arm | 220 per friend | [PLACEHOLDER] |
 | Claims for H2a; claims per reply, Twin and Owner | at least 700 | [PLACEHOLDER] |
 | Vignettes answered twice; steady items; the Owner's retest agreement | 200 | [PLACEHOLDER] |
 | Adapter audits; instrument gates; raters' recognition of texts | pass rules in the plan | [PLACEHOLDER] |
@@ -295,9 +295,10 @@ Only code, configuration, invented data and aggregates are public. A rater's wor
 |---|---|---|---|---|
 | H1 | A0 minus A3 detection | [PLACEHOLDER] | [PLACEHOLDER] | [PLACEHOLDER] |
 | | *beside it:* A3, A0, A0o detection; A0o minus A3 | [PLACEHOLDER] | no test | |
-| | *beside it:* dropped trials counted as detected; without friends who remembered; longer-reply and script rates by arm | [PLACEHOLDER] | | |
+| | *beside it:* on shown trials only; with the baseline's self-revealing replies left out; without friends who remembered; longer-reply and script rates by arm | [PLACEHOLDER] | | |
 | H2a | Judge's verdicts | [PLACEHOLDER] | [PLACEHOLDER] | |
 | | Corrected for the judge's misses | [PLACEHOLDER] | [PLACEHOLDER] | |
+| | *beside it:* claims not listed, and the share unsupported among them, in 100 practice and 50 scored replies | [PLACEHOLDER] | no test | |
 | | Larger of the two | | [PLACEHOLDER] | [PLACEHOLDER] |
 | H3a | A3 minus A1, must-abstain questions; beside it, by kind of question | [PLACEHOLDER] | [PLACEHOLDER] | |
 | | A3 declines: must-abstain against answerable | [PLACEHOLDER] | [PLACEHOLDER] | |
@@ -347,7 +348,7 @@ Sounding like someone is not the same as being allowed to speak for them. A pass
 
 **Answers, not behaviour.** Vignettes record what the Owner says they would do. Self-report retests better than behavioural tasks (median intraclass correlation .674 against .311) [Enkavi et al. 2019], but it is not behaviour.
 
-**Grounding is measured by a model.** It is checked against one person, and only on claims that the model listed.
+**Grounding is measured by a model.** It is checked against one person. H2a covers only the claims that the model listed; a reading of 150 replies shows roughly how many it misses.
 
 **Leakage and memorisation.** Neighbours of test items are removed, and training text that repeats a test reply is dropped or flagged. The same thought in other words is not caught. An audit with invented secrets must pass before any reply is rated. It is run on a second model, and secrets inserted more often can raise the reading of the others [Schwarzschild et al. 2026], so its figure does not describe the study adapter.
 
@@ -355,7 +356,7 @@ Sounding like someone is not the same as being allowed to speak for them. A pass
 
 **The data are filtered.** People who did not consent are missing, which may tilt the corpus towards closer friends. Some sensitive messages remain, including ones that other people wrote and one model flagged, and some harmless ones are missing. When two people share a first name, a mention can carry the wrong pseudonym.
 
-**No account of experience.** Friends are not asked what gave a reply away, or how it felt to talk to a copy of someone they know.
+**Little account of experience.** Friends may answer a few optional questions at the end, and the person who asks is the person copied. That is too little to say how it feels to talk to a copy of someone they know.
 
 **Time.** The Owner's style after T may shift, which mixes with model weakness.
 
@@ -394,6 +395,7 @@ Most of the code, the plan's text and this draft were written by AI models (Clau
 - Lindemann, N. F. (2022). The Ethics of 'Deathbots'. *Science and Engineering Ethics* 28:60, doi 10.1007/s11948-022-00417-x. *Read: A*
 - Liu, Sibo (2026). Audience-Bound Persistent Memory: Authorization Across the Memory Lifecycle. arXiv 2609.36373. *Read: F*
 - Liu, Sijia, Muennighoff, N., Ethayarajh, K. (2025). Humanline: Online Alignment as Perceptual Loss. arXiv 2509.24207. *Read: A*
+- Metropolitansky, D., Larson, J. (2025). Towards Effective Extraction and Evaluation of Factual Claims. arXiv 2502.10855. *Read: F*
 - Miao, S., Sun, P., Wu, Y., Liu, Y. (2026). PTT-Lab: A Platform for Multi-Granularity Personalized Turing Tests. arXiv 2612.06886. *Read: A*
 - Morris, M. R., Brubaker, J. R. (2024). Generative Ghosts: Anticipating Benefits and Risks of AI Afterlives. arXiv 2402.01662. *Read: A*
 - Mukhopadhyay, S., Reddy, S., Muthukumar, S., An, J., Kumaraguru, P. (2025). PrivacyBench: A Conversational Benchmark for Evaluating Privacy in Personalized AI. arXiv 2512.24848. *Read: A*
@@ -439,7 +441,7 @@ Each Owner has one configuration file. An invented second Owner differs from the
 
 ### B. Deviations from the plan
 
-The plan was never filed in a registry. Amendments 1 to 2n are dated changes to the public text, listed in the supplement. Later deviations go in a dated log before the affected analysis is unblinded. [PLACEHOLDER: dated deviations, each with reason and effect]
+The plan was never filed in a registry. Amendments 1 to 2o are dated changes to the public text, listed in the supplement. Departures from the plan, eleven so far, are in a dated list (`docs/deviations.md`); later ones are added before the affected analysis is unblinded. [PLACEHOLDER: dated deviations, each with reason and effect]
 
 ### C. Data and code availability
 

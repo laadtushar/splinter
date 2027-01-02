@@ -7,7 +7,8 @@ installed where the fit is run, never a dependency of core; Amendment 1r item 8)
 
 The export takes the scorer's inputs through `rating_score.join`, so it refuses what the scorer refuses. One row per completed Grantee style trial of
 arms A0, A1, A2, A3 and A3o: `correct` (1 the real reply was chosen), `arm`, `position` (the side the real reply was on), `rater` (the code) and `item`.
-A0o (descriptive only, in no hypothesis), the opinion trials and the H4 pairs (no `correct`) are not in it. The file goes outside the public repo and is
+A0o (descriptive only, in no hypothesis), the opinion trials and the H4 pairs (no `correct`) are not in it, nor is a trial whose reply gave itself away: nobody saw it, so it has no
+`position` (Amendment 2o item 1; the scorer's accuracies count it as spotted). The file goes outside the public repo and is
 never overwritten; only counts and its sha256 are printed.
 """
 
@@ -22,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..private_files import PublicRepoError, write_private
-from .rating_score import RatingScoreError, join
+from .rating_score import RatingScoreError, join, shown
 from .rating_trials import sha256_bytes
 
 ARMS = ("A3", "A0", "A1", "A2", "A3o")
@@ -31,7 +32,7 @@ COLUMNS = ("correct", "arm", "position", "rater", "item")
 
 def rows(trials: Sequence[Mapping]) -> list[dict]:
     return [{"correct": int(t["correct"]), "arm": t["arm"], "position": t["real_side"], "rater": t["rater"], "item": t["item"]}
-            for t in trials if t["group"] == "grantee" and t["task"] == "style" and t["arm"] in ARMS]
+            for t in shown(trials) if t["group"] == "grantee" and t["task"] == "style" and t["arm"] in ARMS]
 
 
 def to_csv(table: Sequence[Mapping]) -> bytes:

@@ -28,7 +28,7 @@ This corpus holds one person's private messages, posts, documents and work-call 
 The Owner:
 
 - One person who lives in the UK. <!-- docs/research/ethics-review-routes.md -->
-- [PLACEHOLDER: age range, gender, ethnicity, native languages and socioeconomic status, or a statement that they are withheld; the Owner's decision]
+- Age range, gender, ethnicity, native languages and socioeconomic status are withheld.
 
 Counterparts:
 

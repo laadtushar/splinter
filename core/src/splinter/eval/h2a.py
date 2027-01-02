@@ -22,7 +22,7 @@ estimated with the judge's misses put back. Its `p_value`, the one that enters H
 `p_value_corrected`, and it passes only when both bounds do. Without them the report gives no primary-family p-value. The fallback
 route (the Owner marked every claim) needs no check.
 
-`check-sheet`, `validation-items`, `fallback-sheets` and `fallback-score` are in `h2a_sample`.
+`check-sheet`, `missed-sheets`, `missed-score`, `validation-items`, `fallback-sheets` and `fallback-score` are in `h2a_sample`.
 
 `self-tagged` is S2's count of the generator's own claim tags: an engineering metric, labelled
 `engineering_metric_self_tagged` in its output, and not H2a (Amendment 1c, item 1).

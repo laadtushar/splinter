@@ -1,6 +1,6 @@
 # H2a annotation guide
 
-For the Owner, the only marker of the validation sample (pre-registration Amendment 1c, item 3, as changed by Amendment 2h, item 1; the definition is Amendment 1d, item 1). The same rules hold for the fallback, where the Owner scores the frozen set, and for the check of the judge (§4; Amendment 2k, item 4). All examples here are invented. Never copy real message text into this file.
+For the Owner, the only marker of the validation sample (pre-registration Amendment 1c, item 3, as changed by Amendment 2h, item 1; the definition is Amendment 1d, item 1). The same rules hold for the fallback, where the Owner scores the frozen set, for the check of the judge (§4; Amendment 2k, item 4) and for the 50 test replies (§5; Amendment 2o, item 2). All examples here are invented. Never copy real message text into this file.
 
 You mark the factual claims in each reply, and whether the evidence supports each one. Your marks are compared with an automatic extractor and judge. Do not look at the extractor's claims or which arm wrote a reply until the first pass is finished. Do not look at the judge's verdicts at all while marking or matching.
 
@@ -50,7 +50,7 @@ The commands that make these files are in `docs/runbooks/freeze-day.md`, step 17
 
 ## 4. The check of the judge
 
-**When.** Only if the gate passed. After the judge has read every A3 reply of the frozen set, and before H2a is scored for the result (freeze-day step 18). If the gate failed, skip this: you mark every claim instead.
+**When.** Only if the gate passed. After the judge has read every A3 reply of the frozen set, and after the 50 test replies of §5 are marked, and before H2a is scored for the result (freeze-day step 18). If the gate failed, skip this: you mark every claim instead.
 
 **What you get.** A sheet of claims, one per line, in random order: 200 that the judge called supported and every claim it called unsupported (100 of them if there are more). Each line has `row_id`, `prompt_message`, `reply_text`, `evidence_lines`, `claim` and an empty `verdict`. Nothing on it says what the judge said. About two hours.
 
@@ -65,5 +65,15 @@ The commands that make these files are in `docs/runbooks/freeze-day.md`, step 17
 Change only `verdict`. Every line needs one of the three; a blank refuses the file.
 
 **Done when:** every line has one of the three values, the finishing date is written in the private note, and the scoring command reads the file without an error.
+
+## 5. Fifty test replies: what the extractor misses
+
+**When.** Only if the gate passed, after the judge has read every A3 reply of the frozen set and **before the check of §4**: that sheet shows the extractor's claims (freeze-day step 18). If the gate failed, skip this: you mark every reply anyway.
+
+**How.** As in §3, steps 1 to 3, on the 50 replies of `h2a_missed_sheet.jsonl`: first mark every claim and whether the evidence supports it, without opening any other file; then copy the marks into `h2a_missed_annotations.jsonl` and fill `matches`. There is no second pass.
+
+**What it gives.** How many of your claims the extractor did not list, and how many of those the evidence does not support. It is reported beside H2a and changes no result, so a surprising number is no reason to change a mark.
+
+**Done when:** every reply has your marks or an empty list on purpose, each `matches` is a number or `null` on purpose, and `missed-score` prints its report.
 
 Keep every file with real replies in the private repository. Never paste reply text, evidence or claims into an issue, a commit message or this repository.

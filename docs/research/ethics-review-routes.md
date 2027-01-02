@@ -2,6 +2,8 @@
 
 Read 2026-12-18. **Not legal or ethics advice.** Tags: **[V]** read in the primary page or document this session; **[Likely]** reasoned from a source; **[U]** not verified; **[Guessing]** open. Prices are the providers' own published figures on the read date and can change.
 
+**Replaced on 2027-01-02:** no opinion is sought (Amendment 2o item 4). The routes below are kept in case that changes.
+
 **Owner decision (2026-12-18).** The independent opinion runs **in parallel with the first friend chats**, as ticket 44 decided. The SRA route (C) is therefore ruled out, because it does no retrospective appraisal. **Unlock Psychology REC (B) is the first choice among paid routes.** The academic co-investigator route (A) stays open; no contact is named yet. A reviewer may note that the study had already begun when the opinion was sought; this is stated as a limitation, not hidden.
 
 **Question.** The Owner is an independent researcher in the UK with no university affiliation. About nine consented friends, mostly in India (Grantees), chat with the Twin. Their Transcripts and feedback are research data (ticket 44). Where can the Owner get an independent ethics opinion alongside data collection, at what cost and turnaround, and what would an application contain? Background: `paper-method.md` section 3 names UKRIO advice, paid independent RECs and a university collaborator as routes. This file checks each against the source.

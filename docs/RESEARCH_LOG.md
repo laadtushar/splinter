@@ -2138,6 +2138,18 @@ Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; 
 - UNCHANGED: the study plan. These weaknesses are in the paper as limitations and go to the Owner as questions.
 - ETHICS WORDING: paper, paper plan and ethics pages now say that no ethics review exists and none is planned at present. Amendment 2l still says an opinion is sought beside the first chats; only the Owner changes that.
 
+## 2027-01-02: the Owner's answers after the practice review (Amendment 2o)
+
+- DECIDED (Owner, nine questions with options): a reply that gives itself away counts as spotted; the Owner reads 50 scored replies as well as the 100 practice ones for facts the extractor missed; friends get a few optional questions at the end; nobody but the Owner is named for complaints; a friend who leaves is asked once about their old messages; no CHI poster, the full paper goes to CSCW; the paper was merged.
+- STATED by the Owner: everyone whose messages are used was asked before any AI read them, and was told that an AI would read and learn from them. No copy of the wording is kept, so the paper reports it as a statement. It is about people whose messages are used: two small files from excluded chats were copied by the coding agent in December and deleted (`deviations.md`, A2).
+- BUILT [Certain: tests on invented data]: `rating_trials` writes such trials to the key as `given_away` and shows them to nobody; `rating_score` counts them as spotted; `h2a_sample missed-sheets` and `missed-score` draw and score the 50 replies; `results_tables` prints both.
+- EVIDENCE (`decision-evidence.md`, three rows): searched for the rule, against it and in clinical statistics. A fresh model reader attacked every option without being told the choice.
+- CHANGED after that attack (drafter's, open to the Owner): a given-away trial is weighted by how much of the arm the friend completed, so stopping early does not raise its weight; H1 is also given with the baseline's given-away trials left out, because the rule would otherwise help the Twin when the baseline writes more codes; a pass of H2a is worded "of the claims listed".
+- NOT CHANGED after it: lost H4 pairs stay lost, and the 50 replies stay in the judge check's sample. Both are limits [Likely small].
+- CORRECTED: the breach and re-notice runbooks named an ethics reviewer who does not exist. The Owner takes those decisions.
+- OPEN: the friends' questions need the Owner's approval of the wording, then a line in the private notice.
+- UNCHANGED: hypotheses, arms, tests, thresholds and sample sizes. No reply, label or rating exists.
+
 ## 2027-01-02: a night of preparation (no change to the plan or to a stored message)
 
 Fourteen pull requests, 280 to 293, and this one. All counts of stored messages are totals; the tests use invented data.

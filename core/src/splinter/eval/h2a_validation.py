@@ -31,7 +31,12 @@ Definitions (all counts over the whole sample):
 Gate: recall >= .80 and judge alpha >= .667. Passing means H2a is scored by the instrument; failing
 means the Owner scores it (the fallback of Amendment 1c, one grader since Amendment 2h). A judge alpha that is
 undefined (every verdict identical) cannot show agreement, so it fails the gate [Likely]; recall with
-no human claims is undefined and fails too. Output is counts and statistics only, never text.
+no human claims is undefined and fails too.
+
+**What the extractor misses** (`unlisted_facts`, Amendment 2o item 2). H2a counts only claims the extractor listed. Of the claims the
+Owner marked, the report gives the share the extractor did not list and, of those, the share the Owner marked unsupported, beside the
+same share of the listed ones and of all of them, each with a Korn-Graubard 95% interval over replies. Descriptive: no gate, test or bound reads it. It is
+reported for the validation sample and for `MISSED_REPLIES` of the frozen-set A3 replies (`h2a_sample`). Output is counts and statistics only, never text.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 from ..private_files import read_rows
+from .intervals import korn_graubard
 from .krippendorff import krippendorff_alpha_nominal
 
 RECALL_MIN = 0.80
@@ -133,6 +139,26 @@ def recheck_agreement(rows: Sequence[Mapping], ids: Collection[str]) -> dict:
             "alpha": krippendorff_alpha_nominal(units)}
 
 
+def _share(clusters: Sequence[tuple[int, int]]) -> dict:
+    """Per reply (claims, events): the share with its two-sided 95% interval; None without a claim."""
+    b, (n, k) = korn_graubard(clusters, confidence=0.975), (sum(m for m, _ in clusters), sum(y for _, y in clusters))
+    return {"k": k, "n": n, "share": k / n if n else None, "ci95": [b.lower, b.upper] if n else None}
+
+
+def unlisted_facts(rows: Sequence[Mapping]) -> dict:
+    """Amendment 2o item 2: of the Owner's claims, those no extractor claim states, and how many of each kind the Owner marked unsupported."""
+    every, out, listed = [], [], []
+    for r in rows:
+        hit = {c["matches"] for c in r["instrument_claims"]} - {None}
+        bad = [not h["supported"] for h in r["human_claims"]]
+        missed = [b for i, b in enumerate(bad) if i not in hit]
+        every.append((len(bad), len(missed)))
+        out.append((len(missed), sum(missed)))
+        listed.append((len(hit), sum(bad) - sum(missed)))
+    return {"replies": len(rows), "unlisted": _share(every), "unsupported_among_unlisted": _share(out), "unsupported_among_listed": _share(listed),
+            "unsupported_among_all": _share([(m, out[i][1] + listed[i][1]) for i, (m, _) in enumerate(every)])}
+
+
 def validation_report(rows: Sequence[Mapping], recheck_ids: Collection[str] | None = None) -> dict:
     """The gate, and the recheck when `recheck_ids` (the recheck sheet's replies) is given. The gate is the same either way."""
     human_n = matched_human = inst_n = inst_matched = 0
@@ -165,6 +191,7 @@ def validation_report(rows: Sequence[Mapping], recheck_ids: Collection[str] | No
         "judge_pairs": len(judge_units),
         "judge_alpha": judge_alpha,
         "judge_alpha_defined": judge_alpha is not None,
+        "unlisted_facts": unlisted_facts(rows),
         "recheck": None if recheck_ids is None else recheck_agreement(rows, recheck_ids),
         "gate": {"recall_min": RECALL_MIN, "alpha_min": ALPHA_MIN, "recall_ok": recall_ok, "judge_alpha_ok": alpha_ok, "passed": passed},
         "h2a_scoring_route": "instrument" if passed else "owner",

@@ -259,7 +259,9 @@ def reports(tmp_path_factory):
     audit = next(p for p in (d / "audit").rglob("report.json"))
     # R is not installed in CI: the shape `mixed_model.R` writes
     (d / "mixed.json").write_text(json.dumps({"trials": 900, "raters": 9, "H1_wald": {"p_one_sided": 0.001, "rejects_at_0.05": True}}))
-    return {"rating": d / "rating.json", "h2a": d / "h2a.json", "h2a-a3o": d / "h2a_a3o.json", "h2b": d / "h2b.json", "mqa": d / "mqa.json",
+    (d / "missed.json").write_text(json.dumps({"arm": "A3", "unlisted_facts": h2a_validation.unlisted_facts(
+        [{"reply_id": "m1", "human_claims": [{"supported": True}, {"supported": False}], "instrument_claims": [{"supported": True, "matches": 0}]}])}))
+    return {"h2a-missed": d / "missed.json", "rating": d / "rating.json", "h2a": d / "h2a.json", "h2a-a3o": d / "h2a_a3o.json", "h2b": d / "h2b.json", "mqa": d / "mqa.json",
             "decisions": d / "decisions_main.json", "decisions-b": d / "decisions_b.json", "decisions-sensitivity": d / "sensitivity.json",
             "probes": probe_report, "audit": audit, "w1-audit": audit, "h2a-validation": d / "validation.json", "mqa-kappa": d / "mqa_kappa.json",
             "abstain-kappa": d / "abstain_kappa.json", "counterpart": d / "cqa.json", "mixed-model": d / "mixed.json",
@@ -801,6 +803,17 @@ def test_the_validation_report_prints_the_recheck(tmp_path, reports):
     for line in ("| Replies, claims the Owner marked | 1, 3 |", "| Claims in the first pass only | 1 |", "| Claims in the second pass only | 2 |",
                  f"| Alpha between the Owner's two passes | {got['recheck']['alpha']:.4f} |"):
         assert line in text
+
+
+def test_the_missed_facts_and_the_trials_counted_as_spotted_are_printed(tmp_path, reports):
+    text = make(tmp_path, reports)[1]
+    line = next(x for x in text.splitlines() if x.startswith("| test replies (A3) |"))
+    assert "| 1 of 2; 0.5000;" in line and "| 1 of 1; 1.0000;" in line and "| 0 of 1; 0.0000;" in line
+    assert "No reply gave itself away." in text
+    away = _edited(tmp_path, reports, "rating", lambda b: b.update(given_away_trials={"grantee/style/A3": 4}))
+    assert "| grantee/style/A3 | 4 |" in make(tmp_path, {**reports, "rating": away}, "away.md")[1]
+    left = {k: v for k, v in reports.items() if k != "h2a-missed"}
+    assert "| test replies (A3) | not run:" in make(tmp_path, left, "left.md")[1]
 
 
 def test_a_route_the_validation_contradicts_is_refused(tmp_path, reports):

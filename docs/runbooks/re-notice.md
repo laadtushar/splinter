@@ -12,7 +12,7 @@ Follow this when the Grantee notice changes (a new text, a new purpose, a new la
 ## 1. Prepare the new notice
 
 1. Write the new text in the private config as `[notice] template` and set a **new** `[notice] version` (for example the old name with the next number) and, if the scope of what is stored changed, a new `consent_scope_version`. If the text is not English, set `[notice] language` too (`"es"`): the consent records state it. A changed template with an unchanged version shows nothing new to people who agreed before. Done when `python -c "from splinter.twin.config import OwnerConfig as C; c=C.load('<OWNER_ID>'); print(c.notice_version, c.consent_scope_version)"` (with `SPLINTER_OWNER_CONFIG_DIR` set to the private directory) prints the new values and no `OwnerConfigError`.
-2. Have the ethics reviewer sign the text against `docs/ethics/re-notice-plan.md` ("What the re-notice must contain"). Done when the sign-off is in the private note.
+2. Check the text, line by line, against `docs/ethics/re-notice-plan.md` ("What the re-notice must contain"). Done when the Owner has approved the text and the date is in the private note.
 3. Write to every Grantee first, by the email they sign in with, that a new notice is coming, what changed, and (if you offer more than English) which language they want. Done when the count sent equals the count of Grants (`step 2`).
 
 ## 2. Count who has to agree
@@ -51,7 +51,7 @@ Done when all three hold:
 
 ## 5. After the deadline: pause the Grants that did not agree
 
-The proposed rule in the plan (not yet approved) is a pause, not erasure. **Check that the ethics reviewer has approved it first.** A pause is an Owner revoke, which ends access and keeps the Transcripts:
+The proposed rule in the plan (not yet approved) is a pause, not erasure. **Check that the Owner has approved it first.** A pause is an Owner revoke, which ends access and keeps the Transcripts:
 
 ```
 SPLINTER_OWNER_ID=<OWNER_ID> SPLINTER_ADMIN_DATABASE_URL=$ADMIN_DATABASE_URL \
@@ -62,7 +62,7 @@ for each Grant in the private still-to-agree list. Done when `select count(*) fr
 
 To undo one (they come back and agree): `psql "$ADMIN_DATABASE_URL" -c "update access.grant set status='active', revoked_at=null where id='<GRANT_ID>' and status='revoked' and not exists (select 1 from access.erasure_tombstone t where t.grant_id=access.grant.id)"`. Done when they sign in and are shown the new notice. A Grant with a tombstone is erased for good and cannot be reactivated.
 
-Whether to erase the paused Grants' Transcripts is a separate decision with the ethics reviewer (`withdrawal.md`).
+Whether to erase the paused Grants' Transcripts is a separate decision of the Owner (`withdrawal.md`).
 
 ## 6. Record it
 

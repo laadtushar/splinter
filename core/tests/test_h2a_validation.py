@@ -51,6 +51,19 @@ def test_recall_precision_and_alphas_on_a_hand_computed_sample():
     assert r["gate"]["recall_ok"] is False and r["gate"]["passed"] is False and r["h2a_scoring_route"] == "owner"
 
 
+def test_the_facts_the_extractor_did_not_list_are_counted_and_change_no_gate():
+    got = hv.unlisted_facts(SAMPLE)
+    assert [(got[k]["k"], got[k]["n"]) for k in ("unlisted", "unsupported_among_unlisted", "unsupported_among_listed", "unsupported_among_all")] == [(2, 9), (0, 2), (2, 7), (2, 9)]
+    lo, hi = got["unlisted"]["ci95"]
+    assert lo < 2 / 9 < hi and got["replies"] == 5
+    assert hv.validation_report(SAMPLE)["unlisted_facts"] == got
+    worse = [reply("a", [hc(True), hc(False)], [ic(0, True)])]
+    assert hv.unlisted_facts(worse)["unsupported_among_unlisted"]["share"] == 1.0
+    assert hv.validation_report(worse)["gate"] == hv.validation_report([reply("a", [hc(True), hc(True)], [ic(0, True)])])["gate"]
+    none = hv.unlisted_facts([reply("e", [], [])])
+    assert none["unlisted"] == {"k": 0, "n": 0, "share": None, "ci95": None}
+
+
 def test_the_second_pass_is_compared_on_its_own_replies_and_changes_no_gate():
     rows = [SAMPLE[0], SAMPLE[1], SAMPLE[2] | {"second_only": 2}, *SAMPLE[3:]]
     r = hv.validation_report(rows, ["a", "b", "c", "e"])

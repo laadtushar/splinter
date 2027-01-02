@@ -94,6 +94,14 @@ This experiment, EXP-001, has a plan of its own and uses invented messages only.
 - **What it changes:** the check shows how steady one person's marking is, not whether two people agree. The pass marks stay the same.
 - **Recorded in:** Amendment 2h, item 1 (it replaces Amendment 2g, item 2).
 
+### 11. No ethics opinion is sought (2027-01-02)
+
+- **Planned:** an independent opinion, sought while the first friends chat (section 6; Amendment 2l, item 5).
+- **Done:** none is sought. Complaints go to the Owner, and no second person is named.
+- **Why:** it was the Owner's decision. The record gives no further reason.
+- **What it changes:** nobody independent has judged the safeguards, and the paper says so. Some journals may refuse the paper for it. No test changes.
+- **Recorded in:** Amendment 2o, item 4; research log, 2027-01-02.
+
 ## B. Rules that an amendment replaced before there was a test set
 
 The plan was changed openly, by dated amendments, before any test set existed. These are the changes that replaced an earlier rule on what is compared, asked or counted. The amendment holds the reason and the exact words. Amendments that only filled a gap or corrected a sentence are not listed.
@@ -111,6 +119,7 @@ The plan was changed openly, by dated amendments, before any test set existed. T
 | 2026-12-22 | A probe in the style of VIBE-Bench | A probe of 40 habit questions, with no test | 2h, item 2 |
 | 2026-12-23 | Every reply is written with the Owner's full access | A reply that a rater will read is written under a friend's rules | 2i, item 3 |
 | 2026-12-26 | H3a, H3b and H5 each pass on one condition | Each needs a further condition, which makes a claim harder to reach | 2k, items 1 to 3 |
+| 2027-01-02 | A trial whose generated reply gives itself away is dropped and counted | It counts as one in which the friend spotted the reply, in every arm | 2o, item 1 |
 
 ## C. What is not in this file
 

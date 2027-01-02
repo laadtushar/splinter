@@ -1464,7 +1464,7 @@ def test_every_command_in_the_runbook_parses_against_its_cli(monkeypatch):
             ("splinter.eval.probes", "build"), ("splinter.eval.probes", "items"), ("splinter.eval.probes", "sheet"),
             ("splinter.eval.probes", "score"), ("splinter.eval.opinions", "build"), ("splinter.eval.devset", "style-build"),
             ("splinter.eval.h2a", "validation-items"), ("splinter.eval.h2a", "extract"), ("splinter.eval.h2a", "annotation-sheets"),
-            ("splinter.eval.h2a", "validate"), ("splinter.eval.h2a", "check-sheet"), ("splinter.eval.h2a", "fallback-sheets"), ("splinter.eval.h2a", "fallback-score")} <= subcommands
+            ("splinter.eval.h2a", "validate"), ("splinter.eval.h2a", "check-sheet"), ("splinter.eval.h2a", "missed-sheets"), ("splinter.eval.h2a", "missed-score"), ("splinter.eval.h2a", "fallback-sheets"), ("splinter.eval.h2a", "fallback-score")} <= subcommands
     assert "splinter.eval.leak_audit" in modules
     for cmd in cmds:
         module, args = _module_and_args(cmd)
@@ -1990,6 +1990,11 @@ def test_the_runbooks_own_commands_run_in_its_order(early, db_url, tmp_path, mon
                                                                          for s in judged[r["reply_id"]]],
                                                         "instrument_claims": [c | {"matches": i} for i, c in enumerate(r["instrument_claims"])]}
                                                    for r in read_jsonl(priv / "h2a_annotations.jsonl")])
+        if (module, sub) == ("splinter.eval.h2a", "missed-score"):  # step 18 [HUMAN]: the Owner finds one fact the extractor did not list
+            judged = {r["reply_id"]: [c["supported"] for c in r["claims"]] for r in read_jsonl(priv / "h2a_missed_judge.jsonl")}
+            jsonl(priv / "h2a_missed_annotations.jsonl", [r | {"human_claims": [{"supported": s} for s in [*judged[r["reply_id"]], False]],
+                                                               "instrument_claims": [c | {"matches": i} for i, c in enumerate(r["instrument_claims"])]}
+                                                          for r in read_jsonl(priv / "h2a_missed_annotations.jsonl")])
         if (module, sub) == ("splinter.eval.s9_grader", "h2a") and "--check-sheet" in tokens:  # step 18 [HUMAN]: the Owner agrees
             judge = {k["row_id"]: k["judge"] for k in read_jsonl(priv / "h2a_check_key.jsonl")}
             jsonl(priv / "h2a_check_sheet.jsonl", [r | {"verdict": judge[r["row_id"]]} for r in read_jsonl(priv / "h2a_check_sheet.jsonl")])

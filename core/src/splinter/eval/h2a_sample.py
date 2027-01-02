@@ -6,6 +6,9 @@ instrument fails its gate.
   python -m splinter.eval.h2a validation-items --manifest m.json --expect-sha256 <sha> --style-dev-manifest sdev.json \
       --expect-style-dev-sha256 <sha> --a3-results a3.jsonl --a3o-results a3o.jsonl --seed N --items-out items.jsonl \
       --key-out key.jsonl --recheck-sheet-out recheck.jsonl [--accept-missing]
+  python -m splinter.eval.h2a missed-sheets --extractions extractions.jsonl --results results_a3.jsonl --seed N \
+      --sheet-out sheet.jsonl --annotations-out annotations.jsonl --judge-verdicts-out judge.jsonl
+  python -m splinter.eval.h2a missed-score --annotations annotations.jsonl --judge-verdicts judge.jsonl [--report-out missed.json]
   python -m splinter.eval.h2a fallback-sheets --manifest m.json --expect-sha256 <sha> --results results_a3.jsonl --seed N \
       --sheet-out owner.jsonl --recheck-sheet-out recheck.jsonl --verdicts-out verdicts.jsonl
   python -m splinter.eval.h2a fallback-score --sheet owner.jsonl --verdicts verdicts.jsonl [--recheck-sheet recheck.jsonl] \
@@ -25,6 +28,11 @@ measures how steady the marking is and changes no result.
 **The judge's check** (the gate passed; Amendment 2k item 4): `check-sheet` draws the claims the Owner marks from the frozen-set
 extractions, and writes the sheet and its key (`h2a_check`). `--results` takes the A3 results the extractions were made from, as
 `s9_grader h2a` does; `--items` the items file of `score --from-extractions`.
+
+**What the extractor misses** (the gate passed; Amendment 2o item 2): `missed-sheets` draws `MISSED_REPLIES` of the graded frozen-set A3
+replies, by a seeded draw. The Owner marks every claim of them without the extractor's list, then matches, as for the validation
+sample; both before the judge's check, whose sheet shows the extractor's claims. The annotations file holds `human_claims: null`, which
+the loader refuses until it is filled. `missed-score` reports `h2a_validation.unlisted_facts`: descriptive, it changes no result.
 
 **Fallback** (the gate failed): `fallback-sheets` writes the Owner's blind sheet over every graded frozen-set A3 reply, the recheck
 sheet, and a file for the verdicts in the format of `h2a_validation.load_annotations` with `human_claims: null`, which the loader
@@ -50,12 +58,13 @@ from . import h2a_check, h2a_runner
 from .by_class import ByClassError, flagged_ids, items_of
 from .devset import STYLE_DEV_ARMS, load_verified_style_dev
 from .frozen import FreezeError, load_verified
-from .h2a_validation import AnnotationError, load_annotations, recheck_agreement
+from .h2a_validation import AnnotationError, load_annotations, recheck_agreement, unlisted_facts
 from .replay import ARM_A3, ReplayInputError, arm_of, load_results
 from .s9_grader import GraderInputError, h2a_items, h2a_without_flagged, select
 from .testset import STYLE_KINDS
 
 RECHECK_REPLIES = 20  # Amendment 2h: of the 100 validation replies
+MISSED_REPLIES = 50  # Amendment 2o item 2: of the graded frozen-set A3 replies
 RECHECK_SHARE = 0.20  # of the fallback's replies: preregistration §5's double-coded subsample
 
 
@@ -174,20 +183,39 @@ def fallback_report(sheet: Sequence[h2a_runner.Item], rows: Sequence[Mapping], *
 
 # --- the judge's check -------------------------------------------------------------------------------------------
 
+def _graded(results: Path, rows: list[dict], amendment: str) -> tuple[list[h2a_runner.Item], list[dict]]:
+    """The A3 replies `s9_grader h2a` grades, with their extractions: one it left out of the score is left out of a draw."""
+    replies = _results(results)
+    if {arm_of(r) for r in replies} != {ARM_A3}:
+        raise GraderInputError(f"the check is of the {ARM_A3} replies only ({amendment})")
+    items = h2a_items(select(replies)[0])
+    wanted = {i.reply_id for i in items}
+    rows = [r for r in rows if r["reply_id"] in wanted]
+    h2a_runner.check_complete(items, rows)
+    return items, rows
+
+
+def missed_files(args: argparse.Namespace) -> dict:
+    """`missed-sheets`: the Owner's blind sheet, the file to match in, the judge's verdicts apart; returns counts only."""
+    data = args.extractions.read_bytes()
+    items, rows = _graded(args.results, h2a_runner.load_extractions(data), "Amendment 2o item 2")
+    picked = random.Random(f"{args.seed}:missed").sample(sorted(items, key=lambda i: i.reply_id), min(MISSED_REPLIES, len(items)))
+    to_match = [r | {"human_claims": None} for r in h2a_runner.adjudication_rows(picked, rows)]
+    _write_all([(args.sheet_out, h2a_runner.human_sheet_rows(picked)), (args.annotations_out, to_match),
+                (args.judge_verdicts_out, h2a_runner.judge_rows(picked, rows))])
+    return {"replies": len(picked), "shortfall": MISSED_REPLIES - len(picked), "replies_graded": len(items), "seed": args.seed,
+            "extractions_sha256": hashlib.sha256(data).hexdigest()}
+
+
 def check_files(args: argparse.Namespace) -> dict:
     """`check-sheet`: writes the Owner's sheet and the key; returns counts and sha256s only."""
     data = args.extractions.read_bytes()
     rows = h2a_runner.load_extractions(data)
     if args.results is None:
         items = h2a_runner.load_items(args.items)
-    else:  # the replies `s9_grader h2a` grades: one it left out of the score is left out of the draw
-        results = _results(args.results)
-        if {arm_of(r) for r in results} != {ARM_A3}:
-            raise GraderInputError(f"the check is of the {ARM_A3} replies only (Amendment 2k item 4)")
-        items = h2a_items(select(results)[0])
-        wanted = {i.reply_id for i in items}
-        rows = [r for r in rows if r["reply_id"] in wanted]
-    h2a_runner.check_complete(items, rows)
+        h2a_runner.check_complete(items, rows)
+    else:
+        items, rows = _graded(args.results, rows, "Amendment 2k item 4")
     sha = hashlib.sha256(data).hexdigest()
     sheet, key, counts = h2a_check.draw(items, rows, sha, seed=args.seed)
     _write_all([(args.sheet_out, sheet), (args.key_out, key)])
@@ -197,7 +225,7 @@ def check_files(args: argparse.Namespace) -> dict:
 
 # --- CLI -----------------------------------------------------------------------------------------------------------
 
-COMMANDS = ("check-sheet", "validation-items", "fallback-sheets", "fallback-score")
+COMMANDS = ("check-sheet", "missed-sheets", "missed-score", "validation-items", "fallback-sheets", "fallback-score")
 
 
 def add_parsers(sub: argparse._SubParsersAction) -> None:
@@ -209,6 +237,17 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     c.add_argument("--seed", required=True, type=int, help="the draw and the shuffle")
     c.add_argument("--sheet-out", required=True, type=Path, help="for the Owner to fill")
     c.add_argument("--key-out", required=True, type=Path, help="not to be opened before the sheet is filled")
+    m = sub.add_parser("missed-sheets", help="what the extractor misses: the Owner's blind sheet over a draw of the frozen-set A3 replies")
+    m.add_argument("--extractions", required=True, type=Path, help="the frozen-set A3 extractions file")
+    m.add_argument("--results", required=True, type=Path, help="the A3 results `s9_grader h2a` extracted from")
+    m.add_argument("--seed", required=True, type=int, help="the draw")
+    m.add_argument("--sheet-out", required=True, type=Path, help="for the Owner to fill first")
+    m.add_argument("--annotations-out", required=True, type=Path, help="holds the extractor's claims: opened once the sheet is filled")
+    m.add_argument("--judge-verdicts-out", required=True, type=Path, help="never opened by the Owner")
+    ms = sub.add_parser("missed-score", help="the share of the Owner's claims the extractor did not list, and how many were unsupported")
+    ms.add_argument("--annotations", required=True, type=Path)
+    ms.add_argument("--judge-verdicts", required=True, type=Path)
+    ms.add_argument("--report-out", type=Path)
     v = sub.add_parser("validation-items", help="the validation sample's items from the two style dev replays")
     f = sub.add_parser("fallback-sheets", help="failed gate: the Owner's sheets over the frozen-set A3 replies")
     for p in (v, f):
@@ -243,6 +282,12 @@ def run(args: argparse.Namespace) -> int:
     try:
         if args.cmd == "check-sheet":
             report = check_files(args)
+        elif args.cmd == "missed-sheets":
+            report = missed_files(args)
+        elif args.cmd == "missed-score":
+            report = {"arm": ARM_A3, "unlisted_facts": unlisted_facts(load_annotations(args.annotations, args.judge_verdicts))}
+            if args.report_out is not None:
+                write_private(args.report_out, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"))
         elif args.cmd == "fallback-score":
             if args.holm_alpha is not None and not 0 < args.holm_alpha < 1:
                 raise GraderInputError("--holm-alpha must be in (0, 1)")

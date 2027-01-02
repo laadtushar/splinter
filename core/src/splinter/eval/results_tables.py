@@ -57,6 +57,7 @@ INPUTS = {
     "audit": ("A3 memorisation audit report", "voice.audit"),
     "w1-audit": ("W1 memorisation audit report", "voice.audit --a3-adapter"),
     "h2a-validation": ("H2a instrument validation report", "h2a validate"),
+    "h2a-missed": ("missed-facts report", "h2a missed-score"),
     "mqa-kappa": ("answerable-sheet kappa report", "mqa_score kappa"),
     "abstain-kappa": ("must-abstain-sheet kappa report", "mqa_score kappa"),
     "counterpart": ("counterpart-sample report", "mqa_score score --sample counterpart"),
@@ -715,6 +716,21 @@ def second_pass(what: str, r: Mapping | None) -> list[str]:
     return table((what, "Result"), rows)
 
 
+def missed_facts(rep: Reports) -> list[str]:
+    """Amendment 2o item 2: the claims the Owner marked that the extractor did not list."""
+    out = ["**Facts the extractor did not list** (Amendment 2o, item 2: descriptive, it changes no result).", ""]
+    rows = []
+    for flag, what in (("h2a-validation", "validation replies"), ("h2a-missed", "test replies (A3)")):
+        r = rep.get(flag)
+        if r is None:
+            rows.append([what, f"not run: {rep.why[flag]}", "-", "-", "-", "-"])
+            continue
+        u = r["unlisted_facts"]
+        rows.append([what, count(u["replies"]), *(f"{count(s['k'])} of {count(s['n'])}; {fmt(s['share'])}; {interval(s['ci95'], '95%')}"
+                                                  for s in (u["unlisted"], u["unsupported_among_unlisted"], u["unsupported_among_listed"], u["unsupported_among_all"]))])
+    return out + table(("Sample", "Replies", "The Owner's claims not listed", "Unsupported among those", "Unsupported among the listed", "Unsupported among all"), rows)
+
+
 def judge_check(rep: Reports) -> list[str]:
     """Amendment 2k item 4: what the Owner's check of the judge found, in counts and shares."""
     out = ["**H2a's judge, checked on the replies it scored** (Amendment 2k, item 4).", ""]
@@ -795,6 +811,7 @@ def checks(rep: Reports) -> list[str]:
                                            ["Gate", "passed" if v["gate"]["passed"] is True else "failed"]])
         out += second_pass("The Owner's second pass over the validation sample", v["recheck"])
     out += judge_check(rep)
+    out += missed_facts(rep)
     if rep.owner_marked():
         out += second_pass("The Owner's second pass over the replies H2a is scored on", rep.get("h2a")["recheck"])
 
@@ -1255,6 +1272,21 @@ def exploratory(rep: Reports) -> list[str]:
         r = rating["H1_no_dodge_sensitivity"]
         out += table(("A0 - A3", "Interval", "p (unadjusted)", "n"),
                      [[fmt(r["mean_difference_A0_minus_A3"]), interval(r["ci95_two_sided"], "95%"), fmt_p(r["p_one_sided"]), raters(r["raters"])]])
+
+    out += ["**H1 and H1b on shown trials only** (sensitivity: without the trials counted as spotted because the reply gave itself away; and H1 with those counted against A3 only).", ""]
+    if rating is None:
+        out += missing(rep, "rating")
+    else:
+        r, b = rating["H1_shown_trials_only_sensitivity"], rating["H1b_shown_trials_only_sensitivity"]
+        w = rating["H1_baseline_given_away_left_out_sensitivity"]
+        out += table(("Result", "Estimate", "Interval", "p (unadjusted)", "n"),
+                     [["A0 - A3", fmt(r["mean_difference_A0_minus_A3"]), interval(r["ci95_two_sided"], "95%"), fmt_p(r["p_one_sided"]), raters(r["raters"])],
+                      ["A0 - A3, A0's left out and A3's counted", fmt(w["mean_difference_A0_minus_A3"]), interval(w["ci95_two_sided"], "95%"),
+                       fmt_p(w["p_one_sided"]), raters(w["raters"])],
+                      ["A3 accuracy", fmt(b["mean"]), interval(b["ci90"], "90%"), fmt_p(b["p"]), raters(b["raters"])]])
+        away = [[k, fmt(n)] for g in ("grantee", "stranger") for t in ("style", "opinion") for a in ARMS
+                if (n := rating["given_away_trials"].get(k := f"{g}/{t}/{a}")) is not None]
+        out += table(("Group/task/arm", "Trials counted as spotted"), away) if away else ["No reply gave itself away.", ""]
 
     out += ["**Estimation model** (decides nothing; the t tests do).", ""]
     m = rep.get("mixed-model")

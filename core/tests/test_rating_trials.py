@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from splinter.eval import opinions
+from splinter.eval import mixed_model, opinions
 from splinter.eval import rating_score as rs
 from splinter.eval import rating_trials as rt
 from splinter.eval.testset import canonical_bytes, manifest_hash
@@ -289,19 +289,24 @@ def test_a_reply_written_with_the_owners_full_access_is_refused(arm, row):
             rt.build(w[0], w[1], w[3], roster(1, 0), assigned, seed=5)
 
 
-def test_a_reply_with_a_placeholder_or_the_friends_own_code_is_lost_and_counted():
+def test_a_reply_with_a_placeholder_or_the_friends_own_code_is_not_shown_and_counts_as_given_away():
     w = make_world({"th0": 250})
     assigned = plan(w[0], w[2], roster(1, 0), seed=5)
     a1 = next(a["item_id"] for a in assigned if a["arm"] == "A1")
     w[0]["A1"][a1]["reply_text"] = "call <phone>"
     a3 = next(a["item_id"] for a in assigned if a["arm"] == "A3")
+    h4 = next(a["item_id"] for a in assigned if a["arm"] == "H4")
+    w[0]["A3"][h4]["reply_text"] = "call <phone>"  # no real reply to choose in an H4 pair: it is lost, not spotted
     w[0]["A3"][a3]["reply_text"] = "haan Person-abcdefgh"  # the replay keeps the friend's Pseudonym: no real reply shown names them either
     op = opinions.item_id("opinion prompt 3")
     w[0]["A2"][op]["reply_text"] = "write to <email>"  # no forced-choice trial shows A2: only the ranking pool is lost
     w[0]["A3"][opinions.item_id("opinion prompt 4")]["reply_text"] = "at <address>"
     key, files, counts = rt.build(w[0], w[1], w[3], roster(1, 1), assigned, seed=5)
-    lost = counts["lost"]["g0"]
-    assert lost["A1:not_showable"] == lost["A3:not_showable"] == 1 and lost["ranking:not_showable"] == 2 and counts["lost"]["s0"]["ranking:not_showable"] == 2
+    lost, away = counts["lost"]["g0"], [r for r in key_rows(key) if r.get("type") == "given_away"]
+    assert lost == {"H4:not_showable": 1, "ranking:not_showable": 2} and counts["lost"]["s0"]["ranking:not_showable"] == 2
+    assert {(r["task"], r["arm"], r["item_id"]) for r in away if r["rater_id"] == "g0" and r["task"] == "style"} == {("style", "A1", a1), ("style", "A3", a3)}
+    assert counts["given_away"]["g0"]["style/A1"] == counts["given_away"]["g0"]["style/A3"] == 1
+    assert all(r["arm"] == "A3" and r["item_id"] == opinions.item_id("opinion prompt 4") for r in away if r["task"] == "opinion")
     assert all(json.loads(d.decode().splitlines()[0])["pools"] == 58 for d in files.values())
     assert not any(p in d.decode() for d in files.values() for p in ("<phone>", "<email>", "<address>", "abcdefgh"))
     assert not {a1, a3} & {r["item_id"] for r in key_rows(key) if r.get("type") == "trial"}
@@ -527,6 +532,50 @@ def test_planted_effect_is_recovered_end_to_end(built):
     assert "p" not in a0o and "p_value" not in a0o and a0o["detection_A0o"] == pytest.approx(0.7, abs=0.06)
     assert "A0o" not in json.dumps({k: v for k, v in rep.items() if k in ("H1", "H1b", "H4", "H7", "H8", "primary_family_input", "secondary_family_input")})
     assert set(rep["primary_family_input"]) == {"H1"} and "H1b" in rep["secondary_family_input"]
+
+
+def test_a_reply_that_gives_itself_away_counts_as_spotted_and_never_as_a_trial_done():
+    w = make_world({f"th{i}": 250 for i in range(6)})
+    people = roster(6, 1)
+    assigned = plan(w[0], w[2], people, seed=5)
+    away = {}
+    for g in range(6):
+        mine = [a["item_id"] for a in assigned if a["rater_id"] == f"g{g}" and a["arm"] == "A3"][:10]
+        away |= dict.fromkeys(mine, g)
+        for i in mine:
+            w[0]["A3"][i]["reply_text"] = "haan Person-abcdefgh"
+    key, files, counts = rt.build(w[0], w[1], w[3], people, assigned, seed=5)
+    assert all(counts["given_away"][f"g{g}"] == {"style/A3": 10} for g in range(6)) and "s0" not in counts["given_away"]
+    assert counts["trials_per_rater"]["g0"] == 290 and not any("given_away" in f.decode() for f in files.values())
+    ratings = simulate(key, ACC, seed=2)
+    rows = [json.loads(x) for x in ratings.decode().splitlines()]
+    joined = rs.join(list(files.values()), key, ratings)
+    rep = rs.analyse(joined, reps=50)
+    seen, full = rep["H1_shown_trials_only_sensitivity"], rep["H1"]
+    # by hand: 40 shown trials of 50, the other 10 spotted
+    assert full["accuracy_A3"] == pytest.approx((40 * seen["accuracy_A3"] + 10) / 50) and full["accuracy_A0"] == pytest.approx(seen["accuracy_A0"])
+    assert rep["H1b"]["mean"] == pytest.approx((40 * rep["H1b_shown_trials_only_sensitivity"]["mean"] + 10) / 50)
+    assert rep["given_away_trials"] == {"grantee/style/A3": 60}
+    assert rep["H1_baseline_given_away_left_out_sensitivity"] == full  # no A0 reply gave itself away here
+    a0 = [dict(t, arm="A0") if t.get("given_away") else t for t in joined["trials"]]  # were they A0's, H1 would gain by them and this would not
+    other = rs.analyse(joined | {"trials": a0}, reps=50)
+    assert other["H1"]["accuracy_A0"] > seen["accuracy_A0"] and other["H1_baseline_given_away_left_out_sensitivity"] == seen
+    assert rep["ratings"]["trials_rated"] == sum("trial_id" in r for r in rows) and rep["rater_checks"]["grantee/style/A3"]["trials"] == 240
+    assert rep["descriptive"]["grantee/style/A3"]["trials"] == 300
+    assert len(mixed_model.rows(joined["trials"])) == 6 * (50 + 40 + 30 * 3)  # nobody saw the other ten, so they have no position
+    # a friend who did 15 of the 40 shown A3 trials is below the minimum of 20, whatever gave itself away
+    a3 = {r["trial_id"] for r in key_rows(key) if r.get("type") == "trial" and r["rater_id"] == "g0" and (r["task"], r["arm"]) == ("style", "A3")}
+    few = [r for r in rows if r.get("trial_id") not in set(sorted(a3)[15:])]
+    assert rs.analyse(rs.join(list(files.values()), key, "".join(json.dumps(r) + "\n" for r in few).encode()), reps=50)["H1"]["raters"] == 5
+    # one who stopped after 20 of the 40: a fifth of their A3 trials gave themselves away, so a fifth of the score is that, as if they had finished
+    half = [r for r in rows if r.get("trial_id") not in set(sorted(a3)[20:])]
+    trials = rs.join(list(files.values()), key, "".join(json.dumps(r) + "\n" for r in half).encode())["trials"]
+    p = sum(t["correct"] for t in rs.shown(trials) if (t["rater"], t["task"], t["arm"]) == ("g0", "style", "A3")) / 20
+    k, n = rs.rater_acc(trials, group="grantee", task="style", arm="A3")["g0"]
+    assert k / n == pytest.approx(0.2 + 0.8 * p)
+    # a friend who withdrew has no rating, and nothing of theirs is counted
+    gone = [r for r in rows if r["rater_id"] != "g0"]
+    assert rs.analyse(rs.join(list(files.values()), key, "".join(json.dumps(r) + "\n" for r in gone).encode()), reps=50)["given_away_trials"] == {"grantee/style/A3": 50}
 
 
 def test_planted_effect_power_and_null_false_positive_rate():

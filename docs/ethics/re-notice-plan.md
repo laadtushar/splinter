@@ -2,7 +2,7 @@
 
 **Task, dated:** re-notice every Grantee so that each has seen and agreed to the new notice **before 13 May 2027**. Send by **1 Mar 2027**; hard deadline **12 Apr 2027** (31 days before the date). Owner: the Owner. Status: drafted 2026-12-25, not reviewed, not sent.
 
-This is an operations plan, not legal advice. Whether the Indian Act reaches this project at all is a legal question for the ethics reviewer; the plan assumes it might, because one wrong guess costs a re-notice and the other costs a breach of the Act.
+This is an operations plan, not legal advice. Whether the Indian Act reaches this project at all is an open legal question; the plan assumes it might, because one wrong guess costs a re-notice and the other costs a breach of the Act.
 
 ## Why 13 May 2027
 
@@ -29,7 +29,7 @@ So the new notice (version `<next>`) lists:
 7. Who else processes the text and where it is kept: the kinds of companies (hosting, email, language models), that names are replaced first where they are, and the countries. The current notice does not say this (found 2026-12-24). What a Grantee types in the chat reaches the language model as typed: the service holds no Pseudonym key. The vendor's public page says API text is deleted "within 30 days of receipt or generation", with exceptions, and is not used for training "by default" (S4, S5).
 8. How a breach would be told: by email to the address they sign in with (`docs/runbooks/breach.md`).
 
-Each item is checked against the text above by the ethics reviewer before sending. Done when the reviewer has signed the draft in the private note.
+Each item is checked against the text above before sending. The study has no ethics reviewer (Amendment 2o item 4), so the Owner approves it. Done when the approval is in the private note.
 
 ## Language choice, revisited
 
@@ -48,7 +48,7 @@ Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, 
 - The table `access.consent_record` has `notice_version`, `scope_version`, `language`, `purpose`, `event` (`agreed` or `withdrawn`) and `at`. It is append-only; a Grantee can insert only an `agreed` row for its own active Grant.
 - When the notice version in the Owner's config changes, the next request in any conversation returns the notice and no reply, and the Grantee cannot chat until they agree; agreeing writes a new `agreed` row with the new `notice_version` and their `language` (tests `test_changing_the_notice_version_forces_a_new_agreement` and `test_no_reply_before_agreement_and_the_agreement_is_recorded` in `core/tests/test_friend_gate.py`). [Certain: tests]
 - Not planned: ticking on the Grantee's behalf, or treating silence as agreement.
-- Proposed, not decided: for a Grantee who does not come back before the deadline: the Owner writes to them once more. If they still have not agreed by 13 May 2027, the Owner pauses their Grant. A pause is not erasure; the Owner decides about erasure with the ethics reviewer. Done when the pause or erasure is logged for each.
+- Proposed, not decided: for a Grantee who does not come back before the deadline: the Owner writes to them once more. If they still have not agreed by 13 May 2027, the Owner pauses their Grant. A pause is not erasure; the Owner decides about erasure. Done when the pause or erasure is logged for each.
 - Count only; the list of who agreed stays in the private data repo, not here.
 
 ## Dates
@@ -56,7 +56,7 @@ Built in Twin v0: the server side in S4a, the web screens (notice, agree, chat, 
 | Date | Step | Done when |
 |---|---|---|
 | 15 Jan 2027 | Draft the new notice and the language question (written 2026-12-25; the Owner has not read it yet) | Draft in the private note |
-| 1 Feb 2027 | Ethics reviewer reads the draft; re-check the Gazette for date changes | Reviewer sign-off and a log line |
+| 1 Feb 2027 | The Owner reads the draft; re-check the Gazette for date changes | The Owner's approval and a log line |
 | 15 Feb 2027 | Web screens and server side deployed (both built and tested: S4a, S4b) | A Grantee on the deployed app sees the new notice and their agreement writes a row |
 | 1 Mar 2027 | **Send the re-notice to every Grantee** | Count sent equals count of Grantees |
 | 29 Mar 2027 | Chase anyone who has not agreed | Count agreed is logged |
