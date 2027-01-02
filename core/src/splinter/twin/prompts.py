@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import re
 import tomllib
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -63,15 +64,20 @@ def _pack_text(path: Path) -> str:
 
 
 class LanguagePack(BundledPromptTemplates):
-    """One person's language, as a folder: `<name>.txt` replaces the shipped template of that name and `pack.toml` states the language and
+    """One person's language, as a folder or a zip file of its files (one file is what a deployed service can mount): `<name>.txt` replaces the shipped template of that name and `pack.toml` states the language and
     the word lists (`WordLists.of_pack`). A template the folder leaves out is the shipped one.
 
-    The folder is read once, here, so the text sent and the sha256 recorded for it cannot part. What would otherwise fall back or break
+    The files are read once, here, so the text sent and the sha256 recorded for it cannot part. What would otherwise fall back or break
     unnoticed is refused with an `OwnerConfigError`: missing word lists, a file name that replaces nothing, a text without the marks the code
     fills in, and a pack whose sha256 is not `expect_sha256` (`pack_sha256`: over every file's own sha256 and name, sorted by name)."""
 
     def __init__(self, folder: str | Path, expect_sha256: str | None = None):
         folder = Path(folder)
+        if folder.is_file():
+            try:
+                folder = zipfile.Path(folder)
+            except (OSError, zipfile.BadZipFile) as e:
+                raise OwnerConfigError(f"language pack {folder}: neither a folder nor a zip file ({type(e).__name__})") from None
         files = {PACK_FILE: _pack_text(folder / PACK_FILE)}
         files |= {p.name: _pack_text(p) for p in folder.iterdir() if p.suffix.lower() == ".txt" and not p.name.startswith(".")}
         try:

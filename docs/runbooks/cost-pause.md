@@ -50,7 +50,7 @@ An alert that never arrives: `select * from twin.budget_alert order by sent_at d
 
 ### 3a. Raise the ceiling
 
-The config lives in a Secret Manager secret mounted on the service (`deploy/README.md` steps 7 and 9). The service reads budget settings each turn from the mounted file, and Cloud Run mounts `latest` at instance start, so a **new revision** is the sure way:
+The config lives in a Secret Manager secret mounted on the service (`deploy/README.md` steps 7 and 9). The service reads the budget settings each turn from the mounted file, and every other setting only when an instance starts. Google says that reading a mounted secret [always fetches its latest version](https://docs.cloud.google.com/run/docs/configuring/services/secrets), so a new ceiling should act at once (not tried on a live service). A **new revision** is the sure way, and the only one for any other setting:
 
 ```
 gcloud secrets versions access latest --secret twin-<short>-owner-config > <OWNER_ID>.toml     # a private directory
@@ -60,7 +60,7 @@ shred -u <OWNER_ID>.toml   # or delete it
 gcloud run services update <SERVICE_NAME> --region <REGION> --update-env-vars CONFIG_REVISION=$(date +%s)
 ```
 
-(`CONFIG_REVISION` is read by nothing; changing it only makes Cloud Run create a new revision.) Done when the new revision serves (`gcloud run services describe <SERVICE_NAME> --region <REGION> --format='value(status.latestReadyRevisionName)'`) and a Grantee message gets a real reply instead of the pause line. If the file is not valid, the service refuses to start the new revision: read the error in the logs and re-add a corrected version. Alert levels that were already sent this month are not sent again (the rows in `twin.budget_alert` stay).
+(`CONFIG_REVISION` is read by nothing; changing it only makes Cloud Run create a new revision.) Done when the new revision serves (`gcloud run services describe <SERVICE_NAME> --region <REGION> --format='value(status.latestReadyRevisionName)'`) and a Grantee message gets a real reply instead of the pause line. If the file is not valid, the service refuses to start the new revision: read the error in the logs and re-add a corrected version. An instance that is already running keeps the last budget it could read and logs `budget_config_unreadable`. Alert levels that were already sent this month are not sent again (the rows in `twin.budget_alert` stay).
 
 ## 4. Emergency stop
 
@@ -78,5 +78,5 @@ When spend is climbing and you do not know why:
 
 ## Open items
 
-- The config is read when an instance starts, and the budget part each turn from that file; whether a mounted `latest` secret version changes under a running instance was not tested here, hence the new revision in step 3a.
+- That a running instance sees a new version of the mounted config is Google's documentation, not something tried here, hence the new revision in step 3a.
 - This runbook has not been run against a live deployment. The alert, step-down and pause behaviours are tested with a fake model and fake mail (`core/tests/test_budget.py`).

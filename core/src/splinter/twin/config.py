@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 ENV_DIR = "SPLINTER_OWNER_CONFIG_DIR"
+ENV_PACK = "SPLINTER_LANGUAGE_PACK"  # the pack as one mounted file, read instead of the folder the config names
 DEFAULT_EMBED_MODEL = "BAAI/bge-m3"  # spec §12 item 5, until S9 decides on measured quality
 EMBED_DIM = 1024  # the live columns are halfvec(1024)
 EMBED_HOSTINGS = ("self_hosted", "api")  # S9 acceptance 4: "api" is refused unless both conditions below are on file
@@ -152,7 +153,10 @@ class OwnerConfig:
         except tomllib.TOMLDecodeError as e:
             raise OwnerConfigError(f"{path.name} is not valid TOML: {e}") from None
         cfg = cls._from_dict(oid, raw, path.name)
-        return replace(cfg, language_pack=str(path.parent / cfg.language_pack)) if cfg.language_pack else cfg
+        mounted = os.environ.get(ENV_PACK)
+        if mounted and not cfg.language_pack:
+            raise OwnerConfigError(f"{path.name}: {ENV_PACK} is set but [prompts] pack names no language pack, so it would be ignored unnoticed")
+        return replace(cfg, language_pack=mounted or str(path.parent / cfg.language_pack)) if cfg.language_pack else cfg
 
     @classmethod
     def _from_dict(cls, owner_id: str, raw: Mapping, source: str) -> OwnerConfig:

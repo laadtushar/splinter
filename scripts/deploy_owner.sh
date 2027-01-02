@@ -33,6 +33,8 @@
 #   VIGNETTE_BANK_SECRET        secret holding the Owner's private vignette bank file -> SPLINTER_VIGNETTE_BANK
 #   VIGNETTE_HELDOUT_SECRET     secret holding the held-out vignette manifest -> SPLINTER_VIGNETTE_HELDOUT (needed with the bank)
 #   VIGNETTE_HELDOUT=none       run the bank without the held-out check on purpose (instead of the secret above)
+#   LANGUAGE_PACK_SECRET        secret holding the Owner's language pack as one zip file -> SPLINTER_LANGUAGE_PACK. Needed when the
+#                               config's [prompts] pack names one, or the service refuses to start (docs/REPLICATE.md)
 set -euo pipefail
 
 required=(GCP_PROJECT GCP_REGION OWNER_ID SERVICE_NAME IMAGE SERVICE_ACCOUNT
@@ -97,6 +99,10 @@ if [[ -n "${VIGNETTE_BANK_SECRET:-}" ]]; then
   else
     echo "deploy_owner.sh: VIGNETTE_BANK_SECRET needs VIGNETTE_HELDOUT_SECRET (or VIGNETTE_HELDOUT=none)" >&2; exit 2
   fi
+fi
+if [[ -n "${LANGUAGE_PACK_SECRET:-}" ]]; then
+  env_pairs+=("SPLINTER_LANGUAGE_PACK=/etc/splinter/language-pack/pack.zip")
+  secret_pairs+=("/etc/splinter/language-pack/pack.zip=${LANGUAGE_PACK_SECRET}:latest")
 fi
 join() { local IFS="$1"; shift; echo "$*"; }
 
