@@ -80,7 +80,7 @@ export function Grants({ session }: { session: Session }) {
               <fieldset disabled={!live || busy}>
                 <legend>What {g.display_name} can draw on</legend>
                 {choices(g).map((f) => (
-                  <label key={f} className="row">
+                  <label key={f} className="pick">
                     <input type="checkbox" checked={chosen.includes(f)}
                       onChange={(e) => setPicked((m) => ({ ...m, [g.grant_id]: e.target.checked ? [...chosen, f] : chosen.filter((x) => x !== f) }))} />
                     {f}
