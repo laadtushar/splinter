@@ -30,13 +30,13 @@
 #   VAULT_INDEX_SECRET          secret holding the Vault wording index file -> SPLINTER_VAULT_INDEX (mounted as a file)
 #   VAULT_INDEX_KEY_SECRET      secret holding that index's hex key -> SPLINTER_VAULT_INDEX_KEY
 #   VAULT_INDEX=none            run without the Vault flag on purpose (instead of the two secrets above)
+#   PRIVATE_BUCKET              a private Cloud Storage bucket, mounted read-only, for files over 64 KiB, the most a secret holds: a real
+#                               test set's manifest and a real Vault's index (the service account needs roles/storage.objectViewer on it)
+#   FROZEN_MANIFEST_FILE, FROZEN_WITHDRAWN_FILE, VAULT_INDEX_FILE
+#                               the file's name in that bucket, instead of the _SECRET above; the index's key stays a secret
 #   VIGNETTE_BANK_SECRET        secret holding the Owner's private vignette bank file -> SPLINTER_VIGNETTE_BANK
 #   VIGNETTE_HELDOUT_SECRET     secret holding the held-out vignette manifest -> SPLINTER_VIGNETTE_HELDOUT (needed with the bank)
 #   VIGNETTE_HELDOUT=none       run the bank without the held-out check on purpose (instead of the secret above)
-# A secret holds at most 64 KiB, and a real test set's manifest and a real Vault's index are larger. For those, a private
-# Cloud Storage bucket, mounted read-only, with the file's name in it in place of the secret:
-#   PRIVATE_BUCKET              the bucket's name (the service account needs roles/storage.objectViewer on it)
-#   FROZEN_MANIFEST_FILE, FROZEN_WITHDRAWN_FILE, VAULT_INDEX_FILE   instead of the _SECRET of the same name; the index's key stays a secret
 set -euo pipefail
 
 required=(GCP_PROJECT GCP_REGION OWNER_ID SERVICE_NAME IMAGE SERVICE_ACCOUNT
