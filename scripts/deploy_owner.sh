@@ -33,6 +33,10 @@
 #   VIGNETTE_BANK_SECRET        secret holding the Owner's private vignette bank file -> SPLINTER_VIGNETTE_BANK
 #   VIGNETTE_HELDOUT_SECRET     secret holding the held-out vignette manifest -> SPLINTER_VIGNETTE_HELDOUT (needed with the bank)
 #   VIGNETTE_HELDOUT=none       run the bank without the held-out check on purpose (instead of the secret above)
+# A secret holds at most 64 KiB, and a real test set's manifest and a real Vault's index are larger. For those, a private
+# Cloud Storage bucket, mounted read-only, with the file's name in it in place of the secret:
+#   PRIVATE_BUCKET              the bucket's name (the service account needs roles/storage.objectViewer on it)
+#   FROZEN_MANIFEST_FILE, FROZEN_WITHDRAWN_FILE, VAULT_INDEX_FILE   instead of the _SECRET of the same name; the index's key stays a secret
 set -euo pipefail
 
 required=(GCP_PROJECT GCP_REGION OWNER_ID SERVICE_NAME IMAGE SERVICE_ACCOUNT
@@ -71,18 +75,29 @@ if [[ -n "${ALERT_FROM:-}" ]]; then
   fi
 fi
 [[ -z "${RESEND_API_KEY_SECRET:-}" ]] || secret_pairs+=("RESEND_API_KEY=${RESEND_API_KEY_SECRET}:latest")
-if [[ -n "${FROZEN_MANIFEST_SECRET:-}" ]]; then
-  env_pairs+=("SPLINTER_FROZEN_MANIFEST=/etc/splinter/frozen/manifest.json")
-  secret_pairs+=("/etc/splinter/frozen/manifest.json=${FROZEN_MANIFEST_SECRET}:latest")
-fi
-if [[ -n "${FROZEN_WITHDRAWN_SECRET:-}" ]]; then
-  env_pairs+=("SPLINTER_FROZEN_WITHDRAWN=/etc/splinter/frozen-withdrawn/ids.txt")
-  secret_pairs+=("/etc/splinter/frozen-withdrawn/ids.txt=${FROZEN_WITHDRAWN_SECRET}:latest")
-fi
-if [[ -n "${VAULT_INDEX_SECRET:-}" ]]; then
-  [[ -n "${VAULT_INDEX_KEY_SECRET:-}" ]] || { echo "deploy_owner.sh: VAULT_INDEX_SECRET needs VAULT_INDEX_KEY_SECRET" >&2; exit 2; }
-  env_pairs+=("SPLINTER_VAULT_INDEX=/etc/splinter/vault/index.json")
-  secret_pairs+=("/etc/splinter/vault/index.json=${VAULT_INDEX_SECRET}:latest" "SPLINTER_VAULT_INDEX_KEY=${VAULT_INDEX_KEY_SECRET}:latest")
+private_dir=/etc/splinter/private
+bucket_files=0
+# private_file NAME VARIABLE PATH: VARIABLE names the file, from PRIVATE_BUCKET (NAME_FILE) or a secret mounted at PATH (NAME_SECRET).
+private_file() {
+  local secret_var="$1_SECRET" file_var="$1_FILE"
+  local secret="${!secret_var:-}" file="${!file_var:-}"
+  if [[ -n "$file" ]]; then
+    [[ -z "$secret" ]] || { echo "deploy_owner.sh: give $secret_var or $file_var, not both" >&2; exit 2; }
+    [[ -n "${PRIVATE_BUCKET:-}" ]] || { echo "deploy_owner.sh: $file_var needs PRIVATE_BUCKET" >&2; exit 2; }
+    [[ "$file" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || { echo "deploy_owner.sh: $file_var must be a file name in the bucket" >&2; exit 2; }
+    env_pairs+=("$2=$private_dir/$file")
+    bucket_files=1
+  elif [[ -n "$secret" ]]; then
+    env_pairs+=("$2=$3")
+    secret_pairs+=("$3=${secret}:latest")
+  fi
+}
+private_file FROZEN_MANIFEST SPLINTER_FROZEN_MANIFEST /etc/splinter/frozen/manifest.json
+private_file FROZEN_WITHDRAWN SPLINTER_FROZEN_WITHDRAWN /etc/splinter/frozen-withdrawn/ids.txt
+private_file VAULT_INDEX SPLINTER_VAULT_INDEX /etc/splinter/vault/index.json
+if [[ -n "${VAULT_INDEX_SECRET:-}${VAULT_INDEX_FILE:-}" ]]; then
+  [[ -n "${VAULT_INDEX_KEY_SECRET:-}" ]] || { echo "deploy_owner.sh: a Vault index needs VAULT_INDEX_KEY_SECRET" >&2; exit 2; }
+  secret_pairs+=("SPLINTER_VAULT_INDEX_KEY=${VAULT_INDEX_KEY_SECRET}:latest")
 elif [[ "${VAULT_INDEX:-}" == "none" ]]; then
   env_pairs+=("SPLINTER_VAULT_INDEX=none")
 fi
@@ -111,6 +126,14 @@ cmd=(gcloud run deploy "$SERVICE_NAME"
   --allow-unauthenticated
   --set-env-vars "^|^$(join '|' "${env_pairs[@]}")"
   --set-secrets "$(join ',' "${secret_pairs[@]}")")
+
+if ((bucket_files)); then  # owned by the image's user (core/Dockerfile)
+  cmd+=(--add-volume "name=private-files,type=cloud-storage,bucket=${PRIVATE_BUCKET},readonly=true,mount-options=uid=10001;gid=10001"
+        --add-volume-mount "volume=private-files,mount-path=$private_dir")
+elif [[ -n "${PRIVATE_BUCKET:-}" ]]; then
+  echo "deploy_owner.sh: PRIVATE_BUCKET is set but no _FILE names a file in it" >&2
+  exit 2
+fi
 
 if [[ "${DRY_RUN:-}" == "1" ]]; then
   printf '%q ' "${cmd[@]}"; echo

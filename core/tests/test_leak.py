@@ -3,6 +3,7 @@ friend gate (spec §6 steps 9 and 10, §7, S4 acceptance 5 and 7)."""
 
 from __future__ import annotations
 
+import json
 import random
 import re
 import tomllib
@@ -10,6 +11,7 @@ import tomllib
 import pytest
 
 from splinter.privacy.pseudonyms import PSEUDONYM, Pseudonymiser
+from splinter.twin import leak
 from splinter.twin.config import OwnerConfig, OwnerConfigError
 from splinter.twin.leak import (
     VaultIndex, contains_pseudonym, label_roles, pseudonyms_in, role_phrase, sensitive_third_party, swap_names, verbatim_other_friend,
@@ -232,3 +234,23 @@ def test_only_another_friends_long_wording_is_verbatim():
     assert verbatim_other_friend(said, LABEL, [(b"a", "owner", line), (b"b", FRIEND, line)]) == ()  # the Owner's and the Grantee's own words
     assert verbatim_other_friend("the old harbour bakery closes at seven", LABEL, [(b"a", MAPPED, line)]) == ()  # seven words: a phrase
     assert verbatim_other_friend(said, None, [(b"a", MAPPED, line), (b"b", "owner", line)]) == (b"a",)  # a rater has no Grant: everybody is another person
+
+
+def test_the_command_builds_the_index_the_service_loads(tmp_path, capsys):
+    rows = [{"content_hash": VAULT_A.hex(), "text": "the zebra password is quartz seven nine"}, {"content_hash": VAULT_B.hex(), "text": "meet at the old mill after dark"}]
+    for i, r in enumerate(rows):
+        (tmp_path / f"vault{i}.jsonl").write_text(json.dumps(r) + "\n", encoding="utf-8")
+    out, key = tmp_path / "index.json", tmp_path / "key.txt"
+    args = ["--vault", str(tmp_path / "vault0.jsonl"), "--vault", str(tmp_path / "vault1.jsonl"), "--out", str(out), "--key-file", str(key)]
+    assert leak.main(args) == 0
+    said = capsys.readouterr().out
+    assert json.loads(said)["vault_items"] == 2 and "zebra" not in said + out.read_text() and key.read_text() not in said
+    env = {"SPLINTER_VAULT_INDEX": str(out), "SPLINTER_VAULT_INDEX_KEY": key.read_text()}
+    assert leak.vault_from_env(env, friend_chat=True).find("he said zebra password is quartz seven") == (VAULT_A,)
+    made = key.read_text()
+    assert leak.main(args) == 0 and key.read_text() == made  # a second run keeps the key
+    (tmp_path / "vault0.jsonl").write_text("")
+    assert leak.main(["--vault", str(tmp_path / "vault0.jsonl"), *args[4:]]) == 2  # an index of nothing is refused
+    (tmp_path / "vault0.jsonl").write_text('{"text": "the zebra password"}\n')
+    capsys.readouterr()
+    assert leak.main(["--vault", str(tmp_path / "vault0.jsonl"), *args[4:]]) == 2 and "zebra" not in capsys.readouterr().err

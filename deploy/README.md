@@ -16,7 +16,7 @@ Each step ends with **Done when:**, a check you can run. Do not start the next s
 
 ### Variables the service reads
 
-Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.sh` takes the *name* of each secret, never a value). A path variable names a file mounted from a secret; the file is the secret.
+Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.sh` takes the *name* of each secret, never a value). A path variable names a file mounted from a secret, or, for a file over 64 KiB, from a private bucket (step 14).
 
 | Variable | Needed | Secret? | What it is |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.s
 | `SPLINTER_ALERT_FROM` | with friend chat | not a secret | Sender of the alert mail (budget alerts, and one mail when somebody withdraws), for example `Twin <alerts@your-domain>`, or the literal `none` to run without them on purpose (then no `RESEND_API_KEY`). |
 | `SPLINTER_FROZEN_MANIFEST` | to open friend chat | not a secret (a path; the file is private) | Path of the frozen test-set manifest. Setting it turns friend chat on; unset, every Grantee turn is refused and the Owner chats as before. |
 | `SPLINTER_FROZEN_WITHDRAWN` | after a withdrawal that took sealed messages | not a secret (a path; the file is private) | Path of the ids of sealed test messages that left with a person's consent, written by `store.prune --withdrawn` (`docs/runbooks/withdrawal.md`, section 9). With friend chat on, the service checks at start that every other sealed message is in the database, and stops if one is not. |
-| `SPLINTER_VAULT_INDEX` | with friend chat | not a secret (a path; the file is private) | Path of the keyed hash index of the Vault's wording, or the literal `none` to run without the Vault flag on purpose. |
+| `SPLINTER_VAULT_INDEX` | with friend chat | not a secret (a path; the file is private) | Path of the keyed hash index of the Vault's wording (`python -m splinter.twin.leak` writes it, step 14), or the literal `none` to run without the Vault flag on purpose. |
 | `SPLINTER_VAULT_INDEX_KEY` | with the index | secret | The index's key, hex. |
 | `SPLINTER_SELF_MODEL_BRIEF` | no | not a secret (a path; the file is private) | Path of the Owner's sealed Self-model brief (`python -m splinter.eval.self_model_brief build`, step 11 of `docs/runbooks/freeze-day.md`). Unset, no brief joins the prompt. Set, it needs `SPLINTER_SELF_MODEL_BRIEF_SHA256`; a missing file, a file readable by others or a hash that does not match stops the service. |
 | `SPLINTER_SELF_MODEL_BRIEF_SHA256` | with the brief | not a secret (a hash) | The brief's published sha256 (the freeze addendum's BRIEF_SHA). |
@@ -254,7 +254,23 @@ FROZEN_MANIFEST_SECRET=twin-<short>-frozen VAULT_INDEX_SECRET=twin-<short>-vault
 ALERT_FROM='Twin <alerts@your-domain>' RESEND_API_KEY_SECRET=twin-<short>-resend WEB_ORIGINS=https://<your-web-origin> scripts/deploy_owner.sh
 ```
 
-If somebody from the old chats took their consent back after the freeze, add `FROZEN_WITHDRAWN_SECRET=twin-<short>-withdrawn`, the file of `docs/runbooks/withdrawal.md`, section 9. If the service stops with "sealed test messages ... are not in the store", the messages were cleaned another way since the freeze: import again with the code of freeze day.
+Make the Vault index and its key on the machine that holds the Vault, from every file the ingestion wrote with `--vault-out` (from `core/`; it prints counts only, and a second run keeps the key):
+
+```
+python -m splinter.twin.leak --vault <private>/whatsapp_vault.jsonl --vault <private>/instagram_vault.jsonl --out <private>/vault-index.json --key-file <private>/vault-index.key
+```
+
+**Two of these files will not fit in a secret.** [A secret holds at most 64 KiB](https://docs.cloud.google.com/secret-manager/quotas). With invented data, the manifest of 800 test items takes about 180 to 280 KB and the index of 826 Vault messages 200 to 800 KB, so `gcloud secrets create` will refuse them. Put them in a private Cloud Storage bucket instead, which the service reads through a [read-only mount](https://docs.cloud.google.com/run/docs/configuring/services/cloud-storage-volume-mounts). Neither file holds a message: the manifest holds hashes, and the index holds keyed hashes whose key stays in Secret Manager.
+
+```
+gcloud storage buckets create gs://twin-<short>-private --location=$GCP_REGION --uniform-bucket-level-access --public-access-prevention
+gcloud storage cp <private>/frozen.json <private>/vault-index.json gs://twin-<short>-private/
+gcloud storage buckets add-iam-policy-binding gs://twin-<short>-private --member=serviceAccount:$SERVICE_ACCOUNT --role=roles/storage.objectViewer
+```
+
+Then, in the deploy command above, give `PRIVATE_BUCKET=twin-<short>-private FROZEN_MANIFEST_FILE=frozen.json VAULT_INDEX_FILE=vault-index.json` in place of `FROZEN_MANIFEST_SECRET` and `VAULT_INDEX_SECRET`. The service reads both when it starts, so after changing one, deploy again. [Likely: the flags were read in Google's documentation and in `gcloud` itself; no service has run with them yet.]
+
+If somebody from the old chats took their consent back after the freeze, add `FROZEN_WITHDRAWN_SECRET=twin-<short>-withdrawn` (or `FROZEN_WITHDRAWN_FILE`, from the bucket), the file of `docs/runbooks/withdrawal.md`, section 9. If the service stops with "sealed test messages ... are not in the store", the messages were cleaned another way since the freeze: import again with the code of freeze day.
 
 Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create --adult ...`, only for people who are 18 or over). The Grantee asks for a code on the web app. A stranger who only rates (preregistration H8) gets `create --rating-only --adult`: the same sign-in, the rating page and nothing else (`docs/runbooks/freeze-day.md` step 27).
 
