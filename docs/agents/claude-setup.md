@@ -78,5 +78,5 @@ A connector cannot be switched off for one project: turning it off in a thread a
 - **Setup optimisers:** Claude Code's own `/doctor`, `/context` and `/skill-doctor` do this. Anthropic's `claude-code-setup` and `claude-md-management` plugins overlap with them; `claude-code-templates` is a large third-party catalogue, more outside code than this repository should take in.
 - **OpenAlex connector:** `claude-science` already reads OpenAlex and Crossref; what it needs is network access to `api.openalex.org` and `api.crossref.org`, which the built-in cloud environment refuses.
 - **promptfoo:** a tool for attack tests on the Twin. Whether to use it is a method decision for `research-check`, with #247.
-- **A deep security scan (Anthropic's Claude Security plugin):** worth one run before friends use the live Twin.
+- **A deep security scan (Anthropic's Claude Security plugin):** one run, just before friends use the live Twin (Owner, 2027-01-02). Tracked in #272; not run yet.
 - **Supabase's own plugin:** overlaps with the access tests in `core/tests/` and the connector's advisers.
