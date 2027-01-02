@@ -159,6 +159,16 @@ def test_a_declared_oversize_body_is_413_before_authentication_and_before_a_byte
     assert r.status_code == 413
 
 
+def test_a_body_of_exactly_64_kib_reaches_the_route():
+    """The service's own limit, where the README's smoke test sends 70,000 bytes: 65,536 pass and are judged by the route, 65,537 do not."""
+    assert MAX_BODY_BYTES == 65_536
+    for size, status in ((MAX_BODY_BYTES - 1, 422), (MAX_BODY_BYTES, 422), (MAX_BODY_BYTES + 1, 413)):
+        body = b'{"message": "' + b"x" * (size - 15) + b'"}'
+        assert len(body) == size
+        r = TestClient(APP).post("/v1/ask", content=body, headers=bearer() | {"Content-Type": "application/json"})
+        assert r.status_code == status, size
+
+
 def test_a_streamed_oversize_body_with_no_declared_length_is_413_too():
     def chunks():
         for _ in range(MAX_BODY_BYTES // 1024 + 8):
