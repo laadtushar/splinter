@@ -2094,6 +2094,13 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - REFUSED before anything is sent: an export in which messages of the last import are missing or changed, because the Records are written whole from it. `--max-changed N` accepts N of them.
 - NOT DONE: finding a label after the names list changed (the private script's `--renamed`): those messages count as changed. This Owner's stored messages were labelled by the private script and have no such file, so that script stays their route until the freeze.
 
+## 2026-12-31: which Claude plugins and connectors this project uses
+
+- DECIDED (drafter's; open to the Owner): of the 37 plugins on the account, `supermatt`, `modularity` and `claude-science` stay on here and 34 are turned off for this repository. The connectors a session may use, and what may go to each, are listed in `docs/agents/claude-setup.md`. Nothing is removed from the account.
+- MEASURED [Certain: run on Claude Code 2.1.358]: the repository's file alone changes nothing in a project's cloud thread (37 plugins, 276 skills). Copied to the user's settings by a setup script, it leaves 3 plugins and 81 skills.
+- LIMIT [Certain: read in Claude's documentation]: a connector cannot be switched off for one project, so that list is a rule and not a lock.
+- DONE: the Owner approved a cloud environment with that setup script. NOT DONE: selecting it for the project, and a check in a new thread.
+
 ## 2026-12-31: second modularity review of the built code
 
 Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; the counts of stored messages are marked.
@@ -2112,3 +2119,11 @@ Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; 
 - RULE, in the runbook: after the freeze, messages are imported only with the code of freeze day, whose two commits go in the private note.
 - LIMITS [Certain: read]: a first load into an empty store cannot tell that an item is missing, so there the embedding job and the service catch it. The voice export from two files (not the database) checks the style items only, as before. The service reads the ids as the Owner, once, before anybody has signed in; it reads no text.
 - UNCHANGED: the study plan, how ids are made and every stored message.
+
+## 2027-01-02: the academic-research-skills plugin, for a practice peer review
+
+- DECIDED (Owner): install the whole plugin and use the part that fits. Drafter's reading, open to the Owner: that part is `academic-paper-reviewer`, on a finished draft; `claude-science` keeps literature and reference checks, and the study plan wins over the plugin's pipeline. A practice review by a model is a check on the draft, not evidence for the paper.
+- BUILT [Certain: run in a project cloud thread]: `scripts/claude_setup.sh` installs it at a fixed commit (v3.24.7) and turns off the plugins the repository marks false: 39 plugins and 304 skills became 6 and 128.
+- READ [Certain]: its two automatic scripts. Neither sends data out with the version check turned off, and ordinary edits and commands pass. After a review it looks up the suggested papers' titles at four public indexes.
+- LIMIT: its licence is non-commercial, so it stays out of this repository and out of any hosted service.
+- NOT DONE: no review has been run, and the cloud environment still has to be selected for the project.
