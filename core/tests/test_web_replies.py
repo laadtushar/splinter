@@ -6,6 +6,7 @@ answers and the names are invented."""
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import json
 import os
@@ -21,15 +22,16 @@ pytest.importorskip("jwt", reason="the HTTP tests need the `serve` extra: pip in
 import psycopg  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
+from splinter import twin  # noqa: E402
 from splinter.twin.app import create_app  # noqa: E402
 from splinter.twin.auth import AuthUnavailable, TokenVerifier  # noqa: E402
-from splinter.twin.grantadmin import GrantAdminService  # noqa: E402
+from splinter.twin.grantadmin import _INVALID, GrantAdminService  # noqa: E402
 from splinter.twin.leak import VaultIndex  # noqa: E402
 from splinter.twin.ratelimit import IpRateLimiter  # noqa: E402
-from splinter.twin.rating import RatingService  # noqa: E402
+from splinter.twin.rating import _REFUSED, RatingService  # noqa: E402
 from splinter.twin.review import ReviewService  # noqa: E402
 
-from test_friend_gate import GRANT, GRANT_2, chat, post, seed, service  # noqa: E402
+from test_friend_gate import GRANT, GRANT_2, STRANGER, chat, post, seed, service  # noqa: E402
 from test_owner_grants import world as grants_world  # noqa: E402,F401
 from test_rating_site import G0, G1, G_NONE, load_topic, trials, world as rating_world  # noqa: E402,F401
 from test_review_queue import BANK, STEPPED  # noqa: E402
@@ -104,6 +106,10 @@ def collect_grants(out: Collected, db_url):
     out.add("grants_list", owner(c, "/v1/grants/list"))
     out.add("grants_facets", owner(c, "/v1/grants/facets", {"grant_id": GRANT, "facet_ids": ["general"]}))
     out.add("error_already_revoked", owner(c, "/v1/grants/revoke", {"grant_id": GRANT_2}), 409)
+    out.add("error_grant_revoked", owner(c, "/v1/grants/facets", {"grant_id": GRANT_2, "facet_ids": ["general"]}), 409)
+    out.add("error_grant_not_found", owner(c, "/v1/grants/revoke", {"grant_id": str(uuid.uuid4())}), 404)
+    out.add("error_empty_facets", owner(c, "/v1/grants/facets", {"grant_id": GRANT, "facet_ids": []}), 422)
+    out.add("error_unknown_facet", owner(c, "/v1/grants/facets", {"grant_id": GRANT, "facet_ids": ["nonesuch"]}), 422)
     out.add("error_vault_facet", owner(c, "/v1/grants/facets", {"grant_id": GRANT, "facet_ids": ["vault"]}), 422)
 
 
@@ -123,7 +129,9 @@ def collect_ask(out: Collected, db_url):
     out.add("error_grant_inactive", post(c, ask, grant=str(uuid.uuid4())), 403)
     out.add("error_friend_chat_closed", post(app(db_url, frozen=False), ask), 403)
     out.add("error_turn_not_found", post(c, {"turn_id": str(uuid.uuid4()), "thumb": "up"}, "/v1/feedback"), 404)
+    out.add("error_conversation_not_found", post(c, ask | {"conversation_id": str(uuid.uuid4())}), 404)
     out.add("error_invalid_request", post(c, {}), 422)
+    out.add("error_payload_too_large", post(c, ask | {"message": "x" * 70_000}), 413)
     out.add("error_upstream_unavailable", owner(app(db_url, FakeAnthropic(gen="not json")), "/v1/ask", ask), 502)
 
     limited = app(db_url, limiter=IpRateLimiter(per_minute=1, burst=1, trusted_hops=1))
@@ -166,6 +174,40 @@ def collect_review(out: Collected, db_url):
     out.add("error_vignettes_unavailable", owner(app(db_url, bank=None), "/v1/review/vignette"), 404)
 
 
+def collect_review_refusals(out: Collected, db_url):
+    """On a database of their own, so that the queue's examples stay as they are."""
+    seed(db_url)
+    c = app(db_url, FakeAnthropic(gen=lambda kw: contract(f"{STRANGER} told me so" if kw["model"] == STEPPED else "haan pakka")))
+
+    def turn(message):
+        return owner(c, "/v1/ask", {"conversation_id": None, "message": message}).json()["turn_id"]
+
+    def rewrite(text, tag="style"):
+        return owner(c, "/v1/review/rewrite", {"turn_id": first, "text": text, "tag": tag})
+
+    first, second = turn("kal milte hain?"), turn("aur?")
+    with psycopg.connect(db_url, autocommit=True) as conn:  # another request is making the second reply
+        conn.execute("insert into twin.candidate (twin_turn_id, owner_id, source, status) values (%s, %s, 'alternative', 'pending')", [second, OWNER_A])
+    out.add("error_pair_pending", owner(c, "/v1/review/pair", {"turn_id": second}), 409)
+    out.add("error_pair_not_ready", owner(c, "/v1/review/pick", {"turn_id": second, "position": 0}), 409)
+    out.add("error_pair_unavailable", owner(c, "/v1/review/pair", {"turn_id": first}), 409)  # its second reply names somebody
+    out.add("error_no_change", rewrite("haan pakka"), 422)
+    out.add("error_contains_name", rewrite(f"{neutral_config().name_list[0]} lives by the pier", "fact"), 422)
+    assert rewrite("haan zaroor").status_code == 200
+    out.add("error_already_reviewed", rewrite("nahi"), 409)
+    out.add("error_unknown_vignette", owner(c, "/v1/review/decision", {"vignette_id": "nonesuch", "choice": "a"}), 422)
+    unsampled = TestClient(create_app(svc := service(db_url, FakeAnthropic(), cfg=neutral_config()),
+                                      verifier=TokenVerifier(legacy_secret=JWT_SECRET), review=ReviewService(svc, pair_rate=0.0)))
+    out.add("error_not_sampled", owner(unsampled, "/v1/review/pair", {"turn_id": turn("phir?")}), 422)
+
+    spent = app(db_url, cfg=dataclasses.replace(neutral_config(), conversation_ceiling_usd=0.0001))
+    ask = {"conversation_id": None, "message": "chalo"}
+    owner(spent, "/v1/ask", ask | {"conversation_id": owner(spent, "/v1/ask", ask).json()["conversation_id"]})
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        paused = conn.execute("select id::text from twin.twin_turn where guard_outcome = 'paused'").fetchone()[0]
+    out.add("error_turn_not_ratable", post(c, {"turn_id": paused, "thumb": "up"}, "/v1/feedback", grant=None), 422)
+
+
 def collect_rating(out: Collected, db_url, world, tmp_path):
     c = app(db_url)
 
@@ -176,10 +218,18 @@ def collect_rating(out: Collected, db_url, world, tmp_path):
         return rate("agree", grant, {"version": rate("next", grant).json()["notice"]["version"]})
 
     scales = {"texting_frequency": 4, "ai_familiarity": 6}
+    pool = {"id": "g1-p001", "ranking": ["o1", "o2", "o3", "o4"]}
     out.add("rating_notice", rate("next", G1))
+    out.add("error_notice_first", rate("answer", G1, pool), 409)
     out.add("rating_covariates", agree(G1))
+    out.add("error_covariates_first", rate("answer", G1, pool), 409)
     out.add("rating_item_pool", rate("covariates", G1, scales))
+    out.add("error_already_answered", rate("covariates", G1, scales), 409)
+    out.add("error_out_of_order", rate("answer", G1, pool | {"id": "g1-p002"}), 409)
+    out.add("error_not_found", rate("answer", G1, pool | {"id": "g0-p001"}), 404)
+    out.add("error_invalid", rate("answer", G1, pool | {"ranking": ["o1"]}), 422)
     out.add("rating_not_assigned", agree(G_NONE))
+    out.add("error_not_assigned", rate("answer", G_NONE, pool), 404)
 
     agree(G0)
     assert rate("covariates", G0, scales).status_code == 200
@@ -195,8 +245,10 @@ def collect_rating(out: Collected, db_url, world, tmp_path):
         state = rate("answer", G_NONE, {"id": iid, "choice": "left", "confidence": 3})
         if n == 0:
             out.add("rating_seen", state)
+            out.add("error_seen_first", rate("answer", G_NONE, {"id": ids[1], "choice": "left", "confidence": 3}), 409)
         state = rate("seen", G_NONE, {"id": iid, "seen": "no"})
     out.add("rating_closing", state)
+    out.add("error_rating_only", owner(c, "/v1/grants/facets", {"grant_id": G_NONE, "facet_ids": ["general"]}), 422)
     out.add("rating_done", rate("closing", G_NONE, {"looked_up": False}))
     with psycopg.connect(db_url, autocommit=True) as conn:  # the ratings are released: nothing more is saved
         conn.execute("insert into twin.rating_release (owner_id, analysis_commit) values (%s, repeat('a', 40))", [OWNER_A])
@@ -210,6 +262,7 @@ def test_the_web_apps_example_replies_are_what_the_service_says(grants_world, pg
     collect_grants(out, grants_world)
     collect_ask(out, pg_server.new_database())
     collect_review(out, pg_server.new_database())
+    collect_review_refusals(out, pg_server.new_database())
     # Set up only now: its raters' Grants are in the same database, and the Grant list above must not hold them.
     world = request.getfixturevalue("rating_world")
     collect_rating(out, grants_world, world, tmp_path)
@@ -220,3 +273,26 @@ def test_the_web_apps_example_replies_are_what_the_service_says(grants_world, pg
     old = REPLIES.read_text(encoding="utf-8") if REPLIES.exists() else ""
     assert text == old, (f"The service's replies differ from web/__tests__/service-replies.json: run this test with {RENEW}=1, "
                          "then run the web type check and tests.")
+
+
+NEVER_SENT = {"position"}  # `app.py` has refused the position as `invalid_request` before the review service can
+CARRIERS = {"_error", "ReviewConflict", "ReviewInvalid", "GrantAdminConflict", "GrantAdminInvalid", "RatingRefused"}
+
+
+def refusal_reasons() -> set[str]:
+    """Every reason the service's code can put in `{"error": ...}`: the strings written out where a refusal is made, and the
+    two tables that hold the reasons the database gives."""
+    found = set(_REFUSED) | set(_INVALID.values())
+    for path in Path(twin.__file__).parent.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) in CARRIERS:
+                found |= {a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)}
+            elif isinstance(node, ast.Dict):
+                found |= {v.value for k, v in zip(node.keys, node.values)
+                          if isinstance(k, ast.Constant) and k.value == "error" and isinstance(v, ast.Constant)}
+    return found - NEVER_SENT
+
+
+def test_every_reason_for_a_refusal_has_an_example():
+    examples = {v["body"]["error"] for v in json.loads(REPLIES.read_text(encoding="utf-8")).values() if "error" in v["body"]}
+    assert examples == refusal_reasons(), "add the missing reason to a `collect_` function above, then renew the file"
