@@ -107,7 +107,7 @@ What a pack does not change:
 
 ## What you write yourself
 
-- **Consent and ethics.** An agreement with every person whose messages you use, an ethics opinion, a data protection assessment, the notices. `docs/research/legal-pii.md`, `docs/research/ethics-review-routes.md`, `docs/ethics/README.md`.
+- **Consent and ethics.** An agreement with every person whose messages you use, an independent ethics opinion (this study has none; two comparable studies report ethics approval), a data protection assessment, the notices. `docs/research/legal-pii.md`, `docs/research/ethics-review-routes.md`, `docs/ethics/README.md`.
 - **A private place for the data**, with the exclusion file (`ingestion/chat_exclusions.py`) and a record of who agreed to what.
 - **The questions.** Decision questions (200 kept for the test, 60 with reasons for training), 60 opinion prompts, the interviewer's brief, the attitude items, and the questions about the past. Ours are about one person's life, so they are not published. Their number and kinds are in `docs/research/preregistration-draft.md`; the questionnaires we did not write are named there with their sources.
 - **The list of names** that the privacy step cannot know. Run the import command with `--propose-names names.md` in place of `--out` and `--vault-out`, tick each real person in the file, and import with `--names names.md`. It needs a name model: `uv pip install -e '.[names]'` in `core/`, downloaded once. To see which code each person was given, run it with `--codes-out codes.jsonl` in the same way. Both files hold real names: keep them in your private place.

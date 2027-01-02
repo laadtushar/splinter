@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 900" width="1240" height="900" role="img" aria-labelledby="ti">
+<title id="ti">Splinter: import, storage, the live Twin and the study Twin</title>
+<style>text{font-family:Helvetica,Arial,sans-serif;fill:#222}.h{font-size:23px;font-weight:700}.t{font-size:20px;font-weight:700;text-anchor:middle}.s{font-size:17px;fill:#444;text-anchor:middle}.l{font-size:16px;fill:#444}.b{fill:#fff;stroke:#a9a99c;stroke-width:2}.hi{fill:#e4eef9;stroke:#2a72d4;stroke-width:3}.lane{fill:#f6f6f2;stroke:none}.a{fill:none;stroke:#77776c;stroke-width:2}</style>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#77776c"/></marker></defs>
+<rect width="1240" height="900" fill="#fff"/>
+<text class="h" x="40" y="48">Every Record is pseudonymised, and a friend's request is Grant-checked, before the Twin sees it</text>
+<rect class="b " x="40" y="90" width="340" height="112" rx="12"/>
+<text class="t" x="210.0" y="126.0">Exports</text>
+<text class="s" x="210.0" y="152.0">chats, posts, documents, calls</text>
+<text class="s" x="210.0" y="176.0">raw files stay private</text>
+<rect class="b " x="450" y="90" width="340" height="112" rx="12"/>
+<text class="t" x="620.0" y="126.0">Import</text>
+<text class="s" x="620.0" y="152.0">consent gate, exclusions</text>
+<text class="s" x="620.0" y="176.0">names replaced by Pseudonyms</text>
+<rect class="b " x="860" y="90" width="340" height="112" rx="12"/>
+<text class="t" x="1030.0" y="126.0">Record store</text>
+<text class="s" x="1030.0" y="152.0">every Record dated</text>
+<text class="s" x="1030.0" y="176.0">row-level security</text>
+<polyline class="a" points="380,146 446,146"  marker-end="url(#m)"/>
+<polyline class="a" points="790,146 856,146"  marker-end="url(#m)"/>
+<rect class="b " x="450" y="262" width="340" height="112" rx="12"/>
+<text class="t" x="620.0" y="298.0">Vault</text>
+<text class="s" x="620.0" y="324.0">the Owner's sensitive messages</text>
+<text class="s" x="620.0" y="348.0">pseudonymised, never served</text>
+<polyline class="a" points="620,202 620,258"  marker-end="url(#m)"/>
+<rect class="b " x="40" y="262" width="340" height="112" rx="12"/>
+<text class="t" x="210.0" y="298.0">Pseudonym key</text>
+<text class="s" x="210.0" y="324.0">kept apart from the data</text>
+<text class="s" x="210.0" y="348.0">never in the database</text>
+<polyline class="a" points="210,262 210,232 500,232 500,206" stroke-dasharray="7 6" marker-end="url(#m)"/>
+<rect class="b " x="860" y="262" width="340" height="112" rx="12"/>
+<text class="t" x="1030.0" y="298.0">Retrieval</text>
+<text class="s" x="1030.0" y="324.0">Grant applied before ranking</text>
+<text class="s" x="1030.0" y="348.0">As-of date filter</text>
+<polyline class="a" points="1030,202 1030,258"  marker-end="url(#m)"/>
+<rect class="lane" x="20" y="424" width="1200" height="184" rx="14"/><rect class="lane" x="20" y="632" width="1200" height="234" rx="14"/>
+<text class="l" x="40" y="452" text-anchor="start">LIVE: what friends chat with (arm A3o)</text>
+<text class="l" x="40" y="660" text-anchor="start">STUDY: what the primary tests measure (arm A3), offline</text>
+<rect class="b " x="40" y="474" width="340" height="112" rx="12"/>
+<text class="t" x="210.0" y="510.0">Friend with a Grant</text>
+<text class="s" x="210.0" y="536.0">told it is an AI</text>
+<text class="s" x="210.0" y="560.0">can withdraw with a button</text>
+<rect class="b hi" x="450" y="474" width="340" height="112" rx="12"/>
+<text class="t" x="620.0" y="510.0">Live Twin</text>
+<text class="s" x="620.0" y="536.0">large commercial model</text>
+<text class="s" x="620.0" y="560.0">claim check and leak flags</text>
+<polyline class="a" points="380,530 446,530"  marker-end="url(#m)"/>
+<text class="l" x="413" y="518" text-anchor="middle">asks</text>
+<polyline class="a" points="1030,374 1030,530 794,530"  marker-end="url(#m)"/>
+<text class="l" x="1016" y="412" text-anchor="end">evidence inside the Grant</text>
+<rect class="b " x="40" y="690" width="340" height="140" rx="12"/>
+<text class="t" x="210.0" y="728.0">Training</text>
+<text class="s" x="210.0" y="754.0">the Owner's messages before T</text>
+<text class="s" x="210.0" y="778.0">that every Grant may see</text>
+<text class="s" x="210.0" y="802.0">style adapter only</text>
+<rect class="b hi" x="450" y="690" width="340" height="140" rx="12"/>
+<text class="t" x="620.0" y="740.0">Study Twin</text>
+<text class="s" x="620.0" y="766.0">4B open model + style adapter</text>
+<text class="s" x="620.0" y="790.0">no claim check</text>
+<rect class="b " x="860" y="690" width="340" height="140" rx="12"/>
+<text class="t" x="1030.0" y="740.0">Frozen tests</text>
+<text class="s" x="1030.0" y="766.0">friends, strangers and the Owner</text>
+<text class="s" x="1030.0" y="790.0">judge the replies</text>
+<polyline class="a" points="380,760 446,760"  marker-end="url(#m)"/>
+<polyline class="a" points="790,760 856,760"  marker-end="url(#m)"/>
+<polyline class="a" points="1090,374 1090,650 620,650 620,686"  marker-end="url(#m)"/>
+<text class="l" x="1104" y="412" text-anchor="start">evidence up to T</text>
+</svg>
