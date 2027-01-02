@@ -111,7 +111,7 @@ def test_the_load_command_refuses_a_stored_chat_under_another_name_and_loads_not
         path = tmp_path / "records.jsonl"
         path.write_text("".join(json.dumps({**asdict(r), "event_date": r.event_date.isoformat(), "content_hash": r.content_hash.hex()}) + "\n"
                                 for r in records), encoding="utf-8")
-        code = load_main(["--records", str(path), "--owner-id", OWNER_A])
+        code = load_main(["--records", str(path), "--owner-id", OWNER_A, "--before-freeze"])
         return code, capsys.readouterr()
 
     stored = [make_record(n, thread="Person-aaaaaaaa") for n in range(10)]
@@ -132,7 +132,7 @@ def test_the_load_command_refuses_work_calls_in_the_facet_every_grant_holds(conn
     path = tmp_path / "records.jsonl"
     path.write_text("".join(json.dumps({**asdict(r), "source_kind": kind, "event_date": r.event_date.isoformat(), "content_hash": r.content_hash.hex()}) + "\n"
                             for r, kind in ((make_record(1), "whatsapp"), (make_record(2, thread="Person-bbbbbbbb"), "call"))), encoding="utf-8")
-    argv = ["--records", str(path), "--owner-id", OWNER_A]
+    argv = ["--records", str(path), "--owner-id", OWNER_A, "--before-freeze"]
     assert load_main(argv) == 2 and "never join 'general'" in capsys.readouterr().err
     assert conn.execute("select count(*) from records.record").fetchone()[0] == 0
     assert load_main([*argv, "--facet", "work"]) == 0
@@ -161,7 +161,7 @@ def test_prune_takes_out_what_the_files_no_longer_hold_and_no_text_of_it_stays(c
         return ["--records", str(path)]
 
     def prune(*argv):
-        code = prune_main([*argv, "--owner-id", OWNER_A])
+        code = prune_main([*argv, "--owner-id", OWNER_A, "--before-freeze"])
         out = capsys.readouterr()
         return code, json.loads(out.out) if out.out else out.err
 

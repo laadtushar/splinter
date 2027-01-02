@@ -26,6 +26,7 @@
 #   RESEND_API_KEY_SECRET       secret holding the Resend key -> RESEND_API_KEY (give it with ALERT_FROM, not with `none`)
 #   FROZEN_MANIFEST_SECRET      secret holding the frozen test-set manifest; mounted as a file -> SPLINTER_FROZEN_MANIFEST.
 #                               Setting it turns friend chat on; the service then also needs the Vault index and the alert settings
+#   FROZEN_WITHDRAWN_SECRET     secret holding the ids of sealed messages that left with a person's consent -> SPLINTER_FROZEN_WITHDRAWN
 #   VAULT_INDEX_SECRET          secret holding the Vault wording index file -> SPLINTER_VAULT_INDEX (mounted as a file)
 #   VAULT_INDEX_KEY_SECRET      secret holding that index's hex key -> SPLINTER_VAULT_INDEX_KEY
 #   VAULT_INDEX=none            run without the Vault flag on purpose (instead of the two secrets above)
@@ -73,6 +74,10 @@ fi
 if [[ -n "${FROZEN_MANIFEST_SECRET:-}" ]]; then
   env_pairs+=("SPLINTER_FROZEN_MANIFEST=/etc/splinter/frozen/manifest.json")
   secret_pairs+=("/etc/splinter/frozen/manifest.json=${FROZEN_MANIFEST_SECRET}:latest")
+fi
+if [[ -n "${FROZEN_WITHDRAWN_SECRET:-}" ]]; then
+  env_pairs+=("SPLINTER_FROZEN_WITHDRAWN=/etc/splinter/frozen-withdrawn/ids.txt")
+  secret_pairs+=("/etc/splinter/frozen-withdrawn/ids.txt=${FROZEN_WITHDRAWN_SECRET}:latest")
 fi
 if [[ -n "${VAULT_INDEX_SECRET:-}" ]]; then
   [[ -n "${VAULT_INDEX_KEY_SECRET:-}" ]] || { echo "deploy_owner.sh: VAULT_INDEX_SECRET needs VAULT_INDEX_KEY_SECRET" >&2; exit 2; }

@@ -649,6 +649,7 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
 
     from ..store.database import Database
     from ..store.embedding import embedder_for
+    from ..store.sealed import owner_at_start, refuse_missing_from_store
     from ..twin.ask import AskService
     from ..twin.brief import brief_from_env
     from ..twin.claimcheck import HaikuClaimChecker, HaikuClaimExtractor, HaikuSensitiveChecker
@@ -667,6 +668,9 @@ def _build_service(owner_id: str, frozen, *, evaluation_caller=None, generator=N
         from ..store.evaluation import EvaluationDatabase
 
         database = EvaluationDatabase(os.environ["DATABASE_URL"], caller=evaluation_caller)
+    if frozen is not None:
+        with database.session() as conn:
+            refuse_missing_from_store(conn, config.owner_id, frozen, caller=evaluation_caller or owner_at_start(config.owner_id))
     return AskService(config=config, database=database, embedder=embedder_for(config),
                       expander=HaikuQueryExpander(client, templates.get(config.owner_id, "expand").text), templates=templates,
                       generator=generator or ClaudeGenerator(client, model=config.generation_model),

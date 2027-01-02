@@ -2100,3 +2100,30 @@ The Owner asked for more questions to answer, for every decision to rest on the 
 - MEASURED [Certain: run on Claude Code 2.1.358]: the repository's file alone changes nothing in a project's cloud thread (37 plugins, 276 skills). Copied to the user's settings by a setup script, it leaves 3 plugins and 81 skills.
 - LIMIT [Certain: read in Claude's documentation]: a connector cannot be switched off for one project, so that list is a rule and not a lock.
 - DONE: the Owner approved a cloud environment with that setup script. NOT DONE: selecting it for the project, and a check in a new thread.
+
+## 2026-12-31: second modularity review of the built code
+
+Report: `docs/modularity-review/2026-12-31/`. The tests used invented messages; the counts of stored messages are marked.
+
+- FOUND [Certain: test on a real Postgres]: a message's id is a hash of its cleaned text, so one more name on the list to hide gives it a new id. A sealed test item imported again that way is no longer blocked: the Twin's word search found it when it stood alone in its exchange, and `load_records` returned it even beside a blocked neighbour. No test set is sealed yet, so nothing is affected today.
+- COUNTED on the stored messages [Certain]: five of the six rewrites since 2026-12-23 changed ids. Of 33,762 ids stored that morning, 854 (2.5%) are gone, some because the message itself went; 456 ids are new.
+- FOUND [Certain: read]: voice training and the draw of the memory questions refuse to run when a sealed item is missing from the messages. The loader, `store.prune`, the embedding job and the live service do not look.
+- FOUND [Certain: read; 43 tests run by hand, all pass]: the private import script holds rules the public command lacks (a person's withdrawal, a new name with no consent), and no job runs its tests when the public code changes.
+- RECOMMENDED, not built: run those tests automatically before the December imports; before freeze day, one shared check that every sealed item is still there, and a rule that later imports use the freeze-day code. An id that does not depend on cleaning waits for a second Owner.
+
+## 2026-12-31: nothing runs while a sealed test message is missing
+
+- BUILT [Certain: tests on a real Postgres, invented messages]: `store/sealed.py`, the check the second modularity review asked for. The loader, `store.prune`, the embedding job, the replays, both training exports from the database and the live service (at start) refuse to run when a sealed test item or a neighbour in its exchange is missing. A message cleaned another way gets a new id, so its old id is missing and the change shows before the Twin can find it.
+- CHANGED: `store.load` and `store.prune` now need `--frozen` with `--expect-sha256`, or `--before-freeze`, as the embedding job already did. The embedding job now needs the sha256 with `--frozen`.
+- ALLOWED, one case: `prune --withdrawn PERSON` lets go the sealed messages that person wrote and keeps their ids in a private file (`SPLINTER_FROZEN_WITHDRAWN`). The Owner's own words never qualify, so a style item always has to be there. The scorers still do not drop items built from that conversation (issue 251).
+- RULE, in the runbook: after the freeze, messages are imported only with the code of freeze day, whose two commits go in the private note.
+- LIMITS [Certain: read]: a first load into an empty store cannot tell that an item is missing, so there the embedding job and the service catch it. The voice export from two files (not the database) checks the style items only, as before. The service reads the ids as the Owner, once, before anybody has signed in; it reads no text.
+- UNCHANGED: the study plan, how ids are made and every stored message.
+
+## 2027-01-02: the academic-research-skills plugin, for a practice peer review
+
+- DECIDED (Owner): install the whole plugin and use the part that fits. Drafter's reading, open to the Owner: that part is `academic-paper-reviewer`, on a finished draft; `claude-science` keeps literature and reference checks, and the study plan wins over the plugin's pipeline. A practice review by a model is a check on the draft, not evidence for the paper.
+- BUILT [Certain: run in a project cloud thread]: `scripts/claude_setup.sh` installs it at a fixed commit (v3.24.7) and turns off the plugins the repository marks false: 39 plugins and 304 skills became 6 and 128.
+- READ [Certain]: its two automatic scripts. Neither sends data out with the version check turned off, and ordinary edits and commands pass. After a review it looks up the suggested papers' titles at four public indexes.
+- LIMIT: its licence is non-commercial, so it stays out of this repository and out of any hosted service.
+- NOT DONE: no review has been run, and the cloud environment still has to be selected for the project.

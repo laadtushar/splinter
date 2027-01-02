@@ -277,18 +277,16 @@ def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder
     import sys
 
     from ..twin.config import OwnerConfig
+    from .sealed import FreezeError, add_frozen_args, frozen_from, refuse_missing_from_store
 
     ap = argparse.ArgumentParser(prog="splinter.store.embedding", description="embed or re-embed one Owner's index with the configured model")
     ap.add_argument("--owner-id", required=True)
-    ap.add_argument("--frozen", help="the frozen test-set manifest (required for friend mode)")
-    ap.add_argument("--before-freeze", action="store_true", help="state that no test set is frozen yet: every unit is embedded")
-    ap.add_argument("--expect-sha256", help="the manifest sha256 published in the freeze addendum: the manifest is refused unless it hashes to this")
+    add_frozen_args(ap)  # friend mode needs the manifest; without a test set every unit is embedded
     ap.add_argument("--mode", choices=("owner", "friend"), default="owner")
     ap.add_argument("--selection-report", help="the S9 selection report (retrieval_selection.json): refuse unless the config's model and revision are its winner's")
     ap.add_argument("--check-pin", action="store_true", help="only check the config's pin against --selection-report (no database, no model); exit 0 if it matches")
     ap.add_argument("--swap", action="store_true", help="after embedding, make the staged vectors live (refused if incomplete)")
     args = ap.parse_args(argv)
-    from ..eval.frozen import FreezeError, load_verified
 
     config = OwnerConfig.load(args.owner_id)
     try:
@@ -301,18 +299,11 @@ def main(argv: Sequence[str] | None = None, *, embedder_factory=default_embedder
             if args.check_pin:
                 print(json.dumps({"pin": "matches", "model": model, "revision": revision}, sort_keys=True))
                 return 0
-        if args.expect_sha256 and not args.frozen:
-            raise FreezeError("--expect-sha256 needs --frozen")
-        if bool(args.frozen) == args.before_freeze:
-            raise FreezeError("give --frozen MANIFEST --expect-sha256 SHA, or --before-freeze if no test set is frozen yet (one of them, not both)")
-        try:
-            frozen = (load_verified(args.frozen, args.expect_sha256).frozen if args.expect_sha256
-                      else FrozenTestSet.load(args.frozen) if args.frozen else None)
-        except (OSError, ValueError, KeyError) as e:
-            raise FreezeError(f"the frozen manifest cannot be loaded ({type(e).__name__})") from None
+        frozen = frozen_from(args)
         import psycopg  # only past --check-pin, which needs no database (the core CI job has no driver)
 
         with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
+            refuse_missing_from_store(conn, config.owner_id, frozen)
             out = reembed(conn, config, embedder_factory=embedder_factory, frozen=frozen, mode=args.mode, swap=args.swap)
     except (IncompleteReembed, FreezeNotLoaded, ApiEmbeddingsRefused, FreezeError, PinMismatch, UnpinnedEmbeddingModel) as e:
         print(f"error: {e}", file=sys.stderr)

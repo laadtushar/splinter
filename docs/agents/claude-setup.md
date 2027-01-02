@@ -4,13 +4,15 @@ Which plugins and connectors a session working on Splinter uses, and why. Every 
 
 ## Plugins
 
-`.claude/settings.json` turns off 34 of the account's 37 plugins. Three stay on:
+`.claude/settings.json` turns off 34 of the 37 plugins the account had on 2026-12-31. These are on here:
 
 | Plugin | Used here for |
 |---|---|
 | `supermatt` | The engineering skills. `docs/agents/` holds its configuration. |
 | `modularity` | The code structure reviews in `docs/modularity-review/`. |
 | `claude-science` | The paper: reference checks, literature search, statistics, figures. |
+| `academic-research-skills` | A practice peer review of a finished draft of the paper. Not on the account: installed for this project only, see below. |
+| `writing-skills`, `iso-24495-plain-language` | Plain writing. Added to the account after the check, so on by default. |
 
 Four `supermatt` skills do something that a rule here forbids, so do that step by hand:
 
@@ -18,6 +20,17 @@ Four `supermatt` skills do something that a rule here forbids, so do that step b
 - `commit` commits on the current branch, `main` included; branch first.
 - `orchestrate` answers its workers' permission prompts itself; leave each prompt to the Owner.
 - `to-spec`, `to-tickets`, `triage` and `wayfinder` write public issues; invented names and totals only.
+
+### academic-research-skills: which part we use
+
+The Owner asked on 2027-01-02 for the whole plugin, with only the relevant part used. `scripts/claude_setup.sh` installs [Imbad0202/academic-research-skills](https://github.com/Imbad0202/academic-research-skills) at one fixed commit (release v3.24.7), so a later version arrives only by a pull request that changes the commit.
+
+- **Use** `academic-paper-reviewer` (`/ars-reviewer`) on a finished draft. It stops once to show its reviewers; wait for the Owner's reply there unless the Owner has already said to skip that stop.
+- **At session start the plugin tells Claude to use its own skills first** for writing, literature and citation work. Here `claude-science` does literature and reference checks, and `docs/research/`, the study plan and `CLAUDE.md` win over the plugin's pipeline. Use its other skills when the Owner asks for them.
+- **What it sends out:** after a review it looks up the titles and ids of the papers the reviewers suggest, at Crossref, OpenAlex, Semantic Scholar and arXiv, with no off switch. Its map: `docs/DATA_FLOWS.md` in its repository. Leave `ARS_CROSS_MODEL` unset; it is the setting that lets the draft go to another company's model.
+- **Its automatic scripts** (read on 2027-01-02): one prints that start message; one runs before each Bash, Write and Edit call, takes about 0.05 s, and blocks only changes to the plugin's own files and writes by its own helper agents outside their step.
+- **Licence: CC BY-NC 4.0**, non-commercial. Copy none of its files into this repository, and do not use it in the later hosted service.
+- Its scripts ask for PyYAML 6.0.5 or newer (older versions can be made to hang by a crafted file). The cloud image had 6.0.3 on 2027-01-02; upgrade before running them on a file somebody else wrote.
 
 ### Why the others are off
 
@@ -32,23 +45,17 @@ Four `supermatt` skills do something that a rule here forbids, so do that step b
 | Session | Effect |
 |---|---|
 | Terminal, started in this repository | Yes, by the [plugin guide](https://code.claude.com/docs/en/plugins/loading.md#control-which-synced-plugins-load) ("To keep the plugin out of a project's terminal sessions, set the same key in the project's committed `.claude/settings.json`"). Not run here. |
-| Cloud thread in a Claude project | Not by itself. Tested on 2026-12-31 with Claude Code 2.1.358: all 37 still loaded. The cloud environment's setup script has to copy the list to `~/.claude/settings.json`; with that, 3 plugins and 81 skills loaded instead of 37 and 275. |
+| Cloud thread in a Claude project | Not by itself. Tested on 2026-12-31 with Claude Code 2.1.358: all 37 still loaded. The cloud environment's setup script has to copy the list to `~/.claude/settings.json`; with that, 3 plugins and 81 skills loaded instead of 37 and 275. Tested again on 2027-01-02, below. |
 
-The setup script, run from the folder that holds the clones:
+The work is in `scripts/claude_setup.sh`: it copies the list and installs `academic-research-skills`. The cloud environment's setup script only calls it, from the folder that holds the clones:
 
 ```bash
 #!/bin/bash
-# Turns off, for this project only, the plugins that splinter/.claude/settings.json marks false.
-list=splinter/.claude/settings.json
-mine="$HOME/.claude/settings.json"
-if [ -f "$list" ]; then
-  mkdir -p "$HOME/.claude"
-  [ -s "$mine" ] || echo '{}' > "$mine"
-  jq -s '.[0].enabledPlugins += (.[1].enabledPlugins // {} | with_entries(select(.value == false))) | .[0]' \
-    "$mine" "$list" > "$mine.new" && mv "$mine.new" "$mine"
-fi || true
+if [ -f splinter/scripts/claude_setup.sh ]; then bash splinter/scripts/claude_setup.sh; fi
 exit 0
 ```
+
+Tested on 2027-01-02 from that folder: 39 plugins and 304 skills became 6 and 128, a second run changed nothing, and with no network it printed a line and still ended without an error. The environment has to allow `github.com` (the plugin), `api.crossref.org`, `api.openalex.org`, `api.semanticscholar.org` and `export.arxiv.org` (the look-ups).
 
 To bring a plugin back, delete its line from `.claude/settings.json`. A plugin newly added to the account is on until it gets a line. Check with `claude plugin list`.
 

@@ -17,7 +17,10 @@ Env:  SPLINTER_OWNER_ID            this service's Owner (UUID)
                                    stops the service rather than silently turning these mails off.
       SPLINTER_FROZEN_MANIFEST     path to the frozen test-set manifest; retrieval leaves its exchanges
                                    out. Without it every Grantee turn is refused (friend chat fails closed;
-                                   Owner chat still works)
+                                   Owner chat still works). With it the service reads the database at start and stops
+                                   when a sealed item is not in the store (`store.sealed`)
+      SPLINTER_FROZEN_WITHDRAWN    path to the ids of sealed items that left with a person's consent, which
+                                   `store.prune --withdrawn` writes; unset while nobody has withdrawn
       SPLINTER_VAULT_INDEX         path to the keyed hash index of the Vault's wording
                                    (`leak.VaultIndex.save`), with its key in SPLINTER_VAULT_INDEX_KEY
                                    (secret, hex). A Grantee's draft that repeats Vault wording is dodged.
@@ -58,6 +61,7 @@ from collections.abc import Mapping
 from ..eval.testset import FrozenTestSet
 from ..store.database import Database
 from ..store.embedding import embedder_for, served_pair
+from ..store.sealed import owner_at_start, refuse_missing_from_store
 from .app import create_app
 from .cors import web_origins_from_env
 from .ask import AskService
@@ -92,7 +96,11 @@ def build_app():
     mailer = mailer_from_env(os.environ, friend_chat=frozen is not None)
     templates = templates_for(config)  # a language pack that is missing, incomplete or not the one the config names stops the service here
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY from the environment, SDK default
-    service = AskService(config=config, database=Database(os.environ["DATABASE_URL"], statement_seconds=STATEMENT_SECONDS),
+    database = Database(os.environ["DATABASE_URL"], statement_seconds=STATEMENT_SECONDS)
+    if frozen is not None:  # a sealed item under a new id is one the guard would let through: do not start
+        with database.session() as conn:
+            refuse_missing_from_store(conn, config.owner_id, frozen, caller=owner_at_start(config.owner_id))
+    service = AskService(config=config, database=database,
                          embedder=embedder_for(config),  # CPU, in-process, self-hosted only (S9): loaded once at start
                          expander=HaikuQueryExpander(client, templates.get(config.owner_id, "expand").text), templates=templates,
                          generator=ClaudeGenerator(client, model=config.generation_model),

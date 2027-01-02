@@ -835,8 +835,8 @@ def test_the_whole_chain_from_freeze_to_export(early, db_url, tmp_path, monkeypa
     assert rc == 2 and "not the selection's" in err
     toml.write_text(toml.read_text(encoding="utf-8").replace("d4" * 20, REVISION), encoding="utf-8")
     base = ["--owner-id", OWNER_A, "--frozen", early.manifest, "--expect-sha256", early.sha]
-    rc, _, err = run(emb.main, [*base[:2], "--frozen", tmp_path / "missing.json", "--swap"], embedder_factory=FakeEmbedder)
-    assert rc == 2 and "cannot be loaded" in err  # a missing manifest is refused
+    rc, _, err = run(emb.main, [*base[:2], "--frozen", tmp_path / "missing.json", "--expect-sha256", "0" * 64, "--swap"], embedder_factory=FakeEmbedder)
+    assert rc == 2 and "cannot be read" in err  # a missing manifest is refused
     rc, _, err = run(emb.main, [*base[:4], "--expect-sha256", "0" * 64, "--swap"], embedder_factory=FakeEmbedder)
     assert rc == 2 and "refusing to run" in err  # a wrong sha256 is refused
     with psycopg.connect(db_url, autocommit=True) as c:

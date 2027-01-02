@@ -31,6 +31,7 @@ Cloud Run sets `PORT`. Secrets come from Secret Manager (`scripts/deploy_owner.s
 | `RESEND_API_KEY` | with friend chat | secret | Resend key for the budget-alert email. |
 | `SPLINTER_ALERT_FROM` | with friend chat | not a secret | Sender of the alert mail (budget alerts, and one mail when somebody withdraws), for example `Twin <alerts@your-domain>`, or the literal `none` to run without them on purpose (then no `RESEND_API_KEY`). |
 | `SPLINTER_FROZEN_MANIFEST` | to open friend chat | not a secret (a path; the file is private) | Path of the frozen test-set manifest. Setting it turns friend chat on; unset, every Grantee turn is refused and the Owner chats as before. |
+| `SPLINTER_FROZEN_WITHDRAWN` | after a withdrawal that took sealed messages | not a secret (a path; the file is private) | Path of the ids of sealed test messages that left with a person's consent, written by `store.prune --withdrawn` (`docs/runbooks/withdrawal.md`, section 9). With friend chat on, the service checks at start that every other sealed message is in the database, and stops if one is not. |
 | `SPLINTER_VAULT_INDEX` | with friend chat | not a secret (a path; the file is private) | Path of the keyed hash index of the Vault's wording, or the literal `none` to run without the Vault flag on purpose. |
 | `SPLINTER_VAULT_INDEX_KEY` | with the index | secret | The index's key, hex. |
 | `SPLINTER_SELF_MODEL_BRIEF` | no | not a secret (a path; the file is private) | Path of the Owner's sealed Self-model brief (`python -m splinter.eval.self_model_brief build`, step 11 of `docs/runbooks/freeze-day.md`). Unset, no brief joins the prompt. Set, it needs `SPLINTER_SELF_MODEL_BRIEF_SHA256`; a missing file, a file readable by others or a hash that does not match stops the service. |
@@ -252,6 +253,8 @@ Only after the test set is frozen (its manifest is committed in the private data
 FROZEN_MANIFEST_SECRET=twin-<short>-frozen VAULT_INDEX_SECRET=twin-<short>-vault VAULT_INDEX_KEY_SECRET=twin-<short>-vault-key \
 ALERT_FROM='Twin <alerts@your-domain>' RESEND_API_KEY_SECRET=twin-<short>-resend WEB_ORIGINS=https://<your-web-origin> scripts/deploy_owner.sh
 ```
+
+If somebody from the old chats took their consent back after the freeze, add `FROZEN_WITHDRAWN_SECRET=twin-<short>-withdrawn`, the file of `docs/runbooks/withdrawal.md`, section 9. If the service stops with "sealed test messages ... are not in the store", the messages were cleaned another way since the freeze: import again with the code of freeze day.
 
 Then create the Grant from the Owner's machine (`docs/ops/supabase-setup.md` step 13: `python -m splinter.twin.grants create --adult ...`, only for people who are 18 or over). The Grantee asks for a code on the web app. A stranger who only rates (preregistration H8) gets `create --rating-only --adult`: the same sign-in, the rating page and nothing else (`docs/runbooks/freeze-day.md` step 27).
 
