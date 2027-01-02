@@ -9,7 +9,8 @@ import may use, in two runs, so that mail the Owner excludes is never copied any
   python gmail_sent.pyz "All mail Including Spam and Trash.mbox" --never gmail.txt
       writes sent-01.mbox.zip, sent-02.mbox.zip and so on, each under 10 MB: for every message the import would take, the
       headers it needs and the Owner's own words. No subject, attachment, quoted text or received mail, and nothing to
-      anyone in gmail.txt (one address or domain per line, `#` for a comment).
+      anyone in gmail.txt (one address or domain per line, `#` for a comment). counts.json beside them says how many messages were
+      written and how many the list left out, which the study reports.
 
 The Owner's addresses are the senders of the messages Gmail labelled "Sent"; `--me ADDRESS` (repeatable) names them instead.
 Without a mailbox argument the one .mbox file in the current folder is read. The files go to a new folder `splinter-gmail`
@@ -29,6 +30,7 @@ import argparse
 import base64
 import csv
 import io
+import json
 import sys
 import zipfile
 from collections import Counter
@@ -41,6 +43,7 @@ from ..private_files import PublicRepoError, write_private
 from .parsers.gmail import OWN_WORDS, Mailbox, addresses, aliases, gmail_labels, load_exclusions, own_words, sent_at, wanted
 
 RECIPIENTS = "recipients.csv"
+COUNTS = "counts.json"
 COLUMNS = ("address", "names", "messages", "first", "last", "sent_from")
 KEPT_HEADERS = {b"from", b"to", b"cc", b"bcc", b"delivered-to", b"resent-to", b"date", b"message-id", b"in-reply-to", b"references", b"x-gm-thrid"}
 PART_BYTES = 9_000_000  # before zipping: a Drive connector downloads files of up to 10 MB
@@ -122,7 +125,7 @@ def reduced(head: bytes, words: str) -> bytes:
 
 def extract(box: Mailbox, owners: frozenset[str], never: frozenset[str]) -> tuple[list[bytes], Counter[str]]:
     """(the parts, each an mbox; what became of the Owner's messages)."""
-    parts, part, counts = [], bytearray(), Counter()
+    parts, part, counts = [], bytearray(), Counter(written=0, left_out_by_the_list=0)
     for key, head in heads(box):
         try:
             if wanted(head, owners, frozenset()) is None:
@@ -192,7 +195,8 @@ def run(args: argparse.Namespace) -> None:
         raise ExtractError("nothing is left to write")
     for n, part in enumerate(parts, start=1):
         write_private(out / f"sent-{n:02d}.mbox.zip", zipped(f"sent-{n:02d}.mbox", part))
-    print(f"Wrote {len(parts)} file(s) to {out}. Messages: " + ", ".join(f"{k.replace('_', ' ')} {n}" for k, n in sorted(counts.items())) + ".")
+    write_private(out / COUNTS, (json.dumps(counts, sort_keys=True) + "\n").encode("utf-8"))
+    print(f"Wrote {len(parts)} file(s) and {COUNTS} to {out}. Messages: " + ", ".join(f"{k.replace('_', ' ')} {n}" for k, n in sorted(counts.items())) + ".")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
